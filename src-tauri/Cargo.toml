@@ -8,70 +8,21 @@ edition = "2024"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "coollab_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.5.2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2.9.3", features = [
+    "macos-private-api", # Needed to make the window transparent (TODO do we really need to make the window transparent to be able to render wgpu inside it?)
+    # "unstable",          # To enable compositing a webview with our wpgu content
+] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-bevy = { version = "0.17.2", default-features = false, features = [
-    # https://bevy-cheatbook.github.io/setup/bevy-config.html
-    "std",            # Use the Rust standard library (important!)
-    "async_executor", # Enable the Async Executor (Bevy task pools)
-    "multi_threaded", # Enable CPU multithreading
-    # "sysinfo_plugin",  # Support CPU and RAM usage diagnostics
-    "dynamic_linking", # TODO disable in release mode
-    # bevy_camera
-    # file_watcher
-    # trace # for profiling
-    #   "png",       # PNG image format for simple 2D images
-    #   "ktx2",      # KTX2 format for GPU texture data
-    #   "zstd",      # ZSTD compression support in KTX2 files
-    #   "vorbis",    # Audio: OGG Vorbis
-    # "serialize",            # Support for `serde` Serialize/Deserialize
-    # "bevy_window", # Window management
-    # "bevy_winit",  # Cross-platform window management support
-    # "x11",             # Linux: Support X11 windowing system
-    #  "wayland",                  # Linux: Support Wayland windowing system
-    # "bevy_color",# Color management
-    # bevy_render
-    "bevy_log", # Logging to console
-    # bevy_audio# Audio support
-    # bevy_text     # Text rendering
-    # "bevy_asset",    Asset management
-    # bevy_image# Image support
-    #      "basis-universal", # Basis Universal GPU texture compression format
-    #   "bmp",  # Uncompressed BMP image format
-    #   "dds",  # DDS (DirectX) format for GPU textures, alternative to KTX2
-    #   "exr",  # OpenEXR advanced image format
-    #   "ff",   # FF image support
-    #   "flac", # Audio: FLAC lossless format
-    #   "gif",  # GIF legacy image format
-    #   "ico",  # ICO image format (Windows icons)
-    #   "jpeg", # JPEG lossy format for photos
-    #   "mp3",  # Audio: MP3 format (not recommended)
-    #   "minimp3", # Alternative MP3 decoder
-    #   "pnm",  # PNM (pam, pbm, pgm, ppm) image format
-    #   "qoi",  # QOI image format
-    #   "shader_format_glsl",  # GLSL shader support
-    #   "shader_format_spirv", # SPIR-V shader support
-    #   "shader_format_wesl",  # WESL (Extended WGSL) shader support
-    #   "tga",  # Truevision Targa image format
-    #   "tiff", # TIFF image format
-    #   "wav",  # Audio: Uncompressed WAV
-    #   "webp", # WebP image format
-    #   "zlib", # zlib compression support in KTX2 files
-    #   "symphonia-aac", # AAC audio format (via Symphonia library)
-    #   "symphonia-flac", # Alternative FLAC audio decoder (via Symphonia library)
-    #   "symphonia-isomp4", # MP4 format (via Symphonia library)
-    #   "symphonia-vorbis", # Alternative Ogg Vorbis audio support (via Symphonia library)
-    #   "symphonia-wav", # Alternative WAV audio support (via Symphonia library)
-    #   "symphonia-all", # All Audio formats supported by the Symphonia library
-] }
+wgpu = "27.0.1"
+tokio = { version = "1.48.0", features = ["time"] }
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]

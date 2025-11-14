@@ -10,12 +10,14 @@
     "frontendDist": "../build"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "Coollab",
         "width": 800,
         "height": 600,
-        "maximized": true
+        "maximized": true,
+        "transparent": true
       }
     ],
     "security": {

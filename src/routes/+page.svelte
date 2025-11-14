@@ -13,6 +13,8 @@
 <main class="container">
   <h1>Welcome to Tauri + Svelte</h1>
 
+  <div id="bob">Hello</div>
+
   <form class="row" onsubmit={greet}>
     <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
     <button type="submit">Greet</button>
@@ -21,22 +23,20 @@
 </main>
 
 <style>
-  .logo.vite:hover {
-    filter: drop-shadow(0 0 2em #747bff);
+  #bob {
+    width: 100px;
+    height: 100px;
   }
 
-  .logo.svelte-kit:hover {
-    filter: drop-shadow(0 0 2em #ff3e00);
-  }
-
-  :root {
+  * {
     font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
     font-size: 16px;
     line-height: 24px;
     font-weight: 400;
 
     color: #0f0f0f;
-    background-color: #f6f6f6;
+    background-color: blue;
+    /* background-color: transparent; To be able to see wgpu below */
 
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -59,10 +59,6 @@
     padding: 1.5em;
     will-change: filter;
     transition: 0.75s;
-  }
-
-  .logo.tauri:hover {
-    filter: drop-shadow(0 0 2em #24c8db);
   }
 
   .row {
@@ -122,7 +118,6 @@
   @media (prefers-color-scheme: dark) {
     :root {
       color: #f6f6f6;
-      background-color: #2f2f2f;
     }
 
     a:hover {
