@@ -165,6 +165,14 @@ fn fs_main() -> @location(0) vec4<f32> {
         self.queue.submit(Some(encoder.finish()));
         frame.present();
     }
+
+    fn resize(&mut self, size: tauri::PhysicalSize<u32>) {
+        self.config.width = size.width.max(1);
+        self.config.height = size.height.max(1);
+        self.surface.configure(&self.device, &self.config)
+
+        // TODO: Request redraw on macos (not ex posed in tauri yet).
+    }
 }
 
 impl Default for AppState {
@@ -224,25 +232,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![greet])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(move |app_handle, event| {
-            match event {
-                RunEvent::WindowEvent {
-                    label: _,
-                    event: WindowEvent::Resized(size),
-                    ..
-                } => {
-                    let config = app_handle.state::<Mutex<wgpu::SurfaceConfiguration>>();
-                    let surface = app_handle.state::<wgpu::Surface>();
-                    let device = app_handle.state::<wgpu::Device>();
-
-                    let mut config = config.lock().unwrap();
-                    config.width = size.width.max(1);
-                    config.height = size.height.max(1);
-                    surface.configure(&device, &config)
-
-                    // TODO: Request redraw on macos (not exposed in tauri yet).
-                }
-                _ => (),
+        .run(move |app_handle, event| match event {
+            RunEvent::WindowEvent {
+                label: _,
+                event: WindowEvent::Resized(size),
+                ..
+            } => {
+                let context = app_handle.state::<Mutex<WgpuContext>>();
+                let mut context = context.lock().unwrap();
+                context.resize(size);
             }
+            _ => (),
         });
 }
