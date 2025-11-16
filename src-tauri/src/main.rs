@@ -1,11 +1,11 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{borrow::Cow, sync::Mutex};
-use tauri::async_runtime;
-use tauri::{Manager, RunEvent, WindowEvent, async_runtime::block_on};
-// use tokio::time::Duration;
+use rand::Rng;
 use std::time::Duration;
+use std::{borrow::Cow, sync::Mutex};
+use tauri::Listener;
+use tauri::{Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on};
 use wgpu::Color;
 
 // Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
@@ -14,8 +14,18 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+struct AppState {
+    playing: bool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self { playing: true }
+    }
+}
+
 fn main() {
-    let mut bob = 0.;
+    let mut bob = 0;
     tauri::Builder::default()
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
@@ -117,8 +127,18 @@ fn fs_main() -> @location(0) vec4<f32> {
             app.manage(device);
             app.manage(queue);
             app.manage(Mutex::new(config));
+            app.manage(Mutex::new(AppState::default()));
 
-            let app_handle = app.handle().clone(); // Clone the AppHandle
+            let app_handle2 = app.handle().clone();
+            app.listen("set_playing", move |event| {
+                if let Ok(payload) = serde_json::from_str::<bool>(event.payload()) {
+                    let guard = app_handle2.state::<Mutex<AppState>>();
+                    let mut state = guard.lock().unwrap();
+                    state.playing = payload;
+                }
+            });
+
+            let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 // A loop that takes output from the async process and sends it
                 // to the webview via a Tauri Event
@@ -140,9 +160,19 @@ fn fs_main() -> @location(0) vec4<f32> {
                     let mut encoder = device
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
                     {
-                        bob += 1.;
-                        if bob > 100. {
-                            bob = 0.;
+                        let play = app_handle
+                            .state::<Mutex<AppState>>()
+                            .lock()
+                            .unwrap()
+                            .playing;
+                        if play {
+                            bob += 34987561;
+                            bob %= 100;
+                        }
+
+                        let mut rng = rand::rng();
+                        if rng.random_bool(1.0 / 100.0) {
+                            app_handle.emit("set_playing", !play).unwrap();
                         }
                         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: None,
@@ -152,9 +182,9 @@ fn fs_main() -> @location(0) vec4<f32> {
                                 resolve_target: None,
                                 ops: wgpu::Operations {
                                     load: wgpu::LoadOp::Clear(Color {
-                                        r: bob / 100.,
-                                        g: bob / 100.,
-                                        b: bob / 100.,
+                                        r: bob as f64 / 100.,
+                                        g: bob as f64 / 100.,
+                                        b: bob as f64 / 100.,
                                         a: 1.,
                                     }),
                                     store: wgpu::StoreOp::Store,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core"
+  import PlayButton from "../PlayButton.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -14,6 +15,8 @@
   <h1>Welcome to Tauri + Svelte</h1>
 
   <div id="bob">Hello</div>
+
+  <PlayButton />
 
   <form class="row" onsubmit={greet}>
     <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
