@@ -127,10 +127,11 @@ fn fs_main() -> @location(0) vec4<f32> {
     }
 
     fn draw(&self, bob: i32) {
-        let frame = self
-            .surface
-            .get_current_texture()
-            .expect("Failed to acquire next swap chain texture");
+        let frame = self.surface.get_current_texture();
+        if frame.is_err() {
+            return;
+        }
+        let frame = frame.unwrap();
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -170,8 +171,6 @@ fn fs_main() -> @location(0) vec4<f32> {
         self.config.width = size.width.max(1);
         self.config.height = size.height.max(1);
         self.surface.configure(&self.device, &self.config)
-
-        // TODO: Request redraw on macos (not ex posed in tauri yet).
     }
 }
 
