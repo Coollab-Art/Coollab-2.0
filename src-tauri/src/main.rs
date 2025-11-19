@@ -7,6 +7,9 @@ use std::{borrow::Cow, sync::Mutex};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on};
 use tauri::{Listener, WebviewWindow};
 use wgpu::Color;
+use wgpu::util::DeviceExt;
+// mod Runtime::fullscreen_pipeline;
+mod render_graph;
 
 // Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
 #[tauri::command]
@@ -21,6 +24,7 @@ struct AppState {
 struct WgpuContext<'a> {
     surface: wgpu::Surface<'a>,
     render_pipeline: wgpu::RenderPipeline,
+    texture_bind_group: wgpu::BindGroup,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -54,21 +58,132 @@ impl<'a> WgpuContext<'a> {
         }))
         .expect("Failed to create device");
 
+        // Gradient Texture
+        let colors: [[u8; 4]; 5] = [
+            [255, 0, 0, 255],     // red
+            [0, 255, 0, 255],     // green
+            [0, 0, 255, 255],     // blue
+            [255, 255, 0, 255],   // yellow
+            [255, 120, 255, 255], // magenta
+        ];
+        let color_bytes: &[u8] = bytemuck::cast_slice(&colors);
+
+        let texture_size = wgpu::Extent3d {
+            width: colors.len() as u32,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Gradient Color Texture"),
+            size: texture_size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D1,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        });
+
+        // 4. Upload CPU data
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            color_bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * texture_size.width),
+                rows_per_image: None,
+            },
+            texture_size,
+        );
+
+        // 5. Create view
+        let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // We don't need to configure the texture view much, so let's
+        // let wgpu define it.
+        let texture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let texture_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            multisampled: false,
+                            view_dimension: wgpu::TextureViewDimension::D1,
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        // This should match the filterable field of the
+                        // corresponding Texture entry above.
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+                label: Some("texture_bind_group_layout"),
+            });
+
+        let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &texture_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&texture_sampler),
+                },
+            ],
+            label: Some("diffuse_bind_group"),
+        });
+
         // Load the shaders from disk
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(
                 r#"
+
+struct VertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) uv1D: f32,
+};
 @vertex
-fn vs_main(@builtin(vertex_index) in_vertex_index: u32) -> @builtin(position) vec4<f32> {
+fn vs_main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
+    var out: VertexOutput;
     let x = f32(i32(in_vertex_index) - 1);
     let y = f32(i32(in_vertex_index & 1u) * 2 - 1);
-    return vec4<f32>(x, y, 0.0, 1.0);
+    out.clip_position = vec4<f32>(x, y, 0.0, 1.0);
+    out.uv1D = x * 0.5 + 0.5;
+    return out;
 }
 
+@group(0) @binding(0)
+var t_diffuse: texture_1d<f32>;
+@group(0) @binding(1)
+var s_diffuse: sampler;
+
 @fragment
-fn fs_main() -> @location(0) vec4<f32> {
-    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return textureSample(t_diffuse, s_diffuse, in.uv1D);
 }
 "#,
             )),
@@ -76,7 +191,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[],
+            bind_group_layouts: &[&texture_bind_group_layout],
             push_constant_ranges: &[],
         });
 
@@ -123,6 +238,7 @@ fn fs_main() -> @location(0) vec4<f32> {
             device,
             queue,
             config,
+            texture_bind_group,
         }
     }
 
@@ -146,7 +262,7 @@ fn fs_main() -> @location(0) vec4<f32> {
                             r: bob as f64 / 100.,
                             g: bob as f64 / 100.,
                             b: bob as f64 / 100.,
-                            a: 1.,
+                            a: 0.,
                         }),
                         store: wgpu::StoreOp::Store,
                     },
@@ -155,7 +271,22 @@ fn fs_main() -> @location(0) vec4<f32> {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            // let half_width = frame.texture.size().width / 2;
+            // let half_height = frame.texture.size().height / 2;
+            // let x = (frame.texture.size().width - half_width) / 2;
+            // let y = (frame.texture.size().height - half_height) / 2;
+
+            // rpass.set_viewport(
+            //     x as f32,
+            //     y as f32,
+            //     half_width as f32,
+            //     half_height as f32,
+            //     0.0,
+            //     1.0,
+            // );
+
             rpass.set_pipeline(&self.render_pipeline);
+            rpass.set_bind_group(0, &self.texture_bind_group, &[]);
             rpass.draw(0..3, 0..1);
         }
 
