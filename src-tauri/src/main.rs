@@ -126,12 +126,8 @@ fn fs_main() -> @location(0) vec4<f32> {
         }
     }
 
-    fn draw(&self, bob: i32) {
-        let frame = self.surface.get_current_texture();
-        if frame.is_err() {
-            return;
-        }
-        let frame = frame.unwrap();
+    fn draw(&self, bob: i32) -> Option<()> {
+        let frame = self.surface.get_current_texture().ok()?;
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -165,6 +161,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 
         self.queue.submit(Some(encoder.finish()));
         frame.present();
+        Some(())
     }
 
     fn resize(&mut self, size: tauri::PhysicalSize<u32>) {
