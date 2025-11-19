@@ -7,7 +7,6 @@ use std::{borrow::Cow, sync::Mutex};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on};
 use tauri::{Listener, WebviewWindow};
 use wgpu::Color;
-use wgpu::util::DeviceExt;
 // mod Runtime::fullscreen_pipeline;
 mod render_graph;
 
@@ -52,24 +51,22 @@ impl<'a> WgpuContext<'a> {
             memory_hints: Default::default(),
             trace: Default::default(),
             required_features: wgpu::Features::empty(),
-            // Make sure we use the texture resolution limits from the adapter, so we can support images the size of the swapchain.
-            required_limits:
-                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            required_limits: adapter.limits(),
         }))
         .expect("Failed to create device");
 
         // Gradient Texture
-        let colors: [[u8; 4]; 5] = [
-            [255, 0, 0, 255],     // red
-            [0, 255, 0, 255],     // green
-            [0, 0, 255, 255],     // blue
-            [255, 255, 0, 255],   // yellow
-            [255, 120, 255, 255], // magenta
-        ];
-        let color_bytes: &[u8] = bytemuck::cast_slice(&colors);
+        // let colors: [[u8; 4]; 5] = [
+        //     [255, 0, 0, 255],     // red
+        //     [0, 255, 0, 255],     // green
+        //     [0, 0, 255, 255],     // blue
+        //     [255, 255, 0, 255],   // yellow
+        //     [255, 120, 255, 255], // magenta
+        // ];
+        // let color_bytes: &[u8] = bytemuck::cast_slice(&colors);
 
         let texture_size = wgpu::Extent3d {
-            width: colors.len() as u32,
+            width: 255,
             height: 1,
             depth_or_array_layers: 1,
         };
@@ -81,26 +78,26 @@ impl<'a> WgpuContext<'a> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D1,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
         });
 
-        // 4. Upload CPU data
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            color_bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * texture_size.width),
-                rows_per_image: None,
-            },
-            texture_size,
-        );
+        // // 4. Upload CPU data
+        // queue.write_texture(
+        //     wgpu::TexelCopyTextureInfo {
+        //         texture: &texture,
+        //         mip_level: 0,
+        //         origin: wgpu::Origin3d::ZERO,
+        //         aspect: wgpu::TextureAspect::All,
+        //     },
+        //     color_bytes,
+        //     wgpu::TexelCopyBufferLayout {
+        //         offset: 0,
+        //         bytes_per_row: Some(4 * texture_size.width),
+        //         rows_per_image: None,
+        //     },
+        //     texture_size,
+        // );
 
         // 5. Create view
         let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -115,6 +112,51 @@ impl<'a> WgpuContext<'a> {
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+
+        // Create compute shader module
+        let cs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Fill Texture Compute Shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("fill_texture.wgsl").into()),
+        });
+
+        // Compute pipeline
+        let compute_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("Fill Texture Pipeline"),
+            layout: None, // let wgpu create a default pipeline layout
+            module: &cs_module,
+            entry_point: Some("cs_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        // Bind group
+        let bind_group_layout = compute_pipeline.get_bind_group_layout(0);
+
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&texture_view),
+            }],
+            label: Some("compute_bind_group"),
+        });
+
+        // Dispatch compute shader
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Compute Encoder"),
+        });
+
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Compute Pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&compute_pipeline);
+            cpass.set_bind_group(0, &bind_group, &[]);
+            cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
+        }
+
+        queue.submit(Some(encoder.finish()));
 
         let texture_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
