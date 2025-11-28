@@ -1,0 +1,63 @@
+```wgsl
+// @main
+fn from_LinearRGB(xyz: vec3f) -> vec3f
+{
+    // TODO
+    var x: f32 = 1.;
+    var bob = 8;
+    // x = bob;
+    return xyz * mat3x3f(
+        3.2406, -1.5372, -0.4986,
+        -0.9689, 1.8758, 0.0415,
+        0.0557, -0.2040, 1.0570
+    );
+}
+
+// @main
+fn to_LinearRGB(rgb: vec3f) -> vec3f
+{
+    // TODO
+    return rgb * mat3x3f(
+        0.4124, 0.3576, 0.1805,
+        0.2126, 0.7152, 0.0722,
+        0.0193, 0.1192, 0.9505
+    );
+}
+
+// @main
+fn lerp(hsl1: vec3f, hsl2: vec3f, t: f32) -> vec3f
+{
+    return mix(hsl1, hsl2, t);
+}
+```
+
+```lua
+-- @main
+function From_LinearRGB(xyz)
+local mat = {
+{3.2406, -1.5372, -0.4986},
+{-0.9689, 1.8758, 0.0415},
+{0.0557, -0.2040, 1.0570}
+}
+return mat3_mul_vec3(mat, xyz)
+end
+
+-- @main
+function To_LinearRGB(rgb)
+local mat = {
+{0.4124, 0.3576, 0.1805},
+{0.2126, 0.7152, 0.0722},
+{0.0193, 0.1192, 0.9505}
+}
+return mat3_mul_vec3(mat, rgb)
+end
+
+-- @main
+function Lerp(v1, v2, t)
+return {
+v1[1] + (v2[1] - v1[1]) * t,
+v1[2] + (v2[2] - v1[2]) * t,
+v1[3] + (v2[3] - v1[3]) * t
+}
+end
+```
