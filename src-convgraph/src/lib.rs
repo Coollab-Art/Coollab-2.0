@@ -1,6 +1,6 @@
 use petgraph::algo::astar;
+use petgraph::dot::{Config, Dot};
 use petgraph::prelude::*;
-use petgraph::visit::EdgeIndexable;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +20,7 @@ pub struct Manager<Conversion> {
 
 impl<Conversion> Manager<Conversion>
 where
-    Conversion: Clone,
+    Conversion: Clone + std::fmt::Debug,
 {
     pub fn new() -> Self {
         Manager {
@@ -41,7 +41,7 @@ where
             &self.graph,
             from_idx,
             |idx| idx == to_idx,
-            |e| 1,
+            |_| 1,
             |_| 0, // (0 = Dijkstra)
         )?
         .1;
@@ -63,6 +63,13 @@ where
         let idx_to = self.add_space_ifn(to);
 
         self.graph.add_edge(idx_from, idx_to, conversion);
+    }
+
+    pub fn get_graphviz(&self) -> String {
+        format!(
+            "{:?}",
+            Dot::with_config(&self.graph, &[Config::EdgeNoLabel])
+        )
     }
 
     fn add_space_ifn(&mut self, name: String) -> NodeIndex {
