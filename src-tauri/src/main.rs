@@ -13,10 +13,17 @@ mod render_graph;
 mod variables_store;
 use variables_store::{ColorGradient, VariablesStore};
 
-// Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn set_variable(
+    var_store: tauri::State<'_, Mutex<VariablesStore>>,
+    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
+    name: String,
+    value: ColorGradient,
+) {
+    let mut var_store = var_store.lock().unwrap();
+    var_store.set(name, value);
+    let mut wgpu_ctx = wgpu_ctx.lock().unwrap();
+    wgpu_ctx.update_gradient_texture(var_store.get("test_color_gradient").unwrap());
 }
 
 struct AppState {
@@ -26,10 +33,15 @@ struct AppState {
 struct WgpuContext<'a> {
     surface: wgpu::Surface<'a>,
     render_pipeline: wgpu::RenderPipeline,
+    texture: wgpu::Texture,
+    texture_size: wgpu::Extent3d,
     texture_bind_group: wgpu::BindGroup,
+    gradient_compute_pipeline: wgpu::ComputePipeline,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    bind_group1_layout: wgpu::BindGroupLayout,
+    bind_group0: wgpu::BindGroup,
 }
 
 // We need this for Rust to store our data correctly for the shaders
@@ -42,7 +54,7 @@ struct ColorGradientUniform {
 }
 
 impl<'a> WgpuContext<'a> {
-    fn new(window: WebviewWindow, color_gradient: &ColorGradient) -> Self {
+    fn new(window: WebviewWindow) -> Self {
         let size = window.inner_size().unwrap();
 
         let instance = wgpu::Instance::default();
@@ -132,17 +144,18 @@ impl<'a> WgpuContext<'a> {
         });
 
         // Compute pipeline
-        let compute_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("Fill Texture Pipeline"),
-            layout: None, // let wgpu create a default pipeline layout
-            module: &cs_module,
-            entry_point: Some("cs_main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let gradient_compute_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("Gradient compute pipeline"),
+                layout: None, // let wgpu create a default pipeline layout
+                module: &cs_module,
+                entry_point: Some("cs_main"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
 
         // Bind group
-        let bind_group0_layout = compute_pipeline.get_bind_group_layout(0);
+        let bind_group0_layout = gradient_compute_pipeline.get_bind_group_layout(0);
 
         let bind_group0 = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &bind_group0_layout,
@@ -154,7 +167,7 @@ impl<'a> WgpuContext<'a> {
         });
 
         // Bind group
-        let bind_group1_layout = compute_pipeline.get_bind_group_layout(1);
+        let bind_group1_layout = gradient_compute_pipeline.get_bind_group_layout(1);
         // println!("{:?}", bind_group1_layout);
         // let bind_group1_layout =
         //     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -192,72 +205,6 @@ impl<'a> WgpuContext<'a> {
         //             },
         //         ],
         //     });
-
-        let position_data: Vec<f32> = color_gradient.stops.iter().map(|e| e.position).collect();
-        let color_data: Vec<[f32; 4]> = color_gradient
-            .stops
-            .iter()
-            .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
-            .collect();
-
-        println!("{:?}", position_data);
-
-        // Create the GPU buffer
-        let position_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Float Buffer"),
-            contents: bytemuck::cast_slice(&position_data),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
-        });
-        let color_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Float Buffer"),
-            contents: bytemuck::cast_slice(&color_data),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
-        });
-        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Camera Buffer"),
-            contents: bytemuck::cast_slice(&[ColorGradientUniform {
-                stop_count: color_gradient.stops.len() as u32,
-                texture_size: texture_size.width,
-            }]),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-
-        let bind_group1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            layout: &bind_group1_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: position_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: color_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buffer.as_entire_binding(),
-                },
-            ],
-            label: Some("compute_bind_group1"),
-        });
-
-        // Dispatch compute shader
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Compute Encoder"),
-        });
-
-        {
-            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Compute Pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&compute_pipeline);
-            cpass.set_bind_group(0, &bind_group0, &[]);
-            cpass.set_bind_group(1, &bind_group1, &[]);
-            cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
-        }
-
-        queue.submit(Some(encoder.finish()));
 
         let texture_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -381,8 +328,88 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             device,
             queue,
             config,
+            texture,
+            texture_size,
             texture_bind_group,
+            gradient_compute_pipeline,
+            bind_group1_layout,
+            bind_group0,
         }
+    }
+
+    fn update_gradient_texture(&mut self, color_gradient: &ColorGradient) {
+        let position_data: Vec<f32> = color_gradient.stops.iter().map(|e| e.position).collect();
+        let color_data: Vec<[f32; 4]> = color_gradient
+            .stops
+            .iter()
+            .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
+            .collect();
+
+        // TODO store buffers and bind group somewhere and just update data
+        // Create the GPU buffer
+        let position_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Float Buffer"),
+                contents: bytemuck::cast_slice(&position_data),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+            });
+        let color_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Float Buffer"),
+                contents: bytemuck::cast_slice(&color_data),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+            });
+        let uniform_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Camera Buffer"),
+                contents: bytemuck::cast_slice(&[ColorGradientUniform {
+                    stop_count: color_gradient.stops.len() as u32,
+                    texture_size: self.texture_size.width,
+                }]),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+
+        let bind_group1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &self.bind_group1_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: position_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: color_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+            ],
+            label: Some("compute_bind_group1"),
+        });
+
+        // Dispatch compute shader
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Compute Encoder"),
+            });
+
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Compute Pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.gradient_compute_pipeline);
+            cpass.set_bind_group(0, &self.bind_group0, &[]);
+            cpass.set_bind_group(1, &bind_group1, &[]);
+            cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
+        }
+
+        self.queue.submit(Some(encoder.finish()));
     }
 
     fn draw(&self, bob: i32) -> Option<()> {
@@ -459,10 +486,11 @@ fn main() {
             store.set("test_color_gradient".to_owned(), ColorGradient::default());
             app.manage(Mutex::new(store));
 
-            app.manage(Mutex::new(WgpuContext::new(
-                app.get_webview_window("main").unwrap(),
-                &ColorGradient::default(), // store.get("test_color_gradient").unwrap()
-            )));
+            {
+                let mut ctx = WgpuContext::new(app.get_webview_window("main").unwrap());
+                // ctx.update_gradient_texture(&ColorGradient::default());
+                app.manage(Mutex::new(ctx));
+            }
 
             app.manage(Mutex::new(AppState::default()));
 
@@ -505,7 +533,7 @@ fn main() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![set_variable])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| match event {

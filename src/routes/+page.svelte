@@ -12,9 +12,61 @@
   }
   let currentGradient
 
+  function hexToRgba(hex) {
+    // Remove the leading '#' if present
+    hex = hex.replace(/^#/, "")
+
+    let r,
+      g,
+      b,
+      a = 1
+
+    if (hex.length === 3) {
+      // Short form "#f00"
+      r = parseInt(hex[0] + hex[0], 16)
+      g = parseInt(hex[1] + hex[1], 16)
+      b = parseInt(hex[2] + hex[2], 16)
+    } else if (hex.length === 6) {
+      // Full form "#ff0000"
+      r = parseInt(hex.slice(0, 2), 16)
+      g = parseInt(hex.slice(2, 4), 16)
+      b = parseInt(hex.slice(4, 6), 16)
+    } else if (hex.length === 8) {
+      // Full form with alpha "#ff0000ff"
+      r = parseInt(hex.slice(0, 2), 16)
+      g = parseInt(hex.slice(2, 4), 16)
+      b = parseInt(hex.slice(4, 6), 16)
+      a = parseInt(hex.slice(6, 8), 16) / 255
+    } else {
+      throw new Error("Invalid hex color")
+    }
+
+    // Normalize to 0–1 range
+    return {
+      r: r / 255,
+      g: g / 255,
+      b: b / 255,
+      a: a,
+    }
+  }
+
   function handleGradientChange(g) {
     currentGradient = g // { angle, stops, gradient }
-    // Send g.gradient to your image generator
+    invoke("set_variable", {
+      name: "test_color_gradient",
+      value: {
+        stops: g.stops.map((e) => {
+          return {
+            position: e.pos / 100,
+            color: hexToRgba(e.color),
+          }
+        }),
+        // stops: [
+        //   { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        //   { position: 1, color: { r: 0, g: 1, b: 0, a: 1 } },
+        // ],
+      },
+    })
   }
 </script>
 
@@ -31,12 +83,6 @@
   <div
     style="width:200px;height:40px;margin-top:1rem;background:{currentGradient?.gradient}"
   ></div>
-
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
 </main>
 
 <style>
