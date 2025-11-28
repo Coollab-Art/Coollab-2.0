@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 // sRGB, range [0, 1], straight alpha
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ColorAndAlpha {
     pub r: f32,
     pub g: f32,
@@ -10,13 +10,13 @@ pub struct ColorAndAlpha {
     pub a: f32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ColorStop {
     pub position: f32,
     pub color: ColorAndAlpha,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ColorGradient {
     pub stops: Vec<ColorStop>, // Always sorted by stop.position
 }
