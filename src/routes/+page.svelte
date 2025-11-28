@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core"
   import PlayButton from "../PlayButton.svelte"
+  import ColorGradient from "../ColorGradient.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -8,6 +9,12 @@
   async function greet(event: Event) {
     event.preventDefault()
     greetMsg = await invoke("greet", { name })
+  }
+  let currentGradient
+
+  function handleGradientChange(g) {
+    currentGradient = g // { angle, stops, gradient }
+    // Send g.gradient to your image generator
   }
 </script>
 
@@ -17,6 +24,13 @@
   <div id="bob">Hello</div>
 
   <PlayButton />
+
+  <ColorGradient onChange={handleGradientChange} />
+
+  <!-- Optional preview of the CSS gradient -->
+  <div
+    style="width:200px;height:40px;margin-top:1rem;background:{currentGradient?.gradient}"
+  ></div>
 
   <form class="row" onsubmit={greet}>
     <input id="greet-input" placeholder="Enter a name..." bind:value={name} />

@@ -3,7 +3,7 @@ pub enum WindowFramerate {
     Custom(f64),
 }
 
-pub enum Output {
+pub enum RenderOutput {
     Window {
         name: String,
         framerate: WindowFramerate,

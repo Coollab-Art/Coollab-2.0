@@ -2,22 +2,60 @@
 @group(0) @binding(0)
 var my_texture: texture_storage_1d<rgba8unorm, write>;
 
+@group(1) @binding(0)
+var<storage, read> stop_positions: array<f32>;
+@group(1) @binding(1)
+var<storage, read> stop_colors: array<vec4<f32>>;
+
+struct Uniforms{
+    stop_count: u32,
+    texture_size: u32,
+}
+@group(1) @binding(2)
+var<uniform> u: Uniforms; 
+
 // Workgroup size: 1 thread per texel
 @compute @workgroup_size(1) // TODO group size should be 32 (or 64)
 fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let index: u32 = gid.x;
-
-    // Define 5 colors manually
-    var color: vec4<f32>;
-    switch index%10 {
-        case 0u: { color = vec4<f32>(1.0, 0.0, 0.0, 1.0); } // Red
-        case 1u: { color = vec4<f32>(0.0, 1.0, 0.0, 1.0); } // Green
-        case 2u: { color = vec4<f32>(0.0, 0.0, 1.0, 1.0); } // Blue
-        case 3u: { color = vec4<f32>(1.0, 1.0, 0.0, 1.0); } // Yellow
-        case 4u: { color = vec4<f32>(1.0, 0.0, 1.0, 1.0); } // Magenta
-        default: { color = vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    // TODO i could optimize out these two ifs by using a completely different compute shader to fill a texture with a uniform color
+    // It would be the responsibility of rust to only call this shader if there are two or more colors
+    if (u.stop_count == 0)
+    {
+        textureStore(my_texture, i32(index), vec4f(0., 0., 0., 1.));
+        return;
+    }
+    if (u.stop_count == 1)
+    {
+        textureStore(my_texture, i32(index), stop_colors[0]);
+        return;
     }
 
-    // Write color to texture
+    let pos = f32(index) / f32(u.texture_size);
+    // textureStore(my_texture, i32(index), vec4f(pos, pos, pos, 1.));
+    // return;
+
+    var color1 = stop_colors[0];
+    var color2 = stop_colors[u.stop_count-1]; // TODO remove these default values when we do wrap modes properly and know color will be init during the loop
+    var pos1: f32 = stop_positions[0];
+    var pos2: f32 = stop_positions[u.stop_count-1];
+
+    for (var i = 0u; i < u.stop_count; i++)
+    {
+        if (stop_positions[i] < pos)
+        {
+            color1 = stop_colors[i];
+            pos1 = stop_positions[i];
+            if (i + 1 < u.stop_count) // TODO proper wrap mode
+            {
+                color2 = stop_colors[i+1];
+                pos2 = stop_positions[i+1];
+            }
+            break;
+        }
+    }
+
+    let t: f32 = (pos - pos1) / (pos2 - pos1);
+    let color = mix(color1, color2, t);
     textureStore(my_texture, i32(index), color);
 }

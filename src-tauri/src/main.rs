@@ -7,8 +7,11 @@ use std::{borrow::Cow, sync::Mutex};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on};
 use tauri::{Listener, WebviewWindow};
 use wgpu::Color;
+use wgpu::util::DeviceExt;
 // mod Runtime::fullscreen_pipeline;
 mod render_graph;
+mod variables_store;
+use variables_store::{ColorGradient, VariablesStore};
 
 // Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
 #[tauri::command]
@@ -29,8 +32,17 @@ struct WgpuContext<'a> {
     config: wgpu::SurfaceConfiguration,
 }
 
+// We need this for Rust to store our data correctly for the shaders
+#[repr(C)]
+// This is so we can store this in a buffer
+#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct ColorGradientUniform {
+    stop_count: u32,
+    texture_size: u32,
+}
+
 impl<'a> WgpuContext<'a> {
-    fn new(window: WebviewWindow) -> Self {
+    fn new(window: WebviewWindow, color_gradient: &ColorGradient) -> Self {
         let size = window.inner_size().unwrap();
 
         let instance = wgpu::Instance::default();
@@ -130,15 +142,103 @@ impl<'a> WgpuContext<'a> {
         });
 
         // Bind group
-        let bind_group_layout = compute_pipeline.get_bind_group_layout(0);
+        let bind_group0_layout = compute_pipeline.get_bind_group_layout(0);
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            layout: &bind_group_layout,
+        let bind_group0 = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &bind_group0_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&texture_view),
             }],
-            label: Some("compute_bind_group"),
+            label: Some("compute_bind_group0"),
+        });
+
+        // Bind group
+        let bind_group1_layout = compute_pipeline.get_bind_group_layout(1);
+        // println!("{:?}", bind_group1_layout);
+        // let bind_group1_layout =
+        //     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        //         label: Some("Bind Group Layout"),
+        //         entries: &[
+        //             wgpu::BindGroupLayoutEntry {
+        //                 binding: 0,
+        //                 visibility: wgpu::ShaderStages::COMPUTE,
+        //                 ty: wgpu::BindingType::Buffer {
+        //                     ty: wgpu::BufferBindingType::Storage { read_only: true },
+        //                     has_dynamic_offset: false,
+        //                     min_binding_size: None,
+        //                 },
+        //                 count: None,
+        //             },
+        //             wgpu::BindGroupLayoutEntry {
+        //                 binding: 1,
+        //                 visibility: wgpu::ShaderStages::COMPUTE,
+        //                 ty: wgpu::BindingType::Buffer {
+        //                     ty: wgpu::BufferBindingType::Storage { read_only: true },
+        //                     has_dynamic_offset: false,
+        //                     min_binding_size: None,
+        //                 },
+        //                 count: None,
+        //             },
+        //             wgpu::BindGroupLayoutEntry {
+        //                 binding: 2,
+        //                 visibility: wgpu::ShaderStages::COMPUTE,
+        //                 ty: wgpu::BindingType::Buffer {
+        //                     ty: wgpu::BufferBindingType::Uniform,
+        //                     has_dynamic_offset: false,
+        //                     min_binding_size: None,
+        //                 },
+        //                 count: None,
+        //             },
+        //         ],
+        //     });
+
+        let position_data: Vec<f32> = color_gradient.stops.iter().map(|e| e.position).collect();
+        let color_data: Vec<[f32; 4]> = color_gradient
+            .stops
+            .iter()
+            .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
+            .collect();
+
+        println!("{:?}", position_data);
+
+        // Create the GPU buffer
+        let position_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Float Buffer"),
+            contents: bytemuck::cast_slice(&position_data),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+        });
+        let color_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Float Buffer"),
+            contents: bytemuck::cast_slice(&color_data),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+        });
+        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Camera Buffer"),
+            contents: bytemuck::cast_slice(&[ColorGradientUniform {
+                stop_count: color_gradient.stops.len() as u32,
+                texture_size: texture_size.width,
+            }]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let bind_group1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &bind_group1_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: position_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: color_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+            ],
+            label: Some("compute_bind_group1"),
         });
 
         // Dispatch compute shader
@@ -152,7 +252,8 @@ impl<'a> WgpuContext<'a> {
                 timestamp_writes: None,
             });
             cpass.set_pipeline(&compute_pipeline);
-            cpass.set_bind_group(0, &bind_group, &[]);
+            cpass.set_bind_group(0, &bind_group0, &[]);
+            cpass.set_bind_group(1, &bind_group1, &[]);
             cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
         }
 
@@ -346,7 +447,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 impl Default for AppState {
     fn default() -> Self {
-        Self { playing: true }
+        Self { playing: false }
     }
 }
 
@@ -354,9 +455,15 @@ fn main() {
     let mut bob = 0;
     tauri::Builder::default()
         .setup(move |app| {
+            let mut store = VariablesStore::default();
+            store.set("test_color_gradient".to_owned(), ColorGradient::default());
+            app.manage(Mutex::new(store));
+
             app.manage(Mutex::new(WgpuContext::new(
                 app.get_webview_window("main").unwrap(),
+                &ColorGradient::default(), // store.get("test_color_gradient").unwrap()
             )));
+
             app.manage(Mutex::new(AppState::default()));
 
             let app_handle2 = app.handle().clone();
@@ -389,7 +496,7 @@ fn main() {
                     }
                     let mut rng = rand::rng();
                     if rng.random_bool(1.0 / 100.0) {
-                        app_handle.emit("set_playing", !play).unwrap();
+                        // app_handle.emit("set_playing", !play).unwrap();
                     }
 
                     wgpu_context.draw(bob);
