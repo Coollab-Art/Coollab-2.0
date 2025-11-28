@@ -31,31 +31,43 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    let pos = f32(index) / f32(u.texture_size);
+    let pos = f32(index) / f32(u.texture_size-1);
     // textureStore(my_texture, i32(index), vec4f(pos, pos, pos, 1.));
     // return;
-
-    var color1 = stop_colors[0];
-    var color2 = stop_colors[u.stop_count-1]; // TODO remove these default values when we do wrap modes properly and know color will be init during the loop
-    var pos1: f32 = stop_positions[0];
-    var pos2: f32 = stop_positions[u.stop_count-1];
-
-    for (var i = 0u; i < u.stop_count; i++)
+    
+    if pos < stop_positions[0]
     {
-        if (stop_positions[i] < pos)
+        textureStore(my_texture, i32(index), stop_colors[0]);
+        return;
+    }
+    if pos > stop_positions[u.stop_count-1]
+    {
+        textureStore(my_texture, i32(index), stop_colors[u.stop_count-1]);
+        return;
+    }
+
+    var color1: vec4f;
+    var color2: vec4f;
+    var pos1: f32;
+    var pos2: f32;
+
+    for (var i = 0u; i <  u.stop_count - 1u; i++)
+    {
+        let idx = u.stop_count - 2u - i;
+        if (pos > stop_positions[idx])
         {
-            color1 = stop_colors[i];
-            pos1 = stop_positions[i];
-            if (i + 1 < u.stop_count) // TODO proper wrap mode
-            {
-                color2 = stop_colors[i+1];
-                pos2 = stop_positions[i+1];
-            }
+            color1 = stop_colors[idx];
+            pos1 = stop_positions[idx];
+            color2 = stop_colors[idx+1];
+            pos2 = stop_positions[idx+1];
+            // bobi = i;
             break;
         }
     }
+// let bob = f32(bobi) / f32(u.stop_count-1);
 
     let t: f32 = (pos - pos1) / (pos2 - pos1);
     let color = mix(color1, color2, t);
+    // let color = vec4f(bob, bob, bob , 1.);
     textureStore(my_texture, i32(index), color);
 }

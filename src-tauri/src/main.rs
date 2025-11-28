@@ -338,9 +338,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     fn update_gradient_texture(&mut self, color_gradient: &ColorGradient) {
-        let position_data: Vec<f32> = color_gradient.stops.iter().map(|e| e.position).collect();
-        let color_data: Vec<[f32; 4]> = color_gradient
-            .stops
+        let sorted: Vec<_> = {
+            let mut v = color_gradient.stops.clone();
+            v.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap());
+            v
+        };
+        let position_data: Vec<f32> = sorted.iter().map(|e| e.position).collect();
+        let color_data: Vec<[f32; 4]> = sorted
             .iter()
             .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
             .collect();
