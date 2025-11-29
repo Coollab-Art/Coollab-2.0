@@ -1,0 +1,6 @@
+[package]
+name = "runtime-graph"
+edition = "2024"
+
+[dependencies]
+uuid = { workspace = true, features = ["v4"] }

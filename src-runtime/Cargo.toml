@@ -1,0 +1,12 @@
+[package]
+name = "runtime"
+edition = "2024"
+
+[dependencies]
+# Internal
+runtime-graph = { path = "../src-runtime-graph" }
+variables = { path = "../src-variables" }
+# External
+bytemuck = { workspace = true }
+tokio = { workspace = true }
+wgpu = { workspace = true }

@@ -1,0 +1,7 @@
+[package]
+name = "variables"
+edition = "2024"
+
+[dependencies]
+# External
+serde = { workspace = true, features = ["derive"] }

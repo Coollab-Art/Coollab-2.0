@@ -1,11 +1,24 @@
 [workspace]
-members = [
-    "src-tauri",        #
-    "src-convgraph",    #
-    "src-color-spaces", #
-    "src-parsing",      #
-]
 resolver = "3"
+members = [
+    "src-color-spaces",
+    "src-convgraph",
+    "src-parsing",
+    "src-runtime",
+    "src-runtime-graph",
+    "src-tauri",
+    "src-variables",
+]
+
+[workspace.dependencies]
+bytemuck = "1.24.0"
+petgraph = "0.8.3"
+rand = "0.9.2"
+serde = "1"
+serde_json = "1"
+tokio = "1.48.0"
+uuid = "1.18.1"
+wgpu = "27.0.1"
 
 # Enable more optimization in the release profile at the cost of compile time.
 [profile.release]

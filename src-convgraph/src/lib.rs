@@ -14,6 +14,7 @@ pub struct ColorSpace {
 
 #[derive(Default)]
 pub struct Manager<Conversion> {
+    // TODO should use a stable graph, this would allow to hand out references to the elements (?) instead of copies
     graph: Graph<ColorSpace, Conversion, petgraph::Directed>,
     node_indices: HashMap<String, NodeIndex>,
 }
