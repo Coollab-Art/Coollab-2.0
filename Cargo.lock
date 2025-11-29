@@ -567,7 +567,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "coollab"
+name = "coollab-editor"
 version = "0.0.0"
 dependencies = [
  "runtime",
