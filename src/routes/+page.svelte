@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core"
   import PlayButton from "../PlayButton.svelte"
   import ColorGradient from "../ColorGradient.svelte"
+  import NodesMenu from "../NodesMenu/NodesMenu.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -10,7 +11,7 @@
     event.preventDefault()
     greetMsg = await invoke("greet", { name })
   }
-  let currentGradient
+  let currentGradient = $state({})
 
   function hexToRgba(hex) {
     // Remove the leading '#' if present
@@ -61,10 +62,6 @@
             color: hexToRgba(e.color),
           }
         }),
-        // stops: [
-        //   { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-        //   { position: 1, color: { r: 0, g: 1, b: 0, a: 1 } },
-        // ],
       },
     })
   }
@@ -79,10 +76,11 @@
 
   <ColorGradient onChange={handleGradientChange} />
 
-  <!-- Optional preview of the CSS gradient -->
   <div
     style="width:200px;height:40px;margin-top:1rem;background:{currentGradient?.gradient}"
   ></div>
+
+  <NodesMenu />
 </main>
 
 <style>
