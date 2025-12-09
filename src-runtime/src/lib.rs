@@ -1,3 +1,5 @@
+mod fullscreen_pipeline;
+use fullscreen_pipeline::*;
 pub mod webcam;
 
 use std::borrow::Cow;
@@ -9,7 +11,7 @@ pub struct Runtime {}
 
 pub struct WgpuContext<'a> {
     surface: wgpu::Surface<'a>,
-    render_pipeline: wgpu::RenderPipeline,
+    fullscreen_pipeline: FullscreenPipeline,
     texture: wgpu::Texture,
     texture_size: wgpu::Extent3d,
     texture_bind_group: wgpu::BindGroup,
@@ -231,69 +233,27 @@ impl<'a> WgpuContext<'a> {
             label: Some("diffuse_bind_group"),
         });
 
-        // Load the shaders from disk
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(
-                r#"
-
-struct VertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
-    @location(0) uv1D: f32,
-};
-@vertex
-fn vs_main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
-    var out: VertexOutput;
-    let x = f32(i32(in_vertex_index) - 1);
-    let y = f32(i32(in_vertex_index & 1u) * 2 - 1);
-    out.clip_position = vec4<f32>(x, y, 0.0, 1.0);
-    out.uv1D = x * 0.5 + 0.5;
-    return out;
-}
-
-@group(0) @binding(0)
-var t_diffuse: texture_1d<f32>;
-@group(0) @binding(1)
-var s_diffuse: sampler;
-
-@fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(t_diffuse, s_diffuse, in.uv1D);
-}
-"#,
-            )),
-        });
-
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[&texture_bind_group_layout],
-            push_constant_ranges: &[],
-        });
-
         let swapchain_capabilities = surface.get_capabilities(&adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
-        let render_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(swapchain_format.into())],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        // Load the shaders from disk
+        let fullscreen_pipeline = FullscreenPipeline::new(
+            &device,
+            &swapchain_format,
+            wgpu::ShaderSource::Wgsl(Cow::Borrowed(
+                r#"
+struct VertexOutput { // TODO share this struct between vertex and fragment
+    @builtin(position) clip_position: vec4<f32>,
+     @location(0) uv: vec2f,
+};
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(fract(in.uv * 2.0), 0., 1.);
+}
+    "#,
+            )),
+        );
 
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -309,7 +269,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         WgpuContext {
             surface,
-            render_pipeline,
+            fullscreen_pipeline: fullscreen_pipeline.unwrap(),
             device,
             queue,
             config,
@@ -444,9 +404,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             //     1.0,
             // );
 
-            rpass.set_pipeline(&self.render_pipeline);
-            rpass.set_bind_group(0, &self.texture_bind_group, &[]);
-            rpass.draw(0..3, 0..1);
+            self.fullscreen_pipeline.render(&mut rpass);
         }
 
         self.queue.submit(Some(encoder.finish()));

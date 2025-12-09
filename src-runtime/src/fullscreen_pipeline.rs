@@ -1,0 +1,87 @@
+use std::borrow::Cow;
+
+pub struct FullscreenPipeline {
+    pipeline: wgpu::RenderPipeline,
+    // pipeline_layout: wgpu::PipelineLayout,
+}
+
+impl FullscreenPipeline {
+    pub fn new(
+        device: &wgpu::Device,
+        texture_format: &wgpu::TextureFormat,
+        fragment_source: wgpu::ShaderSource,
+    ) -> Option<Self> {
+        let frag_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: fragment_source,
+        });
+
+        let vert_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(
+                // TODO use include_bytes instead of coding the shader here
+                r#"
+struct VertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) uv: vec2f,
+};
+
+@vertex
+fn vs_main(
+    @builtin(vertex_index) in_vertex_index: u32,
+) -> VertexOutput {
+    // We use a smart trick explained here https://stackoverflow.com/a/59739538
+    // to draw fullscreen with a single triangle
+    // This is supposed to be more efficient than two triangles
+
+    var out: VertexOutput;
+    const positions = array<vec2f, 3>(vec2f(-1., -1.), vec2f(3., -1.), vec2f(-1., 3.));
+    let position = positions[in_vertex_index];
+    out.clip_position = vec4<f32>(position, 0.0, 1.0);
+    out.uv = 0.5 * position + vec2f(0.5);
+    return out;
+}
+            "#,
+            )),
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[], // &[&texture_bind_group_layout], // TODO
+            push_constant_ranges: &[],
+        });
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None, // TODO add Label param, and reuse it as the frag and vert label (with suffix)
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &vert_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &frag_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some((*texture_format).into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        Some(FullscreenPipeline {
+            pipeline,
+            // pipeline_layout,
+        })
+    }
+
+    pub fn render(&self, render_pass: &mut wgpu::RenderPass) {
+        render_pass.set_pipeline(&self.pipeline);
+        // render_pass.set_bind_group(0, &self.texture_bind_group, &[]); // TODO
+        render_pass.draw(0..3, 0..1);
+    }
+}
