@@ -11,7 +11,7 @@
 
 <div class="category">
   <div class="categoryHeader" onclick={toggleCollapse}>
-    {name}
+    {name.replace(/^\d+\s/, "")}
   </div>
   <div class="categoryBody">
     <!--  TODO remove regexp on category name, the number should be removed earlier in the rust side -->
