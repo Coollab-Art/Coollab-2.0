@@ -1,4 +1,11 @@
 {
   "svelte.enable-ts-plugin": true,
-  "cSpell.words": ["convgraph", "hediet", "naga", "nodeslib", "nokhwa"]
+  "cSpell.words": [
+    "convgraph",
+    "hediet",
+    "ISFVSN",
+    "naga",
+    "nodeslib",
+    "nokhwa"
+  ]
 }

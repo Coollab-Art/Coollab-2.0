@@ -2160,6 +2160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "isf"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

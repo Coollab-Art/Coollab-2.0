@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "src-color-spaces",
     "src-convgraph",
+    "src-isf",
     "src-nodeslib",
     "src-parsing",
     "src-runtime",
