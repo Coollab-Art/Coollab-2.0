@@ -2,19 +2,19 @@
   import Category from "./Category.svelte"
   import { invoke } from "@tauri-apps/api/core"
 
-  let tabs = $state([{
-    name:"Test",
-    categories: [],
-  }])
+  let tabs = $state([
+    {
+      name: "Test",
+      categories: [],
+    },
+  ])
   let selectedTab = $state(tabs[0])
 
-  invoke("get_nodes_lib").then(bob => {
+  invoke("get_nodes_lib").then((bob) => {
     console.log(bob)
-    tabs=bob.tabs
+    tabs = bob.tabs
     selectedTab = tabs[0]
-}
-)
-
+  })
 </script>
 
 <div id="menu">
@@ -56,16 +56,16 @@
     z-index: 9999; /* Ensure it stays on top */
     border-radius: 8px; /* Optional rounded corners */
     box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
-    color: white;
   }
 
   #tabs {
-    background-color: green;
+    background-color: var(--color-background);
     width: fit-content;
     padding: 5px;
     display: flex;
     flex-direction: column;
     overflow: auto;
+    border-right: 2px solid var(--color-text);
   }
 
   .tab {
@@ -74,16 +74,16 @@
   }
 
   .tab:hover {
-    background-color: lightblue;
+    background-color: var(--color-medium);
   }
 
   .selectTab,
   .selectTab:hover {
-    background-color: blue;
+    background-color: var(--color-bright);
   }
 
   #categories {
-    background-color: aqua;
+    background-color: var(--color-medium);
     width: 100%;
     height: 100%;
     overflow: auto;

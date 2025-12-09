@@ -14,8 +14,12 @@
     {name}
   </div>
   <div class="categoryBody">
+    <!--  TODO remove regexp on category name, the number should be removed earlier in the rust side -->
     {#each currentNodes as node}
-      <Node imageSrc={node.thumbnail} name={node.name} />
+      <Node
+        imageSrc={`NodesImg/${name.replace(/^\d+\s/, "")}/${node.name}.png`}
+        name={node.name}
+      />
     {/each}
   </div>
   {#if collapsible}
@@ -29,14 +33,14 @@
   .category {
     border-radius: 10px;
     overflow: hidden;
-    background-color: grey;
+    background-color: var(--color-bright);
     width: fit-content;
     height: fit-content;
   }
 
   .categoryHeader,
   .categoryFooter {
-    background-color: blueviolet;
+    background-color: var(--color-bright-brighter);
     cursor: pointer;
   }
 
