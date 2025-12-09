@@ -1,0 +1,11 @@
+INPUT vec2 'Strength';
+
+UV main(UV uv)
+{
+    mat2 skew = mat2(
+        1., -'Strength'.y,
+        -'Strength'.x, 1.
+    );
+
+    return skew * uv;
+}

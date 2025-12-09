@@ -1,8 +1,17 @@
 use runtime::WgpuContext;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on};
+use tauri::{
+    Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
+};
 use variables::{ColorGradient, VariablesStore};
+
+use notify::{Event, RecursiveMode, Result, Watcher};
+use std::fs;
+use std::path::Path;
+use std::sync::mpsc;
+
+use nodeslib::*;
 
 #[tauri::command]
 fn set_variable(
@@ -15,6 +24,50 @@ fn set_variable(
     var_store.set(name, value);
     let mut wgpu_ctx = wgpu_ctx.lock().unwrap();
     wgpu_ctx.update_gradient_texture(var_store.get("test_color_gradient").unwrap());
+}
+
+#[tauri::command]
+fn get_nodes_lib() -> Library {
+    let path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes");
+
+    let mut library = Library::new();
+
+    for tab_entry in fs::read_dir(&path).unwrap() {
+        let tab_entry = tab_entry.unwrap();
+        if !tab_entry.path().is_dir() {
+            continue;
+        }
+        let mut tab = Tab::new(tab_entry.file_name().into_string().unwrap());
+
+        for category_entry in fs::read_dir(&tab_entry.path()).unwrap() {
+            let category_entry = category_entry.unwrap();
+            if !category_entry.path().is_dir() {
+                continue;
+            }
+            let mut category = Category::new(category_entry.file_name().into_string().unwrap());
+
+            for node_entry in fs::read_dir(&category_entry.path()).unwrap() {
+                let node_entry = node_entry.unwrap();
+                if node_entry.path().extension().and_then(|e| e.to_str()) != Some("clbnode") {
+                    continue;
+                }
+                let node = Node::new(
+                    node_entry
+                        .path()
+                        .file_stem()
+                        .unwrap()
+                        .to_os_string()
+                        .into_string()
+                        .unwrap(),
+                );
+                category.add_node(node);
+            }
+            tab.add_category(category);
+        }
+        library.add_tab(tab);
+    }
+
+    library
 }
 
 struct AppState {
@@ -31,6 +84,8 @@ pub fn run() {
     let mut bob = 0;
     tauri::Builder::default()
         .setup(move |app| {
+            let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
+
             let mut store = VariablesStore::default();
             store.set("test_color_gradient".to_owned(), ColorGradient::default());
             app.manage(Mutex::new(store));
@@ -84,7 +139,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![set_variable])
+        .invoke_handler(tauri::generate_handler![set_variable, get_nodes_lib])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| match event {
