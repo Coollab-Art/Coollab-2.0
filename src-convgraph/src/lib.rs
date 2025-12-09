@@ -12,6 +12,8 @@ pub struct ColorSpace {
 //     implementation: String,
 // }
 
+// TODO let users specify a weight for the conversions, so that for example no-op conversions from float to hue can have a weight of 0
+
 #[derive(Default)]
 pub struct Manager<Conversion> {
     // TODO should use a stable graph, this would allow to hand out references to the elements (?) instead of copies

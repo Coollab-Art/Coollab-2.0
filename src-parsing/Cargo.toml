@@ -1,3 +1,6 @@
 [package]
 name = "parsing"
 edition = "2024"
+
+[dependencies]
+naga = { workspace = true, features = ["wgsl-in", "wgsl-out"] }

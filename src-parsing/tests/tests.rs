@@ -216,3 +216,24 @@ Hello LUA
         Err(ParseCodeBlocksError::CodeBlockNotClosed { line_nb: 5 })
     );
 }
+
+#[test]
+fn parsing_wgsl_functions() {
+    assert_eq!(
+        parse_wgsl_functions(
+            r"
+fn test() {
+   int x;
+}
+"
+        ),
+        Ok(vec![Function {
+            name: "test",
+            implem: r"
+fn test() {
+   int x;
+}
+"
+        }])
+    );
+}
