@@ -8,5 +8,6 @@ runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }
 # External
 bytemuck = { workspace = true }
+nokhwa = { version = "0.10", features = ["input-native"] }
 tokio = { workspace = true }
 wgpu = { workspace = true }

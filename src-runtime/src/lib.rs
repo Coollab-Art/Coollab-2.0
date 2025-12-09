@@ -1,3 +1,5 @@
+pub mod webcam;
+
 use std::borrow::Cow;
 use variables::ColorGradient;
 use wgpu::Color;
