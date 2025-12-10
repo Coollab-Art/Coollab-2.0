@@ -9,6 +9,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [dependencies]
 # Internal
 nodeslib = { path = "../src-nodeslib" }
+parsing = { path = "../src-parsing" }
 runtime = { path = "../src-runtime" }
 runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }

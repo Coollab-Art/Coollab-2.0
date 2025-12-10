@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::mpsc;
 
 use nodeslib::*;
+use parsing::*;
 
 #[tauri::command]
 fn set_variable(
@@ -44,25 +45,15 @@ fn select_node(
     rt: tauri::State<'_, Mutex<Option<Runtime>>>,
     node_content: String,
 ) {
+    let bob = parse_code_blocks(&node_content).unwrap();
+    let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
     *rt = Runtime::new(
         &wgpu_ctx,
         &RuntimeGraph {
             fullscreen_pipeline: runtime_graph::FullscreenPipeline {
-                fragment_source: runtime_graph::ShaderSource::Wgsl(Cow::Borrowed(
-                    r#"
-struct VertexOutput { // TODO share this struct between vertex and fragment
-    @builtin(position) clip_position: vec4<f32>,
-     @location(0) uv: vec2f,
-};
-
-@fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(fract(in.uv), 0., 1.);
-}
-    "#,
-                )),
+                fragment_source: runtime_graph::ShaderSource::Wgsl(Cow::Borrowed(&wgsl_code.code)),
             },
         },
     )

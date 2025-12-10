@@ -1,0 +1,17 @@
+```json
+{
+    "DESCRIPTION": "Test node"
+}
+```
+
+```wgsl
+struct VertexOutput { // TODO share this struct between vertex and fragment
+  @builtin(position) clip_position : vec4<f32>,
+  @location(0) uv : vec2f,
+};
+
+@fragment
+fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
+  return vec4<f32>(fract(in.uv * 5.0), 1., 1.);
+}
+```

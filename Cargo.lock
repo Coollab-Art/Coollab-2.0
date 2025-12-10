@@ -657,6 +657,7 @@ version = "0.0.0"
 dependencies = [
  "nodeslib",
  "notify",
+ "parsing",
  "runtime",
  "runtime-graph",
  "serde_json",

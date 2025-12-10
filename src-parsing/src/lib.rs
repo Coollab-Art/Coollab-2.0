@@ -71,8 +71,8 @@ pub fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock>, ParseCodeBlocksEr
     Ok(blocks)
 }
 
-enum ParseWgslFunctionError {}
+// enum ParseWgslFunctionError {}
 
-struct Function {}
+// struct Function {}
 
 // fn parse_wgsl_function(text: &str) -> Result<Vec<Function>, ParseWgslFunctionError> {}
