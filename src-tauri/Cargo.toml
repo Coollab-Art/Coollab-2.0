@@ -10,6 +10,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # Internal
 nodeslib = { path = "../src-nodeslib" }
 runtime = { path = "../src-runtime" }
+runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }
 # External
 serde_json = { workspace = true }

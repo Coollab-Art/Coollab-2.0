@@ -658,6 +658,7 @@ dependencies = [
  "nodeslib",
  "notify",
  "runtime",
+ "runtime-graph",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -3886,7 +3887,7 @@ dependencies = [
 name = "runtime-graph"
 version = "0.0.0"
 dependencies = [
- "uuid",
+ "wgpu",
 ]
 
 [[package]]

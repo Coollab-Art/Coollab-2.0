@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+// ISF Spec: https://github.com/mrRay/ISF_Spec/
+
 struct IsfStrings<'a> {
     meta: &'a str,
     code: &'a str,

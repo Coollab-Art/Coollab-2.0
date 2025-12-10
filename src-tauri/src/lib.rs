@@ -1,4 +1,5 @@
-use runtime::WgpuContext;
+use runtime_graph::RuntimeGraph;
+use std::borrow::Cow;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
@@ -7,6 +8,7 @@ use tauri::{
 use variables::{ColorGradient, VariablesStore};
 
 use notify::{Event, RecursiveMode, Result, Watcher};
+use runtime::*;
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc;
@@ -27,10 +29,57 @@ fn set_variable(
 }
 
 #[tauri::command]
-fn get_nodes_lib() -> Library {
-    let path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes");
+fn get_nodes_lib() -> NodeLibrary {
+    create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes"))
+}
 
-    let mut library = Library::new();
+#[tauri::command]
+fn get_legacy_nodes_lib() -> NodeLibrary {
+    create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes Legacy"))
+}
+
+#[tauri::command]
+fn select_node(
+    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
+    rt: tauri::State<'_, Mutex<Option<Runtime>>>,
+    node_content: String,
+) {
+    let mut rt = rt.lock().unwrap();
+    let wgpu_ctx = wgpu_ctx.lock().unwrap();
+    *rt = Runtime::new(
+        &wgpu_ctx,
+        &RuntimeGraph {
+            fullscreen_pipeline: runtime_graph::FullscreenPipeline {
+                fragment_source: runtime_graph::ShaderSource::Wgsl(Cow::Borrowed(
+                    r#"
+struct VertexOutput { // TODO share this struct between vertex and fragment
+    @builtin(position) clip_position: vec4<f32>,
+     @location(0) uv: vec2f,
+};
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(fract(in.uv), 0., 1.);
+}
+    "#,
+                )),
+            },
+        },
+    )
+}
+
+struct AppState {
+    playing: bool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self { playing: false }
+    }
+}
+
+pub fn create_node_lib(path: &Path) -> NodeLibrary {
+    let mut library = NodeLibrary::new();
 
     for tab_entry in fs::read_dir(&path).unwrap() {
         let tab_entry = tab_entry.unwrap();
@@ -59,6 +108,7 @@ fn get_nodes_lib() -> Library {
                         .to_os_string()
                         .into_string()
                         .unwrap(),
+                    std::fs::read_to_string(node_entry.path()).unwrap(),
                 );
                 category.add_node(node);
             }
@@ -70,25 +120,16 @@ fn get_nodes_lib() -> Library {
     library
 }
 
-struct AppState {
-    playing: bool,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self { playing: false }
-    }
-}
-
 pub fn run() {
-    let mut bob = 0;
     tauri::Builder::default()
-        .setup(move |app| {
+        .setup(|app| {
             let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
 
             let mut store = VariablesStore::default();
             store.set("test_color_gradient".to_owned(), ColorGradient::default());
             app.manage(Mutex::new(store));
+
+            app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
             {
                 let window = app.get_webview_window("main").unwrap();
@@ -97,6 +138,10 @@ pub fn run() {
                 // ctx.update_gradient_texture(&ColorGradient::default());
                 app.manage(Mutex::new(ctx));
             }
+
+            app.manage(create_node_lib(Path::new(
+                "C:/Dev/Coollab-2.0/src-tauri/res/Nodes",
+            )));
 
             app.manage(Mutex::new(AppState::default()));
 
@@ -111,35 +156,28 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                // A loop that takes output from the async process and sends it
-                // to the webview via a Tauri Event
                 loop {
                     tokio::time::sleep(Duration::from_millis(1)).await;
 
                     let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-                    let wgpu_context = wgpu_context.lock().unwrap();
+                    let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
-                    let play = app_handle
-                        .state::<Mutex<AppState>>()
-                        .lock()
-                        .unwrap()
-                        .playing;
-                    if play {
-                        bob += 34987561;
-                        bob %= 100;
+                    let rt = app_handle.state::<Mutex<Option<Runtime>>>();
+                    let rt = rt.lock().unwrap();
+                    if rt.is_some() {
+                        rt.as_ref().unwrap().draw(&wgpu_context);
                     }
-                    // let mut rng = rand::rng();
-                    // if rng.random_bool(1.0 / 100.0) {
-                    //     // app_handle.emit("set_playing", !play).unwrap();
-                    // }
-
-                    wgpu_context.draw(bob);
                 }
             });
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![set_variable, get_nodes_lib])
+        .invoke_handler(tauri::generate_handler![
+            set_variable,
+            get_nodes_lib,
+            get_legacy_nodes_lib,
+            select_node,
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| match event {

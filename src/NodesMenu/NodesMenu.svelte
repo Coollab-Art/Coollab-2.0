@@ -40,8 +40,8 @@
   #menu {
     /* Positioning */
     position: fixed;
-    width: calc(100vw - 20px);
-    height: calc(100vh - 20px);
+    width: calc(50% - 20px);
+    height: calc(50% - 20px);
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);

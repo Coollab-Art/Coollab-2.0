@@ -19,6 +19,7 @@
       <Node
         imageSrc={`NodesImg/${name.replace(/^\d+\s/, "")}/${node.name}.png`}
         name={node.name}
+        content={node.content}
       />
     {/each}
   </div>

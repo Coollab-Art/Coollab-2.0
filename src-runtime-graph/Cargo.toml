@@ -3,4 +3,5 @@ name = "runtime-graph"
 edition = "2024"
 
 [dependencies]
-uuid = { workspace = true, features = ["v4"] }
+# uuid = { workspace = true, features = ["v4"] }
+wgpu = { workspace = true }

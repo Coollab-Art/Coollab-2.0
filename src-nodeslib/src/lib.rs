@@ -1,9 +1,9 @@
 #[derive(Default, Debug, serde::Serialize)]
-pub struct Library {
+pub struct NodeLibrary {
     tabs: Vec<Tab>,
 }
 
-impl Library {
+impl NodeLibrary {
     pub fn new() -> Self {
         Default::default()
     }
@@ -54,10 +54,11 @@ impl Category {
 #[derive(Debug, serde::Serialize)]
 pub struct Node {
     name: String,
+    content: String, // TODO remove, should be a generic thing containing the parsed content of the node
 }
 
 impl Node {
-    pub fn new(name: String) -> Self {
-        Self { name }
+    pub fn new(name: String, content: String) -> Self {
+        Self { name, content }
     }
 }

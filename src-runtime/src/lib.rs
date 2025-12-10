@@ -1,5 +1,6 @@
 mod fullscreen_pipeline;
 use fullscreen_pipeline::*;
+use runtime_graph::RuntimeGraph;
 pub mod webcam;
 
 use std::borrow::Cow;
@@ -7,11 +8,80 @@ use variables::ColorGradient;
 use wgpu::Color;
 use wgpu::util::DeviceExt;
 
-pub struct Runtime {}
+pub struct Runtime {
+    fullscreen_pipeline: FullscreenPipeline,
+}
+
+impl Runtime {
+    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph) -> Option<Self> {
+        let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
+        let swapchain_format = swapchain_capabilities.formats[0];
+
+        let fullscreen_pipeline = FullscreenPipeline::new(
+            &ctx.device,
+            &swapchain_format,
+            graph.fullscreen_pipeline.fragment_source.clone(),
+        )?;
+
+        Some(Runtime {
+            fullscreen_pipeline,
+        })
+    }
+
+    pub fn draw(&self, ctx: &WgpuContext) -> Option<()> {
+        let frame = ctx.surface.get_current_texture().ok()?;
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(Color {
+                            r: 0.,
+                            g: 0.,
+                            b: 0.,
+                            a: 0.,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            // let half_width = frame.texture.size().width / 2;
+            // let half_height = frame.texture.size().height / 2;
+            // let x = (frame.texture.size().width - half_width) / 2;
+            // let y = (frame.texture.size().height - half_height) / 2;
+
+            // rpass.set_viewport(
+            //     x as f32,
+            //     y as f32,
+            //     half_width as f32,
+            //     half_height as f32,
+            //     0.0,
+            //     1.0,
+            // );
+
+            self.fullscreen_pipeline.render(&mut rpass);
+        }
+
+        ctx.queue.submit(Some(encoder.finish()));
+        frame.present();
+        Some(())
+    }
+}
 
 pub struct WgpuContext<'a> {
     surface: wgpu::Surface<'a>,
-    fullscreen_pipeline: FullscreenPipeline,
     texture: wgpu::Texture,
     texture_size: wgpu::Extent3d,
     texture_bind_group: wgpu::BindGroup,
@@ -21,6 +91,7 @@ pub struct WgpuContext<'a> {
     config: wgpu::SurfaceConfiguration,
     bind_group1_layout: wgpu::BindGroupLayout,
     bind_group0: wgpu::BindGroup,
+    adapter: wgpu::Adapter,
 }
 
 // We need this for Rust to store our data correctly for the shaders
@@ -249,7 +320,7 @@ struct VertexOutput { // TODO share this struct between vertex and fragment
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(fract(in.uv * 2.0), 0., 1.);
+    return vec4<f32>(fract(in.uv), 0., 1.);
 }
     "#,
             )),
@@ -268,8 +339,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         surface.configure(&device, &config);
 
         WgpuContext {
+            adapter,
             surface,
-            fullscreen_pipeline: fullscreen_pipeline.unwrap(),
             device,
             queue,
             config,
@@ -359,57 +430,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         self.queue.submit(Some(encoder.finish()));
-    }
-
-    pub fn draw(&self, bob: i32) -> Option<()> {
-        let frame = self.surface.get_current_texture().ok()?;
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        {
-            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    depth_slice: None,
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(Color {
-                            r: bob as f64 / 100.,
-                            g: bob as f64 / 100.,
-                            b: bob as f64 / 100.,
-                            a: 0.,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            // let half_width = frame.texture.size().width / 2;
-            // let half_height = frame.texture.size().height / 2;
-            // let x = (frame.texture.size().width - half_width) / 2;
-            // let y = (frame.texture.size().height - half_height) / 2;
-
-            // rpass.set_viewport(
-            //     x as f32,
-            //     y as f32,
-            //     half_width as f32,
-            //     half_height as f32,
-            //     0.0,
-            //     1.0,
-            // );
-
-            self.fullscreen_pipeline.render(&mut rpass);
-        }
-
-        self.queue.submit(Some(encoder.finish()));
-        frame.present();
-        Some(())
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {

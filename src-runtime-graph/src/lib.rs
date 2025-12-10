@@ -1,7 +1,15 @@
 // use std::collections::HashMap;
 // use uuid::Uuid;
 
-pub struct RuntimeGraph {}
+pub use wgpu::ShaderSource;
+
+pub struct FullscreenPipeline<'a> {
+    pub fragment_source: wgpu::ShaderSource<'a>,
+}
+
+pub struct RuntimeGraph<'a> {
+    pub fullscreen_pipeline: FullscreenPipeline<'a>,
+}
 
 // Use uuids for a mapping between descriptors and the actual objecsts, this way the compiler can assign the same uuid ot a piepline desc
 // if it hasn't changed between the old and new render graph, and so the runtime will know it doesn't need to
