@@ -1,5 +1,4 @@
 use nodeslib::*;
-use notify::{Event, RecursiveMode, Result, Watcher};
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc;

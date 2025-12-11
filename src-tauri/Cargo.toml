@@ -15,7 +15,6 @@ runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }
 # External
 serde_json = { workspace = true }
-notify = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 # Tauri
 tauri = { version = "2.9.3", features = [

@@ -7,7 +7,6 @@ use tauri::{
 };
 use variables::{ColorGradient, VariablesStore};
 
-use notify::{Event, RecursiveMode, Result, Watcher};
 use runtime::*;
 use std::fs;
 use std::path::Path;

@@ -1,0 +1,7 @@
+[package]
+name = "foldwatch"
+edition = "2024"
+
+[dependencies]
+notify = "8.0.1"
+walkdir = { workspace = true }
