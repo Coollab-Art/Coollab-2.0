@@ -1,7 +1,7 @@
 <script>
-  import Float from "../Variable/Float.svelte"
-  import Boolean from "../Variable/Boolean.svelte"
-  import Color from "../Variable/Color.svelte"
+  import Float from "./Widgets/Float.svelte"
+  import Boolean from "./Widgets/Boolean.svelte"
+  import Color from "./Widgets/Color.svelte"
 
   let { type, value = $bindable(), ...props } = $props()
 </script>

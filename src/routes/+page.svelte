@@ -4,7 +4,7 @@
   import ColorGradient from "../ColorGradient.svelte"
   import NodesMenu from "../NodesMenu/NodesMenu.svelte"
   import { listen, emit, type Event } from "@tauri-apps/api/event"
-  import AnyVariable from "../Variable/AnyVariable.svelte"
+  import Blackboard from "../Variables/Blackboard.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -122,19 +122,7 @@
 <main class="container">
   <h1>Welcome to Tauri + Svelte</h1>
 
-  <div class="blackboard">
-    {#each Object.entries(variables) as [varKey, varValue]}
-      <label for={varKey} class="cell">
-        {varValue.name}
-      </label>
-      <AnyVariable
-        type={varValue.type}
-        class="cell"
-        id={varKey}
-        bind:value={() => varValue.data, (v) => setVariable(varKey, v)}
-      />
-    {/each}
-  </div>
+  <Blackboard {variables} {setVariable} />
 
   <PlayButton />
 
@@ -148,15 +136,6 @@
 </main>
 
 <style>
-  .blackboard {
-    display: grid;
-    grid-template-columns: auto 1fr;
-  }
-
-  .cell {
-    border: 1px solid black; /* visible border for each cell */
-    box-sizing: border-box; /* ensures border doesn't add extra size */
-  }
   :root {
     --color-bright: #323943;
     --color-bright-brighter: #444b56;
