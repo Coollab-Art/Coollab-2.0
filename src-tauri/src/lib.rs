@@ -1,16 +1,16 @@
+use rand::Rng;
+use runtime::*;
 use runtime_graph::RuntimeGraph;
 use std::borrow::Cow;
-use std::sync::Mutex;
-use std::time::Duration;
-use tauri::{
-    Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
-};
-use variables::{ColorGradient, VariablesStore};
-
-use runtime::*;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::mpsc;
+use std::time::Duration;
+use tauri::{
+    Emitter, Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
+};
+use variables::{ColorGradient, VariablesStore};
 
 use nodeslib::*;
 use parsing::*;
@@ -110,6 +110,12 @@ pub fn create_node_lib(path: &Path) -> NodeLibrary {
     library
 }
 
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
+struct SetVarEvent {
+    id: String,
+    data: f32,
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -136,11 +142,9 @@ pub fn run() {
             app.manage(Mutex::new(AppState::default()));
 
             let app_handle2 = app.handle().clone();
-            app.listen("set_playing", move |event| {
-                if let Ok(payload) = serde_json::from_str::<bool>(event.payload()) {
-                    let guard = app_handle2.state::<Mutex<AppState>>();
-                    let mut state = guard.lock().unwrap();
-                    state.playing = payload;
+            app.listen("set_variable", move |event| {
+                if let Ok(payload) = serde_json::from_str::<SetVarEvent>(event.payload()) {
+                    println!("{:?}", payload);
                 }
             });
 
@@ -157,6 +161,19 @@ pub fn run() {
                     if rt.is_some() {
                         rt.as_ref().unwrap().draw(&wgpu_context);
                     }
+                    // let mut rng = rand::rng();
+                    // if rng.random_bool(0.001) {
+                    //     app_handle
+                    //         .emit(
+                    //             "set_variable",
+                    //             SetVarEvent {
+                    //                 variable_uuid: "48a200e2-4b75-4be3-b297-2c6e99d1b3a0"
+                    //                     .to_owned(),
+                    //                 variable_value: 33.,
+                    //             },
+                    //         )
+                    //         .unwrap();
+                    // }
                 }
             });
 

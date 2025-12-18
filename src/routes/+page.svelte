@@ -3,6 +3,7 @@
   import PlayButton from "../PlayButton.svelte"
   import ColorGradient from "../ColorGradient.svelte"
   import NodesMenu from "../NodesMenu/NodesMenu.svelte"
+  import Float from "../Variable/Float.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -65,12 +66,54 @@
       },
     })
   }
+
+  let variables = $state({
+    "/Coollab/Explosion Radius@c4k7n2q8x0f3y": {
+      type: "Float",
+      name: "Explosion Radius",
+      data: 0.5,
+      metadata: {
+        is_slider: true,
+        min: 0.1,
+        max: 1.5,
+      },
+    },
+    "/Coollab/Direction@7f4825c22aa8": {
+      type: "Angle",
+      name: "Direction",
+      data: { turns: 0.1 }, // So we know the unit
+      metadata: {
+        always_snap: false,
+        number_of_snaps: 24,
+        snaps_offset: { turns: 0.1 },
+      },
+    },
+    "My Bool": {
+      type: "Boolean",
+      name: "My Bool",
+      data: true,
+    },
+  })
+
+  import { listen, emit, type Event } from "@tauri-apps/api/event"
+  const setVariable = async (id, data) => {
+    emit("set_variable", { id, data })
+  }
+  listen("set_variable", (event: Event<any>) => {
+    variables[event.payload.id].data = event.payload.data
+  })
 </script>
 
 <main class="container">
   <h1>Welcome to Tauri + Svelte</h1>
 
   <div id="bob">Hello</div>
+  <Float
+    bind:value={
+      () => variables["/Coollab/Explosion Radius@c4k7n2q8x0f3y"].data,
+      (v) => setVariable("/Coollab/Explosion Radius@c4k7n2q8x0f3y", v)
+    }
+  />
 
   <PlayButton />
 
@@ -80,7 +123,7 @@
     style="width:200px;height:40px;margin-top:1rem;background:{currentGradient?.gradient}"
   ></div>
 
-  <NodesMenu />
+  <!-- <NodesMenu /> -->
 </main>
 
 <style>
@@ -122,6 +165,10 @@
     flex-direction: column;
     justify-content: center;
     text-align: center;
+
+    width: 100vw;
+    height: 100vh;
+    background-color: purple;
   }
 
   h1 {
