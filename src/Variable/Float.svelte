@@ -1,8 +1,17 @@
 <script>
-  let { value = $bindable() } = $props()
+  let { value = $bindable(), ...props } = $props()
 </script>
 
-<input type="range" bind:value />
-<div>
-  {value}
+<div class="container">
+  <div>
+    {value}
+  </div>
+  <input type="range" bind:value {...props} />
 </div>
+
+<style>
+  .container {
+    display: flex;
+    align-items: center;
+  }
+</style>

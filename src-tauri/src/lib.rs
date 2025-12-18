@@ -143,9 +143,10 @@ pub fn run() {
 
             let app_handle2 = app.handle().clone();
             app.listen("set_variable", move |event| {
-                if let Ok(payload) = serde_json::from_str::<SetVarEvent>(event.payload()) {
-                    println!("{:?}", payload);
-                }
+                println!("{:?}", event.payload());
+                // if let Ok(payload) = serde_json::from_str::<SetVarEvent>(event.payload()) {
+                //     println!("{:?}", payload);
+                // }
             });
 
             let app_handle = app.handle().clone();

@@ -3,7 +3,8 @@
   import PlayButton from "../PlayButton.svelte"
   import ColorGradient from "../ColorGradient.svelte"
   import NodesMenu from "../NodesMenu/NodesMenu.svelte"
-  import Float from "../Variable/Float.svelte"
+  import { listen, emit, type Event } from "@tauri-apps/api/event"
+  import AnyVariable from "../Variable/AnyVariable.svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -78,24 +79,38 @@
         max: 1.5,
       },
     },
-    "/Coollab/Direction@7f4825c22aa8": {
-      type: "Angle",
-      name: "Direction",
-      data: { turns: 0.1 }, // So we know the unit
+    "My Radius": {
+      type: "Float",
+
+      name: "My Radius",
+      data: 20,
       metadata: {
-        always_snap: false,
-        number_of_snaps: 24,
-        snaps_offset: { turns: 0.1 },
+        is_slider: true,
+        min: 0.1,
+        max: 1.5,
       },
     },
+    // "/Coollab/Direction@7f4825c22aa8": {
+    //   type: "Angle",
+    //   name: "Direction",
+    //   data: { turns: 0.1 }, // So we know the unit
+    //   metadata: {
+    //     always_snap: false,
+    //     number_of_snaps: 24,
+    //     snaps_offset: { turns: 0.1 },
+    //   },
+    // },
     "My Bool": {
       type: "Boolean",
       name: "My Bool",
       data: true,
     },
+    "My Color": {
+      type: "Color",
+      name: "My Color",
+      data: "#ff00ff",
+    },
   })
-
-  import { listen, emit, type Event } from "@tauri-apps/api/event"
   const setVariable = async (id, data) => {
     emit("set_variable", { id, data })
   }
@@ -107,13 +122,19 @@
 <main class="container">
   <h1>Welcome to Tauri + Svelte</h1>
 
-  <div id="bob">Hello</div>
-  <Float
-    bind:value={
-      () => variables["/Coollab/Explosion Radius@c4k7n2q8x0f3y"].data,
-      (v) => setVariable("/Coollab/Explosion Radius@c4k7n2q8x0f3y", v)
-    }
-  />
+  <div class="blackboard">
+    {#each Object.entries(variables) as [varKey, varValue]}
+      <label for={varKey} class="cell">
+        {varValue.name}
+      </label>
+      <AnyVariable
+        type={varValue.type}
+        class="cell"
+        id={varKey}
+        bind:value={() => varValue.data, (v) => setVariable(varKey, v)}
+      />
+    {/each}
+  </div>
 
   <PlayButton />
 
@@ -127,6 +148,15 @@
 </main>
 
 <style>
+  .blackboard {
+    display: grid;
+    grid-template-columns: auto 1fr;
+  }
+
+  .cell {
+    border: 1px solid black; /* visible border for each cell */
+    box-sizing: border-box; /* ensures border doesn't add extra size */
+  }
   :root {
     --color-bright: #323943;
     --color-bright-brighter: #444b56;
@@ -136,10 +166,6 @@
     --color-text: #e4e9e8;
     --color-accent: #4d72e3;
     --color-accent-brighter: #6e97ff;
-  }
-  #bob {
-    width: 100px;
-    height: 100px;
   }
 
   * {
@@ -166,9 +192,9 @@
     justify-content: center;
     text-align: center;
 
-    width: 100vw;
-    height: 100vh;
-    background-color: purple;
+    width: 100%;
+    height: 100%;
+    background-color: rebeccapurple;
   }
 
   h1 {
