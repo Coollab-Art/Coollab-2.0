@@ -13,6 +13,7 @@
       class="cell"
       id={varKey}
       bind:value={() => varValue.data, (v) => setVariable(varKey, v)}
+      metadata={varValue.metadata}
     />
   {/each}
 </div>

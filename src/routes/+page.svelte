@@ -83,11 +83,11 @@
       type: "Float",
 
       name: "My Radius",
-      data: 20,
+      data: 15,
       metadata: {
         is_slider: true,
-        min: 0.1,
-        max: 1.5,
+        min: -20,
+        max: 20,
       },
     },
     // "/Coollab/Direction@7f4825c22aa8": {
