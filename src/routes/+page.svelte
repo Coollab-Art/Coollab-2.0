@@ -70,46 +70,46 @@
   }
 
   let variables = $state({
-    "/Coollab/Explosion Radius@c4k7n2q8x0f3y": {
-      name: "Explosion Radius",
-      type: "Float",
-      data: 0.5,
-      metadata: {
-        is_slider: true,
-        min: 0.1,
-        max: 1.5,
-      },
-    },
-    "My Radius": {
-      name: "My Radius",
-      type: "Float",
-      data: 15,
-      metadata: {
-        is_slider: true,
-        min: -20,
-        max: 20,
-      },
-    },
-    // "/Coollab/Direction@7f4825c22aa8": {
-    //   name: "Direction",
-    //   type: "Angle",
-    //   data: { turns: 0.1 }, // So we know the unit
+    // "/Coollab/Explosion Radius@c4k7n2q8x0f3y": {
+    //   name: "Explosion Radius",
+    //   type: "Float",
+    //   data: 0.5,
     //   metadata: {
-    //     always_snap: false,
-    //     number_of_snaps: 24,
-    //     snaps_offset: { turns: 0.1 },
+    //     is_slider: true,
+    //     min: 0.1,
+    //     max: 1.5,
     //   },
     // },
-    "My Bool": {
-      name: "My Bool",
-      type: "Boolean",
-      data: true,
-    },
-    "My Color": {
-      name: "My Color",
-      type: "Color",
-      data: { sRGB: "#0000ff" },
-    },
+    // "My Radius": {
+    //   name: "My Radius",
+    //   type: "Float",
+    //   data: 15,
+    //   metadata: {
+    //     is_slider: true,
+    //     min: -20,
+    //     max: 20,
+    //   },
+    // },
+    // // "/Coollab/Direction@7f4825c22aa8": {
+    // //   name: "Direction",
+    // //   type: "Angle",
+    // //   data: { turns: 0.1 }, // So we know the unit
+    // //   metadata: {
+    // //     always_snap: false,
+    // //     number_of_snaps: 24,
+    // //     snaps_offset: { turns: 0.1 },
+    // //   },
+    // // },
+    // "My Bool": {
+    //   name: "My Bool",
+    //   type: "Boolean",
+    //   data: true,
+    // },
+    // "My Color": {
+    //   name: "My Color",
+    //   type: "Color",
+    //   data: { sRGB: "#0000ff" },
+    // },
   })
   const setVariable = (id, data) => {
     console.log("data", data)

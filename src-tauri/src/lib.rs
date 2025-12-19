@@ -42,6 +42,41 @@ fn get_legacy_nodes_lib() -> NodeLibrary {
     create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes Legacy"))
 }
 
+fn conv(meta: &isf::Metadata) -> Arc<dyn VariableContent> {
+    match meta {
+        isf::Metadata::Float {
+            DEFAULT,
+            IDENTITY: _,
+            MIN,
+            MAX,
+        } => {
+            let metadata = FloatMetadata {
+                default: DEFAULT.unwrap_or(0.0),
+                min: MIN.unwrap_or(0.0),
+                max: MAX.unwrap_or(1.0),
+                ..Default::default()
+            };
+            Arc::new(Float {
+                data: FloatData(metadata.default),
+                metadata,
+            })
+        }
+        isf::Metadata::Bool {
+            DEFAULT,
+            IDENTITY: _,
+        } => {
+            let metadata = BooleanMetadata {
+                default: DEFAULT.unwrap_or(false),
+            };
+            Arc::new(Boolean {
+                data: BooleanData(metadata.default),
+                metadata,
+            })
+        }
+        _ => unimplemented!(),
+    }
+}
+
 #[tauri::command]
 fn select_node(
     app: tauri::AppHandle,
@@ -68,11 +103,8 @@ fn select_node(
             Event_SetVariable {
                 id: input.NAME.clone(),
                 variable: Variable {
-                    name: input.NAME.clone(),
-                    content: Arc::new(Float {
-                        data: FloatData(0.5),
-                        metadata: Default::default(),
-                    }),
+                    name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
+                    content: conv(&input.metadata),
                 },
             },
         )

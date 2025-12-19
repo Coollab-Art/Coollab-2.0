@@ -47,13 +47,13 @@ pub struct VariableBlueprint {
     pub NAME: String, // TODO in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
     pub LABEL: Option<String>,
     #[serde(flatten)]
-    pub ui_metadata: UiMetadata,
+    pub metadata: Metadata,
 }
 
 #[derive(Deserialize, PartialEq, Debug)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 #[serde(tag = "TYPE")]
-pub enum UiMetadata {
+pub enum Metadata {
     #[serde(rename = "bool")]
     Bool {
         DEFAULT: Option<bool>,
@@ -169,7 +169,7 @@ void main()
                 INPUTS: vec![VariableBlueprint {
                     NAME: "flashToggle".to_owned(),
                     LABEL: None,
-                    ui_metadata: UiMetadata::Bool {
+                    metadata: Metadata::Bool {
                         DEFAULT: Some(true),
                         IDENTITY: None,
                     },
