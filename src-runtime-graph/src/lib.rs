@@ -3,8 +3,10 @@
 
 pub use wgpu::ShaderSource;
 
+#[derive(Clone)]
 pub struct FullscreenPipeline<'a> {
     pub fragment_source: wgpu::ShaderSource<'a>,
+    pub entry_point: Option<&'a str>,
 }
 
 pub struct RuntimeGraph<'a> {

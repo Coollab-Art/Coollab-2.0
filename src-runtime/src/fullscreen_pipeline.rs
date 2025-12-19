@@ -9,11 +9,11 @@ impl FullscreenPipeline {
     pub fn new(
         device: &wgpu::Device,
         texture_format: &wgpu::TextureFormat,
-        fragment_source: wgpu::ShaderSource,
+        desc: runtime_graph::FullscreenPipeline,
     ) -> Option<Self> {
         let frag_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
-            source: fragment_source,
+            source: desc.fragment_source,
         });
 
         let vert_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -62,7 +62,7 @@ fn vs_main(
             },
             fragment: Some(wgpu::FragmentState {
                 module: &frag_shader,
-                entry_point: Some("fs_main"),
+                entry_point: desc.entry_point,
                 targets: &[Some((*texture_format).into())],
                 compilation_options: Default::default(),
             }),

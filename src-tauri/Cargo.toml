@@ -15,6 +15,7 @@ runtime = { path = "../src-runtime" }
 runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }
 # External
+naga = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

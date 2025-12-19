@@ -110,6 +110,31 @@ fn select_node(
         )
         .unwrap();
     }
+    let input_declarations = "const bool TestBoolNAME = true;";
+    let mut rt = rt.lock().unwrap();
+    let wgpu_ctx = wgpu_ctx.lock().unwrap();
+    *rt = Runtime::new(
+        &wgpu_ctx,
+        &RuntimeGraph {
+            fullscreen_pipeline: runtime_graph::FullscreenPipeline {
+                // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
+                fragment_source: runtime_graph::ShaderSource::Glsl {
+                    shader: format!(
+                        r#"
+out vec4 gl_FragColor;
+{input_declarations}
+
+{}"#,
+                        isf.code
+                    )
+                    .into(),
+                    stage: naga::ShaderStage::Fragment,
+                    defines: &[],
+                },
+                entry_point: Some("main"),
+            },
+        },
+    )
 }
 
 struct AppState {

@@ -20,7 +20,7 @@ impl Runtime {
         let fullscreen_pipeline = FullscreenPipeline::new(
             &ctx.device,
             &swapchain_format,
-            graph.fullscreen_pipeline.fragment_source.clone(),
+            graph.fullscreen_pipeline.clone(),
         )?;
 
         Some(Runtime {
@@ -306,25 +306,6 @@ impl<'a> WgpuContext<'a> {
 
         let swapchain_capabilities = surface.get_capabilities(&adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
-
-        // Load the shaders from disk
-        let fullscreen_pipeline = FullscreenPipeline::new(
-            &device,
-            &swapchain_format,
-            wgpu::ShaderSource::Wgsl(Cow::Borrowed(
-                r#"
-struct VertexOutput { // TODO share this struct between vertex and fragment
-    @builtin(position) clip_position: vec4<f32>,
-     @location(0) uv: vec2f,
-};
-
-@fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(fract(in.uv), 0., 1.);
-}
-    "#,
-            )),
-        );
 
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
