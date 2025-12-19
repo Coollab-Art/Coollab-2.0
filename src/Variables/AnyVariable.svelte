@@ -12,4 +12,7 @@
   <Float bind:value {...props} />
 {:else if type === "Color"}
   <Color bind:value {...props} />
+{:else}
+  {console.error("Unknown variable type:", type)}
+  ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR
 {/if}

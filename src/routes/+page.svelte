@@ -5,6 +5,7 @@
   import NodesMenu from "../NodesMenu/NodesMenu.svelte"
   import { listen, emit, type Event } from "@tauri-apps/api/event"
   import Blackboard from "../Variables/Blackboard.svelte"
+  import { onDestroy } from "svelte"
 
   let name = $state("")
   let greetMsg = $state("")
@@ -110,11 +111,21 @@
       data: { sRGB: "#0000ff" },
     },
   })
-  const setVariable = async (id, data) => {
+  const setVariable = (id, data) => {
     emit("set_variable", { type: variables[id].type, id, data })
   }
-  listen("set_variable", (event: Event<any>) => {
-    variables[event.payload.id].data = event.payload.data
+  const unlisten = await listen("set_variable", (event: Event<any>) => {
+    // variables[event.payload.id].data = event.payload.data
+    variables = {
+      ...variables,
+      [event.payload.id]: {
+        ...variables[event.payload.id],
+        ...event.payload,
+      },
+    }
+  })
+  onDestroy(() => {
+    unlisten()
   })
 </script>
 
@@ -131,7 +142,7 @@
     style="width:200px;height:40px;margin-top:1rem;background:{currentGradient?.gradient}"
   ></div>
 
-  <!-- <NodesMenu /> -->
+  <NodesMenu />
 </main>
 
 <style>

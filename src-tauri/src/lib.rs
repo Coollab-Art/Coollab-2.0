@@ -1,9 +1,13 @@
+#![allow(warnings)] // TODO remove
+use isf::parse_isf;
 use rand::Rng;
 use runtime::*;
 use runtime_graph::RuntimeGraph;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -40,22 +44,35 @@ fn get_legacy_nodes_lib() -> NodeLibrary {
 
 #[tauri::command]
 fn select_node(
+    app: tauri::AppHandle,
     wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
     rt: tauri::State<'_, Mutex<Option<Runtime>>>,
     node_content: String,
 ) {
-    let bob = parse_code_blocks(&node_content).unwrap();
-    let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
-    let mut rt = rt.lock().unwrap();
-    let wgpu_ctx = wgpu_ctx.lock().unwrap();
-    *rt = Runtime::new(
-        &wgpu_ctx,
-        &RuntimeGraph {
-            fullscreen_pipeline: runtime_graph::FullscreenPipeline {
-                fragment_source: runtime_graph::ShaderSource::Wgsl(Cow::Borrowed(&wgsl_code.code)),
+    // let bob = parse_code_blocks(&node_content).unwrap();
+    // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
+    // let mut rt = rt.lock().unwrap();
+    // let wgpu_ctx = wgpu_ctx.lock().unwrap();
+    // *rt = Runtime::new(
+    //     &wgpu_ctx,
+    //     &RuntimeGraph {
+    //         fullscreen_pipeline: runtime_graph::FullscreenPipeline {
+    //             fragment_source: runtime_graph::ShaderSource::Wgsl(Cow::Borrowed(&wgsl_code.code)),
+    //         },
+    //     },
+    // )
+    let isf = parse_isf(&node_content).unwrap();
+    for input in isf.meta.INPUTS.iter() {
+        println!("Input: {:#?}", input);
+        app.emit(
+            "set_variable",
+            SetVarEvent {
+                id: input.NAME.clone(),
+                data: Arc::new(Float(0.5)),
             },
-        },
-    )
+        )
+        .unwrap();
+    }
 }
 
 struct AppState {
@@ -144,10 +161,11 @@ impl VariableData for Color {
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize, Clone)]
 struct SetVarEvent {
     id: String,
-    data: Box<dyn VariableData>,
+    #[serde(flatten)]
+    data: Arc<dyn VariableData>,
 }
 
 pub fn run() {
@@ -178,7 +196,7 @@ pub fn run() {
             let app_handle2 = app.handle().clone();
             app.listen("set_variable", move |event| {
                 println!("{:?}", event.payload());
-                let bob = serde_json::from_str::<Box<dyn VariableData>>(event.payload());
+                let bob = serde_json::from_str::<Arc<dyn VariableData>>(event.payload());
                 if let Ok(payload) = bob {
                     println!("{:?}", payload.debug());
                 } else {

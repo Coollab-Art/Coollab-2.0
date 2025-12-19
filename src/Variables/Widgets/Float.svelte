@@ -6,14 +6,15 @@
   <div>
     {value.toFixed(2)}
   </div>
-  <input
+  <!-- <input
     type="range"
     min={metadata.min}
     max={metadata.max}
     step="0.0000001"
     bind:value
     {...props}
-  />
+  /> -->
+  <input type="range" step="0.0000001" bind:value {...props} />
 </div>
 
 <style>

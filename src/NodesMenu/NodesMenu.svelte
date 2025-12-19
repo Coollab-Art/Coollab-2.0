@@ -11,7 +11,6 @@
   let selectedTab = $state(tabs[0])
 
   invoke("get_nodes_lib").then((bob) => {
-    console.log(bob)
     tabs = bob.tabs
     selectedTab = tabs[0]
   })
