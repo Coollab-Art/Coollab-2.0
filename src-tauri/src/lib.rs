@@ -63,12 +63,17 @@ fn select_node(
     // )
     let isf = parse_isf(&node_content).unwrap();
     for input in isf.meta.INPUTS.iter() {
-        println!("Input: {:#?}", input);
         app.emit(
             "set_variable",
-            SetVarEvent {
+            Event_SetVariable {
                 id: input.NAME.clone(),
-                data: Arc::new(Float(0.5)),
+                variable: Variable {
+                    name: input.NAME.clone(),
+                    content: Arc::new(Float {
+                        data: FloatData(0.5),
+                        metadata: Default::default(),
+                    }),
+                },
             },
         )
         .unwrap();
@@ -127,45 +132,84 @@ pub fn create_node_lib(path: &Path) -> NodeLibrary {
     library
 }
 
-#[typetag::serde(tag = "type", content = "data")]
-trait VariableData {
+#[typetag::serde(tag = "type")]
+trait VariableContent: std::fmt::Debug {
     fn debug(&self) -> String;
 }
 
-#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
-struct Float(f32);
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Boolean {
+    data: BooleanData,
+    metadata: BooleanMetadata,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct BooleanData(bool);
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct BooleanMetadata {
+    default: bool,
+}
 #[typetag::serde]
-impl VariableData for Float {
+impl VariableContent for Boolean {
     fn debug(&self) -> String {
-        format!("Float: {}", self.0)
+        format!("Boolean: {}", self.data.0)
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
-struct Boolean(bool);
+// TODO create our own VARIABLE macro that does some of the boilerplate?
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Float {
+    data: FloatData,
+    metadata: FloatMetadata,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct FloatData(f32);
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct FloatMetadata {
+    default: f32,
+    min: f32,
+    max: f32,
+    steps: Option<f32>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
+                        // display_precision // to allow some vars to have very precise decimals
+}
+impl Default for FloatMetadata {
+    fn default() -> Self {
+        Self {
+            default: 0.0,
+            min: 0.0,
+            max: 1.0,
+            steps: None,
+        }
+    }
+}
 #[typetag::serde]
-impl VariableData for Boolean {
+impl VariableContent for Float {
     fn debug(&self) -> String {
-        format!("Boolean: {}", self.0)
+        format!("Float: {}", self.data.0)
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
-struct Color {
-    sRGB: String, // TODO use a vec4 (and specify alpha space?)
-}
-#[typetag::serde]
-impl VariableData for Color {
-    fn debug(&self) -> String {
-        format!("Color: sRGB({})", self.sRGB)
-    }
-}
+// #[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
+// struct Color {
+//     sRGB: String, // TODO use a vec4 (and specify alpha space?)
+// }
+// #[typetag::serde]
+// impl VariableContent for Color {
+//     fn debug(&self) -> String {
+//         format!("Color: sRGB({})", self.sRGB)
+//     }
+// }
 
-#[derive(serde::Deserialize, serde::Serialize, Clone)]
-struct SetVarEvent {
-    id: String,
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct Variable {
+    name: String,
     #[serde(flatten)]
-    data: Arc<dyn VariableData>,
+    content: Arc<dyn VariableContent>, // content = data + metadata
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct Event_SetVariable {
+    id: String,
+    variable: Variable,
 }
 
 pub fn run() {
@@ -196,9 +240,9 @@ pub fn run() {
             let app_handle2 = app.handle().clone();
             app.listen("set_variable", move |event| {
                 println!("{:?}", event.payload());
-                let bob = serde_json::from_str::<Arc<dyn VariableData>>(event.payload());
+                let bob = serde_json::from_str::<Event_SetVariable>(event.payload());
                 if let Ok(payload) = bob {
-                    println!("{:?}", payload.debug());
+                    println!("{:?}", payload);
                 } else {
                     println!("Failed to deserialize payload {}", bob.err().unwrap());
                 }

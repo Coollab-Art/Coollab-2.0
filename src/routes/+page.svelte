@@ -71,8 +71,8 @@
 
   let variables = $state({
     "/Coollab/Explosion Radius@c4k7n2q8x0f3y": {
-      type: "Float",
       name: "Explosion Radius",
+      type: "Float",
       data: 0.5,
       metadata: {
         is_slider: true,
@@ -81,8 +81,8 @@
       },
     },
     "My Radius": {
-      type: "Float",
       name: "My Radius",
+      type: "Float",
       data: 15,
       metadata: {
         is_slider: true,
@@ -91,8 +91,8 @@
       },
     },
     // "/Coollab/Direction@7f4825c22aa8": {
-    //   type: "Angle",
     //   name: "Direction",
+    //   type: "Angle",
     //   data: { turns: 0.1 }, // So we know the unit
     //   metadata: {
     //     always_snap: false,
@@ -101,28 +101,28 @@
     //   },
     // },
     "My Bool": {
-      type: "Boolean",
       name: "My Bool",
+      type: "Boolean",
       data: true,
     },
     "My Color": {
-      type: "Color",
       name: "My Color",
+      type: "Color",
       data: { sRGB: "#0000ff" },
     },
   })
   const setVariable = (id, data) => {
-    emit("set_variable", { type: variables[id].type, id, data })
+    console.log("data", data)
+    emit("set_variable", { id, variable: { ...variables[id], data } })
   }
   const unlisten = await listen("set_variable", (event: Event<any>) => {
     // variables[event.payload.id].data = event.payload.data
+    console.log(event.payload)
     variables = {
       ...variables,
-      [event.payload.id]: {
-        ...variables[event.payload.id],
-        ...event.payload,
-      },
+      [event.payload.id]: event.payload.variable,
     }
+    console.log(variables)
   })
   onDestroy(() => {
     unlisten()
