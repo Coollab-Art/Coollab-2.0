@@ -110,10 +110,44 @@ pub fn create_node_lib(path: &Path) -> NodeLibrary {
     library
 }
 
+#[typetag::serde(tag = "type", content = "data")]
+trait VariableData {
+    fn debug(&self) -> String;
+}
+
 #[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
+struct Float(f32);
+#[typetag::serde]
+impl VariableData for Float {
+    fn debug(&self) -> String {
+        format!("Float: {}", self.0)
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
+struct Boolean(bool);
+#[typetag::serde]
+impl VariableData for Boolean {
+    fn debug(&self) -> String {
+        format!("Boolean: {}", self.0)
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
+struct Color {
+    sRGB: String, // TODO use a vec4 (and specify alpha space?)
+}
+#[typetag::serde]
+impl VariableData for Color {
+    fn debug(&self) -> String {
+        format!("Color: sRGB({})", self.sRGB)
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
 struct SetVarEvent {
     id: String,
-    data: f32,
+    data: Box<dyn VariableData>,
 }
 
 pub fn run() {
@@ -144,9 +178,12 @@ pub fn run() {
             let app_handle2 = app.handle().clone();
             app.listen("set_variable", move |event| {
                 println!("{:?}", event.payload());
-                // if let Ok(payload) = serde_json::from_str::<SetVarEvent>(event.payload()) {
-                //     println!("{:?}", payload);
-                // }
+                let bob = serde_json::from_str::<Box<dyn VariableData>>(event.payload());
+                if let Ok(payload) = bob {
+                    println!("{:?}", payload.debug());
+                } else {
+                    println!("Failed to deserialize payload {}", bob.err().unwrap());
+                }
             });
 
             let app_handle = app.handle().clone();

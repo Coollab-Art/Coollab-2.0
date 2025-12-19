@@ -81,7 +81,6 @@
     },
     "My Radius": {
       type: "Float",
-
       name: "My Radius",
       data: 15,
       metadata: {
@@ -108,11 +107,11 @@
     "My Color": {
       type: "Color",
       name: "My Color",
-      data: "#ff00ff",
+      data: { sRGB: "#0000ff" },
     },
   })
   const setVariable = async (id, data) => {
-    emit("set_variable", { id, data })
+    emit("set_variable", { type: variables[id].type, id, data })
   }
   listen("set_variable", (event: Event<any>) => {
     variables[event.payload.id].data = event.payload.data
