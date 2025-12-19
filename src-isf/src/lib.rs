@@ -22,7 +22,52 @@ pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
-    pub CATEGORIES: Vec<String>,
+    pub CATEGORIES: Vec<String>, // TODO asset we don't support Categories and you should use folder structure instead ?
+    pub INPUTS: Vec<VariableBlueprint>,
+}
+
+#[derive(Deserialize, PartialEq, Debug)]
+#[allow(non_snake_case)] // Field names need to match the ISF spec
+pub struct VariableBlueprint {
+    pub NAME: String, // TODO in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
+    pub LABEL: Option<String>,
+    #[serde(flatten)]
+    pub ui_metadata: UiMetadata,
+}
+
+#[derive(Deserialize, PartialEq, Debug)]
+#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[serde(tag = "TYPE")]
+pub enum UiMetadata {
+    #[serde(rename = "bool")]
+    Bool {
+        DEFAULT: Option<bool>,
+        IDENTITY: Option<bool>,
+    },
+    // Long { }, // TODO
+    #[serde(rename = "float")]
+    Float {
+        DEFAULT: Option<f32>,
+        IDENTITY: Option<f32>,
+        MIN: Option<f32>,
+        MAX: Option<f32>,
+    },
+    #[serde(rename = "point2D")]
+    Point2D {
+        DEFAULT: Option<[f32; 2]>,
+        IDENTITY: Option<[f32; 2]>,
+        MIN: Option<[f32; 2]>,
+        MAX: Option<[f32; 2]>,
+    },
+    #[serde(rename = "color")]
+    Color {
+        DEFAULT: Option<[f32; 4]>,
+        IDENTITY: Option<[f32; 4]>,
+        // TODO specify color space and alpha space
+    },
+    // Image{} // TODO
+    // Audio{} // TODO
+    // AudioFFT{} // TODO
 }
 
 fn parse_meta(json: &str) -> Meta {
@@ -34,10 +79,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test() {
+    fn test_splitting_meta_and_code() {
         let isf_text = r#"/*
 {
-  "DESCRIPTION" : "Test"
+  "DESCRIPTION": "Test",
+  "CATEGORIES": [],
+  "INPUTS": []
 }
 */int bob;
 
@@ -50,26 +97,69 @@ void main()
         let isf_split = split_isf(isf_text).unwrap();
         assert_eq!(
             without_whitespace(isf_split.meta),
-            r#"{"DESCRIPTION":"Test"}"#
+            r#"{"DESCRIPTION":"Test","CATEGORIES":[],"INPUTS":[]}"#
         );
         assert_eq!(
             without_whitespace(isf_split.code),
             r#"intbob;voidmain(){returnstuff;}"#
         );
+    }
 
-        let meta = parse_meta(isf_split.meta);
+    fn without_whitespace(text: &str) -> String {
+        text.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    #[test]
+    fn test_parsing_meta() {
+        // Simple
         assert_eq!(
-            meta,
+            parse_meta(
+                r#"
+{
+  "DESCRIPTION": "Test",
+  "CATEGORIES": [],
+  "INPUTS": []
+}
+    "#
+            ),
             Meta {
                 ISFVSN: None,
                 VSN: None,
                 DESCRIPTION: Some("Test".to_owned()),
                 CATEGORIES: vec![],
+                INPUTS: vec![],
             }
         );
+        // INPUTS
+        assert_eq!(
+            parse_meta(
+                r#"
+{
+  "CATEGORIES": [],
+  "INPUTS": [
+    {
+	  "NAME": "flashToggle",
+	  "TYPE": "bool",
+	  "DEFAULT": true
     }
-
-    fn without_whitespace(text: &str) -> String {
-        text.chars().filter(|c| !c.is_whitespace()).collect()
+  ]
+}
+    "#
+            ),
+            Meta {
+                ISFVSN: None,
+                VSN: None,
+                DESCRIPTION: None,
+                CATEGORIES: vec![],
+                INPUTS: vec![VariableBlueprint {
+                    NAME: "flashToggle".to_owned(),
+                    LABEL: None,
+                    ui_metadata: UiMetadata::Bool {
+                        DEFAULT: Some(true),
+                        IDENTITY: None,
+                    },
+                }],
+            }
+        );
     }
 }
