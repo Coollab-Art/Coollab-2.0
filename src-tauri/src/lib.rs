@@ -96,25 +96,53 @@ fn select_node(
     //     },
     // )
     let isf = parse_isf(&node_content).unwrap();
+    let mut ubo_fields = String::new();
+    let mut defines = String::new();
+    let mut variable_ids = Vec::new();
     for input in isf.meta.INPUTS.iter() {
-        app.emit(
-            "set_variable",
-            Event_SetVariable {
-                id: input.NAME.clone(),
-                variable: Variable {
-                    name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
-                    content: conv(&input.metadata),
-                },
+        let event = Event_SetVariable {
+            id: input.NAME.clone(),
+            variable: Variable {
+                name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
+                content: conv(&input.metadata),
             },
+        };
+        variable_ids.push(event.id.clone());
+        ubo_fields += format!(
+            "{} {};\n",
+            event.variable.content.glsl_type_as_string(),
+            input.NAME
         )
-        .unwrap();
+        .as_str();
+        // TODO for bool instead of just return ubo.field we need to compare != 0
+        defines += format!(
+            "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
+            input.NAME,
+            event
+                .variable
+                .content
+                .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
+        )
+        .as_str();
+        app.emit("set_variable", event).unwrap();
     }
-    let input_declarations = r"
-layout (set = 0, binding = 0) uniform UniformBufferObject {
-    uint TestBoolNAME; // TODO this var doesn't even need to be named
-} ubo;
-#define TestBoolNAME (ubo.TestBoolNAME != 0)
-";
+    let input_declarations = format!(
+        r"
+layout (set = 0, binding = 0) uniform UniformBufferObject {{
+    {ubo_fields}
+}} ubo;
+{defines}
+"
+    );
+    let shader_code = format!(
+        r"
+out vec4 gl_FragColor;
+{input_declarations}
+
+{}",
+        isf.code
+    );
+    println!("{}", shader_code);
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
     *rt = Runtime::new(
@@ -124,20 +152,13 @@ layout (set = 0, binding = 0) uniform UniformBufferObject {
                 // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
                 // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
                 fragment_source: runtime_graph::ShaderSource::Glsl {
-                    shader: format!(
-                        r"
-out vec4 gl_FragColor;
-{input_declarations}
-
-{}",
-                        isf.code
-                    )
-                    .into(),
+                    shader: shader_code.into(),
                     stage: naga::ShaderStage::Fragment,
                     defines: &[],
                 },
                 entry_point: Some("main"),
             },
+            variable_ids,
         },
     )
 }

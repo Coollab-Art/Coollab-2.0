@@ -8,7 +8,7 @@ pub struct ISF<'a> {
     pub code: &'a str,
 }
 
-pub fn parse_isf(isf_text: &str) -> Option<ISF> {
+pub fn parse_isf(isf_text: &str) -> Option<ISF<'_>> {
     let isf_strings = split_isf(isf_text)?;
     let meta = parse_meta(isf_strings.meta)?;
     Some(ISF {
@@ -22,7 +22,7 @@ struct IsfStrings<'a> {
     code: &'a str,
 }
 
-fn split_isf(s: &str) -> Option<IsfStrings> {
+fn split_isf(s: &str) -> Option<IsfStrings<'_>> {
     let start = s.find("/*")?;
     let end = s.find("*/")?;
     Some(IsfStrings {

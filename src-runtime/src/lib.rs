@@ -9,6 +9,7 @@ use wgpu::util::DeviceExt;
 
 pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
+    variable_ids: Vec<String>,
 }
 
 impl Runtime {
@@ -24,16 +25,22 @@ impl Runtime {
 
         Some(Runtime {
             fullscreen_pipeline,
+            variable_ids: graph.variable_ids.clone(),
         })
     }
 
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
+        let mut buffer_data = Vec::<u8>::new(); // TODO store this buffer to avoid recreating it from scratch each time. Instead we update only the variable that changed
+        for variable_id in &self.variable_ids {
+            let variable = blackboard.get(variable_id)?;
+            buffer_data.extend_from_slice(variable.content.as_bytes());
+        }
         ctx.queue.write_buffer(
             // TODO only set the variables if they changed
             // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
             &self.fullscreen_pipeline.ubo_buffer,
             0,
-            blackboard.get("TestBoolNAME")?.content.as_bytes(),
+            &buffer_data,
         );
         let frame = ctx.surface.get_current_texture().ok()?;
         let view = frame

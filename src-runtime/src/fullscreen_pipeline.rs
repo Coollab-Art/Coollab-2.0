@@ -49,7 +49,7 @@ fn vs_main(
 
         let ubo_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("UBO Buffer"),
-            contents: [0u8; 4].as_ref(),
+            contents: [0u8; 500].as_ref(), // TODO needs to be the right size to fit all the variables
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 

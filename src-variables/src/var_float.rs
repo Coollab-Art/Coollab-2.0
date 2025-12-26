@@ -45,4 +45,12 @@ impl VariableContent for Float {
     fn as_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.data.0)
     }
+
+    fn glsl_type_as_string(&self) -> &'static str {
+        "float"
+    }
+
+    fn eval_uniform_in_glsl(&self, name: &str) -> String {
+        name.to_string()
+    }
 }
