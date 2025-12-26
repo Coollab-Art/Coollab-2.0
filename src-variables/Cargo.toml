@@ -4,4 +4,6 @@ edition = "2024"
 
 [dependencies]
 # External
+bytemuck = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+typetag = { workspace = true }

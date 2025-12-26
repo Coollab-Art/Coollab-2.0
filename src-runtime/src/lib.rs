@@ -1,10 +1,9 @@
 mod fullscreen_pipeline;
 use fullscreen_pipeline::*;
 use runtime_graph::RuntimeGraph;
+use variables::Blackboard;
 pub mod webcam;
 
-use std::borrow::Cow;
-use variables::ColorGradient;
 use wgpu::Color;
 use wgpu::util::DeviceExt;
 
@@ -28,7 +27,14 @@ impl Runtime {
         })
     }
 
-    pub fn draw(&self, ctx: &WgpuContext) -> Option<()> {
+    pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
+        ctx.queue.write_buffer(
+            // TODO only set the variables if they changed
+            // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
+            &self.fullscreen_pipeline.ubo_buffer,
+            0,
+            blackboard.get("TestBoolNAME")?.content.as_bytes(),
+        );
         let frame = ctx.surface.get_current_texture().ok()?;
         let view = frame
             .texture
@@ -94,14 +100,14 @@ pub struct WgpuContext<'a> {
     adapter: wgpu::Adapter,
 }
 
-// We need this for Rust to store our data correctly for the shaders
-#[repr(C)]
-// This is so we can store this in a buffer
-#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct ColorGradientUniform {
-    stop_count: u32,
-    texture_size: u32,
-}
+// // We need this for Rust to store our data correctly for the shaders
+// #[repr(C)]
+// // This is so we can store this in a buffer
+// #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+// struct ColorGradientUniform {
+//     stop_count: u32,
+//     texture_size: u32,
+// }
 
 impl<'a> WgpuContext<'a> {
     pub async fn new(
@@ -334,84 +340,84 @@ impl<'a> WgpuContext<'a> {
         }
     }
 
-    pub fn update_gradient_texture(&mut self, color_gradient: &ColorGradient) {
-        let sorted: Vec<_> = {
-            let mut v = color_gradient.stops.clone();
-            v.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap());
-            v
-        };
-        let position_data: Vec<f32> = sorted.iter().map(|e| e.position).collect();
-        let color_data: Vec<[f32; 4]> = sorted
-            .iter()
-            .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
-            .collect();
+    // pub fn update_gradient_texture(&mut self, color_gradient: &ColorGradient) {
+    //     let sorted: Vec<_> = {
+    //         let mut v = color_gradient.stops.clone();
+    //         v.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap());
+    //         v
+    //     };
+    //     let position_data: Vec<f32> = sorted.iter().map(|e| e.position).collect();
+    //     let color_data: Vec<[f32; 4]> = sorted
+    //         .iter()
+    //         .map(|e| [e.color.r, e.color.g, e.color.b, e.color.a])
+    //         .collect();
 
-        // TODO store buffers and bind group somewhere and just update data
-        // Create the GPU buffer
-        let position_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Float Buffer"),
-                contents: bytemuck::cast_slice(&position_data),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
-            });
-        let color_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Float Buffer"),
-                contents: bytemuck::cast_slice(&color_data),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
-            });
-        let uniform_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Camera Buffer"),
-                contents: bytemuck::cast_slice(&[ColorGradientUniform {
-                    stop_count: color_gradient.stops.len() as u32,
-                    texture_size: self.texture_size.width,
-                }]),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
+    //     // TODO store buffers and bind group somewhere and just update data
+    //     // Create the GPU buffer
+    //     let position_buffer = self
+    //         .device
+    //         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    //             label: Some("Float Buffer"),
+    //             contents: bytemuck::cast_slice(&position_data),
+    //             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+    //         });
+    //     let color_buffer = self
+    //         .device
+    //         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    //             label: Some("Float Buffer"),
+    //             contents: bytemuck::cast_slice(&color_data),
+    //             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, // COPY_DST allows updating later
+    //         });
+    //     let uniform_buffer = self
+    //         .device
+    //         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    //             label: Some("Camera Buffer"),
+    //             contents: bytemuck::cast_slice(&[ColorGradientUniform {
+    //                 stop_count: color_gradient.stops.len() as u32,
+    //                 texture_size: self.texture_size.width,
+    //             }]),
+    //             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    //         });
 
-        let bind_group1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            layout: &self.bind_group1_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: position_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: color_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buffer.as_entire_binding(),
-                },
-            ],
-            label: Some("compute_bind_group1"),
-        });
+    //     let bind_group1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+    //         layout: &self.bind_group1_layout,
+    //         entries: &[
+    //             wgpu::BindGroupEntry {
+    //                 binding: 0,
+    //                 resource: position_buffer.as_entire_binding(),
+    //             },
+    //             wgpu::BindGroupEntry {
+    //                 binding: 1,
+    //                 resource: color_buffer.as_entire_binding(),
+    //             },
+    //             wgpu::BindGroupEntry {
+    //                 binding: 2,
+    //                 resource: uniform_buffer.as_entire_binding(),
+    //             },
+    //         ],
+    //         label: Some("compute_bind_group1"),
+    //     });
 
-        // Dispatch compute shader
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Compute Encoder"),
-            });
+    //     // Dispatch compute shader
+    //     let mut encoder = self
+    //         .device
+    //         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+    //             label: Some("Compute Encoder"),
+    //         });
 
-        {
-            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Compute Pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.gradient_compute_pipeline);
-            cpass.set_bind_group(0, &self.bind_group0, &[]);
-            cpass.set_bind_group(1, &bind_group1, &[]);
-            cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
-        }
+    //     {
+    //         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+    //             label: Some("Compute Pass"),
+    //             timestamp_writes: None,
+    //         });
+    //         cpass.set_pipeline(&self.gradient_compute_pipeline);
+    //         cpass.set_bind_group(0, &self.bind_group0, &[]);
+    //         cpass.set_bind_group(1, &bind_group1, &[]);
+    //         cpass.dispatch_workgroups(255, 1, 1); // 5 threads, one per texel
+    //     }
 
-        self.queue.submit(Some(encoder.finish()));
-    }
+    //     self.queue.submit(Some(encoder.finish()));
+    // }
 
     pub fn resize(&mut self, width: u32, height: u32) {
         self.config.width = width.max(1);

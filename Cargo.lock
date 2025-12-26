@@ -668,7 +668,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tokio",
- "typetag",
  "variables",
 ]
 
@@ -5353,7 +5352,9 @@ dependencies = [
 name = "variables"
 version = "0.0.0"
 dependencies = [
+ "bytemuck",
  "serde",
+ "typetag",
 ]
 
 [[package]]

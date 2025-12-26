@@ -1,8 +1,10 @@
 use std::borrow::Cow;
+use wgpu::util::DeviceExt;
 
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
-    // pipeline_layout: wgpu::PipelineLayout,
+    pub ubo_buffer: wgpu::Buffer,
+    ubo_bind_group: wgpu::BindGroup,
 }
 
 impl FullscreenPipeline {
@@ -45,9 +47,39 @@ fn vs_main(
             )),
         });
 
+        let ubo_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("UBO Buffer"),
+            contents: [0u8; 4].as_ref(),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let ubo_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+                label: Some("ubo_bind_group_layout"),
+            });
+
+        let ubo_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &ubo_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ubo_buffer.as_entire_binding(),
+            }],
+            label: Some("ubo_bind_group"),
+        });
+
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[], // &[&texture_bind_group_layout], // TODO
+            bind_group_layouts: &[&ubo_bind_group_layout],
             push_constant_ranges: &[],
         });
 
@@ -75,13 +107,14 @@ fn vs_main(
 
         Some(FullscreenPipeline {
             pipeline,
-            // pipeline_layout,
+            ubo_buffer,
+            ubo_bind_group,
         })
     }
 
     pub fn render(&self, render_pass: &mut wgpu::RenderPass) {
         render_pass.set_pipeline(&self.pipeline);
-        // render_pass.set_bind_group(0, &self.texture_bind_group, &[]); // TODO
+        render_pass.set_bind_group(0, &self.ubo_bind_group, &[]);
         render_pass.draw(0..3, 0..1);
     }
 }

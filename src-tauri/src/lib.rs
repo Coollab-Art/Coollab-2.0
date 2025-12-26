@@ -1,5 +1,7 @@
 #![allow(warnings)] // TODO remove
 use isf::parse_isf;
+use nodeslib::*;
+use parsing::*;
 use rand::Rng;
 use runtime::*;
 use runtime_graph::RuntimeGraph;
@@ -14,23 +16,20 @@ use std::time::Duration;
 use tauri::{
     Emitter, Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
 };
-use variables::{ColorGradient, VariablesStore};
+use variables::*;
 
-use nodeslib::*;
-use parsing::*;
-
-#[tauri::command]
-fn set_variable(
-    var_store: tauri::State<'_, Mutex<VariablesStore>>,
-    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
-    name: String,
-    value: ColorGradient,
-) {
-    let mut var_store = var_store.lock().unwrap();
-    var_store.set(name, value);
-    let mut wgpu_ctx = wgpu_ctx.lock().unwrap();
-    wgpu_ctx.update_gradient_texture(var_store.get("test_color_gradient").unwrap());
-}
+// #[tauri::command]
+// fn set_variable(
+//     var_store: tauri::State<'_, Mutex<VariablesStore>>,
+//     wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
+//     name: String,
+//     value: ColorGradient,
+// ) {
+//     let mut var_store = var_store.lock().unwrap();
+//     var_store.set(name, value);
+//     let mut wgpu_ctx = wgpu_ctx.lock().unwrap();
+//     wgpu_ctx.update_gradient_texture(var_store.get("test_color_gradient").unwrap());
+// }
 
 #[tauri::command]
 fn get_nodes_lib() -> NodeLibrary {
@@ -69,7 +68,7 @@ fn conv(meta: &isf::Metadata) -> Arc<dyn VariableContent> {
                 default: DEFAULT.unwrap_or(false),
             };
             Arc::new(Boolean {
-                data: BooleanData(metadata.default),
+                data: BooleanData(if metadata.default { 1 } else { 0 }),
                 metadata,
             })
         }
@@ -110,7 +109,12 @@ fn select_node(
         )
         .unwrap();
     }
-    let input_declarations = "const bool TestBoolNAME = true;";
+    let input_declarations = r"
+layout (set = 0, binding = 0) uniform UniformBufferObject {
+    uint TestBoolNAME; // TODO this var doesn't even need to be named
+} ubo;
+#define TestBoolNAME (ubo.TestBoolNAME != 0)
+";
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
     *rt = Runtime::new(
@@ -118,13 +122,14 @@ fn select_node(
         &RuntimeGraph {
             fullscreen_pipeline: runtime_graph::FullscreenPipeline {
                 // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
+                // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
                 fragment_source: runtime_graph::ShaderSource::Glsl {
                     shader: format!(
-                        r#"
+                        r"
 out vec4 gl_FragColor;
 {input_declarations}
 
-{}"#,
+{}",
                         isf.code
                     )
                     .into(),
@@ -189,80 +194,6 @@ pub fn create_node_lib(path: &Path) -> NodeLibrary {
     library
 }
 
-#[typetag::serde(tag = "type")]
-trait VariableContent: std::fmt::Debug {
-    fn debug(&self) -> String;
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct Boolean {
-    data: BooleanData,
-    metadata: BooleanMetadata,
-}
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct BooleanData(bool);
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct BooleanMetadata {
-    default: bool,
-}
-#[typetag::serde]
-impl VariableContent for Boolean {
-    fn debug(&self) -> String {
-        format!("Boolean: {}", self.data.0)
-    }
-}
-
-// TODO create our own VARIABLE macro that does some of the boilerplate?
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct Float {
-    data: FloatData,
-    metadata: FloatMetadata,
-}
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct FloatData(f32);
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct FloatMetadata {
-    default: f32,
-    min: f32,
-    max: f32,
-    steps: Option<f32>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
-                        // display_precision // to allow some vars to have very precise decimals
-}
-impl Default for FloatMetadata {
-    fn default() -> Self {
-        Self {
-            default: 0.0,
-            min: 0.0,
-            max: 1.0,
-            steps: None,
-        }
-    }
-}
-#[typetag::serde]
-impl VariableContent for Float {
-    fn debug(&self) -> String {
-        format!("Float: {}", self.data.0)
-    }
-}
-
-// #[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
-// struct Color {
-//     sRGB: String, // TODO use a vec4 (and specify alpha space?)
-// }
-// #[typetag::serde]
-// impl VariableContent for Color {
-//     fn debug(&self) -> String {
-//         format!("Color: sRGB({})", self.sRGB)
-//     }
-// }
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-struct Variable {
-    name: String,
-    #[serde(flatten)]
-    content: Arc<dyn VariableContent>, // content = data + metadata
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct Event_SetVariable {
     id: String,
@@ -274,9 +205,9 @@ pub fn run() {
         .setup(|app| {
             let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
 
-            let mut store = VariablesStore::default();
-            store.set("test_color_gradient".to_owned(), ColorGradient::default());
-            app.manage(Mutex::new(store));
+            let mut blackboard = Blackboard::default();
+            // blackboard.set("test_color_gradient".to_owned(), ColorGradient::default());
+            app.manage(Mutex::new(blackboard));
 
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
@@ -296,10 +227,12 @@ pub fn run() {
 
             let app_handle2 = app.handle().clone();
             app.listen("set_variable", move |event| {
-                println!("{:?}", event.payload());
                 let bob = serde_json::from_str::<Event_SetVariable>(event.payload());
                 if let Ok(payload) = bob {
-                    println!("{:?}", payload);
+                    let blackboard = app_handle2.state::<Mutex<Blackboard>>();
+                    let mut blackboard = blackboard.lock().unwrap();
+                    blackboard.set(payload.id, payload.variable);
+                    println!("{:?}", blackboard);
                 } else {
                     println!("Failed to deserialize payload {}", bob.err().unwrap());
                 }
@@ -315,8 +248,10 @@ pub fn run() {
 
                     let rt = app_handle.state::<Mutex<Option<Runtime>>>();
                     let rt = rt.lock().unwrap();
+                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
+                    let blackboard = blackboard.lock().unwrap();
                     if rt.is_some() {
-                        rt.as_ref().unwrap().draw(&wgpu_context);
+                        rt.as_ref().unwrap().draw(&wgpu_context, &blackboard);
                     }
                     // let mut rng = rand::rng();
                     // if rng.random_bool(0.001) {
@@ -337,7 +272,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            set_variable,
             get_nodes_lib,
             get_legacy_nodes_lib,
             select_node,
