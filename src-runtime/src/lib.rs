@@ -13,14 +13,21 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph) -> Option<Self> {
+    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph, blackboard: &Blackboard) -> Option<Self> {
         let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
+
+        let mut buffer_data = Vec::<u8>::new();
+        for variable_id in &graph.variable_ids {
+            let variable = blackboard.get(variable_id)?;
+            buffer_data.extend_from_slice(variable.content.as_bytes());
+        }
 
         let fullscreen_pipeline = FullscreenPipeline::new(
             &ctx.device,
             &swapchain_format,
             graph.fullscreen_pipeline.clone(),
+            &buffer_data,
         )?;
 
         Some(Runtime {
@@ -30,13 +37,13 @@ impl Runtime {
     }
 
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
-        let mut buffer_data = Vec::<u8>::new(); // TODO store this buffer to avoid recreating it from scratch each time. Instead we update only the variable that changed
+        let mut buffer_data = Vec::<u8>::new();
         for variable_id in &self.variable_ids {
             let variable = blackboard.get(variable_id)?;
             buffer_data.extend_from_slice(variable.content.as_bytes());
         }
         ctx.queue.write_buffer(
-            // TODO only set the variables if they changed
+            // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side
             // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
             &self.fullscreen_pipeline.ubo_buffer,
             0,

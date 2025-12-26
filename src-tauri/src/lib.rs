@@ -81,6 +81,7 @@ fn select_node(
     app: tauri::AppHandle,
     wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
     rt: tauri::State<'_, Mutex<Option<Runtime>>>,
+    blackboard: tauri::State<'_, Mutex<Blackboard>>,
     node_content: String,
 ) {
     // let bob = parse_code_blocks(&node_content).unwrap();
@@ -145,7 +146,9 @@ out vec4 gl_FragColor;
     println!("{}", shader_code);
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
+    let mut blackboard = blackboard.lock().unwrap();
     *rt = Runtime::new(
+        // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
         &wgpu_ctx,
         &RuntimeGraph {
             fullscreen_pipeline: runtime_graph::FullscreenPipeline {
@@ -160,6 +163,7 @@ out vec4 gl_FragColor;
             },
             variable_ids,
         },
+        &blackboard,
     )
 }
 

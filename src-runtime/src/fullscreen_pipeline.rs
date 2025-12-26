@@ -3,7 +3,7 @@ use wgpu::util::DeviceExt;
 
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
-    pub ubo_buffer: wgpu::Buffer,
+    pub ubo_buffer: wgpu::Buffer, // TODO the buffer should not be part of the pipeline (and / or rename this class FullscreenPass)
     ubo_bind_group: wgpu::BindGroup,
 }
 
@@ -11,7 +11,8 @@ impl FullscreenPipeline {
     pub fn new(
         device: &wgpu::Device,
         texture_format: &wgpu::TextureFormat,
-        desc: runtime_graph::FullscreenPipeline,
+        desc: runtime_graph::FullscreenPipeline, // TODO rename type as FullscreenPipelineDesc to avoid confusion bu having 2 types with the same name in different modules
+        buffer_data: &[u8],
     ) -> Option<Self> {
         let frag_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
@@ -49,7 +50,7 @@ fn vs_main(
 
         let ubo_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("UBO Buffer"),
-            contents: [0u8; 500].as_ref(), // TODO needs to be the right size to fit all the variables
+            contents: &buffer_data,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
