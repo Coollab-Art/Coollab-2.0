@@ -36,6 +36,18 @@ impl Runtime {
         })
     }
 
+    pub fn update(&self, blackboard: &mut Blackboard) {
+        blackboard
+            .get_mut("/Coollab/time")
+            .unwrap()
+            .content
+            .as_any_mut()
+            .downcast_mut::<variables::Float>()
+            .unwrap()
+            .data
+            .0 += 0.016; // TODO use real delta time
+    }
+
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
         let mut buffer_data = Vec::<u8>::new();
         for variable_id in &self.variable_ids {

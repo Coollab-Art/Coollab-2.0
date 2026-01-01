@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -41,7 +42,7 @@ fn get_legacy_nodes_lib() -> NodeLibrary {
     create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes Legacy"))
 }
 
-fn conv(meta: &isf::Metadata) -> Arc<dyn VariableContent> {
+fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
     match meta {
         isf::Metadata::Float {
             DEFAULT,
@@ -55,7 +56,7 @@ fn conv(meta: &isf::Metadata) -> Arc<dyn VariableContent> {
                 max: MAX.unwrap_or(1.0),
                 ..Default::default()
             };
-            Arc::new(Float {
+            Box::new(Float {
                 data: FloatData(metadata.default),
                 metadata,
             })
@@ -67,7 +68,7 @@ fn conv(meta: &isf::Metadata) -> Arc<dyn VariableContent> {
             let metadata = BooleanMetadata {
                 default: DEFAULT.unwrap_or(false),
             };
-            Arc::new(Boolean {
+            Box::new(Boolean {
                 data: BooleanData(if metadata.default { 1 } else { 0 }),
                 metadata,
             })
@@ -100,6 +101,9 @@ fn select_node(
     let mut ubo_fields = String::new();
     let mut defines = String::new();
     let mut variable_ids = Vec::new();
+    ubo_fields += "float time;\n";
+    defines += "#define TIME ubo.time\n";
+    variable_ids.push("/Coollab/time".to_owned());
     for input in isf.meta.INPUTS.iter() {
         let event = Event_SetVariable {
             id: input.NAME.clone(),
@@ -196,7 +200,7 @@ pub fn create_node_lib(path: &Path) -> NodeLibrary {
 
             for node_entry in fs::read_dir(&category_entry.path()).unwrap() {
                 let node_entry = node_entry.unwrap();
-                if node_entry.path().extension().and_then(|e| e.to_str()) != Some("clbnode") {
+                if node_entry.path().extension().and_then(|e| e.to_str()) != Some("isf") {
                     continue;
                 }
                 let node = Node::new(
@@ -225,13 +229,58 @@ struct Event_SetVariable {
     variable: Variable,
 }
 
+fn create_global_coollab_variables(blackboard: &mut Blackboard) {
+    // TODO time var should be of type Time
+    blackboard.set(
+        "/Coollab/time".to_owned(),
+        Variable {
+            name: "Time".to_owned(),
+            content: Box::new(Float {
+                data: FloatData(0.0),
+                metadata: FloatMetadata {
+                    default: 0.0,
+                    min: 0.0,
+                    max: 10.0,
+                    steps: None,
+                },
+            }),
+        },
+    );
+    // TODO delta_time should not be a variable, it should be computed by the runtime before each render (by simply taking the delta between the time it saw last time and the time it sees now)
+    // blackboard.set(
+    //     "/Coollab/delta_time".to_owned(),
+    //     Variable {
+    //         name: "Delta Time".to_owned(),
+    //         content: Box::new(Float {
+    //             data: FloatData(0.0),
+    //             metadata: FloatMetadata {
+    //                 default: 0.0,
+    //                 min: 0.0,
+    //                 max: 1.0,
+    //                 steps: None,
+    //             },
+    //         }),
+    //     },
+    // );
+    blackboard.set(
+        "/Coollab/time_is_paused".to_owned(),
+        Variable {
+            name: "Time is Paused".to_owned(),
+            content: Box::new(Boolean {
+                data: BooleanData(0),
+                metadata: BooleanMetadata { default: false },
+            }),
+        },
+    );
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
 
             let mut blackboard = Blackboard::default();
-            // blackboard.set("test_color_gradient".to_owned(), ColorGradient::default());
+            create_global_coollab_variables(&mut blackboard);
             app.manage(Mutex::new(blackboard));
 
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
@@ -266,7 +315,7 @@ pub fn run() {
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {
-                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    tokio::time::sleep(Duration::from_millis(16)).await;
 
                     let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
                     let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
@@ -274,9 +323,10 @@ pub fn run() {
                     let rt = app_handle.state::<Mutex<Option<Runtime>>>();
                     let rt = rt.lock().unwrap();
                     let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                    let blackboard = blackboard.lock().unwrap();
-                    if rt.is_some() {
-                        rt.as_ref().unwrap().draw(&wgpu_context, &blackboard);
+                    let mut blackboard = blackboard.lock().unwrap();
+                    if let Some(rt) = &*rt {
+                        rt.update(&mut blackboard);
+                        rt.draw(&wgpu_context, &blackboard);
                     }
                     // let mut rng = rand::rng();
                     // if rng.random_bool(0.001) {
