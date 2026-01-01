@@ -10,6 +10,8 @@ use wgpu::util::DeviceExt;
 pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
     variable_ids: Vec<String>,
+    last_render_time: f32,
+    delta_time: f32,
 }
 
 impl Runtime {
@@ -18,6 +20,7 @@ impl Runtime {
         let swapchain_format = swapchain_capabilities.formats[0];
 
         let mut buffer_data = Vec::<u8>::new();
+        buffer_data.extend_from_slice(bytemuck::bytes_of(&0.0f32)); // delta_time initial value
         for variable_id in &graph.variable_ids {
             let variable = blackboard.get(variable_id)?;
             buffer_data.extend_from_slice(variable.content.as_bytes());
@@ -33,10 +36,12 @@ impl Runtime {
         Some(Runtime {
             fullscreen_pipeline,
             variable_ids: graph.variable_ids.clone(),
+            last_render_time: 0.0,
+            delta_time: 0.0,
         })
     }
 
-    pub fn update(&self, blackboard: &mut Blackboard) {
+    pub fn update(&mut self, blackboard: &mut Blackboard) {
         // TODO make a method on blackboard to access the content of a specific type
         let time_is_paused = blackboard
             .get_mut("/Coollab/time_is_paused")
@@ -59,10 +64,23 @@ impl Runtime {
                 .data
                 .0 += 0.016; // TODO use real delta time
         }
+        let new_time = blackboard
+            .get_mut("/Coollab/time")
+            .unwrap()
+            .content
+            .as_any_mut()
+            .downcast_mut::<variables::Float>()
+            .unwrap()
+            .data
+            .0;
+        self.delta_time = new_time - self.last_render_time;
+        self.last_render_time = new_time;
+        println!("Delta time: {}", self.delta_time);
     }
 
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
         let mut buffer_data = Vec::<u8>::new();
+        buffer_data.extend_from_slice(bytemuck::bytes_of(&self.delta_time));
         for variable_id in &self.variable_ids {
             let variable = blackboard.get(variable_id)?;
             buffer_data.extend_from_slice(variable.content.as_bytes());

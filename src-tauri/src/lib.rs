@@ -102,6 +102,8 @@ fn select_node(
     let mut ubo_fields = String::new();
     let mut defines = String::new();
     let mut variable_ids = Vec::new();
+    ubo_fields += "float delta_time;\n";
+    defines += "#define TIMEDELTA ubo.delta_time\n";
     ubo_fields += "float time;\n";
     defines += "#define TIME ubo.time\n";
     variable_ids.push("/Coollab/time".to_owned());
@@ -315,7 +317,7 @@ pub fn run() {
                     let blackboard = app_handle2.state::<Mutex<Blackboard>>();
                     let mut blackboard = blackboard.lock().unwrap();
                     blackboard.set(payload.id, payload.variable);
-                    println!("{:?}", blackboard);
+                    // println!("{:?}", blackboard);
                 } else {
                     println!("Failed to deserialize payload {}", bob.err().unwrap());
                 }
@@ -334,10 +336,10 @@ pub fn run() {
                         let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
                         let rt = app_handle.state::<Mutex<Option<Runtime>>>();
-                        let rt = rt.lock().unwrap();
+                        let mut rt = rt.lock().unwrap();
                         let blackboard = app_handle.state::<Mutex<Blackboard>>();
                         let mut blackboard = blackboard.lock().unwrap();
-                        if let Some(rt) = &*rt {
+                        if let Some(rt) = &mut *rt {
                             rt.update(&mut blackboard);
                             rt.draw(&wgpu_context, &blackboard);
                             let time_var = blackboard.get("/Coollab/time").unwrap().clone();
