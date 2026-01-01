@@ -127,6 +127,8 @@
   onDestroy(() => {
     unlisten()
   })
+
+  emit("frontend_ready")
 </script>
 
 <main class="container">

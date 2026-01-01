@@ -37,15 +37,28 @@ impl Runtime {
     }
 
     pub fn update(&self, blackboard: &mut Blackboard) {
-        blackboard
-            .get_mut("/Coollab/time")
+        // TODO make a method on blackboard to access the content of a specific type
+        let time_is_paused = blackboard
+            .get_mut("/Coollab/time_is_paused")
             .unwrap()
             .content
             .as_any_mut()
-            .downcast_mut::<variables::Float>()
+            .downcast_mut::<variables::Boolean>()
             .unwrap()
             .data
-            .0 += 0.016; // TODO use real delta time
+            .0
+            != 0;
+        if !time_is_paused {
+            blackboard
+                .get_mut("/Coollab/time")
+                .unwrap()
+                .content
+                .as_any_mut()
+                .downcast_mut::<variables::Float>()
+                .unwrap()
+                .data
+                .0 += 0.016; // TODO use real delta time
+        }
     }
 
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {

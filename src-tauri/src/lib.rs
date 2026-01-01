@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Duration;
+use tauri::AppHandle;
 use tauri::{
     Emitter, Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
 };
@@ -229,23 +230,27 @@ struct Event_SetVariable {
     variable: Variable,
 }
 
-fn create_global_coollab_variables(blackboard: &mut Blackboard) {
+fn create_global_coollab_variables(app: AppHandle) {
     // TODO time var should be of type Time
-    blackboard.set(
-        "/Coollab/time".to_owned(),
-        Variable {
-            name: "Time".to_owned(),
-            content: Box::new(Float {
-                data: FloatData(0.0),
-                metadata: FloatMetadata {
-                    default: 0.0,
-                    min: 0.0,
-                    max: 10.0,
-                    steps: None,
-                },
-            }),
+    app.emit(
+        "set_variable",
+        Event_SetVariable {
+            id: "/Coollab/time".to_owned(),
+            variable: Variable {
+                name: "Time".to_owned(),
+                content: Box::new(Float {
+                    data: FloatData(0.0),
+                    metadata: FloatMetadata {
+                        default: 0.0,
+                        min: 0.0,
+                        max: 10.0,
+                        steps: None,
+                    },
+                }),
+            },
         },
-    );
+    )
+    .unwrap();
     // TODO delta_time should not be a variable, it should be computed by the runtime before each render (by simply taking the delta between the time it saw last time and the time it sees now)
     // blackboard.set(
     //     "/Coollab/delta_time".to_owned(),
@@ -262,16 +267,21 @@ fn create_global_coollab_variables(blackboard: &mut Blackboard) {
     //         }),
     //     },
     // );
-    blackboard.set(
-        "/Coollab/time_is_paused".to_owned(),
-        Variable {
-            name: "Time is Paused".to_owned(),
-            content: Box::new(Boolean {
-                data: BooleanData(0),
-                metadata: BooleanMetadata { default: false },
-            }),
+
+    app.emit(
+        "set_variable",
+        Event_SetVariable {
+            id: "/Coollab/time_is_paused".to_owned(),
+            variable: Variable {
+                name: "Time is Paused".to_owned(),
+                content: Box::new(Boolean {
+                    data: BooleanData(0),
+                    metadata: BooleanMetadata { default: false },
+                }),
+            },
         },
-    );
+    )
+    .unwrap();
 }
 
 pub fn run() {
@@ -280,7 +290,6 @@ pub fn run() {
             let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
 
             let mut blackboard = Blackboard::default();
-            create_global_coollab_variables(&mut blackboard);
             app.manage(Mutex::new(blackboard));
 
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
@@ -313,35 +322,36 @@ pub fn run() {
             });
 
             let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                loop {
-                    tokio::time::sleep(Duration::from_millis(16)).await;
+            app.listen("frontend_ready", move |event| {
+                create_global_coollab_variables(app_handle.clone()); // Done after page is loaded to make sure the frontend receives the events and knows about these variables
 
-                    let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-                    let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
+                let app_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(16)).await;
 
-                    let rt = app_handle.state::<Mutex<Option<Runtime>>>();
-                    let rt = rt.lock().unwrap();
-                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                    let mut blackboard = blackboard.lock().unwrap();
-                    if let Some(rt) = &*rt {
-                        rt.update(&mut blackboard);
-                        rt.draw(&wgpu_context, &blackboard);
+                        let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
+                        let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
+
+                        let rt = app_handle.state::<Mutex<Option<Runtime>>>();
+                        let rt = rt.lock().unwrap();
+                        let blackboard = app_handle.state::<Mutex<Blackboard>>();
+                        let mut blackboard = blackboard.lock().unwrap();
+                        if let Some(rt) = &*rt {
+                            rt.update(&mut blackboard);
+                            rt.draw(&wgpu_context, &blackboard);
+                            let time_var = blackboard.get("/Coollab/time").unwrap().clone();
+                            drop(blackboard); // To avoid deadlock when emitting the set_variable event 
+                            app_handle.emit(
+                                "set_variable",
+                                Event_SetVariable {
+                                    id: "/Coollab/time".to_owned(),
+                                    variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
+                                },
+                            );
+                        }
                     }
-                    // let mut rng = rand::rng();
-                    // if rng.random_bool(0.001) {
-                    //     app_handle
-                    //         .emit(
-                    //             "set_variable",
-                    //             SetVarEvent {
-                    //                 variable_uuid: "48a200e2-4b75-4be3-b297-2c6e99d1b3a0"
-                    //                     .to_owned(),
-                    //                 variable_value: 33.,
-                    //             },
-                    //         )
-                    //         .unwrap();
-                    // }
-                }
+                });
             });
 
             Ok(())
