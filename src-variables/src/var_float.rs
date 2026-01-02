@@ -38,10 +38,6 @@ impl Default for FloatMetadata {
 
 #[typetag::serde]
 impl VariableContent for Float {
-    fn debug(&self) -> String {
-        format!("Float: {}", self.data.0)
-    }
-
     fn as_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.data.0)
     }

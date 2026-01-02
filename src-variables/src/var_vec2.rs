@@ -29,10 +29,6 @@ impl Default for Vec2Metadata {
 
 #[typetag::serde]
 impl VariableContent for Vec2 {
-    fn debug(&self) -> String {
-        format!("Vec2: {}", self.data.0)
-    }
-
     fn as_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.data.0)
     }

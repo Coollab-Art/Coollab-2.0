@@ -37,10 +37,6 @@ impl Default for IntMetadata {
 
 #[typetag::serde]
 impl VariableContent for Int {
-    fn debug(&self) -> String {
-        format!("Int: {}", self.data.0)
-    }
-
     fn as_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.data.0)
     }

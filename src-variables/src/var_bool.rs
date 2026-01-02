@@ -37,10 +37,6 @@ pub struct BoolMetadata {
 
 #[typetag::serde]
 impl VariableContent for Bool {
-    fn debug(&self) -> String {
-        format!("Bool: {}", self.data.0)
-    }
-
     fn as_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.data.0)
     }
