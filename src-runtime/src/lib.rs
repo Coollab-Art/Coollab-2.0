@@ -41,11 +41,22 @@ impl Runtime {
                 }),
             },
         );
+        internal_variables.set(
+            "render_size".to_owned(),
+            Variable {
+                name: "Render Size".to_owned(),
+                content: Box::new(variables::Vec2 {
+                    data: variables::Vec2Data({ glam::Vec2::new(1.0, 1.0) }), // HACK We need to init with dummy values so that we creating the uniform buffer we can find that variable
+                    metadata: Default::default(),
+                }),
+            },
+        );
 
         let mut buffer_data = Vec::<u8>::new();
         for variable_id in &graph.internal_variable_ids {
             buffer_data.extend_from_slice(internal_variables.get(variable_id)?.content.as_bytes());
         }
+        buffer_data.extend_from_slice(bytemuck::bytes_of(&0)); // HACK Padding
         for variable_id in &graph.variable_ids {
             buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
         }
@@ -119,12 +130,26 @@ impl Runtime {
         self.last_render_time = new_time;
     }
 
-    pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
+    pub fn draw(&mut self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
+        // TODO render size should be set for each render pass
+        self.internal_variables.set(
+            "render_size".to_owned(),
+            Variable {
+                name: "Render Size".to_owned(),
+                content: Box::new(variables::Vec2 {
+                    data: variables::Vec2Data({
+                        glam::Vec2::new(ctx.config.width as f32, ctx.config.height as f32)
+                    }),
+                    metadata: Default::default(),
+                }),
+            },
+        );
         let mut buffer_data = Vec::<u8>::new();
         for variable_id in &self.internal_variable_ids {
             buffer_data
                 .extend_from_slice(self.internal_variables.get(variable_id)?.content.as_bytes());
         }
+        buffer_data.extend_from_slice(bytemuck::bytes_of(&0)); // HACK Padding
         for variable_id in &self.variable_ids {
             buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
         }

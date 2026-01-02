@@ -1,0 +1,15 @@
+/*{
+        "DESCRIPTION": "demonstrates the use of float-type inputs",
+        "CREDIT": "by zoidberg",
+        "ISFVSN": "2.0",
+        "CATEGORIES": [
+                "TEST-GLSL FX"
+        ],
+        "INPUTS": [
+        ]
+}*/
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / RENDERSIZE;
+  gl_FragColor = vec4(fract(uv * 4.), 0., 1.);
+}

@@ -108,9 +108,15 @@ fn select_node(
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
     internal_variable_ids.push("delta_time".to_owned());
+
     ubo_fields += "int frame_index;\n";
     defines += "#define FRAMEINDEX ubo.frame_index\n";
     internal_variable_ids.push("frame_index".to_owned());
+
+    ubo_fields += "vec2 render_size;\n";
+    defines += "#define RENDERSIZE ubo.render_size\n";
+    internal_variable_ids.push("render_size".to_owned());
+
     // Blackboard variables
     ubo_fields += "float time;\n";
     defines += "#define TIME ubo.time\n";
