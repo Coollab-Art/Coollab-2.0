@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::{any::Any, collections::HashMap};
 
-mod var_boolean;
-pub use var_boolean::*;
+mod var_bool;
+pub use var_bool::*;
 mod var_float;
 pub use var_float::*;
+mod var_int;
+pub use var_int::*;
 
 // Content = Data + Metadata
 #[typetag::serde(tag = "type")]
@@ -72,6 +74,9 @@ pub struct Blackboard {
     variables: HashMap<String, Variable>,
 }
 impl Blackboard {
+    pub fn new() -> Self {
+        Default::default()
+    }
     pub fn get(&self, name: impl AsRef<str>) -> Option<&Variable> {
         self.variables.get(name.as_ref())
     }

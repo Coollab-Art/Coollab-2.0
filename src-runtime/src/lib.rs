@@ -1,7 +1,7 @@
 mod fullscreen_pipeline;
 use fullscreen_pipeline::*;
 use runtime_graph::RuntimeGraph;
-use variables::Blackboard;
+use variables::{Blackboard, Variable};
 pub mod webcam;
 
 use wgpu::Color;
@@ -10,8 +10,9 @@ use wgpu::util::DeviceExt;
 pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
     variable_ids: Vec<String>,
+    internal_variable_ids: Vec<String>,
     last_render_time: f32,
-    delta_time: f32,
+    internal_variables: Blackboard, // TODO we shouldn't use the Variable type because we don't care about metadata, only data
 }
 
 impl Runtime {
@@ -19,11 +20,34 @@ impl Runtime {
         let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
+        let mut internal_variables = Blackboard::new();
+        internal_variables.set(
+            "delta_time".to_owned(),
+            Variable {
+                name: "Delta Time".to_owned(),
+                content: Box::new(variables::Float {
+                    data: variables::FloatData(0.0),
+                    metadata: variables::FloatMetadata::default(),
+                }),
+            },
+        );
+        internal_variables.set(
+            "frame_index".to_owned(),
+            Variable {
+                name: "Frame Index".to_owned(),
+                content: Box::new(variables::Int {
+                    data: variables::IntData(0),
+                    metadata: variables::IntMetadata::default(),
+                }),
+            },
+        );
+
         let mut buffer_data = Vec::<u8>::new();
-        buffer_data.extend_from_slice(bytemuck::bytes_of(&0.0f32)); // delta_time initial value
+        for variable_id in &graph.internal_variable_ids {
+            buffer_data.extend_from_slice(internal_variables.get(variable_id)?.content.as_bytes());
+        }
         for variable_id in &graph.variable_ids {
-            let variable = blackboard.get(variable_id)?;
-            buffer_data.extend_from_slice(variable.content.as_bytes());
+            buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
         }
 
         let fullscreen_pipeline = FullscreenPipeline::new(
@@ -35,9 +59,10 @@ impl Runtime {
 
         Some(Runtime {
             fullscreen_pipeline,
+            internal_variable_ids: graph.internal_variable_ids.clone(),
             variable_ids: graph.variable_ids.clone(),
             last_render_time: 0.0,
-            delta_time: 0.0,
+            internal_variables,
         })
     }
 
@@ -48,12 +73,21 @@ impl Runtime {
             .unwrap()
             .content
             .as_any_mut()
-            .downcast_mut::<variables::Boolean>()
+            .downcast_mut::<variables::Bool>()
             .unwrap()
             .data
             .0
             != 0;
         if !time_is_paused {
+            self.internal_variables
+                .get_mut("frame_index")
+                .unwrap()
+                .content
+                .as_any_mut()
+                .downcast_mut::<variables::Int>()
+                .unwrap()
+                .data
+                .0 += 1; // TODO we should update it whenever we render, even if time is paused
             blackboard
                 .get_mut("/Coollab/time")
                 .unwrap()
@@ -73,17 +107,26 @@ impl Runtime {
             .unwrap()
             .data
             .0;
-        self.delta_time = new_time - self.last_render_time;
+        self.internal_variables
+            .get_mut("delta_time")
+            .unwrap()
+            .content
+            .as_any_mut()
+            .downcast_mut::<variables::Float>()
+            .unwrap()
+            .data
+            .0 = new_time - self.last_render_time;
         self.last_render_time = new_time;
-        println!("Delta time: {}", self.delta_time);
     }
 
     pub fn draw(&self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
         let mut buffer_data = Vec::<u8>::new();
-        buffer_data.extend_from_slice(bytemuck::bytes_of(&self.delta_time));
+        for variable_id in &self.internal_variable_ids {
+            buffer_data
+                .extend_from_slice(self.internal_variables.get(variable_id)?.content.as_bytes());
+        }
         for variable_id in &self.variable_ids {
-            let variable = blackboard.get(variable_id)?;
-            buffer_data.extend_from_slice(variable.content.as_bytes());
+            buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
         }
         ctx.queue.write_buffer(
             // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side

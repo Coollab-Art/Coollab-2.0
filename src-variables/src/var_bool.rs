@@ -1,9 +1,9 @@
 use super::*;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Boolean {
-    pub data: BooleanData,
-    pub metadata: BooleanMetadata,
+pub struct Bool {
+    pub data: BoolData,
+    pub metadata: BoolMetadata,
 }
 
 mod bool_u32 {
@@ -27,18 +27,18 @@ mod bool_u32 {
 
 #[repr(C)] // Needed to send the data to the shader
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct BooleanData(
+pub struct BoolData(
     #[serde(with = "bool_u32")] pub u32, // HACK should be bool but to copy data to uniform buffer u32 is easier
 );
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct BooleanMetadata {
+pub struct BoolMetadata {
     pub default: bool,
 }
 
 #[typetag::serde]
-impl VariableContent for Boolean {
+impl VariableContent for Bool {
     fn debug(&self) -> String {
-        format!("Boolean: {}", self.data.0)
+        format!("Bool: {}", self.data.0)
     }
 
     fn as_bytes(&self) -> &[u8] {

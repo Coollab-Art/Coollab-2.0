@@ -102,7 +102,7 @@
     // // },
     // "My Bool": {
     //   name: "My Bool",
-    //   type: "Boolean",
+    //   type: "Bool",
     //   data: true,
     // },
     // "My Color": {

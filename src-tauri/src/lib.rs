@@ -66,11 +66,11 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
             DEFAULT,
             IDENTITY: _,
         } => {
-            let metadata = BooleanMetadata {
+            let metadata = BoolMetadata {
                 default: DEFAULT.unwrap_or(false),
             };
-            Box::new(Boolean {
-                data: BooleanData(if metadata.default { 1 } else { 0 }),
+            Box::new(Bool {
+                data: BoolData(if metadata.default { 1 } else { 0 }),
                 metadata,
             })
         }
@@ -102,8 +102,16 @@ fn select_node(
     let mut ubo_fields = String::new();
     let mut defines = String::new();
     let mut variable_ids = Vec::new();
+    let mut internal_variable_ids = Vec::new();
+    // NB: the buffer must contain all internal variables first, then all blackboard variables
+    // Internal variables
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
+    internal_variable_ids.push("delta_time".to_owned());
+    ubo_fields += "int frame_index;\n";
+    defines += "#define FRAMEINDEX ubo.frame_index\n";
+    internal_variable_ids.push("frame_index".to_owned());
+    // Blackboard variables
     ubo_fields += "float time;\n";
     defines += "#define TIME ubo.time\n";
     variable_ids.push("/Coollab/time".to_owned());
@@ -168,6 +176,7 @@ out vec4 gl_FragColor;
                 },
                 entry_point: Some("main"),
             },
+            internal_variable_ids,
             variable_ids,
         },
         &blackboard,
@@ -276,9 +285,9 @@ fn create_global_coollab_variables(app: AppHandle) {
             id: "/Coollab/time_is_paused".to_owned(),
             variable: Variable {
                 name: "Time is Paused".to_owned(),
-                content: Box::new(Boolean {
-                    data: BooleanData(0),
-                    metadata: BooleanMetadata { default: false },
+                content: Box::new(Bool {
+                    data: BoolData(0),
+                    metadata: BoolMetadata { default: false },
                 }),
             },
         },
@@ -291,7 +300,7 @@ pub fn run() {
         .setup(|app| {
             let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
 
-            let mut blackboard = Blackboard::default();
+            let mut blackboard = Blackboard::new();
             app.manage(Mutex::new(blackboard));
 
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
@@ -340,8 +349,8 @@ pub fn run() {
                         let blackboard = app_handle.state::<Mutex<Blackboard>>();
                         let mut blackboard = blackboard.lock().unwrap();
                         if let Some(rt) = &mut *rt {
-                            rt.update(&mut blackboard);
                             rt.draw(&wgpu_context, &blackboard);
+                            rt.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
                             let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                             drop(blackboard); // To avoid deadlock when emitting the set_variable event 
                             app_handle.emit(

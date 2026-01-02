@@ -12,7 +12,8 @@ pub struct FullscreenPipeline<'a> {
 pub struct RuntimeGraph<'a> {
     pub fullscreen_pipeline: FullscreenPipeline<'a>,
     pub variable_ids: Vec<String>,
-    // TODO Need to describe layout: what type of buffers, which group / binding, which var from the Blackboard (or from the previously computed values)
+    pub internal_variable_ids: Vec<String>, // TODO IDs should be int not string
+                                            // TODO Need to describe layout: what type of buffers, which group / binding, which var from the Blackboard (or from the previously computed values)
 }
 
 // Use uuids for a mapping between descriptors and the actual objecsts, this way the compiler can assign the same uuid ot a piepline desc
