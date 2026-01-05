@@ -103,6 +103,10 @@ fn select_node(
     let mut defines = String::new();
     let mut variable_ids = Vec::new();
     let mut internal_variable_ids = Vec::new();
+
+    defines +=
+        "#define isf_FragNormCoord (vec2(gl_FragCoord.x, 1.0 - gl_FragCoord.y) / RENDERSIZE)\n";
+
     // NB: the buffer must contain all internal variables first, then all blackboard variables
     // Internal variables
     ubo_fields += "float delta_time;\n";
