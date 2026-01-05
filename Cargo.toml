@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "src-color-spaces",
+    "src-compiler",
     "src-convgraph",
     "src-foldwatch",
     "src-isf",

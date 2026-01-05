@@ -167,7 +167,6 @@ out vec4 gl_FragColor;
     println!("{}", shader_code);
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
-    let mut blackboard = blackboard.lock().unwrap();
     *rt = Runtime::new(
         // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
         &wgpu_ctx,
@@ -176,7 +175,7 @@ out vec4 gl_FragColor;
                 // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
                 // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
                 fragment_source: runtime_graph::ShaderSource::Glsl {
-                    shader: shader_code.into(),
+                    shader: shader_code.clone().into(),
                     stage: naga::ShaderStage::Fragment,
                     defines: &[],
                 },
@@ -184,8 +183,8 @@ out vec4 gl_FragColor;
             },
             internal_variable_ids,
             variable_ids,
+            ubo_layout: compiler::ubo_layout(&shader_code),
         },
-        &blackboard,
     )
 }
 

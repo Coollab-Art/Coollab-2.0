@@ -12,7 +12,7 @@ impl FullscreenPipeline {
         device: &wgpu::Device,
         texture_format: &wgpu::TextureFormat,
         desc: runtime_graph::FullscreenPipeline, // TODO rename type as FullscreenPipelineDesc to avoid confusion bu having 2 types with the same name in different modules
-        buffer_data: &[u8],
+        buffer_data: &[u8], // TODO only receive buffer size, no need to upload data right now
     ) -> Option<Self> {
         let frag_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,

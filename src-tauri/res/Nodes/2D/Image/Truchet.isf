@@ -107,8 +107,6 @@ vec2 truchetPattern(in vec2 _st, in float _index) {
   return _st;
 }
 
-const vec2 RENDERSIZE = vec2(1920, 1080);
-
 void main() {
   vec2 st = gl_FragCoord.xy / RENDERSIZE.xy;
   st -= vec2(pos);

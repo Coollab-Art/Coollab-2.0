@@ -1,0 +1,10 @@
+[package]
+name = "compiler"
+edition = "2024"
+
+[dependencies]
+# Internal
+runtime-graph = { path = "../src-runtime-graph" }
+variables = { path = "../src-variables" }
+# External
+naga = { workspace = true, features = ["wgsl-in", "glsl-in"] }

@@ -9,11 +9,18 @@ pub struct FullscreenPipeline<'a> {
     pub entry_point: Option<&'a str>,
 }
 
+#[derive(Debug, Clone)]
+pub struct UboLayout {
+    pub size: u32,
+    pub offsets: Vec<u32>,
+}
+
 pub struct RuntimeGraph<'a> {
     pub fullscreen_pipeline: FullscreenPipeline<'a>,
     pub variable_ids: Vec<String>,
     pub internal_variable_ids: Vec<String>, // TODO IDs should be int not string
-                                            // TODO Need to describe layout: what type of buffers, which group / binding, which var from the Blackboard (or from the previously computed values)
+    // TODO Need to describe layout: what type of buffers, which group / binding, which var from the Blackboard (or from the previously computed values)
+    pub ubo_layout: UboLayout,
 }
 
 // Use uuids for a mapping between descriptors and the actual objecsts, this way the compiler can assign the same uuid ot a piepline desc

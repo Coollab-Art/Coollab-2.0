@@ -1,9 +1,8 @@
 mod fullscreen_pipeline;
 use fullscreen_pipeline::*;
-use runtime_graph::RuntimeGraph;
+use runtime_graph::{RuntimeGraph, UboLayout};
 use variables::{Blackboard, Variable};
 pub mod webcam;
-
 use wgpu::Color;
 use wgpu::util::DeviceExt;
 
@@ -13,10 +12,11 @@ pub struct Runtime {
     internal_variable_ids: Vec<String>,
     last_render_time: f32,
     internal_variables: Blackboard, // TODO we shouldn't use the Variable type because we don't care about metadata, only data
+    ubo_layout: UboLayout,
 }
 
 impl Runtime {
-    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph, blackboard: &Blackboard) -> Option<Self> {
+    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph) -> Option<Self> {
         let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
@@ -41,25 +41,8 @@ impl Runtime {
                 }),
             },
         );
-        internal_variables.set(
-            "render_size".to_owned(),
-            Variable {
-                name: "Render Size".to_owned(),
-                content: Box::new(variables::Vec2 {
-                    data: variables::Vec2Data({ glam::Vec2::new(1.0, 1.0) }), // HACK We need to init with dummy values so that we creating the uniform buffer we can find that variable
-                    metadata: Default::default(),
-                }),
-            },
-        );
 
-        let mut buffer_data = Vec::<u8>::new();
-        for variable_id in &graph.internal_variable_ids {
-            buffer_data.extend_from_slice(internal_variables.get(variable_id)?.content.as_bytes());
-        }
-        buffer_data.extend_from_slice(bytemuck::bytes_of(&0)); // HACK Padding
-        for variable_id in &graph.variable_ids {
-            buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
-        }
+        let buffer_data = vec![0; graph.ubo_layout.size as usize];
 
         let fullscreen_pipeline = FullscreenPipeline::new(
             &ctx.device,
@@ -74,6 +57,7 @@ impl Runtime {
             variable_ids: graph.variable_ids.clone(),
             last_render_time: 0.0,
             internal_variables,
+            ubo_layout: graph.ubo_layout.clone(),
         })
     }
 
@@ -98,7 +82,7 @@ impl Runtime {
                 .downcast_mut::<variables::Int>()
                 .unwrap()
                 .data
-                .0 += 1; // TODO we should update it whenever we render, even if time is paused
+                .0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
             blackboard
                 .get_mut("/Coollab/time")
                 .unwrap()
@@ -145,13 +129,26 @@ impl Runtime {
             },
         );
         let mut buffer_data = Vec::<u8>::new();
+        let mut i = 0;
+        // TODO code of the two loops is duplicated
         for variable_id in &self.internal_variable_ids {
+            // Check if we need some padding
+            assert!(self.ubo_layout.offsets[i] as usize >= buffer_data.len());
+            let delta = self.ubo_layout.offsets[i] as usize - buffer_data.len();
+            buffer_data.extend_from_slice(&vec![0u8; delta]);
+            //
             buffer_data
                 .extend_from_slice(self.internal_variables.get(variable_id)?.content.as_bytes());
+            i += 1;
         }
-        buffer_data.extend_from_slice(bytemuck::bytes_of(&0)); // HACK Padding
         for variable_id in &self.variable_ids {
+            // Check if we need some padding
+            assert!(self.ubo_layout.offsets[i] as usize >= buffer_data.len());
+            let delta = self.ubo_layout.offsets[i] as usize - buffer_data.len();
+            buffer_data.extend_from_slice(&vec![0u8; delta]);
+            //
             buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
+            i += 1;
         }
         ctx.queue.write_buffer(
             // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side
