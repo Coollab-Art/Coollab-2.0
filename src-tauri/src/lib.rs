@@ -4,7 +4,7 @@ use nodeslib::*;
 use parsing::*;
 use rand::Rng;
 use runtime::*;
-use runtime_graph::RuntimeGraph;
+use runtime_graph::*;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
@@ -101,30 +101,40 @@ fn select_node(
     let isf = parse_isf(&node_content).unwrap();
     let mut ubo_fields = String::new();
     let mut defines = String::new();
-    let mut variable_ids = Vec::new();
-    let mut internal_variable_ids = Vec::new();
+    let mut uniforms = Vec::<Uniform>::new();
+
+    let mut add_uniform = |source: UniformSource| {
+        uniforms.push(Uniform {
+            offset: 0, /* will be set later once we have the full shader code */
+            source,
+        });
+    };
 
     defines +=
-        "#define isf_FragNormCoord (vec2(gl_FragCoord.x, 1.0 - gl_FragCoord.y) / RENDERSIZE)\n";
+        "#define isf_FragNormCoord (vec2(gl_FragCoord.x, 1.0 - gl_FragCoord.y) / RENDERSIZE)\n"; // TODO maybe instead of flipping Y here we can just change our "camera" matrix?
 
-    // NB: the buffer must contain all internal variables first, then all blackboard variables
-    // Internal variables
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
-    internal_variable_ids.push("delta_time".to_owned());
+    add_uniform(UniformSource::InternalVariable {
+        id: "delta_time".to_owned(),
+    });
 
     ubo_fields += "int frame_index;\n";
     defines += "#define FRAMEINDEX ubo.frame_index\n";
-    internal_variable_ids.push("frame_index".to_owned());
+    add_uniform(UniformSource::InternalVariable {
+        id: "frame_index".to_owned(),
+    });
 
     ubo_fields += "vec2 render_size;\n";
     defines += "#define RENDERSIZE ubo.render_size\n";
-    internal_variable_ids.push("render_size".to_owned());
+    add_uniform(UniformSource::RenderSize);
 
-    // Blackboard variables
     ubo_fields += "float time;\n";
     defines += "#define TIME ubo.time\n";
-    variable_ids.push("/Coollab/time".to_owned());
+    add_uniform(UniformSource::BlackboardVariable {
+        id: "/Coollab/time".to_owned(),
+    });
+
     for input in isf.meta.INPUTS.iter() {
         let event = Event_SetVariable {
             id: input.NAME.clone(),
@@ -133,13 +143,14 @@ fn select_node(
                 content: conv(&input.metadata),
             },
         };
-        variable_ids.push(event.id.clone());
+
         ubo_fields += format!(
             "{} {};\n",
             event.variable.content.glsl_type_as_string(),
             input.NAME
         )
         .as_str();
+
         // TODO for bool instead of just return ubo.field we need to compare != 0
         defines += format!(
             "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
@@ -150,6 +161,11 @@ fn select_node(
                 .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
         )
         .as_str();
+
+        add_uniform(UniformSource::BlackboardVariable {
+            id: event.id.clone(),
+        });
+
         app.emit("set_variable", event).unwrap();
     }
     let input_declarations = format!(
@@ -169,6 +185,12 @@ out vec4 gl_FragColor;
         isf.code
     );
     println!("{}", shader_code);
+
+    let layout = compiler::ubo_layout(&shader_code);
+    for i in 0..layout.offsets.len() {
+        uniforms[i].offset = layout.offsets[i];
+    }
+
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
     *rt = Runtime::new(
@@ -184,10 +206,14 @@ out vec4 gl_FragColor;
                     defines: &[],
                 },
                 entry_point: Some("main"),
+                bind_groups: vec![BindGroup {
+                    index: 0,
+                    content: BindGroupContent::UniformBuffer {
+                        size: layout.size,
+                        uniforms,
+                    },
+                }],
             },
-            internal_variable_ids,
-            variable_ids,
-            ubo_layout: compiler::ubo_layout(&shader_code),
         },
     )
 }

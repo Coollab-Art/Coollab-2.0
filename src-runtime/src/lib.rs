@@ -8,11 +8,8 @@ use wgpu::util::DeviceExt;
 
 pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
-    variable_ids: Vec<String>,
-    internal_variable_ids: Vec<String>,
     last_render_time: f32,
     internal_variables: Blackboard, // TODO we shouldn't use the Variable type because we don't care about metadata, only data
-    ubo_layout: UboLayout,
 }
 
 impl Runtime {
@@ -42,22 +39,13 @@ impl Runtime {
             },
         );
 
-        let buffer_data = vec![0; graph.ubo_layout.size as usize];
-
-        let fullscreen_pipeline = FullscreenPipeline::new(
-            &ctx.device,
-            &swapchain_format,
-            graph.fullscreen_pipeline.clone(),
-            &buffer_data,
-        )?;
+        let fullscreen_pipeline =
+            FullscreenPipeline::new(&ctx.device, &swapchain_format, &graph.fullscreen_pipeline)?;
 
         Some(Runtime {
             fullscreen_pipeline,
-            internal_variable_ids: graph.internal_variable_ids.clone(),
-            variable_ids: graph.variable_ids.clone(),
             last_render_time: 0.0,
             internal_variables,
-            ubo_layout: graph.ubo_layout.clone(),
         })
     }
 
@@ -115,48 +103,43 @@ impl Runtime {
     }
 
     pub fn draw(&mut self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
-        // TODO render size should be set for each render pass
-        self.internal_variables.set(
-            "render_size".to_owned(),
-            Variable {
-                name: "Render Size".to_owned(),
-                content: Box::new(variables::Vec2 {
-                    data: variables::Vec2Data({
-                        glam::Vec2::new(ctx.config.width as f32, ctx.config.height as f32)
-                    }),
-                    metadata: Default::default(),
-                }),
-            },
-        );
-        let mut buffer_data = Vec::<u8>::new();
-        let mut i = 0;
-        // TODO code of the two loops is duplicated
-        for variable_id in &self.internal_variable_ids {
-            // Check if we need some padding
-            assert!(self.ubo_layout.offsets[i] as usize >= buffer_data.len());
-            let delta = self.ubo_layout.offsets[i] as usize - buffer_data.len();
-            buffer_data.extend_from_slice(&vec![0u8; delta]);
-            //
-            buffer_data
-                .extend_from_slice(self.internal_variables.get(variable_id)?.content.as_bytes());
-            i += 1;
+        let render_size = glam::Vec2::new(ctx.config.width as f32, ctx.config.height as f32);
+        for bind_group_data in &self.fullscreen_pipeline.bind_group_datas {
+            match bind_group_data {
+                BindGroupData::UniformBuffer { buffer, sources } => {
+                    let mut buffer_data = Vec::<u8>::new();
+                    // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side
+                    for uniform in sources {
+                        // Check if we need some padding
+                        assert!(uniform.offset as usize >= buffer_data.len());
+                        let delta = uniform.offset as usize - buffer_data.len();
+                        buffer_data.extend_from_slice(&vec![0u8; delta]);
+                        //
+                        buffer_data.extend_from_slice(match &uniform.source {
+                            runtime_graph::UniformSource::BlackboardVariable { id } => {
+                                blackboard.get(id)?.content.as_bytes()
+                            }
+                            runtime_graph::UniformSource::InternalVariable { id } => {
+                                self.internal_variables.get(id)?.content.as_bytes()
+                            }
+                            runtime_graph::UniformSource::RenderSize => {
+                                bytemuck::bytes_of(&render_size)
+                            }
+                        });
+                    }
+
+                    ctx.queue.write_buffer(
+                        // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
+                        &buffer,
+                        0,
+                        &buffer_data,
+                    );
+                }
+                BindGroupData::Image {} => {
+                    // TODO
+                }
+            }
         }
-        for variable_id in &self.variable_ids {
-            // Check if we need some padding
-            assert!(self.ubo_layout.offsets[i] as usize >= buffer_data.len());
-            let delta = self.ubo_layout.offsets[i] as usize - buffer_data.len();
-            buffer_data.extend_from_slice(&vec![0u8; delta]);
-            //
-            buffer_data.extend_from_slice(blackboard.get(variable_id)?.content.as_bytes());
-            i += 1;
-        }
-        ctx.queue.write_buffer(
-            // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side
-            // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
-            &self.fullscreen_pipeline.ubo_buffer,
-            0,
-            &buffer_data,
-        );
         let frame = ctx.surface.get_current_texture().ok()?;
         let view = frame
             .texture

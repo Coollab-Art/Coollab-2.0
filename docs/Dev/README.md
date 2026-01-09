@@ -11,3 +11,7 @@ Only create a new package for:
 - runtime
 - UI (main tauri app)
 - anything that needs to be shared between several of the packages above
+
+## Error Messages
+
+- Don't just say what is wrong, propose solutions ("Try to reboot your computer", etc.)
