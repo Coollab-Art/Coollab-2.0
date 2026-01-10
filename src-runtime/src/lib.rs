@@ -135,11 +135,7 @@ impl Runtime {
                         &buffer_data,
                     );
                 }
-                BindGroupData::Texture2D {
-                    texture: _,
-                    sampler: _,
-                    view: _,
-                } => {
+                BindGroupData::Texture2D { .. } => {
                     // Nothing to do since the texture data is only uploaded once for now
                 }
             }

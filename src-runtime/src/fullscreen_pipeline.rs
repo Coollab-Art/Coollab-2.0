@@ -19,6 +19,7 @@ pub enum BindGroupData {
         texture: wgpu::Texture,
         sampler: wgpu::Sampler, // TODO don't store it here, but in a SamplerLibrary
         view: wgpu::TextureView,
+        uniform_buffer: wgpu::Buffer, // To store width and height
     },
 }
 
@@ -165,6 +166,16 @@ fn vs_main(
                             ..Default::default()
                         });
 
+                        let uniform_buffer =
+                            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("UBO Buffer"), // TODO
+                                contents: bytemuck::cast_slice(&[
+                                    img_dimensions.0 as f32,
+                                    img_dimensions.1 as f32,
+                                ]),
+                                usage: wgpu::BufferUsages::UNIFORM /*| wgpu::BufferUsages::COPY_DST no need for this for now since the image never changes */,
+                            });
+
                         let bind_group_layout =
                             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                                 entries: &[
@@ -190,6 +201,16 @@ fn vs_main(
                                         ),
                                         count: None,
                                     },
+                                    wgpu::BindGroupLayoutEntry {
+                                        binding: 2,
+                                        visibility: wgpu::ShaderStages::FRAGMENT,
+                                        ty: wgpu::BindingType::Buffer {
+                                            ty: wgpu::BufferBindingType::Uniform,
+                                            has_dynamic_offset: false,
+                                            min_binding_size: None,
+                                        },
+                                        count: None,
+                                    },
                                 ],
                                 label: Some("texture_bind_group_layout"), // TODO
                             });
@@ -205,6 +226,10 @@ fn vs_main(
                                     binding: 1,
                                     resource: wgpu::BindingResource::Sampler(&img_sampler),
                                 },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: uniform_buffer.as_entire_binding(),
+                                },
                             ],
                             label: Some("diffuse_bind_group"), // TODO
                         });
@@ -214,6 +239,7 @@ fn vs_main(
                             texture: img_texture,
                             sampler: img_sampler,
                             view: img_texture_view,
+                            uniform_buffer,
                         });
                         bind_groups.push(bind_group);
                     }

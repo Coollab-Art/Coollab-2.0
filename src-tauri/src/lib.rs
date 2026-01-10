@@ -105,12 +105,13 @@ fn select_node(
 
     let mut add_uniform = |source: UniformSource| {
         uniforms.push(Uniform {
-            offset: 0, /* will be set later once we have the full shader code */
+            offset: 0, // Will be set later once we have the full shader code
             source,
         });
     };
 
-    defines += "#define isf_FragNormCoord (vec2(gl_FragCoord.x / RENDERSIZE.x, 1.0 - gl_FragCoord.y / RENDERSIZE.y))\n"; // TODO maybe instead of flipping Y here we can just change our "camera" matrix? if so, also go to the loading of images to remove the Y flipping(? maybe given the isf spec we are forced to flip the image when loading it)
+    defines += "#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw) // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect\n";
+    defines += "#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n";
 
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
@@ -171,7 +172,8 @@ fn select_node(
     // the runtime desc could store a naga::Ir to make it faster to load in the runtime than a wgsl code that we would need to re-parse. But also if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
     let mut imported_image_declarations = String::new();
     let mut textures_declarations = String::new();
-    let mut image_switch_cases = String::new();
+    let mut img_norm_pixel_switch_cases = String::new();
+    let mut img_pixel_switch_cases = String::new();
     let mut next_bind_group_idx = 1;
     let mut image_count = 0;
     let mut image_bind_groups = Vec::<BindGroup>::new();
@@ -193,12 +195,19 @@ fn select_node(
                 r"
 layout(set = {next_bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
 layout(set = {next_bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
+layout(set = {next_bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
 "
             );
-            image_switch_cases += &format!(
+            img_norm_pixel_switch_cases += &format!(
                 r"
 case {name}:
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
+    "
+            );
+            img_pixel_switch_cases += &format!(
+                r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
     "
             );
             image_count += 1;
@@ -223,7 +232,15 @@ layout (set = 0, binding = 0) uniform UniformBufferObject {{
 vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
 {{
     switch(name_idx){{ // TODO using a switch might not be ideal for performance
-        {image_switch_cases}
+        {img_norm_pixel_switch_cases}
+    }}
+    return vec4(0.0);
+}}
+    
+vec4 IMG_PIXEL(int name_idx, vec2 coord)
+{{
+    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+        {img_pixel_switch_cases}
     }}
     return vec4(0.0);
 }}
