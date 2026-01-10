@@ -174,6 +174,7 @@ fn select_node(
     let mut textures_declarations = String::new();
     let mut img_norm_pixel_switch_cases = String::new();
     let mut img_pixel_switch_cases = String::new();
+    let mut img_size_switch_cases = String::new();
     let mut next_bind_group_idx = 1;
     let mut image_count = 0;
     let mut image_bind_groups = Vec::<BindGroup>::new();
@@ -210,6 +211,12 @@ case {name}:
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
     "
             );
+            img_size_switch_cases += &format!(
+                r"
+case {name}:
+    return {name}CoollabSize;
+    "
+            );
             image_count += 1;
             next_bind_group_idx += 1;
         }
@@ -243,6 +250,14 @@ vec4 IMG_PIXEL(int name_idx, vec2 coord)
         {img_pixel_switch_cases}
     }}
     return vec4(0.0);
+}}
+    
+vec2 IMG_SIZE(int name_idx)
+{{
+    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+        {img_size_switch_cases}
+    }}
+    return vec2(0.0);
 }}
 "
         )
