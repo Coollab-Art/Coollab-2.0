@@ -259,6 +259,9 @@ vec2 IMG_SIZE(int name_idx)
     }}
     return vec2(0.0);
 }}
+
+#define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
+#define IMG_THIS_PIXEL(name_idx) IMG_PIXEL(name_idx, gl_FragCoord.xy)
 "
         )
     };
