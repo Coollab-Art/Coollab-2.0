@@ -19,12 +19,12 @@
     cursor: pointer;
     /* width: fit-content; */
     padding: 5px;
-    width: 75px;
+    width: 150px;
   }
 
   .node img {
-    width: 75px;
-    height: 75px;
+    width: 150px;
+    height: 150px;
     object-fit: cover;
     display: block;
   }
@@ -33,7 +33,7 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: clip; /* or ellipsis */
-    width: 75px; /* match the image width */
+    width: 150px; /* match the image width */
     /* box-sizing: border-box; */
   }
 </style>

@@ -40,7 +40,7 @@ impl Runtime {
         );
 
         let fullscreen_pipeline =
-            FullscreenPipeline::new(&ctx.device, &swapchain_format, &graph.fullscreen_pipeline)?;
+            FullscreenPipeline::new(ctx, &swapchain_format, &graph.fullscreen_pipeline)?; // TODO should the swapchain_format be part of the ctx?
 
         Some(Runtime {
             fullscreen_pipeline,
@@ -130,13 +130,17 @@ impl Runtime {
 
                     ctx.queue.write_buffer(
                         // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
-                        &buffer,
+                        buffer,
                         0,
                         &buffer_data,
                     );
                 }
-                BindGroupData::Image {} => {
-                    // TODO
+                BindGroupData::Texture2D {
+                    texture: _,
+                    sampler: _,
+                    view: _,
+                } => {
+                    // Nothing to do since the texture data is only uploaded once for now
                 }
             }
         }
@@ -200,7 +204,7 @@ pub struct WgpuContext<'a> {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    bind_group1_layout: wgpu::BindGroupLayout,
+    bind_group1_layout: wgpu::BindGroupLayout, // TODO remove all unused fields
     bind_group0: wgpu::BindGroup,
     adapter: wgpu::Adapter,
 }

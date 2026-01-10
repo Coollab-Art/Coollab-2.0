@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 // ISF Spec: https://github.com/mrRay/ISF_Spec/
@@ -33,12 +35,19 @@ fn split_isf(s: &str) -> Option<IsfStrings<'_>> {
 
 #[derive(Deserialize, PartialEq, Debug)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
+pub struct ImportedImage {
+    pub PATH: String,
+}
+
+#[derive(Deserialize, PartialEq, Debug)]
+#[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     pub CATEGORIES: Vec<String>, // TODO asset we don't support Categories and you should use folder structure instead ?
     pub INPUTS: Vec<VariableBlueprint>,
+    pub IMPORTED: Option<HashMap<String, ImportedImage>>,
 }
 
 #[derive(Deserialize, PartialEq, Debug)]

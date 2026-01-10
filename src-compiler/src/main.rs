@@ -1,46 +1,39 @@
-use compiler::*;
+use naga::front::{glsl, wgsl};
 
 fn main() {
-    println!(
-        "{:#?}",
-        ubo_layout(
-            r#"
-    #version 450
-    layout(set = 0, binding = 0) uniform UniformBufferObject {
-        float delta_time;
-        int frame_index;
-        vec2 render_size;
-    float time;
-} ubo;
+    let source = r#"
+    out vec4 gl_FragColor;
+    layout(set = 0, binding = 0) uniform texture2D isf_textures[5];
+layout(set = 0, binding = 1) uniform sampler   isf_samplers[5];
+            void main(){
+            gl_FragColor = vec4(1,1,1,1);
+            }
+            "#;
 
- void main()
- {
-}
-"#
+    let module = glsl::Frontend::default()
+        .parse(
+            &glsl::Options {
+                stage: naga::ShaderStage::Fragment,
+                defines: Default::default(),
+            },
+            source,
         )
-    );
+        .expect("GLSL parse failed");
 
-    // Validate the module (fills in layout info)
-    // let info = Validator::new(naga::valid::ValidationFlags::all(), Capabilities::empty())
-    //     .validate(&module)
-    //     .expect("Validation failed");
+    //     let source = r#"
 
-    // Inspect global variables
-    // for (handle, var) in module.global_variables.iter() {
-    //     if let naga::TypeInner::Struct { members, .. } = &module.types[var.ty].inner {
-    //         println!(
-    //             "UBO `{}` total size: {}",
-    //             var.name.unwrap_or("ubo".to_owned()),
-    //             info.types[var.ty].span
-    //         );
-    //         for member in members {
-    //             let name = member.name.as_deref().unwrap_or("unnamed");
-    //             let offset = info.types[member.ty].span; // member offset in bytes
-    //             println!(
-    //                 "  member `{}` offset={} size={}",
-    //                 name, member.offset, member.ty
-    //             );
-    //         }
-    //     }
+    // const inputImage: i32 = 0;
+
+    // fn IMG_NORM_PIXEL(texname: i32, uv: vec2f)
+    // {
     // }
+
+    // fn main(){
+    // let isf_FragNormCoord = vec2f(0, 0);
+    // IMG_NORM_PIXEL(inputImage, isf_FragNormCoord);
+    // }
+    //     "#;
+    //     let module = wgsl::parse_str(source);
+
+    println!("{module:#?}");
 }

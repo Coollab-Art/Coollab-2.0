@@ -110,8 +110,7 @@ fn select_node(
         });
     };
 
-    defines +=
-        "#define isf_FragNormCoord (vec2(gl_FragCoord.x, 1.0 - gl_FragCoord.y) / RENDERSIZE)\n"; // TODO maybe instead of flipping Y here we can just change our "camera" matrix?
+    defines += "#define isf_FragNormCoord (vec2(gl_FragCoord.x / RENDERSIZE.x, 1.0 - gl_FragCoord.y / RENDERSIZE.y))\n"; // TODO maybe instead of flipping Y here we can just change our "camera" matrix? if so, also go to the loading of images to remove the Y flipping(? maybe given the isf spec we are forced to flip the image when loading it)
 
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
@@ -168,6 +167,44 @@ fn select_node(
 
         app.emit("set_variable", event).unwrap();
     }
+    //     rename runtime-graph as runtimeDesc?
+    // the runtime desc could store a naga::Ir to make it faster to load in the runtime than a wgsl code that we would need to re-parse. But also if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+    let mut imported_image_declarations = String::new();
+    let mut textures_declarations = String::new();
+    let mut image_switch_cases = String::new();
+    let mut next_bind_group_idx = 1;
+    let mut image_count = 0;
+    let mut image_bind_groups = Vec::<BindGroup>::new();
+    if let Some(imported) = &isf.meta.IMPORTED {
+        for kv in imported {
+            let name = kv.0;
+            let path = &kv.1.PATH;
+            let root_path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes/2D/Test ISF");
+            // TODO display error to isf dev if "path" is an absolute path
+            let abs_path = root_path.join(path).canonicalize().unwrap(); // Will return an error if the file does not exist
+            image_bind_groups.push(BindGroup {
+                index: next_bind_group_idx,
+                content: BindGroupContent::Texture2D {
+                    source: Texture2DSource::ImportFile { path: abs_path },
+                },
+            });
+            imported_image_declarations += &format!("const int {name} = {image_count};\n");
+            textures_declarations += &format!(
+                r"
+layout(set = {next_bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
+layout(set = {next_bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
+"
+            );
+            image_switch_cases += &format!(
+                r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
+    "
+            );
+            image_count += 1;
+            next_bind_group_idx += 1;
+        }
+    }
     let input_declarations = format!(
         r"
 layout (set = 0, binding = 0) uniform UniformBufferObject {{
@@ -176,10 +213,28 @@ layout (set = 0, binding = 0) uniform UniformBufferObject {{
 {defines}
 "
     );
+    let image_declarations = if image_count == 0 {
+        String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
+    } else {
+        format!(
+            r"
+{textures_declarations}
+{imported_image_declarations}
+vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
+{{
+    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+        {image_switch_cases}
+    }}
+    return vec4(0.0);
+}}
+"
+        )
+    };
     let shader_code = format!(
         r"
 out vec4 gl_FragColor;
 {input_declarations}
+{image_declarations}
 
 {}",
         isf.code
@@ -193,6 +248,14 @@ out vec4 gl_FragColor;
 
     let mut rt = rt.lock().unwrap();
     let wgpu_ctx = wgpu_ctx.lock().unwrap();
+    let mut bind_groups = vec![BindGroup {
+        index: 0,
+        content: BindGroupContent::UniformBuffer {
+            size: layout.size,
+            uniforms,
+        },
+    }];
+    bind_groups.append(&mut image_bind_groups);
     *rt = Runtime::new(
         // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
         &wgpu_ctx,
@@ -206,13 +269,7 @@ out vec4 gl_FragColor;
                     defines: &[],
                 },
                 entry_point: Some("main"),
-                bind_groups: vec![BindGroup {
-                    index: 0,
-                    content: BindGroupContent::UniformBuffer {
-                        size: layout.size,
-                        uniforms,
-                    },
-                }],
+                bind_groups,
             },
         },
     )

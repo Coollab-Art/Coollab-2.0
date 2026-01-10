@@ -17,6 +17,7 @@ members = [
 [workspace.dependencies]
 bytemuck = "1.24.0"
 glam = "0.30.9"
+image = "0.24"
 naga = "27.0.3"
 notify = "8.1.0"
 petgraph = "0.8.3"

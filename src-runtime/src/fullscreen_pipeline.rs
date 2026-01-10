@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use wgpu::util::DeviceExt;
 
+use crate::WgpuContext;
+
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
     bind_groups: Vec<wgpu::BindGroup>,
@@ -13,15 +15,22 @@ pub enum BindGroupData {
         buffer: wgpu::Buffer,
         sources: Vec<runtime_graph::Uniform>,
     },
-    Image {}, // TODO
+    Texture2D {
+        texture: wgpu::Texture,
+        sampler: wgpu::Sampler, // TODO don't store it here, but in a SamplerLibrary
+        view: wgpu::TextureView,
+    },
 }
 
 impl FullscreenPipeline {
     pub fn new(
-        device: &wgpu::Device,
+        ctx: &WgpuContext,
         texture_format: &wgpu::TextureFormat,
         desc: &runtime_graph::FullscreenPipeline, // TODO rename type as FullscreenPipelineDesc to avoid confusion bu having 2 types with the same name in different modules
     ) -> Option<Self> {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
+
         let frag_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: desc.fragment_source.clone(),
@@ -102,9 +111,113 @@ fn vs_main(
                     });
                     bind_groups.push(bind_group);
                 }
-                runtime_graph::BindGroupContent::Image { path } => {
-                    // TODO
-                }
+                runtime_graph::BindGroupContent::Texture2D { source } => match source {
+                    runtime_graph::Texture2DSource::ImportFile { path } => {
+                        // TODO make a texture library to avoid importing the same image twice
+                        // TODO some of this code doesn't depend on the texture source and can be reused for the other sources
+                        let img = image::open(path).unwrap().flipv();
+                        let img_rgba = img.to_rgba8();
+                        use image::GenericImageView;
+                        let img_dimensions = img.dimensions();
+                        println!("{img_dimensions:?}");
+                        let texture_size = wgpu::Extent3d {
+                            width: img_dimensions.0,
+                            height: img_dimensions.1,
+                            depth_or_array_layers: 1,
+                        };
+                        let img_texture = device.create_texture(&wgpu::TextureDescriptor {
+                            size: texture_size,
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                | wgpu::TextureUsages::COPY_DST,
+                            label: Some("diffuse_texture"), // TODO
+                            view_formats: &[],
+                        });
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &img_texture,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            &img_rgba,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(4 * img_dimensions.0),
+                                rows_per_image: Some(img_dimensions.1),
+                            },
+                            texture_size,
+                        );
+
+                        let img_texture_view =
+                            img_texture.create_view(&wgpu::TextureViewDescriptor::default());
+                        let img_sampler = ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+                            // TODO this should be configurable
+                            address_mode_u: wgpu::AddressMode::ClampToEdge,
+                            address_mode_v: wgpu::AddressMode::ClampToEdge,
+                            address_mode_w: wgpu::AddressMode::ClampToEdge,
+                            mag_filter: wgpu::FilterMode::Linear,
+                            min_filter: wgpu::FilterMode::Nearest,
+                            mipmap_filter: wgpu::FilterMode::Nearest,
+                            ..Default::default()
+                        });
+
+                        let bind_group_layout =
+                            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                                entries: &[
+                                    wgpu::BindGroupLayoutEntry {
+                                        binding: 0,
+                                        visibility: wgpu::ShaderStages::FRAGMENT, // TODO should be customizable (e.g. for COMPUTE shaders) (EDIT: for now we are inside the FullscreenPipeline struct so we know it's always FRAGMENT)
+                                        ty: wgpu::BindingType::Texture {
+                                            multisampled: false,
+                                            view_dimension: wgpu::TextureViewDimension::D2,
+                                            sample_type: wgpu::TextureSampleType::Float {
+                                                filterable: true,
+                                            },
+                                        },
+                                        count: None,
+                                    },
+                                    wgpu::BindGroupLayoutEntry {
+                                        binding: 1,
+                                        visibility: wgpu::ShaderStages::FRAGMENT,
+                                        // This should match the filterable field of the
+                                        // corresponding Texture entry above.
+                                        ty: wgpu::BindingType::Sampler(
+                                            wgpu::SamplerBindingType::Filtering,
+                                        ),
+                                        count: None,
+                                    },
+                                ],
+                                label: Some("texture_bind_group_layout"), // TODO
+                            });
+
+                        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            layout: &bind_group_layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::TextureView(&img_texture_view),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::Sampler(&img_sampler),
+                                },
+                            ],
+                            label: Some("diffuse_bind_group"), // TODO
+                        });
+
+                        bind_group_layouts.push(bind_group_layout);
+                        bind_group_datas.push(BindGroupData::Texture2D {
+                            texture: img_texture,
+                            sampler: img_sampler,
+                            view: img_texture_view,
+                        });
+                        bind_groups.push(bind_group);
+                    }
+                },
             }
         }
 

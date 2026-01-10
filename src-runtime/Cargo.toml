@@ -9,6 +9,7 @@ variables = { path = "../src-variables" }
 # External
 bytemuck = { workspace = true }
 glam = { workspace = true }
+image = { workspace = true }
 nokhwa = { version = "0.10", features = ["input-native"] }
 tokio = { workspace = true }
 wgpu = { workspace = true }
