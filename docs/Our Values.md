@@ -46,3 +46,7 @@ They will help you a lot later down the road. And they can also be helpful to us
 #### Easy to use
 
 We can't produce as many cool features as big softwares, so we should embrace our minimalistic essence and produce few but polished and intuitive features. Our tool might only be useful for a few use cases, but we want it to be the best for those use cases.
+
+## Highly polished
+
+value high polish even if it takes time

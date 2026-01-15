@@ -9,9 +9,9 @@
 
 ## Adding a new Variable type
 
+- In `src-variables/src` create a new var_xxx file
 - In `src/Variables/Widgets` add a new Svelte component
 - Use that component in `src/Variables/AnyVariable`
-- TODO: add to Rust
 
 ##
 

@@ -3,6 +3,8 @@ use std::{any::Any, collections::HashMap};
 
 mod var_bool;
 pub use var_bool::*;
+mod var_color;
+pub use var_color::*;
 mod var_float;
 pub use var_float::*;
 mod var_int;

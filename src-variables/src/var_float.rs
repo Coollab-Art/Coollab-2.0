@@ -1,6 +1,5 @@
 use super::*;
 
-// TODO create our own VARIABLE macro that does some of the boilerplate?
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Float {
     pub data: FloatData,
@@ -8,7 +7,7 @@ pub struct Float {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-#[repr(C)] // Needed to send the data to the shader
+#[repr(C)]
 pub struct FloatData(pub f32);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
