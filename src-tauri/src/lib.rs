@@ -78,14 +78,7 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
     }
 }
 
-#[tauri::command]
-fn select_node(
-    app: tauri::AppHandle,
-    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
-    rt: tauri::State<'_, Mutex<Option<Runtime>>>,
-    blackboard: tauri::State<'_, Mutex<Blackboard>>,
-    node_content: String,
-) {
+fn compile_isf(node_content: &str, app: AppHandle) -> isf::Result<RuntimeGraph> {
     // let bob = parse_code_blocks(&node_content).unwrap();
     // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
     // let mut rt = rt.lock().unwrap();
@@ -98,7 +91,7 @@ fn select_node(
     //         },
     //     },
     // )
-    let isf = parse_isf(&node_content).unwrap();
+    let isf = parse_isf(&node_content)?;
     let mut ubo_fields = String::new();
     let mut defines = String::new();
     let mut uniforms = Vec::<Uniform>::new();
@@ -281,8 +274,6 @@ out vec4 gl_FragColor;
         uniforms[i].offset = layout.offsets[i];
     }
 
-    let mut rt = rt.lock().unwrap();
-    let wgpu_ctx = wgpu_ctx.lock().unwrap();
     let mut bind_groups = vec![BindGroup {
         index: 0,
         content: BindGroupContent::UniformBuffer {
@@ -291,23 +282,58 @@ out vec4 gl_FragColor;
         },
     }];
     bind_groups.append(&mut image_bind_groups);
-    *rt = Runtime::new(
-        // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
-        &wgpu_ctx,
-        &RuntimeGraph {
-            fullscreen_pipeline: runtime_graph::FullscreenPipeline {
-                // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
-                // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
-                fragment_source: runtime_graph::ShaderSource::Glsl {
-                    shader: shader_code.clone().into(),
-                    stage: naga::ShaderStage::Fragment,
-                    defines: &[],
-                },
-                entry_point: Some("main"),
-                bind_groups,
+    Ok(RuntimeGraph {
+        fullscreen_pipeline: runtime_graph::FullscreenPipeline {
+            // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
+            // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
+            fragment_source: runtime_graph::ShaderSource::Glsl {
+                shader: shader_code.clone().into(),
+                stage: naga::ShaderStage::Fragment,
+                defines: &[],
             },
+            entry_point: Some("main"),
+            bind_groups,
         },
-    )
+    })
+}
+
+#[derive(Serialize, Debug, Clone)]
+struct Event_LogMessage {
+    title: String,
+    content: String,
+}
+
+#[tauri::command]
+fn select_node(
+    app: tauri::AppHandle,
+    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
+    rt: tauri::State<'_, Mutex<Option<Runtime>>>,
+    blackboard: tauri::State<'_, Mutex<Blackboard>>,
+    node_content: String,
+) {
+    match (compile_isf(&node_content, app.clone())) {
+        Ok(runtime_graph) => {
+            let mut rt = rt.lock().unwrap();
+            let wgpu_ctx = wgpu_ctx.lock().unwrap();
+            *rt = Runtime::new(
+                // TODO check if still true // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
+                &wgpu_ctx,
+                &runtime_graph,
+            )
+        }
+        Err(error) => {
+            app.emit(
+                "log_message",
+                Event_LogMessage {
+                    title: "ISF Error".into(),
+                    content: error.to_string(),
+                },
+            )
+            .unwrap(); // TODO if we fail to send a message to the frontend, store it somewhere and retry later
+            let mut rt = rt.lock().unwrap();
+            *rt = None;
+        }
+    }
 }
 
 struct AppState {

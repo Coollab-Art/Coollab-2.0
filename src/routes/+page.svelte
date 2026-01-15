@@ -1,19 +1,18 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core"
-  import PlayButton from "../PlayButton.svelte"
   import ColorGradient from "../ColorGradient.svelte"
   import NodesMenu from "../NodesMenu/NodesMenu.svelte"
   import { listen, emit, type Event } from "@tauri-apps/api/event"
   import Blackboard from "../Variables/Blackboard.svelte"
   import { onDestroy } from "svelte"
+  import ErrorConsole from "../MessageConsole/MessageConsole.svelte"
+  import {
+    getMessageConsoleState,
+    initMessageConsoleState,
+  } from "../MessageConsole/MessageConsoleState.svelte"
 
-  let name = $state("")
-  let greetMsg = $state("")
+  initMessageConsoleState()
 
-  async function greet(event: Event) {
-    event.preventDefault()
-    greetMsg = await invoke("greet", { name })
-  }
   let currentGradient = $state({})
 
   function hexToRgba(hex) {
@@ -132,11 +131,9 @@
 </script>
 
 <main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+  <ErrorConsole />
 
   <Blackboard {variables} {setVariable} />
-
-  <PlayButton />
 
   <ColorGradient onChange={handleGradientChange} />
 
@@ -186,10 +183,6 @@
     width: 100%;
     height: 100%;
     background-color: rebeccapurple;
-  }
-
-  h1 {
-    text-align: center;
   }
 
   @media (prefers-color-scheme: dark) {
