@@ -1,8 +1,8 @@
 use std::collections::HashMap;
+mod error;
+use error::Result;
 
 use serde::Deserialize;
-
-// ISF Spec: https://github.com/mrRay/ISF_Spec/
 
 #[derive(Debug)]
 pub struct ISF<'a> {
@@ -10,10 +10,10 @@ pub struct ISF<'a> {
     pub code: &'a str,
 }
 
-pub fn parse_isf(isf_text: &str) -> Option<ISF<'_>> {
+pub fn parse_isf(isf_text: &str) -> Result<ISF<'_>> {
     let isf_strings = split_isf(isf_text)?;
     let meta = parse_meta(isf_strings.meta)?;
-    Some(ISF {
+    Ok(ISF {
         meta,
         code: isf_strings.code,
     })
@@ -24,10 +24,10 @@ struct IsfStrings<'a> {
     code: &'a str,
 }
 
-fn split_isf(s: &str) -> Option<IsfStrings<'_>> {
-    let start = s.find("/*")?;
-    let end = s.find("*/")?;
-    Some(IsfStrings {
+fn split_isf(s: &str) -> Result<IsfStrings<'_>> {
+    let start = s.find("/*").ok_or("ISF comment not found")?;
+    let end = s.find("*/").ok_or("ISF comment is not terminated")?;
+    Ok(IsfStrings {
         meta: &s[start + 2..end],
         code: &s[end + 2..s.len()],
     })
@@ -39,7 +39,7 @@ pub struct ImportedImage {
     pub PATH: String,
 }
 
-#[derive(Deserialize, PartialEq, Debug)]
+#[derive(Deserialize, PartialEq, Debug, Default)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
@@ -94,8 +94,9 @@ pub enum Metadata {
     // AudioFFT{} // TODO
 }
 
-fn parse_meta(json: &str) -> Option<Meta> {
-    serde_json::from_str::<Meta>(json).ok()
+fn parse_meta(json: &str) -> Result<Meta> {
+    let meta = serde_json::from_str::<Meta>(json)?;
+    Ok(meta)
 }
 
 #[cfg(test)]
@@ -145,13 +146,13 @@ void main()
   "INPUTS": []
 }
     "#
-            ),
+            )
+            .unwrap(),
             Meta {
-                ISFVSN: None,
-                VSN: None,
                 DESCRIPTION: Some("Test".to_owned()),
                 CATEGORIES: vec![],
                 INPUTS: vec![],
+                ..Default::default()
             }
         );
         // INPUTS
@@ -169,11 +170,9 @@ void main()
   ]
 }
     "#
-            ),
+            )
+            .unwrap(),
             Meta {
-                ISFVSN: None,
-                VSN: None,
-                DESCRIPTION: None,
                 CATEGORIES: vec![],
                 INPUTS: vec![VariableBlueprint {
                     NAME: "flashToggle".to_owned(),
@@ -183,6 +182,7 @@ void main()
                         IDENTITY: None,
                     },
                 }],
+                ..Default::default()
             }
         );
     }
