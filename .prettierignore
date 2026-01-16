@@ -1,0 +1,16 @@
+# Ignore everything
+*
+
+# Re-include src folder
+!src/
+!src/**
+!.prettierrc
+!components.json
+!eslint.config.js
+!index.html
+!package.json
+!svelte.config.js
+!tsconfig.app.json
+!tsconfig.json
+!tsconfig.node.json
+!vite.config.js

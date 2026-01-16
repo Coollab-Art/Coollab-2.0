@@ -1,18 +1,18 @@
 <script>
-  import Float from "./Widgets/Float.svelte"
-  import Bool from "./Widgets/Bool.svelte"
-  import Color from "./Widgets/Color.svelte"
+   import Float from './Widgets/Float.svelte'
+   import Bool from './Widgets/Bool.svelte'
+   import Color from './Widgets/Color.svelte'
 
-  let { type, value = $bindable(), ...props } = $props()
+   let { type, value = $bindable(), ...props } = $props()
 </script>
 
-{#if type === "Bool"}
-  <Bool bind:value {...props} />
-{:else if type === "Float"}
-  <Float bind:value {...props} />
-{:else if type === "Color"}
-  <Color bind:value {...props} />
+{#if type === 'Bool'}
+   <Bool bind:value {...props} />
+{:else if type === 'Float'}
+   <Float bind:value {...props} />
+{:else if type === 'Color'}
+   <Color bind:value {...props} />
 {:else}
-  {console.error("Unknown variable type:", type)}
-  ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR
+   {console.error('Unknown variable type:', type)}
+   ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR ERROR
 {/if}

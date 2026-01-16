@@ -1,13 +1,15 @@
 {
-  "svelte.enable-ts-plugin": true,
-  "cSpell.words": [
-    "convgraph",
-    "foldwatch",
-    "hediet",
-    "ISFVSN",
-    "naga",
-    "nodeslib",
-    "nokhwa",
-    "typetag"
-  ]
+	"svelte.enable-ts-plugin": true,
+	"cSpell.words": [
+		"convgraph",
+		"foldwatch",
+		"hediet",
+		"ISFVSN",
+		"naga",
+		"nodeslib",
+		"nokhwa",
+		"shadcn",
+		"tailwindcss",
+		"typetag"
+	]
 }

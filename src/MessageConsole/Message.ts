@@ -1,4 +1,4 @@
 export class Message {
-  title: string = ""
-  content: string = ""
+   title: string = ''
+   content: string = ''
 }
