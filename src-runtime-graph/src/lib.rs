@@ -1,6 +1,8 @@
 // use std::collections::HashMap;
 // use uuid::Uuid;
 
+// TODO rename runtime graph as RuntimeDesc, and add Desc at the end of all the types
+
 use std::path::PathBuf;
 pub use wgpu::ShaderSource;
 
