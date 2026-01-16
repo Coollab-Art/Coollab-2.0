@@ -6,6 +6,14 @@ pub mod webcam;
 use wgpu::Color;
 use wgpu::util::DeviceExt;
 
+#[derive(Debug, Default)]
+pub struct PreviewRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
 pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
     last_render_time: f32,
@@ -102,8 +110,13 @@ impl Runtime {
         self.last_render_time = new_time;
     }
 
-    pub fn draw(&mut self, ctx: &WgpuContext, blackboard: &Blackboard) -> Option<()> {
-        let render_size = glam::Vec2::new(ctx.config.width as f32, ctx.config.height as f32);
+    pub fn draw(
+        &mut self,
+        ctx: &WgpuContext,
+        blackboard: &Blackboard,
+        preview_rect: &PreviewRect,
+    ) -> Option<()> {
+        let render_size = glam::Vec2::new(preview_rect.w, preview_rect.h);
         for bind_group_data in &self.fullscreen_pipeline.bind_group_datas {
             match bind_group_data {
                 BindGroupData::UniformBuffer { buffer, sources } => {
@@ -168,6 +181,14 @@ impl Runtime {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            rpass.set_viewport(
+                preview_rect.x,
+                preview_rect.y,
+                preview_rect.w,
+                preview_rect.h,
+                0.0,
+                1.0,
+            );
             // let half_width = frame.texture.size().width / 2;
             // let half_height = frame.texture.size().height / 2;
             // let x = (frame.texture.size().width - half_width) / 2;

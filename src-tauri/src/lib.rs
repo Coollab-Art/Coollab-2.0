@@ -34,6 +34,25 @@ use variables::*;
 // }
 
 #[tauri::command]
+fn preview_rect_changed(
+    preview_rect: tauri::State<'_, Mutex<PreviewRect>>,
+    window: tauri::Window,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) {
+    let scale_factor = window.scale_factor().unwrap_or(1.0) as f32;
+    let mut preview_rect = preview_rect.lock().unwrap();
+    *preview_rect = PreviewRect {
+        x: x * scale_factor,
+        y: y * scale_factor,
+        w: w * scale_factor,
+        h: h * scale_factor,
+    };
+}
+
+#[tauri::command]
 fn get_nodes_lib() -> NodeLibrary {
     create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes"))
 }
@@ -456,6 +475,7 @@ pub fn run() {
             let mut blackboard = Blackboard::new();
             app.manage(Mutex::new(blackboard));
 
+            app.manage(Mutex::new(PreviewRect::default())); // TODO should maybe be optional, so we don't render until we know it's size
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
             {
@@ -501,8 +521,10 @@ pub fn run() {
                         let mut rt = rt.lock().unwrap();
                         let blackboard = app_handle.state::<Mutex<Blackboard>>();
                         let mut blackboard = blackboard.lock().unwrap();
+                        let preview_rect = app_handle.state::<Mutex<PreviewRect>>();
+                        let preview_rect = preview_rect.lock().unwrap();
                         if let Some(rt) = &mut *rt {
-                            rt.draw(&wgpu_context, &blackboard);
+                            rt.draw(&wgpu_context, &blackboard, &preview_rect);
                             rt.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
                             let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                             drop(blackboard); // To avoid deadlock when emitting the set_variable event 
@@ -523,6 +545,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_nodes_lib,
             get_legacy_nodes_lib,
+            preview_rect_changed,
             select_node,
         ])
         .build(tauri::generate_context!())

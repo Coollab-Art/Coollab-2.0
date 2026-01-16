@@ -4,7 +4,7 @@
    let { name, nodes } = $props()
    let shortNodes = $derived(nodes.slice(0, 6))
    let collapsible = $derived(nodes.length > 6)
-   let collapsed = $state(true)
+   let collapsed = $state(false)
    let currentNodes = $derived(collapsed ? shortNodes : nodes)
    const toggleCollapse = () => (collapsed = !collapsed)
 </script>
