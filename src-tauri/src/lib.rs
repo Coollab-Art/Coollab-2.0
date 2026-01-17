@@ -517,15 +517,15 @@ pub fn run() {
                         let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
                         let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
-                        let rt = app_handle.state::<Mutex<Option<Runtime>>>();
-                        let mut rt = rt.lock().unwrap();
+                        let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
+                        let mut runtime = runtime.lock().unwrap();
                         let blackboard = app_handle.state::<Mutex<Blackboard>>();
                         let mut blackboard = blackboard.lock().unwrap();
                         let preview_rect = app_handle.state::<Mutex<PreviewRect>>();
                         let preview_rect = preview_rect.lock().unwrap();
-                        if let Some(rt) = &mut *rt {
-                            rt.draw(&wgpu_context, &blackboard, &preview_rect);
-                            rt.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
+                        if let Some(runtime) = &mut *runtime {
+                            runtime.draw(&wgpu_context, &blackboard, &preview_rect);
+                            runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
                             let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                             drop(blackboard); // To avoid deadlock when emitting the set_variable event 
                             app_handle.emit(

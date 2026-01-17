@@ -3,8 +3,9 @@ use fullscreen_pipeline::*;
 use runtime_graph::{RuntimeGraph, UboLayout};
 use variables::{Blackboard, Variable};
 pub mod webcam;
-use wgpu::Color;
-use wgpu::util::DeviceExt;
+use wgpu::{Color, TextureViewDescriptor};
+mod texture_blitter;
+use texture_blitter::TextureBlitter;
 
 #[derive(Debug, Default)]
 pub struct PreviewRect {
@@ -18,6 +19,10 @@ pub struct Runtime {
     fullscreen_pipeline: FullscreenPipeline,
     last_render_time: f32,
     internal_variables: Blackboard, // TODO we shouldn't use the Variable type because we don't care about metadata, only data
+
+    output_texture: Option<wgpu::Texture>,
+    swapchain_format: wgpu::TextureFormat,
+    output_blitter: TextureBlitter,
 }
 
 impl Runtime {
@@ -54,7 +59,34 @@ impl Runtime {
             fullscreen_pipeline,
             last_render_time: 0.0,
             internal_variables,
+            output_texture: None,
+            swapchain_format,
+            output_blitter: TextureBlitter::new(&ctx.device, swapchain_format),
         })
+    }
+
+    fn update_output_texture_ifn(&mut self, ctx: &WgpuContext, w: u32, h: u32) {
+        let output_texture_dirty = match &self.output_texture {
+            None => true,
+            Some(tex) => tex.width() != w || tex.height() != h,
+        };
+        if output_texture_dirty {
+            self.output_texture = Some(ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Output texture"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.swapchain_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }));
+        }
     }
 
     pub fn update(&mut self, blackboard: &mut Blackboard) {
@@ -116,6 +148,8 @@ impl Runtime {
         blackboard: &Blackboard,
         preview_rect: &PreviewRect,
     ) -> Option<()> {
+        let frame = ctx.surface.get_current_texture().ok()?; // Exit as early as possible if no texture is available for rendering
+
         let render_size = glam::Vec2::new(preview_rect.w, preview_rect.h);
         for bind_group_data in &self.fullscreen_pipeline.bind_group_datas {
             match bind_group_data {
@@ -153,10 +187,9 @@ impl Runtime {
                 }
             }
         }
-        let frame = ctx.surface.get_current_texture().ok()?;
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.update_output_texture_ifn(ctx, preview_rect.w as u32, preview_rect.h as u32);
+        let output_texture = self.output_texture.as_ref().unwrap(); // unwrap() is safe because update_output_texture_ifn() ensures the texture is created
+        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = ctx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -165,7 +198,7 @@ impl Runtime {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     depth_slice: None,
-                    view: &view,
+                    view: &output_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(Color {
@@ -181,30 +214,22 @@ impl Runtime {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            rpass.set_viewport(
-                preview_rect.x,
-                preview_rect.y,
-                preview_rect.w,
-                preview_rect.h,
-                0.0,
-                1.0,
-            );
-            // let half_width = frame.texture.size().width / 2;
-            // let half_height = frame.texture.size().height / 2;
-            // let x = (frame.texture.size().width - half_width) / 2;
-            // let y = (frame.texture.size().height - half_height) / 2;
-
-            // rpass.set_viewport(
-            //     x as f32,
-            //     y as f32,
-            //     half_width as f32,
-            //     half_height as f32,
-            //     0.0,
-            //     1.0,
-            // );
 
             self.fullscreen_pipeline.render(&mut rpass);
         }
+
+        self.output_blitter.copy(
+            &ctx.device,
+            &mut encoder,
+            &output_view,
+            &frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            preview_rect.x,
+            preview_rect.y,
+            preview_rect.w,
+            preview_rect.h,
+        );
 
         ctx.queue.submit(Some(encoder.finish()));
         frame.present();
