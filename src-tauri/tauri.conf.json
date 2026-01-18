@@ -18,7 +18,8 @@
         "width": 800,
         "height": 600,
         "maximized": true,
-        "transparent": true
+        "transparent": true,
+        "visible": false
       }
     ],
     "security": {

@@ -507,6 +507,9 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             app.listen("frontend_ready", move |event| {
+                for window in app_handle.webview_windows().values() {
+                    window.show(); // Windows are hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
+                }
                 create_global_coollab_variables(app_handle.clone()); // Done after page is loaded to make sure the frontend receives the events and knows about these variables
 
                 let app_handle = app_handle.clone();
