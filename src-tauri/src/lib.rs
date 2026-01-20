@@ -122,6 +122,57 @@ fn compile_isf(node_content: &str, app: AppHandle) -> isf::Result<RuntimeGraph> 
         });
     };
 
+    //     rename runtime-graph as runtimeDesc?
+    // the runtime desc could store a naga::Ir to make it faster to load in the runtime than a wgsl code that we would need to re-parse. But also if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+    let mut imported_image_declarations = String::new();
+    let mut textures_declarations = String::new();
+    let mut img_norm_pixel_switch_cases = String::new();
+    let mut img_pixel_switch_cases = String::new();
+    let mut img_size_switch_cases = String::new();
+    let mut next_bind_group_idx = 1;
+    let mut image_count = 0;
+    let mut image_bind_groups = Vec::<BindGroup>::new();
+
+    let mut add_image = |name, path| {
+        let root_path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes/2D/Test ISF");
+        // TODO display error to isf dev if "path" is an absolute path
+        let abs_path = root_path.join(path).canonicalize().unwrap(); // Will return an error if the file does not exist
+        image_bind_groups.push(BindGroup {
+            index: next_bind_group_idx,
+            content: BindGroupContent::Texture2D {
+                source: Texture2DSource::ImportFile { path: abs_path },
+            },
+        });
+        imported_image_declarations += &format!("const int {name} = {image_count};\n");
+        textures_declarations += &format!(
+            r"
+layout(set = {next_bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
+layout(set = {next_bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
+layout(set = {next_bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
+"
+        );
+        img_norm_pixel_switch_cases += &format!(
+            r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
+    "
+        );
+        img_pixel_switch_cases += &format!(
+            r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
+    "
+        );
+        img_size_switch_cases += &format!(
+            r"
+case {name}:
+    return {name}CoollabSize;
+    "
+        );
+        image_count += 1;
+        next_bind_group_idx += 1;
+    };
+
     defines += "#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw) // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect\n";
     defines += "#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n";
 
@@ -148,89 +199,49 @@ fn compile_isf(node_content: &str, app: AppHandle) -> isf::Result<RuntimeGraph> 
     });
 
     for input in isf.meta.INPUTS.iter() {
-        let event = Event_SetVariable {
-            id: input.NAME.clone(),
-            variable: Variable {
-                name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
-                content: conv(&input.metadata),
-            },
-        };
+        match input.metadata {
+            isf::Metadata::Image {} => {
+                add_image(&input.NAME, "../testpattern-1.png");
+            }
+            _ => {
+                let event = Event_SetVariable {
+                    id: input.NAME.clone(),
+                    variable: Variable {
+                        name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
+                        content: conv(&input.metadata),
+                    },
+                };
 
-        ubo_fields += format!(
-            "{} {};\n",
-            event.variable.content.glsl_type_as_string(),
-            input.NAME
-        )
-        .as_str();
+                ubo_fields += format!(
+                    "{} {};\n",
+                    event.variable.content.glsl_type_as_string(),
+                    input.NAME
+                )
+                .as_str();
 
-        // TODO for bool instead of just return ubo.field we need to compare != 0
-        defines += format!(
-            "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
-            input.NAME,
-            event
-                .variable
-                .content
-                .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
-        )
-        .as_str();
+                // TODO for bool instead of just return ubo.field we need to compare != 0
+                defines += format!(
+                    "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
+                    input.NAME,
+                    event
+                        .variable
+                        .content
+                        .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
+                )
+                .as_str();
 
-        add_uniform(UniformSource::BlackboardVariable {
-            id: event.id.clone(),
-        });
+                add_uniform(UniformSource::BlackboardVariable {
+                    id: event.id.clone(),
+                });
 
-        app.emit("set_variable", event).unwrap();
+                app.emit("set_variable", event).unwrap();
+            }
+        }
     }
-    //     rename runtime-graph as runtimeDesc?
-    // the runtime desc could store a naga::Ir to make it faster to load in the runtime than a wgsl code that we would need to re-parse. But also if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-    let mut imported_image_declarations = String::new();
-    let mut textures_declarations = String::new();
-    let mut img_norm_pixel_switch_cases = String::new();
-    let mut img_pixel_switch_cases = String::new();
-    let mut img_size_switch_cases = String::new();
-    let mut next_bind_group_idx = 1;
-    let mut image_count = 0;
-    let mut image_bind_groups = Vec::<BindGroup>::new();
+
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
-            let name = kv.0;
-            let path = &kv.1.PATH;
-            let root_path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes/2D/Test ISF");
-            // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = root_path.join(path).canonicalize().unwrap(); // Will return an error if the file does not exist
-            image_bind_groups.push(BindGroup {
-                index: next_bind_group_idx,
-                content: BindGroupContent::Texture2D {
-                    source: Texture2DSource::ImportFile { path: abs_path },
-                },
-            });
-            imported_image_declarations += &format!("const int {name} = {image_count};\n");
-            textures_declarations += &format!(
-                r"
-layout(set = {next_bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
-layout(set = {next_bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
-layout(set = {next_bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
-"
-            );
-            img_norm_pixel_switch_cases += &format!(
-                r"
-case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
-    "
-            );
-            img_pixel_switch_cases += &format!(
-                r"
-case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
-    "
-            );
-            img_size_switch_cases += &format!(
-                r"
-case {name}:
-    return {name}CoollabSize;
-    "
-            );
-            image_count += 1;
-            next_bind_group_idx += 1;
+            add_image(kv.0, &kv.1.PATH);
         }
     }
     let input_declarations = format!(

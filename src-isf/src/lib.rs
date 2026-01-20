@@ -89,6 +89,8 @@ pub enum Metadata {
         IDENTITY: Option<[f32; 4]>,
         // TODO specify color space and alpha space
     },
+    #[serde(rename = "image")]
+    Image {},
     // Image{} // TODO
     // Audio{} // TODO
     // AudioFFT{} // TODO
