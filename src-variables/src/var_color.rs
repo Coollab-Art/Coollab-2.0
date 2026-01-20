@@ -1,65 +1,52 @@
-// use super::*;
+use super::*;
 
-// #[derive(Serialize, Deserialize, Clone, Debug)]
-// pub struct Color {
-//     pub data: ColorData,
-//     pub metadata: ColorMetadata,
-// }
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Color {
+    pub data: ColorData,
+    pub metadata: ColorMetadata,
+}
 
-// #[derive(Serialize, Deserialize, Clone, Debug)]
-// #[repr(C)]
-// pub enum ColorData{
-//     sRGB_StraightA{}
-// };
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+/// sRGB Straight Alpha
+pub struct ColorData {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32, // TODO store as uint8 instead? Since we are gonna send them to the UI anyways which expects 8bit per channel (at least for the default color input)
+}
 
-// #[derive(Serialize, Deserialize, Clone, Debug)]
-// pub struct ColorMetadata {
-//     pub default: ColorData,
-//     pub identity: Option<ColorData>,
-// }
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ColorMetadata {
+    pub default: ColorData,
+    pub identity: Option<ColorData>,
+}
 
-// impl Default for FloatMetadata {
-//     fn default() -> Self {
-//         Self {
-//             default: 0.0,
-//             min: 0.0,
-//             max: 1.0,
-//             steps: None,
-//         }
-//     }
-// }
+impl Default for ColorMetadata {
+    fn default() -> Self {
+        Self {
+            default: ColorData {
+                r: 0.,
+                g: 0.,
+                b: 0.,
+                a: 1.,
+            },
+            identity: None,
+        }
+    }
+}
 
-// #[typetag::serde]
-// impl VariableContent for Float {
-//     fn as_bytes(&self) -> &[u8] {
-//         bytemuck::bytes_of(&self.data.0)
-//     }
+#[typetag::serde]
+impl VariableContent for Color {
+    fn as_bytes(&self) -> &[u8] {
+        bytemuck::bytes_of(&self.data)
+    }
 
-//     fn glsl_type_as_string(&self) -> &'static str {
-//         "float"
-//     }
+    fn glsl_type_as_string(&self) -> &'static str {
+        "vec4"
+    }
 
-//     fn eval_uniform_in_glsl(&self, name: &str) -> String {
-//         name.to_string()
-//     }
-// }
-
-// // #[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
-// // struct Color {
-// //     sRGB: String, // TODO use a vec4 (and specify alpha space?)
-// // }
-// // #[typetag::serde]
-// // impl VariableContent for Color {
-// //     fn debug(&self) -> String {
-// //         format!("Color: sRGB({})", self.sRGB)
-// //     }
-// // }
-
-// // // sRGB, range [0, 1], straight alpha
-// // #[derive(Serialize, Deserialize, Clone)]
-// // pub struct ColorAndAlpha {
-// //     pub r: f32,
-// //     pub g: f32,
-// //     pub b: f32,
-// //     pub a: f32,
-// // }
+    fn eval_uniform_in_glsl(&self, name: &str) -> String {
+        name.to_string()
+    }
+}

@@ -74,7 +74,7 @@
 </main>
 
 <style>
-   /* Ensure the page itself never scrolls */
+   /* Ensure the page never scrolls */
    html,
    body,
    #app {

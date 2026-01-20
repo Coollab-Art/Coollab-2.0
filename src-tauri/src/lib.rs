@@ -93,6 +93,29 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
+        isf::Metadata::Color { DEFAULT, IDENTITY } => {
+            let default_meta = ColorMetadata::default();
+            let metadata = ColorMetadata {
+                default: DEFAULT
+                    .map(|arr| ColorData {
+                        r: arr[0],
+                        g: arr[1],
+                        b: arr[2],
+                        a: arr[3],
+                    })
+                    .unwrap_or(default_meta.default),
+                identity: IDENTITY.map(|arr| ColorData {
+                    r: arr[0],
+                    g: arr[1],
+                    b: arr[2],
+                    a: arr[3],
+                }),
+            };
+            Box::new(Color {
+                data: metadata.default,
+                metadata,
+            })
+        }
         _ => unimplemented!(),
     }
 }
