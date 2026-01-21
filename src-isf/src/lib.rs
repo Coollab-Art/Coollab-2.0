@@ -87,13 +87,11 @@ pub enum Metadata {
     Color {
         DEFAULT: Option<[f32; 4]>,
         IDENTITY: Option<[f32; 4]>,
-        // TODO specify color space and alpha space
     },
     #[serde(rename = "image")]
     Image {},
-    // Image{} // TODO
-    // Audio{} // TODO
-    // AudioFFT{} // TODO
+    #[serde(rename = "event")]
+    Event {},
 }
 
 fn parse_meta(json: &str) -> Result<Meta> {

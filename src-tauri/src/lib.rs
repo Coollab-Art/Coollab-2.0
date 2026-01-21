@@ -93,6 +93,14 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
+        isf::Metadata::Event {} => {
+            // TODO maybe we want a separate Event variable, with a button as UI. But for now we just interpret it as a bool
+            let metadata = BoolMetadata { default: false };
+            Box::new(Bool {
+                data: BoolData(0),
+                metadata,
+            })
+        }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let default_meta = ColorMetadata::default();
             let metadata = ColorMetadata {
