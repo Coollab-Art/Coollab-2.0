@@ -13,16 +13,18 @@ pub struct Vec2Data(pub glam::Vec2);
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Vec2Metadata {
     pub default: glam::Vec2,
-    pub min: glam::Vec2,
-    pub max: glam::Vec2,
+    pub identity: Option<glam::Vec2>,
+    pub min: Option<glam::Vec2>,
+    pub max: Option<glam::Vec2>,
 }
 
 impl Default for Vec2Metadata {
     fn default() -> Self {
         Self {
             default: glam::Vec2::new(0.0, 0.0),
-            min: glam::Vec2::new(0.0, 0.0),
-            max: glam::Vec2::new(1.0, 1.0),
+            identity: None,
+            min: None,
+            max: None,
         }
     }
 }

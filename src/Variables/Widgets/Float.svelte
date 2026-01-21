@@ -2,17 +2,16 @@
    let { value = $bindable(), metadata, ...props } = $props()
 </script>
 
-<div class="container">
+<div class="container" {...props}>
    <div>
       {value.toFixed(2)}
    </div>
    <input
       type="range"
-      min={metadata.min}
-      max={metadata.max}
+      min={metadata.min || 0}
+      max={metadata.max || 1}
       step="0.0000001"
       bind:value
-      {...props}
    />
 </div>
 

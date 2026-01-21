@@ -116,6 +116,26 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
+        isf::Metadata::Point2D {
+            DEFAULT,
+            IDENTITY,
+            MIN,
+            MAX,
+        } => {
+            let default_meta = Vec2Metadata::default();
+            let metadata = Vec2Metadata {
+                default: DEFAULT
+                    .map(|arr| glam::Vec2::new(arr[0], arr[1]))
+                    .unwrap_or(default_meta.default),
+                identity: IDENTITY.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+                min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+                max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+            };
+            Box::new(Vec2 {
+                data: Vec2Data(metadata.default),
+                metadata,
+            })
+        }
         _ => unimplemented!(),
     }
 }
@@ -533,7 +553,6 @@ pub fn run() {
                     let blackboard = app_handle2.state::<Mutex<Blackboard>>();
                     let mut blackboard = blackboard.lock().unwrap();
                     blackboard.set(payload.id, payload.variable);
-                    // println!("{:?}", blackboard);
                 } else {
                     println!("Failed to deserialize payload {}", bob.err().unwrap());
                 }

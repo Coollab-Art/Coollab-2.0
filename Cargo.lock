@@ -677,6 +677,7 @@ name = "coollab-editor"
 version = "0.0.0"
 dependencies = [
  "compiler",
+ "glam",
  "isf",
  "naga",
  "nodeslib",

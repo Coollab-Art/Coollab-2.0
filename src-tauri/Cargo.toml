@@ -16,6 +16,7 @@ runtime = { path = "../src-runtime" }
 runtime-graph = { path = "../src-runtime-graph" }
 variables = { path = "../src-variables" }
 # External
+glam = { workspace = true} # TODO move to compiler package
 naga = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
