@@ -11,6 +11,8 @@ mod var_int;
 pub use var_int::*;
 mod var_vec2;
 pub use var_vec2::*;
+mod var_enum;
+pub use var_enum::*;
 
 // Content = Data + Metadata
 #[typetag::serde(tag = "type")]

@@ -101,6 +101,31 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
+        isf::Metadata::Long {
+            DEFAULT,
+            IDENTITY,
+            VALUES,
+            LABELS,
+        } => {
+            // TODO error if LABELS and VALUES don't have the same size
+            let default_meta = EnumMetadata::default();
+            let metadata = EnumMetadata {
+                default: DEFAULT.unwrap_or(default_meta.default),
+                identity: *IDENTITY,
+                possible_values: VALUES
+                    .iter()
+                    .zip(LABELS.iter())
+                    .map(|(value, label)| EnumPossibleValue {
+                        as_int: *value,
+                        as_string: label.clone(),
+                    })
+                    .collect(),
+            };
+            Box::new(Enum {
+                data: EnumData(metadata.default),
+                metadata,
+            })
+        }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let default_meta = ColorMetadata::default();
             let metadata = ColorMetadata {

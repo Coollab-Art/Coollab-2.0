@@ -68,13 +68,19 @@ pub enum Metadata {
         DEFAULT: Option<bool>,
         IDENTITY: Option<bool>,
     },
-    // Long { }, // TODO
     #[serde(rename = "float")]
     Float {
         DEFAULT: Option<f32>,
         IDENTITY: Option<f32>,
         MIN: Option<f32>,
         MAX: Option<f32>,
+    },
+    #[serde(rename = "long")]
+    Long {
+        DEFAULT: Option<usize>, // We use usize because this is an index into the VALUES/LABELS array, not an i32 like the content of the VALUES (at least I have to assume so, since the spec is unclear about this)
+        IDENTITY: Option<usize>,
+        VALUES: Vec<i32>,
+        LABELS: Vec<String>,
     },
     #[serde(rename = "point2D")]
     Point2D {
