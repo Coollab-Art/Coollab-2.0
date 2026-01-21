@@ -66,14 +66,15 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
     match meta {
         isf::Metadata::Float {
             DEFAULT,
-            IDENTITY: _,
+            IDENTITY,
             MIN,
             MAX,
         } => {
             let metadata = FloatMetadata {
-                default: DEFAULT.unwrap_or(0.0),
-                min: MIN.unwrap_or(0.0),
-                max: MAX.unwrap_or(1.0),
+                default: DEFAULT.unwrap_or(FloatMetadata::default().default),
+                identity: *IDENTITY,
+                min: *MIN,
+                max: *MAX,
                 ..Default::default()
             };
             Box::new(Float {
@@ -81,12 +82,10 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
-        isf::Metadata::Bool {
-            DEFAULT,
-            IDENTITY: _,
-        } => {
+        isf::Metadata::Bool { DEFAULT, IDENTITY } => {
             let metadata = BoolMetadata {
-                default: DEFAULT.unwrap_or(false),
+                default: DEFAULT.unwrap_or(BoolMetadata::default().default),
+                identity: *IDENTITY,
             };
             Box::new(Bool {
                 data: BoolData(if metadata.default { 1 } else { 0 }),
@@ -95,9 +94,12 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
         }
         isf::Metadata::Event {} => {
             // TODO maybe we want a separate Event variable, with a button as UI. But for now we just interpret it as a bool
-            let metadata = BoolMetadata { default: false };
+            let metadata = BoolMetadata {
+                default: false,
+                identity: None,
+            };
             Box::new(Bool {
-                data: BoolData(0),
+                data: BoolData(if metadata.default { 1 } else { 0 }),
                 metadata,
             })
         }
@@ -108,9 +110,8 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
             LABELS,
         } => {
             // TODO error if LABELS and VALUES don't have the same size
-            let default_meta = EnumMetadata::default();
             let metadata = EnumMetadata {
-                default: DEFAULT.unwrap_or(default_meta.default),
+                default: DEFAULT.unwrap_or(EnumMetadata::default().default),
                 identity: *IDENTITY,
                 possible_values: VALUES
                     .iter()
@@ -127,7 +128,6 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
             })
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
-            let default_meta = ColorMetadata::default();
             let metadata = ColorMetadata {
                 default: DEFAULT
                     .map(|arr| ColorData {
@@ -136,7 +136,7 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                         b: arr[2],
                         a: arr[3],
                     })
-                    .unwrap_or(default_meta.default),
+                    .unwrap_or(ColorMetadata::default().default),
                 identity: IDENTITY.map(|arr| ColorData {
                     r: arr[0],
                     g: arr[1],
@@ -155,11 +155,10 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
             MIN,
             MAX,
         } => {
-            let default_meta = Vec2Metadata::default();
             let metadata = Vec2Metadata {
                 default: DEFAULT
                     .map(|arr| glam::Vec2::new(arr[0], arr[1]))
-                    .unwrap_or(default_meta.default),
+                    .unwrap_or(Vec2Metadata::default().default),
                 identity: IDENTITY.map(|arr| glam::Vec2::new(arr[0], arr[1])),
                 min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
                 max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
@@ -169,7 +168,10 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 metadata,
             })
         }
-        _ => unimplemented!(),
+        isf::Metadata::Image {} => {
+            // TODO error, this function should not handle Image, they should be handled beforehand
+            unimplemented!()
+        }
     }
 }
 
@@ -512,8 +514,9 @@ fn create_global_coollab_variables(app: AppHandle) {
                     data: FloatData(0.0),
                     metadata: FloatMetadata {
                         default: 0.0,
-                        min: 0.0,
-                        max: 10.0,
+                        identity: None,
+                        min: None,
+                        max: None,
                         steps: None,
                     },
                 }),
@@ -521,22 +524,6 @@ fn create_global_coollab_variables(app: AppHandle) {
         },
     )
     .unwrap();
-    // TODO delta_time should not be a variable, it should be computed by the runtime before each render (by simply taking the delta between the time it saw last time and the time it sees now)
-    // blackboard.set(
-    //     "/Coollab/delta_time".to_owned(),
-    //     Variable {
-    //         name: "Delta Time".to_owned(),
-    //         content: Box::new(Float {
-    //             data: FloatData(0.0),
-    //             metadata: FloatMetadata {
-    //                 default: 0.0,
-    //                 min: 0.0,
-    //                 max: 1.0,
-    //                 steps: None,
-    //             },
-    //         }),
-    //     },
-    // );
 
     app.emit(
         "set_variable",
@@ -546,7 +533,10 @@ fn create_global_coollab_variables(app: AppHandle) {
                 name: "Time is Paused".to_owned(),
                 content: Box::new(Bool {
                     data: BoolData(0),
-                    metadata: BoolMetadata { default: false },
+                    metadata: BoolMetadata {
+                        default: false,
+                        identity: None,
+                    },
                 }),
             },
         },

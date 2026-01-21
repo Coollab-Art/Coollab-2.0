@@ -33,6 +33,17 @@ pub struct BoolData(
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct BoolMetadata {
     pub default: bool,
+    pub identity: Option<bool>,
+}
+
+#[allow(clippy::derivable_impls)]
+impl Default for BoolMetadata {
+    fn default() -> Self {
+        Self {
+            default: false,
+            identity: None,
+        }
+    }
 }
 
 #[typetag::serde]
