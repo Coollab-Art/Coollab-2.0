@@ -24,3 +24,7 @@ Only create a new package for:
 ## Error Messages
 
 - Don't just say what is wrong, propose solutions ("Try to reboot your computer", etc.)
+
+#### Build great debug tools
+
+They will help you a lot later down the road. And they can also be helpful to users, so keep them in the final build: for example to view the history, or the registries.
