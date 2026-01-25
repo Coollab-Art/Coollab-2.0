@@ -7,10 +7,16 @@
    import { listen, emit, type Event } from '@tauri-apps/api/event'
    import { onDestroy } from 'svelte'
    import { initMessageConsoleState } from './MessageConsole/MessageConsoleState.svelte'
+   import {
+      getNodesLibraryState,
+      initNodesLibraryState,
+   } from './NodesMenu/NodesLibraryState.svelte'
 
    initMessageConsoleState()
+   initNodesLibraryState()
+   const nodesLibraryState = getNodesLibraryState()
 
-   let variables = $state({})
+   let variables = $state({}) // TODO move into a proper State
    const setVariable = (id, data) => {
       emit('set_variable', { id, variable: { ...variables[id], data } })
    }
@@ -21,9 +27,13 @@
          [event.payload.id]: event.payload.variable,
       }
    })
+   const unlisten2 = await listen('set_nodes_lib', (event: Event<any>) => {
+      nodesLibraryState.library = event.payload
+   })
 
    onDestroy(() => {
       unlisten()
+      unlisten2()
    })
 
    emit('frontend_ready')

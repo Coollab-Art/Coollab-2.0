@@ -20,19 +20,6 @@ use tauri::{
 };
 use variables::*;
 
-// #[tauri::command]
-// fn set_variable(
-//     var_store: tauri::State<'_, Mutex<VariablesStore>>,
-//     wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
-//     name: String,
-//     value: ColorGradient,
-// ) {
-//     let mut var_store = var_store.lock().unwrap();
-//     var_store.set(name, value);
-//     let mut wgpu_ctx = wgpu_ctx.lock().unwrap();
-//     wgpu_ctx.update_gradient_texture(var_store.get("test_color_gradient").unwrap());
-// }
-
 #[tauri::command]
 fn preview_rect_changed(
     preview_rect: tauri::State<'_, Mutex<PreviewRect>>,
@@ -50,16 +37,6 @@ fn preview_rect_changed(
         w: w * scale_factor,
         h: h * scale_factor,
     };
-}
-
-#[tauri::command]
-fn get_nodes_lib() -> NodeLibrary {
-    create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes"))
-}
-
-#[tauri::command]
-fn get_legacy_nodes_lib() -> NodeLibrary {
-    create_node_lib(Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes Legacy"))
 }
 
 fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
@@ -454,7 +431,8 @@ impl Default for AppState {
     }
 }
 
-pub fn create_node_lib(path: &Path) -> NodeLibrary {
+// TODO
+fn create_node_lib(path: &Path) -> NodeLibrary {
     let mut library = NodeLibrary::new();
 
     for tab_entry in fs::read_dir(&path).unwrap() {
@@ -564,6 +542,7 @@ pub fn run() {
             }
 
             app.manage(create_node_lib(Path::new(
+                // TODO
                 "C:/Dev/Coollab-2.0/src-tauri/res/Nodes",
             )));
 
@@ -587,6 +566,14 @@ pub fn run() {
                     window.show(); // Windows are hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
                 }
                 create_global_coollab_variables(app_handle.clone()); // Done after page is loaded to make sure the frontend receives the events and knows about these variables
+                app_handle.emit(
+                    "set_nodes_lib",
+                    // TODO don't recreate the lib, use the one that is managed by the app
+                    // TODO don't send the content of the nodes, just their ID and thumbnail and name
+                    create_node_lib(Path::new(
+                        "C:/Dev/Coollab-2.0/src-tauri/res/Nodes", // TODO
+                    )),
+                );
 
                 let app_handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
@@ -621,12 +608,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_nodes_lib,
-            get_legacy_nodes_lib,
-            preview_rect_changed,
-            select_node,
-        ])
+        .invoke_handler(tauri::generate_handler![preview_rect_changed, select_node,])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| match event {

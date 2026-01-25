@@ -9,7 +9,7 @@ export class MessageConsoleState {
    }
 }
 
-const KEY = Symbol('MessageConsole')
+const KEY = Symbol('MessageConsoleState')
 
 export function initMessageConsoleState() {
    return setContext(KEY, new MessageConsoleState())

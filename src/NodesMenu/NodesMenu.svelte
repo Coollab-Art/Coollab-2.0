@@ -1,38 +1,30 @@
 <script>
    import Category from './Category.svelte'
-   import { invoke } from '@tauri-apps/api/core'
+   import { getNodesLibraryState } from './NodesLibraryState.svelte'
 
-   let tabs = $state([
-      {
-         name: 'Test',
-         categories: [],
-      },
-   ])
-   let selectedTab = $state(tabs[0])
-
-   invoke('get_nodes_lib').then((bob) => {
-      tabs = bob.tabs
-      selectedTab = tabs[0]
-   })
+   const libState = getNodesLibraryState()
+   let selectedTabIndex = $state(0)
 </script>
 
 <div id="menu">
-   <div id="tabs">
-      {#each tabs as tab}
-         <div
-            class="tab"
-            class:selectTab={tab.name == selectedTab.name}
-            onclick={() => (selectedTab = tab)}
-         >
-            {tab.name}
-         </div>
-      {/each}
-   </div>
-   <div id="categories">
-      {#each selectedTab.categories as category}
-         <Category name={category.name} nodes={category.nodes} />
-      {/each}
-   </div>
+   {#if libState.library !== null}
+      <div id="tabs">
+         {#each libState.library.tabs as tab, index (index)}
+            <div
+               class="tab"
+               class:selectTab={selectedTabIndex === index}
+               onclick={() => (selectedTabIndex = index)}
+            >
+               {tab.name}
+            </div>
+         {/each}
+      </div>
+      <div id="categories">
+         {#each libState.library.tabs[selectedTabIndex].categories as category}
+            <Category name={category.name} nodes={category.nodes} />
+         {/each}
+      </div>
+   {/if}
 </div>
 
 <style>

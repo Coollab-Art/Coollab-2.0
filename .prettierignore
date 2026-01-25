@@ -4,6 +4,7 @@
 # Re-include src folder
 !src/
 !src/**
+!src-tauri/tauri.conf.json
 !.prettierrc
 !components.json
 !eslint.config.js
