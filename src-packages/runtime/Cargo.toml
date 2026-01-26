@@ -4,8 +4,8 @@ edition = "2024"
 
 [dependencies]
 # Internal
-runtime-graph = { path = "../src-runtime-graph" }
-variables = { path = "../src-variables" }
+runtime-graph = { path = "../runtime-graph" }
+variables = { path = "../variables" }
 # External
 bytemuck = { workspace = true }
 glam = { workspace = true }

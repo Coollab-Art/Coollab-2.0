@@ -1,4 +1,18 @@
+## File organization
+
+The various apps are in `src-apps`:
+- the `editor` is the main Coollab app
+- the `player` is a runtime that renders project files, fully optimized, can be compiled to run in a webpage
+- the `launcher` allows users to select their version and manage their projects
+- the `playground` is a setup for dev to easily test things without having to compile the main application. You shouldn't commit your changes made to the playground, just use it locally to test things
+
+Whenever code needs to be shared between some apps, we put that code in a package in `src-packages`
+
+All apps and packages must be declared as workspace members in the root cargo.toml
+
 ## Getting started
+
+cd in the folder of the app you want to develop and run
 
 `npm install`
 

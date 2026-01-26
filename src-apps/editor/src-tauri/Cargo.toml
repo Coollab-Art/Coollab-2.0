@@ -8,14 +8,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 # Internal
-compiler = { path = "../src-compiler" }
-foldwatch = {path = "../src-foldwatch"}
-isf = { path = "../src-isf" }
-nodeslib = { path = "../src-nodeslib" }
-parsing = { path = "../src-parsing" }
-runtime = { path = "../src-runtime" }
-runtime-graph = { path = "../src-runtime-graph" }
-variables = { path = "../src-variables" }
+compiler = {path="../../../src-packages/compiler"}
+foldwatch = {path="../../../src-packages/foldwatch"}
+isf = {path="../../../src-packages/isf"}
+nodeslib = {path="../../../src-packages/nodeslib"}
+parsing = {path="../../../src-packages/parsing"}
+runtime = {path="../../../src-packages/runtime"}
+runtime-graph = {path="../../../src-packages/runtime-graph"}
+variables = {path="../../../src-packages/variables"}
 # External
 glam = { workspace = true} # TODO move to compiler package
 naga = { workspace = true }

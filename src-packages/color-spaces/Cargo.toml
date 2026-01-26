@@ -3,4 +3,4 @@ name = "color-spaces"
 edition = "2024"
 
 [dependencies]
-convgraph = { path = "../src-convgraph" }
+convgraph = { path = "../convgraph" }

@@ -1,17 +1,21 @@
 [workspace]
 resolver = "3"
 members = [
-    "src-color-spaces",
-    "src-compiler",
-    "src-convgraph",
-    "src-foldwatch",
-    "src-isf",
-    "src-nodeslib",
-    "src-parsing",
-    "src-runtime",
-    "src-runtime-graph",
-    "src-tauri",
-    "src-variables",
+    "src-apps/editor/src-tauri",
+    # "src-apps/launcher/src-tauri",
+    # "src-apps/player",
+    # "src-apps/playground",
+
+    "src-packages/color-spaces",
+    "src-packages/compiler",
+    "src-packages/convgraph",
+    "src-packages/foldwatch",
+    "src-packages/isf",
+    "src-packages/nodeslib",
+    "src-packages/parsing",
+    "src-packages/runtime",
+    "src-packages/runtime-graph",
+    "src-packages/variables",
 ]
 
 [workspace.dependencies]
