@@ -1,6 +1,6 @@
 [package]
-name = "convgraph"
 edition = "2024"
+name = "convgraph"
 
 [dependencies]
-petgraph = { workspace = true }
+petgraph = {workspace = true}

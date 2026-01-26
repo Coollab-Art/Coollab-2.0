@@ -1,6 +1,6 @@
 [package]
-name = "nodeslib"
 edition = "2024"
+name = "nodeslib"
 
 [dependencies]
-serde = { workspace = true, features = ["derive"] }
+serde = {workspace = true, features = ["derive"]}

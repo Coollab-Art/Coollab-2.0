@@ -22,6 +22,7 @@ use tauri::{
 use variables::*;
 mod error;
 use error::*;
+mod compiler;
 
 #[tauri::command]
 fn preview_rect_changed(

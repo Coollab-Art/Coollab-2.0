@@ -1,22 +1,17 @@
 [workspace]
-resolver = "3"
 members = [
-    "src-apps/editor/src-tauri",
-    # "src-apps/launcher/src-tauri",
-    # "src-apps/player",
-    # "src-apps/playground",
-
-    "src-packages/color-spaces",
-    "src-packages/compiler",
-    "src-packages/convgraph",
-    "src-packages/foldwatch",
-    "src-packages/isf",
-    "src-packages/nodeslib",
-    "src-packages/parsing",
-    "src-packages/runtime",
-    "src-packages/runtime-graph",
-    "src-packages/variables",
+  "src-apps/editor/src-tauri", # "src-apps/launcher/src-tauri",  # "src-apps/player",  # "src-apps/playground",
+  "src-packages/color-spaces",
+  "src-packages/convgraph",
+  "src-packages/foldwatch",
+  "src-packages/isf",
+  "src-packages/nodeslib",
+  "src-packages/parsing",
+  "src-packages/runtime",
+  "src-packages/runtime-graph",
+  "src-packages/variables",
 ]
+resolver = "3"
 
 [workspace.dependencies]
 bytemuck = "1.24.0"
@@ -32,7 +27,7 @@ tokio = "1.48.0"
 typetag = "0.2"
 uuid = "1.19.0"
 walkdir = "2"
-wgpu = { version = "27.0.1", features = ["glsl"] }
+wgpu = {version = "27.0.1", features = ["glsl"]}
 
 # Enable more optimization in the release profile at the cost of compile time.
 [profile.release]

@@ -1,15 +1,15 @@
 [package]
-name = "runtime"
 edition = "2024"
+name = "runtime"
 
 [dependencies]
 # Internal
-runtime-graph = { path = "../runtime-graph" }
-variables = { path = "../variables" }
+runtime-graph = {path = "../runtime-graph"}
+variables = {path = "../variables"}
 # External
-bytemuck = { workspace = true }
-glam = { workspace = true }
-image = { workspace = true }
-nokhwa = { version = "0.10", features = ["input-native"] }
-tokio = { workspace = true }
-wgpu = { workspace = true }
+bytemuck = {workspace = true}
+glam = {workspace = true}
+image = {workspace = true}
+nokhwa = {version = "0.10", features = ["input-native"]}
+tokio = {workspace = true}
+wgpu = {workspace = true}

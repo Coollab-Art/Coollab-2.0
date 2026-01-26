@@ -1,6 +1,6 @@
 [package]
-name = "color-spaces"
 edition = "2024"
+name = "color-spaces"
 
 [dependencies]
-convgraph = { path = "../convgraph" }
+convgraph = {path = "../convgraph"}
