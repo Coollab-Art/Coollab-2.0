@@ -71,12 +71,6 @@ pub fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock>, ParseCodeBlocksEr
     Ok(blocks)
 }
 
-// enum ParseWgslFunctionError {}
-
-// struct Function {}
-
-// fn parse_wgsl_function(text: &str) -> Result<Vec<Function>, ParseWgslFunctionError> {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,27 +289,6 @@ Hello LUA
 "
             ),
             Err(ParseCodeBlocksError::CodeBlockNotClosed { line_nb: 5 })
-        );
-    }
-
-    #[test]
-    fn parsing_wgsl_functions() {
-        assert_eq!(
-            parse_wgsl_functions(
-                r"
-fn test() {
-   int x;
-}
-"
-            ),
-            Ok(vec![Function {
-                name: "test",
-                implem: r"
-fn test() {
-   int x;
-}
-"
-            }])
         );
     }
 }
