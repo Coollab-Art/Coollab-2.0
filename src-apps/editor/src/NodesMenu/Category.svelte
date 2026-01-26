@@ -1,25 +1,26 @@
 <script>
    import Node from './Node.svelte'
 
-   let { name, nodes } = $props()
+   let { name, nodes, tabName } = $props()
    let shortNodes = $derived(nodes.slice(0, 6))
    let collapsible = $derived(nodes.length > 6)
    let collapsed = $state(false)
    let currentNodes = $derived(collapsed ? shortNodes : nodes)
+   let nameNoNumbers = $derived(name.replace(/^\d+\s/, '')) // Name should already have been stripped of numbers on the Rust side
    const toggleCollapse = () => (collapsed = !collapsed)
 </script>
 
 <div class="category">
    <div class="categoryHeader" onclick={toggleCollapse}>
-      {name.replace(/^\d+\s/, '')}
+      {nameNoNumbers}
    </div>
    <div class="categoryBody">
-      <!--  TODO remove regexp on category name, the number should be removed earlier in the rust side -->
       {#each currentNodes as node}
          <Node
-            imageSrc={`NodesImg/${name.replace(/^\d+\s/, '')}/${node.name}.png`}
+            imageSrc={`NodesImg/${nameNoNumbers}/${node.name}.png`}
             name={node.name}
             content={node.content}
+            nodePath={`${tabName}/${name}`}
          />
       {/each}
    </div>

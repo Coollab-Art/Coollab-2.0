@@ -1,11 +1,12 @@
 <script>
    import { invoke } from '@tauri-apps/api/core'
-   let { name, imageSrc, content } = $props()
+   let { name, imageSrc, content, nodePath } = $props()
 </script>
 
 <div
    class="node"
-   onclick={() => invoke('select_node', { nodeContent: content })}
+   onclick={() =>
+      invoke('select_node', { nodeContent: content, nodePath: nodePath })}
 >
    <img src={imageSrc} />
    <div class="text">{name}</div>

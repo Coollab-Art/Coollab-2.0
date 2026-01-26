@@ -7,6 +7,7 @@ use runtime::*;
 use runtime_graph::*;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::fmt::format;
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
@@ -154,7 +155,11 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
     }
 }
 
-fn compile_isf(node_content: &str, app: AppHandle) -> isf::Result<RuntimeGraph> {
+fn compile_isf<'a>(
+    path_to_folder_containing_node: &'a Path,
+    node_content: &'a str,
+    app: AppHandle,
+) -> isf::Result<RuntimeGraph<'a>> {
     // let bob = parse_code_blocks(&node_content).unwrap();
     // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
     // let mut rt = rt.lock().unwrap();
@@ -191,9 +196,11 @@ fn compile_isf(node_content: &str, app: AppHandle) -> isf::Result<RuntimeGraph> 
     let mut image_bind_groups = Vec::<BindGroup>::new();
 
     let mut add_image = |name, path| {
-        let root_path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes/2D/Test ISF");
         // TODO display error to isf dev if "path" is an absolute path
-        let abs_path = root_path.join(path).canonicalize().unwrap(); // Will return an error if the file does not exist
+        let abs_path = path_to_folder_containing_node
+            .join(path)
+            .canonicalize()
+            .unwrap(); // Will return an error if the file does not exist
         image_bind_groups.push(BindGroup {
             index: next_bind_group_idx,
             content: BindGroupContent::Texture2D {
@@ -397,8 +404,15 @@ fn select_node(
     rt: tauri::State<'_, Mutex<Option<Runtime>>>,
     blackboard: tauri::State<'_, Mutex<Blackboard>>,
     node_content: String,
+    node_path: String,
 ) {
-    match (compile_isf(&node_content, app.clone())) {
+    match (compile_isf(
+        &app.path() // TODO in debug we should use the src-tauri path instead. Or maybe just pass the absolute node path to the frontend so it can pass it back to us
+            .resolve(format!("res/Nodes/{node_path}"), BaseDirectory::Resource)
+            .unwrap(),
+        &node_content,
+        app.clone(),
+    )) {
         Ok(runtime_graph) => {
             let mut rt = rt.lock().unwrap();
             let wgpu_ctx = wgpu_ctx.lock().unwrap();
@@ -507,13 +521,16 @@ fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
     Ok(NodePath {
         tab: components[0].into(),
         category: components[1].into(),
-        node: components[2].into(),
+        node: components[2].into(), // TODO do we need to remove the extension?
     })
 }
 
 fn get_node_content(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
+
+// TODO recompile when node content changes
+// TODO recompile when the image used by an ISF import changes
 
 fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
     let nodes_path = if (cfg!(debug_assertions)) {

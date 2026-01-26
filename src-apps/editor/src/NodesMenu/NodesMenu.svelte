@@ -21,7 +21,11 @@
       </div>
       <div id="categories">
          {#each libState.library.tabs[selectedTabIndex].categories as category}
-            <Category name={category.name} nodes={category.nodes} />
+            <Category
+               name={category.name}
+               nodes={category.nodes}
+               tabName={libState.library.tabs[selectedTabIndex].name}
+            />
          {/each}
       </div>
    {/if}
