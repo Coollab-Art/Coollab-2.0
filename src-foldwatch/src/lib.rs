@@ -10,11 +10,18 @@ pub struct Watcher {
     extensions: Vec<OsString>,
 }
 
+pub enum Event {
+    Added,
+    Changed,
+    Removed,
+}
+
 impl Watcher {
     pub fn new(
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> notify::Result<Self> {
+        // TODO debug assertion to make sure extensions don't start with a .
         let (sender, receiver) = channel();
         let mut watcher =
             PollWatcher::new(sender.clone(), Config::default().with_manual_polling())?;
@@ -44,12 +51,7 @@ impl Watcher {
         self.watcher.poll()
     }
 
-    pub fn for_each_event(
-        &mut self,
-        added: impl Fn(&Path),
-        modified: impl Fn(&Path),
-        removed: impl Fn(&Path),
-    ) {
+    pub fn for_each_event(&mut self, mut callback: impl FnMut(&Path, Event)) {
         self.receiver
             .try_iter()
             .flatten()
@@ -63,9 +65,13 @@ impl Watcher {
             .for_each(|e| match e.kind {
                 notify::EventKind::Any => (),
                 notify::EventKind::Access(_) => (),
-                notify::EventKind::Create(_) => (added)(e.paths.first().unwrap()),
-                notify::EventKind::Modify(_) => (modified)(e.paths.first().unwrap()),
-                notify::EventKind::Remove(_) => (removed)(e.paths.first().unwrap()),
+                notify::EventKind::Create(_) => (callback)(e.paths.first().unwrap(), Event::Added),
+                notify::EventKind::Modify(_) => {
+                    (callback)(e.paths.first().unwrap(), Event::Changed)
+                }
+                notify::EventKind::Remove(_) => {
+                    (callback)(e.paths.first().unwrap(), Event::Removed)
+                }
                 notify::EventKind::Other => (),
             });
     }

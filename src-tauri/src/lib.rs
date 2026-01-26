@@ -19,6 +19,8 @@ use tauri::{
     Emitter, Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
 };
 use variables::*;
+mod error;
+use error::*;
 
 #[tauri::command]
 fn preview_rect_changed(
@@ -431,49 +433,6 @@ impl Default for AppState {
     }
 }
 
-// TODO
-fn create_node_lib(path: &Path) -> NodeLibrary {
-    let mut library = NodeLibrary::new();
-
-    for tab_entry in fs::read_dir(&path).unwrap() {
-        let tab_entry = tab_entry.unwrap();
-        if !tab_entry.path().is_dir() {
-            continue;
-        }
-        let mut tab = Tab::new(tab_entry.file_name().into_string().unwrap());
-
-        for category_entry in fs::read_dir(&tab_entry.path()).unwrap() {
-            let category_entry = category_entry.unwrap();
-            if !category_entry.path().is_dir() {
-                continue;
-            }
-            let mut category = Category::new(category_entry.file_name().into_string().unwrap());
-
-            for node_entry in fs::read_dir(&category_entry.path()).unwrap() {
-                let node_entry = node_entry.unwrap();
-                if node_entry.path().extension().and_then(|e| e.to_str()) != Some("isf") {
-                    continue;
-                }
-                let node = Node::new(
-                    node_entry
-                        .path()
-                        .file_stem()
-                        .unwrap()
-                        .to_os_string()
-                        .into_string()
-                        .unwrap(),
-                    std::fs::read_to_string(node_entry.path()).unwrap(),
-                );
-                category.add_node(node);
-            }
-            tab.add_category(category);
-        }
-        library.add_tab(tab);
-    }
-
-    library
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct Event_SetVariable {
     id: String,
@@ -522,11 +481,92 @@ fn create_global_coollab_variables(app: AppHandle) {
     .unwrap();
 }
 
+fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
+    // let base_canon = fs::canonicalize(nodes_root_path)?;
+    // let target_canon = fs::canonicalize(path)?;
+
+    // println!("{base_canon:#?}");
+    // println!("{target_canon:#?}");
+    // println!("-----");
+
+    // Get relative path
+    let relative = path
+        .strip_prefix(&nodes_root_path)
+        .expect("target is not inside base");
+
+    // Split into components
+    let components: Vec<&str> = relative
+        .components()
+        .map(|c| c.as_os_str().to_str().unwrap())
+        .collect();
+
+    if components.len() != 3 {
+        return Err("Wrong nb folders".into()); // TODO nicer error
+    }
+
+    Ok(NodePath {
+        tab: components[0].into(),
+        category: components[1].into(),
+        node: components[2].into(),
+    })
+}
+
+fn get_node_content(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).map_err(|err| err.into())
+}
+
+fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
+    let nodes_path = if (cfg!(debug_assertions)) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
+    } else {
+        app.path().resolve("res/Nodes", BaseDirectory::Resource)?
+    }; // TODO retry if we fail to start watching
+    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["isf"])?; // TODO retry if we fail to start watching
+    // TODO in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
+    tauri::async_runtime::spawn(async move {
+        loop {
+            watcher.poll().unwrap();
+            {
+                let node_lib = app.state::<Mutex<NodesLibrary>>();
+                let mut node_lib = node_lib.lock().unwrap();
+                let mut has_changed = false;
+                watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
+                    has_changed = true;
+                    match event {
+                        foldwatch::Event::Added | foldwatch::Event::Changed => {
+                            node_lib.add_or_replace_node(
+                                &get_node_path(path, &nodes_path).unwrap(),
+                                get_node_content(path).unwrap(),
+                            );
+                        }
+                        foldwatch::Event::Removed => {
+                            node_lib.remove_node(&get_node_path(path, &nodes_path).unwrap());
+                        }
+                    }
+                });
+                if has_changed {
+                    app.emit(
+                        "set_nodes_lib",
+                        // TODO don't send the whole lib, just the nodes that changed
+                        // TODO don't send the content of the nodes, just their ID and thumbnail and name
+                        node_lib.clone(),
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await; // Sleep at the beginning because the first time we
+        }
+    });
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let resource_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
+            // Start loading nodes as soon as possible since it can take a little bit of time
+            app.manage(Mutex::new(NodesLibrary::default()));
+            start_hot_reloading_nodes(app.handle().clone());
 
+            //
             let mut blackboard = Blackboard::new();
             app.manage(Mutex::new(blackboard));
 
@@ -540,11 +580,6 @@ pub fn run() {
                 // ctx.update_gradient_texture(&ColorGradient::default());
                 app.manage(Mutex::new(ctx));
             }
-
-            app.manage(create_node_lib(Path::new(
-                // TODO
-                "C:/Dev/Coollab-2.0/src-tauri/res/Nodes",
-            )));
 
             app.manage(Mutex::new(AppState::default()));
 
@@ -565,20 +600,18 @@ pub fn run() {
                 for window in app_handle.webview_windows().values() {
                     window.show(); // Windows are hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
                 }
-                create_global_coollab_variables(app_handle.clone()); // Done after page is loaded to make sure the frontend receives the events and knows about these variables
-                app_handle.emit(
-                    "set_nodes_lib",
-                    // TODO don't recreate the lib, use the one that is managed by the app
-                    // TODO don't send the content of the nodes, just their ID and thumbnail and name
-                    create_node_lib(Path::new(
-                        "C:/Dev/Coollab-2.0/src-tauri/res/Nodes", // TODO
-                    )),
-                );
+                create_global_coollab_variables(app_handle.clone()); // HACK Done after page is loaded to make sure the frontend receives the events and knows about these variables
+                {
+                    let nodes_lib = app_handle.state::<Mutex<NodesLibrary>>();
+                    let mut nodes_lib = nodes_lib.lock().unwrap();
+                    app_handle.emit("set_nodes_lib", nodes_lib.clone());
+                }
+                // TODO maybe for variables we can do the same as node lib, send all the vars that are already created, instead of waiting to create them. This will prevent bugs in the future
 
                 let app_handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     loop {
-                        tokio::time::sleep(Duration::from_millis(16)).await;
+                        tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
 
                         let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
                         let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock

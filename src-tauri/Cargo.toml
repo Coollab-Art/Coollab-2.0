@@ -9,6 +9,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [dependencies]
 # Internal
 compiler = { path = "../src-compiler" }
+foldwatch = {path = "../src-foldwatch"}
 isf = { path = "../src-isf" }
 nodeslib = { path = "../src-nodeslib" }
 parsing = { path = "../src-parsing" }

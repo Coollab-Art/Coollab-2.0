@@ -6,7 +6,7 @@ use std::sync::mpsc;
 fn main() -> Result<()> {
     let path = Path::new("C:/Dev/Coollab-2.0/src-tauri/res/Nodes");
 
-    let mut library = NodeLibrary::new();
+    let mut library = NodesLibrary::new();
 
     for tab_entry in fs::read_dir(&path)? {
         let tab_entry = tab_entry?;

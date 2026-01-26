@@ -1,22 +1,55 @@
 #[derive(Default, Debug, Clone, serde::Serialize)]
-pub struct NodeLibrary {
+pub struct NodesLibrary {
     tabs: Vec<Tab>,
-}
-
-impl NodeLibrary {
-    pub fn new() -> Self {
-        Default::default()
-    }
-
-    pub fn add_tab(&mut self, tab: Tab) {
-        self.tabs.push(tab);
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Tab {
     name: String,
     categories: Vec<Category>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Category {
+    name: String,
+    nodes: Vec<Node>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Node {
+    name: String,
+    content: String, // TODO remove, should be a generic thing containing the parsed content of the node
+}
+
+pub struct NodePath {
+    pub tab: String,
+    pub category: String,
+    pub node: String,
+}
+
+impl NodesLibrary {
+    pub fn add_or_replace_node(&mut self, path: &NodePath, content: String) {
+        self.get_or_create_tab_mut(&path.tab)
+            .get_or_create_category_mut(&path.category)
+            .add_or_replace_node(&path.node, content);
+    }
+
+    pub fn remove_node(&mut self, path: &NodePath) {
+        self.get_or_create_tab_mut(&path.tab)
+            .get_or_create_category_mut(&path.category)
+            .remove_node(&path.node);
+    }
+
+    fn get_or_create_tab_mut(&mut self, tab_name: &str) -> &mut Tab {
+        if let Some(pos) = self.tabs.iter().position(|tab| tab.name == tab_name) {
+            &mut self.tabs[pos]
+        } else {
+            self.tabs.push(Tab::new(tab_name.into()));
+            self.tabs.sort_by(|a, b| a.name.cmp(&b.name));
+            // TODO add a "priority" to tabs and sort according to that
+            self.tabs.last_mut().unwrap() // unwrap() is safe since we just pushed one item
+        }
+    }
 }
 
 impl Tab {
@@ -27,15 +60,20 @@ impl Tab {
         }
     }
 
-    pub fn add_category(&mut self, category: Category) {
-        self.categories.push(category);
+    fn get_or_create_category_mut(&mut self, category_name: &str) -> &mut Category {
+        if let Some(pos) = self
+            .categories
+            .iter()
+            .position(|category| category.name == category_name)
+        {
+            &mut self.categories[pos]
+        } else {
+            self.categories.push(Category::new(category_name.into()));
+            self.categories.sort_by(|a, b| a.name.cmp(&b.name));
+            // TODO add a "priority" to categories and sort according to that
+            self.categories.last_mut().unwrap() // unwrap() is safe since we just pushed one item
+        }
     }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Category {
-    name: String,
-    nodes: Vec<Node>,
 }
 
 impl Category {
@@ -46,15 +84,21 @@ impl Category {
         }
     }
 
-    pub fn add_node(&mut self, node: Node) {
-        self.nodes.push(node);
+    fn add_or_replace_node(&mut self, node_name: &str, node_content: String) {
+        if let Some(pos) = self.nodes.iter().position(|node| node.name == node_name) {
+            self.nodes[pos].content = node_content;
+        } else {
+            self.nodes.push(Node::new(node_name.into(), node_content));
+            self.nodes.sort_by(|a, b| a.name.cmp(&b.name));
+            // TODO add a "priority" to nodes and sort according to that?
+        }
     }
-}
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Node {
-    name: String,
-    content: String, // TODO remove, should be a generic thing containing the parsed content of the node
+    fn remove_node(&mut self, node_name: &str) {
+        if let Some(pos) = self.nodes.iter().position(|node| node.name == node_name) {
+            self.nodes.remove(pos);
+        }
+    }
 }
 
 impl Node {
