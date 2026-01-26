@@ -9,13 +9,12 @@ name = "editor_lib" # The `_lib` suffix may seem redundant but it is necessary t
 [dependencies]
 # Internal
 foldwatch = {path = "../../../src-packages/foldwatch"}
-parsing = {path = "../../../src-packages/parsing"}
 runtime = {path = "../../../src-packages/runtime"}
 runtime-graph = {path = "../../../src-packages/runtime-graph"}
 variables = {path = "../../../src-packages/variables"}
 # External
 glam = {workspace = true}
-naga = {workspace = true, features = ["wgsl-in", "glsl-in"] }
+naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out"] }# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
 petgraph = {workspace = true}
 rand = {workspace = true}
 serde = {workspace = true, features = ["derive"] }

@@ -1,7 +1,7 @@
 #![allow(warnings)] // TODO remove
+use compiler::parsing::*;
 use compiler::*;
 use nodeslib::*;
-use parsing::*;
 use rand::Rng;
 use runtime::*;
 use runtime_graph::*;
