@@ -10,7 +10,6 @@ name = "editor_lib" # The `_lib` suffix may seem redundant but it is necessary t
 # Internal
 foldwatch = {path = "../../../src-packages/foldwatch"}
 runtime = {path = "../../../src-packages/runtime"}
-runtime-graph = {path = "../../../src-packages/runtime-graph"}
 variables = {path = "../../../src-packages/variables"}
 # External
 glam = {workspace = true}

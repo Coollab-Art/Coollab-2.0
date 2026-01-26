@@ -2,8 +2,9 @@
 use compiler::*;
 use nodeslib::*;
 use rand::Rng;
-use runtime::*;
-use runtime_graph::*;
+use runtime::runtime::*;
+use runtime::runtime_desc::*;
+use runtime::wgpu_context::*;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt::format;
@@ -377,10 +378,10 @@ out vec4 gl_FragColor;
     }];
     bind_groups.append(&mut image_bind_groups);
     Ok(RuntimeGraphDesc {
-        fullscreen_pipeline: runtime_graph::FullscreenPipelineDesc {
+        fullscreen_pipeline: FullscreenPipelineDesc {
             // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
             // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
-            fragment_source: runtime_graph::ShaderSource::Glsl {
+            fragment_source: ShaderSource::Glsl {
                 shader: shader_code.clone().into(),
                 stage: naga::ShaderStage::Fragment,
                 defines: &[],

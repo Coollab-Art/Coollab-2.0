@@ -1,7 +1,0 @@
-[package]
-edition = "2024"
-name = "runtime-graph"
-
-[dependencies]
-# uuid = { workspace = true, features = ["v4"] }
-wgpu = {workspace = true}

@@ -1,5 +1,5 @@
 use naga::front::glsl;
-use runtime_graph::UboLayoutDesc;
+use runtime::runtime_desc::UboLayoutDesc;
 
 pub fn ubo_layout(glsl_code: &str) -> UboLayoutDesc {
     // TODO pass the naga ir instead of the code as string

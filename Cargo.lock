@@ -1032,7 +1032,6 @@ dependencies = [
  "petgraph",
  "rand 0.9.2",
  "runtime",
- "runtime-graph",
  "serde",
  "serde_json",
  "tauri",
@@ -3956,16 +3955,8 @@ dependencies = [
  "glam",
  "image 0.24.9",
  "nokhwa",
- "runtime-graph",
  "tokio",
  "variables",
- "wgpu",
-]
-
-[[package]]
-name = "runtime-graph"
-version = "0.0.0"
-dependencies = [
  "wgpu",
 ]
 

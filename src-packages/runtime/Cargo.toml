@@ -4,7 +4,6 @@ name = "runtime"
 
 [dependencies]
 # Internal
-runtime-graph = {path = "../runtime-graph"}
 variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true}

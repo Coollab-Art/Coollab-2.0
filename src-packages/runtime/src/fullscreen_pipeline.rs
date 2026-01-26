@@ -1,7 +1,7 @@
+use crate::runtime_desc::*;
+use crate::wgpu_context::WgpuContext;
 use std::borrow::Cow;
 use wgpu::util::DeviceExt;
-
-use crate::WgpuContext;
 
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
@@ -13,7 +13,7 @@ pub struct FullscreenPipeline {
 pub enum BindGroupData {
     UniformBuffer {
         buffer: wgpu::Buffer,
-        sources: Vec<runtime_graph::UniformDesc>,
+        sources: Vec<UniformDesc>,
     },
     Texture2D {
         texture: wgpu::Texture,
@@ -27,7 +27,7 @@ impl FullscreenPipeline {
     pub fn new(
         ctx: &WgpuContext,
         texture_format: &wgpu::TextureFormat,
-        desc: &runtime_graph::FullscreenPipelineDesc, // TODO rename type as FullscreenPipelineDesc to avoid confusion bu having 2 types with the same name in different modules
+        desc: &FullscreenPipelineDesc, // TODO rename type as FullscreenPipelineDesc to avoid confusion bu having 2 types with the same name in different modules
     ) -> Option<Self> {
         let device = &ctx.device;
         let queue = &ctx.queue;
@@ -72,7 +72,7 @@ fn vs_main(
 
         for bind_group_desc in &desc.bind_groups {
             match &bind_group_desc.content {
-                runtime_graph::BindGroupContentDesc::UniformBuffer { size, uniforms } => {
+                BindGroupContentDesc::UniformBuffer { size, uniforms } => {
                     let bind_group_layout =
                         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                             entries: &[wgpu::BindGroupLayoutEntry {
@@ -112,8 +112,8 @@ fn vs_main(
                     });
                     bind_groups.push(bind_group);
                 }
-                runtime_graph::BindGroupContentDesc::Texture2D { source } => match source {
-                    runtime_graph::Texture2DSourceDesc::ImportFile { path } => {
+                BindGroupContentDesc::Texture2D { source } => match source {
+                    Texture2DSourceDesc::ImportFile { path } => {
                         // TODO make a texture library to avoid importing the same image twice
                         // TODO some of this code doesn't depend on the texture source and can be reused for the other sources
                         let img = image::open(path).unwrap().flipv();
