@@ -1,10 +1,10 @@
 [package]
 edition = "2024"
-name = "coollab-editor"
+name = "editor"
 
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"] 
-name = "coollab_editor_lib" # The `_lib` suffix may seem redundant but it is necessary to make the lib name unique and avoid conflict with the bin name. This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "editor_lib" # The `_lib` suffix may seem redundant but it is necessary to make the lib name unique and avoid conflict with the bin name. This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 
 [dependencies]
 # Internal
@@ -17,17 +17,18 @@ runtime-graph = {path = "../../../src-packages/runtime-graph"}
 variables = {path = "../../../src-packages/variables"}
 # External
 glam = {workspace = true}
-naga = {workspace = true, features = ["wgsl-in", "glsl-in"] }
+naga = {workspace = true, features = ["wgsl-in", "glsl-in"]}
+petgraph = {workspace = true}
 rand = {workspace = true}
-serde = {workspace = true, features = ["derive"] }
+serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
-tokio = {workspace = true, features = ["time"] }
+tokio = {workspace = true, features = ["time"]}
 # Tauri
 tauri = {version = "2.9.3", features = [
   # TODO dep version should be declared in workspace
   "macos-private-api", # Needed to make the window transparent (TODO do we really need to make the window transparent to be able to render wgpu inside it?)
-] }
+]}
 tauri-plugin-opener = "2"
 
 [build-dependencies]
-tauri-build = {version = "2.5.2", features = [] }
+tauri-build = {version = "2.5.2", features = []}# TODO dep version should be declared in workspace

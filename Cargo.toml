@@ -1,8 +1,6 @@
 [workspace]
 members = [
   "src-apps/editor/src-tauri", # "src-apps/launcher/src-tauri",  # "src-apps/player",  # "src-apps/playground",
-  "src-packages/color-spaces",
-  "src-packages/convgraph",
   "src-packages/foldwatch",
   "src-packages/isf",
   "src-packages/nodeslib",

@@ -600,13 +600,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "color-spaces"
-version = "0.0.0"
-dependencies = [
- "convgraph",
-]
-
-[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -638,13 +631,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6245d59a3e82a7fc217c5828a6692dbc6dfb63a0c8c90495621f7b9d79704a0e"
 
 [[package]]
-name = "convgraph"
-version = "0.0.0"
-dependencies = [
- "petgraph",
-]
-
-[[package]]
 name = "cookie"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -652,28 +638,6 @@ checksum = "4ddef33a339a91ea89fb53151bd0a4689cfce27055c291dfa69945475d22c747"
 dependencies = [
  "time",
  "version_check",
-]
-
-[[package]]
-name = "coollab-editor"
-version = "0.0.0"
-dependencies = [
- "foldwatch",
- "glam",
- "isf",
- "naga",
- "nodeslib",
- "parsing",
- "rand 0.9.2",
- "runtime",
- "runtime-graph",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
- "tokio",
- "variables",
 ]
 
 [[package]]
@@ -1057,6 +1021,29 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "editor"
+version = "0.0.0"
+dependencies = [
+ "foldwatch",
+ "glam",
+ "isf",
+ "naga",
+ "nodeslib",
+ "parsing",
+ "petgraph",
+ "rand 0.9.2",
+ "runtime",
+ "runtime-graph",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+ "tokio",
+ "variables",
+]
 
 [[package]]
 name = "either"

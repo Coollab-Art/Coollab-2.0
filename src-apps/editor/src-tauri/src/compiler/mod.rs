@@ -1,5 +1,7 @@
 use naga::front::glsl;
 use runtime_graph::UboLayout;
+mod color_spaces;
+mod convgraph;
 
 pub fn ubo_layout(glsl_code: &str) -> UboLayout {
     // TODO pass the naga ir instead of the code as string
