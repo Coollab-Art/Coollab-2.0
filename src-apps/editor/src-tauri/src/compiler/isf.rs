@@ -1,6 +1,5 @@
+use super::super::error::{Error, Result};
 use std::collections::HashMap;
-mod error;
-pub use error::{Error, Result};
 
 use serde::Deserialize;
 

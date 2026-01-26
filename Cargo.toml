@@ -2,7 +2,6 @@
 members = [
   "src-apps/editor/src-tauri", # "src-apps/launcher/src-tauri",  # "src-apps/player",  # "src-apps/playground",
   "src-packages/foldwatch",
-  "src-packages/isf",
   "src-packages/nodeslib",
   "src-packages/parsing",
   "src-packages/runtime",

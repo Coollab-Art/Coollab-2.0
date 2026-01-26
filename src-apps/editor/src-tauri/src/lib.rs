@@ -1,5 +1,5 @@
 #![allow(warnings)] // TODO remove
-use isf::parse_isf;
+use compiler::*;
 use nodeslib::*;
 use parsing::*;
 use rand::Rng;
@@ -160,7 +160,7 @@ fn compile_isf<'a>(
     path_to_folder_containing_node: &'a Path,
     node_content: &'a str,
     app: AppHandle,
-) -> isf::Result<RuntimeGraph<'a>> {
+) -> Result<RuntimeGraph<'a>> {
     // let bob = parse_code_blocks(&node_content).unwrap();
     // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
     // let mut rt = rt.lock().unwrap();
@@ -173,7 +173,7 @@ fn compile_isf<'a>(
     //         },
     //     },
     // )
-    let isf = parse_isf(&node_content)?;
+    let isf = isf::parse_isf(&node_content)?;
     let mut ubo_fields = String::new();
     let mut defines = String::new();
     let mut uniforms = Vec::<Uniform>::new();
@@ -265,7 +265,7 @@ case {name}:
 
     for input in isf.meta.INPUTS.iter() {
         match input.metadata {
-            isf::Metadata::Image {} => {
+            compiler::isf::Metadata::Image {} => {
                 add_image(&input.NAME, "../testpattern-1.png");
             }
             _ => {
@@ -364,7 +364,7 @@ out vec4 gl_FragColor;
     );
     println!("{}", shader_code);
 
-    let layout = compiler::ubo_layout(&shader_code);
+    let layout = compiler::ubo_layout::ubo_layout(&shader_code);
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }
