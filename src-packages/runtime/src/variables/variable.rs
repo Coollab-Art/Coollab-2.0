@@ -1,18 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{any::Any, collections::HashMap};
-
-mod var_bool;
-pub use var_bool::*;
-mod var_color;
-pub use var_color::*;
-mod var_float;
-pub use var_float::*;
-mod var_int;
-pub use var_int::*;
-mod var_vec2;
-pub use var_vec2::*;
-mod var_enum;
-pub use var_enum::*;
+use std::any::Any;
 
 // Content = Data + Metadata
 #[typetag::serde(tag = "type")]
@@ -72,23 +59,4 @@ pub struct Variable {
     pub name: String,
     #[serde(flatten)]
     pub content: Box<dyn VariableContent>,
-}
-
-#[derive(Default, Debug)]
-pub struct Blackboard {
-    variables: HashMap<String, Variable>,
-}
-impl Blackboard {
-    pub fn new() -> Self {
-        Default::default()
-    }
-    pub fn get(&self, name: impl AsRef<str>) -> Option<&Variable> {
-        self.variables.get(name.as_ref())
-    }
-    pub fn get_mut(&mut self, name: impl AsRef<str>) -> Option<&mut Variable> {
-        self.variables.get_mut(name.as_ref())
-    }
-    pub fn set(&mut self, name: String, value: Variable) {
-        self.variables.insert(name, value);
-    }
 }

@@ -1,8 +1,9 @@
 use crate::fullscreen_pipeline::*;
 use crate::runtime_desc::*;
 use crate::texture_blitter::TextureBlitter;
+use crate::variables;
+use crate::variables::{blackboard::Blackboard, variable::Variable};
 use crate::wgpu_context::WgpuContext;
-use variables::{Blackboard, Variable};
 use wgpu::{Color, TextureViewDescriptor};
 
 #[derive(Debug, Default)]

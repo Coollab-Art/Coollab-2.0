@@ -1038,7 +1038,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tokio",
- "variables",
 ]
 
 [[package]]
@@ -3955,8 +3954,9 @@ dependencies = [
  "glam",
  "image 0.24.9",
  "nokhwa",
+ "serde",
  "tokio",
- "variables",
+ "typetag",
  "wgpu",
 ]
 
@@ -5370,16 +5370,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6779878362b9bacadc7893eac76abe69612e8837ef746573c4a5239daf11990b"
 dependencies = [
  "bindgen",
-]
-
-[[package]]
-name = "variables"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "glam",
- "serde",
- "typetag",
 ]
 
 [[package]]

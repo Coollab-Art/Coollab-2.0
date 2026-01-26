@@ -3,12 +3,12 @@ edition = "2024"
 name = "runtime"
 
 [dependencies]
-# Internal
-variables = {path = "../variables"}
 # External
-bytemuck = {workspace = true}
-glam = {workspace = true}
+bytemuck = {workspace = true, features = ["derive"]}
+glam = {workspace = true, features = ["bytemuck", "serde"]}
 image = {workspace = true}
 nokhwa = {version = "0.10", features = ["input-native"]}
+serde = {workspace = true, features = ["derive"]}
 tokio = {workspace = true}
+typetag = {workspace = true}
 wgpu = {workspace = true}

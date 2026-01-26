@@ -1,4 +1,5 @@
-use super::*;
+use super::variable::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Float {

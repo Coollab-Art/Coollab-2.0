@@ -1,4 +1,5 @@
-use super::*;
+use super::variable::*;
+use serde::{Deserialize, Serialize};
 
 // TODO create our own VARIABLE macro that does some of the boilerplate?
 #[derive(Serialize, Deserialize, Clone, Debug)]

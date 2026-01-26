@@ -3,7 +3,6 @@ members = [
   "src-apps/editor/src-tauri", # "src-apps/launcher/src-tauri",  # "src-apps/player",  # "src-apps/playground",
   "src-packages/foldwatch",
   "src-packages/runtime",
-  "src-packages/variables",
 ]
 resolver = "3"
 
