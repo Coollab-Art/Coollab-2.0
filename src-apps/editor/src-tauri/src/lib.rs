@@ -1,5 +1,4 @@
 #![allow(warnings)] // TODO remove
-use compiler::parsing::*;
 use compiler::*;
 use nodeslib::*;
 use rand::Rng;
@@ -160,7 +159,7 @@ fn compile_isf<'a>(
     path_to_folder_containing_node: &'a Path,
     node_content: &'a str,
     app: AppHandle,
-) -> Result<RuntimeGraph<'a>> {
+) -> Result<RuntimeGraphDesc<'a>> {
     // let bob = parse_code_blocks(&node_content).unwrap();
     // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
     // let mut rt = rt.lock().unwrap();
@@ -176,10 +175,10 @@ fn compile_isf<'a>(
     let isf = isf::parse_isf(&node_content)?;
     let mut ubo_fields = String::new();
     let mut defines = String::new();
-    let mut uniforms = Vec::<Uniform>::new();
+    let mut uniforms = Vec::<UniformDesc>::new();
 
-    let mut add_uniform = |source: UniformSource| {
-        uniforms.push(Uniform {
+    let mut add_uniform = |source: UniformSourceDesc| {
+        uniforms.push(UniformDesc {
             offset: 0, // Will be set later once we have the full shader code
             source,
         });
@@ -194,7 +193,7 @@ fn compile_isf<'a>(
     let mut img_size_switch_cases = String::new();
     let mut next_bind_group_idx = 1;
     let mut image_count = 0;
-    let mut image_bind_groups = Vec::<BindGroup>::new();
+    let mut image_bind_groups = Vec::<BindGroupDesc>::new();
 
     let mut add_image = |name, path| {
         // TODO display error to isf dev if "path" is an absolute path
@@ -202,10 +201,10 @@ fn compile_isf<'a>(
             .join(path)
             .canonicalize()
             .unwrap(); // Will return an error if the file does not exist
-        image_bind_groups.push(BindGroup {
+        image_bind_groups.push(BindGroupDesc {
             index: next_bind_group_idx,
-            content: BindGroupContent::Texture2D {
-                source: Texture2DSource::ImportFile { path: abs_path },
+            content: BindGroupContentDesc::Texture2D {
+                source: Texture2DSourceDesc::ImportFile { path: abs_path },
             },
         });
         imported_image_declarations += &format!("const int {name} = {image_count};\n");
@@ -243,23 +242,23 @@ case {name}:
 
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
-    add_uniform(UniformSource::InternalVariable {
+    add_uniform(UniformSourceDesc::InternalVariable {
         id: "delta_time".to_owned(),
     });
 
     ubo_fields += "int frame_index;\n";
     defines += "#define FRAMEINDEX ubo.frame_index\n";
-    add_uniform(UniformSource::InternalVariable {
+    add_uniform(UniformSourceDesc::InternalVariable {
         id: "frame_index".to_owned(),
     });
 
     ubo_fields += "vec2 render_size;\n";
     defines += "#define RENDERSIZE ubo.render_size\n";
-    add_uniform(UniformSource::RenderSize);
+    add_uniform(UniformSourceDesc::RenderSize);
 
     ubo_fields += "float time;\n";
     defines += "#define TIME ubo.time\n";
-    add_uniform(UniformSource::BlackboardVariable {
+    add_uniform(UniformSourceDesc::BlackboardVariable {
         id: "/Coollab/time".to_owned(),
     });
 
@@ -295,7 +294,7 @@ case {name}:
                 )
                 .as_str();
 
-                add_uniform(UniformSource::BlackboardVariable {
+                add_uniform(UniformSourceDesc::BlackboardVariable {
                     id: event.id.clone(),
                 });
 
@@ -369,16 +368,16 @@ out vec4 gl_FragColor;
         uniforms[i].offset = layout.offsets[i];
     }
 
-    let mut bind_groups = vec![BindGroup {
+    let mut bind_groups = vec![BindGroupDesc {
         index: 0,
-        content: BindGroupContent::UniformBuffer {
+        content: BindGroupContentDesc::UniformBuffer {
             size: layout.size,
             uniforms,
         },
     }];
     bind_groups.append(&mut image_bind_groups);
-    Ok(RuntimeGraph {
-        fullscreen_pipeline: runtime_graph::FullscreenPipeline {
+    Ok(RuntimeGraphDesc {
+        fullscreen_pipeline: runtime_graph::FullscreenPipelineDesc {
             // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
             // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
             fragment_source: runtime_graph::ShaderSource::Glsl {

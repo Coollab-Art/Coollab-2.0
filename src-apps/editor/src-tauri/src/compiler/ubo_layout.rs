@@ -1,7 +1,7 @@
 use naga::front::glsl;
-use runtime_graph::UboLayout;
+use runtime_graph::UboLayoutDesc;
 
-pub fn ubo_layout(glsl_code: &str) -> UboLayout {
+pub fn ubo_layout(glsl_code: &str) -> UboLayoutDesc {
     // TODO pass the naga ir instead of the code as string
     let mut offsets = vec![];
     let module = glsl::Frontend::default()
@@ -27,5 +27,5 @@ pub fn ubo_layout(glsl_code: &str) -> UboLayout {
         }
     }
 
-    UboLayout { size, offsets }
+    UboLayoutDesc { size, offsets }
 }

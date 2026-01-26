@@ -1,6 +1,6 @@
 mod fullscreen_pipeline;
 use fullscreen_pipeline::*;
-use runtime_graph::{RuntimeGraph, UboLayout};
+use runtime_graph::{RuntimeGraphDesc, UboLayoutDesc};
 use variables::{Blackboard, Variable};
 pub mod webcam;
 use wgpu::{Color, TextureViewDescriptor};
@@ -26,7 +26,7 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraph) -> Option<Self> {
+    pub fn new(ctx: &WgpuContext, graph: &RuntimeGraphDesc) -> Option<Self> {
         let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
@@ -163,13 +163,13 @@ impl Runtime {
                         buffer_data.extend_from_slice(&vec![0u8; delta]);
                         //
                         buffer_data.extend_from_slice(match &uniform.source {
-                            runtime_graph::UniformSource::BlackboardVariable { id } => {
+                            runtime_graph::UniformSourceDesc::BlackboardVariable { id } => {
                                 blackboard.get(id)?.content.as_bytes()
                             }
-                            runtime_graph::UniformSource::InternalVariable { id } => {
+                            runtime_graph::UniformSourceDesc::InternalVariable { id } => {
                                 self.internal_variables.get(id)?.content.as_bytes()
                             }
-                            runtime_graph::UniformSource::RenderSize => {
+                            runtime_graph::UniformSourceDesc::RenderSize => {
                                 bytemuck::bytes_of(&render_size)
                             }
                         });

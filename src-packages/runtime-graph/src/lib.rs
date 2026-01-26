@@ -1,56 +1,59 @@
 // use std::collections::HashMap;
 // use uuid::Uuid;
 
-// TODO rename runtime graph as RuntimeDesc, and add Desc at the end of all the types
-
 use std::path::PathBuf;
 pub use wgpu::ShaderSource;
 
 // TODO remove
-pub struct UboLayout {
+pub struct UboLayoutDesc {
     pub size: u32,
     pub offsets: Vec<u32>,
 }
 
-pub struct RuntimeGraph<'a> {
-    pub fullscreen_pipeline: FullscreenPipeline<'a>,
+pub struct RuntimeGraphDesc<'a> {
+    pub fullscreen_pipeline: FullscreenPipelineDesc<'a>,
 }
 
 #[derive(Debug, Clone)]
-pub struct FullscreenPipeline<'a> {
+pub struct FullscreenPipelineDesc<'a> {
     pub fragment_source: wgpu::ShaderSource<'a>,
     pub entry_point: Option<&'a str>,
-    pub bind_groups: Vec<BindGroup>,
+    pub bind_groups: Vec<BindGroupDesc>,
 }
 
 #[derive(Debug, Clone)]
-pub struct BindGroup {
+pub struct BindGroupDesc {
     pub index: u32,
-    pub content: BindGroupContent,
+    pub content: BindGroupContentDesc,
 }
 
 #[derive(Debug, Clone)]
-pub enum BindGroupContent {
-    UniformBuffer { size: u32, uniforms: Vec<Uniform> },
-    Texture2D { source: Texture2DSource }, // TODO flags to tell which info we need to send in a UBO alongside? (width, height, aspect_ratio, inverse_aspect_ratio, color/alpha space??)
+pub enum BindGroupContentDesc {
+    UniformBuffer {
+        size: u32,
+        uniforms: Vec<UniformDesc>,
+    },
+    Texture2D {
+        source: Texture2DSourceDesc,
+    }, // TODO flags to tell which info we need to send in a UBO alongside? (width, height, aspect_ratio, inverse_aspect_ratio, color/alpha space??)
 }
 
 #[derive(Debug, Clone)]
-pub struct Uniform {
+pub struct UniformDesc {
     /// Offset inside the buffer to send to the GPU
     pub offset: u32,
-    pub source: UniformSource,
+    pub source: UniformSourceDesc,
 }
 
 #[derive(Debug, Clone)]
-pub enum UniformSource {
+pub enum UniformSourceDesc {
     BlackboardVariable { id: String },
     InternalVariable { id: String }, // TODO IDs should be int not string
     RenderSize,
 }
 
 #[derive(Debug, Clone)]
-pub enum Texture2DSource {
+pub enum Texture2DSourceDesc {
     ImportFile { path: PathBuf },
 }
 
