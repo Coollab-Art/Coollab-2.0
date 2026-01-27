@@ -11,4 +11,6 @@ pub use var_vec2::*;
 mod var_enum;
 pub use var_enum::*;
 pub mod blackboard;
+pub use blackboard::*;
 pub mod variable;
+pub use variable::*;
