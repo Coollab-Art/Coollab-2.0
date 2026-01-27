@@ -17,7 +17,7 @@
    initNodesLibraryState()
    const nodesLibraryState = getNodesLibraryState()
 
-   let variables = $state({}) // TODO move into a proper State
+   let variables = $state({}) // TODO move into a proper State // TODO rename as Blackboard
    const setVariable = (id, data) => {
       emit('set_variable', { id, variable: { ...variables[id], data } })
    }
@@ -28,16 +28,20 @@
          [event.payload.id]: event.payload.variable,
       }
    })
-   const unlisten2 = await listen('set_nodes_lib', (event: Event<any>) => {
+   const unlisten2 = await listen('init_blackboard', (event: Event<any>) => {
+      variables = event.payload.variables
+   })
+   const unlisten3 = await listen('set_nodes_lib', (event: Event<any>) => {
       nodesLibraryState.library = event.payload
    })
 
    onDestroy(() => {
       unlisten()
       unlisten2()
+      unlisten3()
    })
 
-   invoke('on_frontend_ready')
+   invoke('on_frontend_ready') // Must be done last, once we are listening to all the events
 </script>
 
 <main class="flex h-full w-full overflow-hidden">

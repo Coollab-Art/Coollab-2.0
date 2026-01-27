@@ -1,7 +1,8 @@
 use super::variable::Variable;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Blackboard {
     variables: HashMap<String, Variable>,
 }

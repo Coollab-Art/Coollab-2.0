@@ -193,46 +193,51 @@ fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
 #[tauri::command]
 fn on_frontend_ready(
     app: tauri::AppHandle,
+    blackboard: tauri::State<'_, Mutex<Blackboard>>,
     nodes_lib: tauri::State<'_, Mutex<NodesLibrary>>,
     window: tauri::Window,
 ) {
     window.show().unwrap(); // The window is hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
-
-    create_global_coollab_variables(app.clone());
     {
         let nodes_lib = nodes_lib.lock().unwrap();
         app.emit("set_nodes_lib", &*nodes_lib).unwrap();
     }
+    {
+        let blackboard = blackboard.lock().unwrap();
+        app.emit("init_blackboard", &*blackboard).unwrap();
+    }
 
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
+    {
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
 
-            let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-            let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
+                let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
+                let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
-            let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
-            let mut runtime = runtime.lock().unwrap();
-            let blackboard = app_handle.state::<Mutex<Blackboard>>();
-            let mut blackboard = blackboard.lock().unwrap();
-            let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
-            let preview_rect = preview_rect.lock().unwrap();
-            if let Some(runtime) = &mut *runtime
-                && let Some(preview_rect) = &*preview_rect
-            {
-                runtime.draw(&wgpu_context, &blackboard, &preview_rect);
-                runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
-                let time_var = blackboard.get("/Coollab/time").unwrap().clone();
-                drop(blackboard); // To avoid deadlock when emitting the set_variable event 
-                event::SetVariable {
-                    id: "/Coollab/time".to_owned(),
-                    variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
+                let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
+                let mut runtime = runtime.lock().unwrap();
+                let blackboard = app_handle.state::<Mutex<Blackboard>>();
+                let mut blackboard = blackboard.lock().unwrap();
+                let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
+                let preview_rect = preview_rect.lock().unwrap();
+                if let Some(runtime) = &mut *runtime
+                    && let Some(preview_rect) = &*preview_rect
+                {
+                    runtime.draw(&wgpu_context, &blackboard, &preview_rect);
+                    runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
+                    let time_var = blackboard.get("/Coollab/time").unwrap().clone();
+                    drop(blackboard); // To avoid deadlock when emitting the set_variable event 
+                    event::SetVariable {
+                        id: "/Coollab/time".to_owned(),
+                        variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
+                    }
+                    .emit(app_handle.clone())
                 }
-                .emit(app_handle.clone())
             }
-        }
-    });
+        });
+    }
 }
 
 pub fn run() {
@@ -252,7 +257,7 @@ pub fn run() {
                     blackboard.set(event.id, event.variable);
                 });
             }
-            // create_global_coollab_variables(app.handle().clone());
+            create_global_coollab_variables(app.handle().clone()); // Instead of calling many setvar event, init the blackboard with the variables
 
             // Other variables
             app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));

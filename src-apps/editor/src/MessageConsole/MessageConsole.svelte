@@ -5,8 +5,8 @@
 
    const messageConsoleState = getMessageConsoleState()
    const unlisten = await listen('log_message', (event: Event<any>) => {
+      // TODO move all the "listen" calls to the root App.svelte
       messageConsoleState.add_message(event.payload)
-      console.log($state.snapshot(messageConsoleState.messages))
    })
    onDestroy(() => {
       unlisten()
