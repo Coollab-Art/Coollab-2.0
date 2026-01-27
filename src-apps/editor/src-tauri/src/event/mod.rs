@@ -10,16 +10,16 @@ pub trait Event {
     fn event_id() -> &'static str;
 }
 
-// SendableEvent
-pub trait SendableEvent {
-    fn send(&self, app: AppHandle);
+// EmitableEvent
+pub trait EmitableEvent {
+    fn emit(&self, app: AppHandle);
 }
 
-impl<T> SendableEvent for T
+impl<T> EmitableEvent for T
 where
     T: Event + Serialize,
 {
-    fn send(&self, app: AppHandle) {
+    fn emit(&self, app: AppHandle) {
         app.emit(T::event_id(), self).unwrap();
     }
 }

@@ -9,7 +9,7 @@ use runtime::wgpu_context::*;
 use serde::Serialize;
 use std::path::Path;
 mod event;
-use event::{ListenableEvent, SendableEvent};
+use event::{EmitableEvent, ListenableEvent};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -59,7 +59,7 @@ fn select_node(
             .unwrap(),
         &node_content,
         |event: event::SetVariable| {
-            event.send(app.clone());
+            event.emit(app.clone());
         },
     ) {
         Ok(runtime_graph) => {
@@ -286,7 +286,7 @@ pub fn run() {
                                 id: "/Coollab/time".to_owned(),
                                 variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
                             }
-                            .send(app_handle.clone())
+                            .emit(app_handle.clone())
                         }
                     }
                 });
