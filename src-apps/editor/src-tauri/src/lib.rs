@@ -9,7 +9,7 @@ use runtime::wgpu_context::*;
 use serde::Serialize;
 use std::path::Path;
 mod event;
-use event::SendableEvent;
+use event::{ListenableEvent, SendableEvent};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -244,16 +244,10 @@ pub fn run() {
             app.manage(Mutex::new(AppState::default()));
 
             let app_handle2 = app.handle().clone();
-            app.listen("set_variable", move |event| {
-                // TODO also do a ReceivableEvent trait to simplify this
-                let bob = serde_json::from_str::<event::SetVariable>(event.payload());
-                if let Ok(payload) = bob {
-                    let blackboard = app_handle2.state::<Mutex<Blackboard>>();
-                    let mut blackboard = blackboard.lock().unwrap();
-                    blackboard.set(payload.id, payload.variable);
-                } else {
-                    println!("Failed to deserialize payload {}", bob.err().unwrap());
-                }
+            event::SetVariable::listen(app.handle().clone(), move |event: event::SetVariable| {
+                let blackboard = app_handle2.state::<Mutex<Blackboard>>();
+                let mut blackboard = blackboard.lock().unwrap();
+                blackboard.set(event.id, event.variable);
             });
 
             let app_handle = app.handle().clone();

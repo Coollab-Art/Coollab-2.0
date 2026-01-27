@@ -1,15 +1,16 @@
 pub mod set_variable;
 pub use set_variable::*;
 
+//
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Listener};
+
 // Event
 pub trait Event {
     fn event_id() -> &'static str;
 }
 
 // SendableEvent
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
-
 pub trait SendableEvent {
     fn send(&self, app: AppHandle);
 }
@@ -20,5 +21,28 @@ where
 {
     fn send(&self, app: AppHandle) {
         app.emit(T::event_id(), self).unwrap();
+    }
+}
+
+// ListenableEvent
+pub trait ListenableEvent<T: Event> {
+    fn listen(app: AppHandle, callback: impl Fn(T) + Send + 'static) -> tauri::EventId;
+}
+
+impl<T> ListenableEvent<T> for T
+where
+    T: Event + for<'a> Deserialize<'a>,
+{
+    fn listen(app: AppHandle, callback: impl Fn(T) + Send + 'static) -> tauri::EventId {
+        app.listen(T::event_id(), move |event: tauri::Event| {
+            match serde_json::from_str::<T>(event.payload()) {
+                Ok(deserialized_event) => {
+                    callback(deserialized_event);
+                }
+                Err(error) => {
+                    println!("Failed to deserialize event: {error}");
+                }
+            };
+        })
     }
 }
