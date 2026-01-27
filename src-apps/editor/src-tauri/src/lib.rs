@@ -1,3 +1,4 @@
+#![allow(clippy::single_match)]
 use compiler::compile_isf::compile_isf;
 use compiler::*;
 use nodeslib::*;
@@ -6,7 +7,6 @@ use runtime::variables::blackboard::Blackboard;
 use runtime::variables::variable::*;
 use runtime::variables::*;
 use runtime::wgpu_context::*;
-use serde::Serialize;
 use std::path::Path;
 mod event;
 use event::{EmitableEvent, ListenableEvent};
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
 use tauri::{
-    Emitter, Listener, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
+    Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
 };
 mod error;
 use error::*;
@@ -22,7 +22,7 @@ mod compiler;
 
 #[tauri::command]
 fn preview_rect_changed(
-    preview_rect: tauri::State<'_, Mutex<PreviewRect>>,
+    preview_rect: tauri::State<'_, Mutex<Option<PreviewRect>>>,
     window: tauri::Window,
     x: f32,
     y: f32,
@@ -31,12 +31,12 @@ fn preview_rect_changed(
 ) {
     let scale_factor = window.scale_factor().unwrap_or(1.0) as f32;
     let mut preview_rect = preview_rect.lock().unwrap();
-    *preview_rect = PreviewRect {
+    *preview_rect = Some(PreviewRect {
         x: x * scale_factor,
         y: y * scale_factor,
         w: w * scale_factor,
         h: h * scale_factor,
-    };
+    });
 }
 
 #[tauri::command]
@@ -194,6 +194,52 @@ fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn on_frontend_ready(
+    app: tauri::AppHandle,
+    nodes_lib: tauri::State<'_, Mutex<NodesLibrary>>,
+    window: tauri::Window,
+) {
+    window.show().unwrap(); // The window is hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
+
+    create_global_coollab_variables(app.clone()); // HACK Done after page is loaded to make sure the frontend receives the events and knows about these variables
+    {
+        let nodes_lib = nodes_lib.lock().unwrap();
+        app.emit("set_nodes_lib", &*nodes_lib).unwrap();
+    }
+    // TODO maybe for variables we can do the same as node lib, send all the vars that are already created, instead of waiting to create them. This will prevent bugs in the future
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
+
+            let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
+            let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
+
+            let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
+            let mut runtime = runtime.lock().unwrap();
+            let blackboard = app_handle.state::<Mutex<Blackboard>>();
+            let mut blackboard = blackboard.lock().unwrap();
+            let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
+            let preview_rect = preview_rect.lock().unwrap();
+            if let Some(runtime) = &mut *runtime
+                && let Some(preview_rect) = &*preview_rect
+            {
+                runtime.draw(&wgpu_context, &blackboard, &preview_rect);
+                runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
+                let time_var = blackboard.get("/Coollab/time").unwrap().clone();
+                drop(blackboard); // To avoid deadlock when emitting the set_variable event 
+                event::SetVariable {
+                    id: "/Coollab/time".to_owned(),
+                    variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
+                }
+                .emit(app_handle.clone())
+            }
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -203,15 +249,17 @@ pub fn run() {
 
             //
             app.manage(Mutex::new(Blackboard::new()));
-            app.manage(Mutex::new(PreviewRect::default())); // TODO should maybe be optional, so we don't render until we know it's size
+            app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
             {
                 let window = app.get_webview_window("main").unwrap();
                 let size = window.inner_size().unwrap();
-                let ctx = block_on(WgpuContext::new(window, size.width, size.height));
-                // ctx.update_gradient_texture(&ColorGradient::default());
-                app.manage(Mutex::new(ctx));
+                app.manage(Mutex::new(block_on(WgpuContext::new(
+                    window,
+                    size.width,
+                    size.height,
+                ))));
             }
 
             let app_handle2 = app.handle().clone();
@@ -221,62 +269,26 @@ pub fn run() {
                 blackboard.set(event.id, event.variable);
             });
 
-            let app_handle = app.handle().clone();
-            app.listen("frontend_ready", move |event| {
-                for window in app_handle.webview_windows().values() {
-                    window.show(); // Windows are hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
-                }
-                create_global_coollab_variables(app_handle.clone()); // HACK Done after page is loaded to make sure the frontend receives the events and knows about these variables
-                {
-                    let nodes_lib = app_handle.state::<Mutex<NodesLibrary>>();
-                    let mut nodes_lib = nodes_lib.lock().unwrap();
-                    app_handle.emit("set_nodes_lib", nodes_lib.clone());
-                }
-                // TODO maybe for variables we can do the same as node lib, send all the vars that are already created, instead of waiting to create them. This will prevent bugs in the future
-
-                let app_handle = app_handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
-
-                        let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-                        let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
-
-                        let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
-                        let mut runtime = runtime.lock().unwrap();
-                        let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                        let mut blackboard = blackboard.lock().unwrap();
-                        let preview_rect = app_handle.state::<Mutex<PreviewRect>>();
-                        let preview_rect = preview_rect.lock().unwrap();
-                        if let Some(runtime) = &mut *runtime {
-                            runtime.draw(&wgpu_context, &blackboard, &preview_rect);
-                            runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
-                            let time_var = blackboard.get("/Coollab/time").unwrap().clone();
-                            drop(blackboard); // To avoid deadlock when emitting the set_variable event 
-                            event::SetVariable {
-                                id: "/Coollab/time".to_owned(),
-                                variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
-                            }
-                            .emit(app_handle.clone())
-                        }
-                    }
-                });
-            });
-
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![preview_rect_changed, select_node,])
+        .invoke_handler(tauri::generate_handler![
+            preview_rect_changed,
+            select_node,
+            on_frontend_ready
+        ])
         .build(tauri::generate_context!())
-        .expect("error while building tauri application")
+        .unwrap()
         .run(move |app_handle, event| match event {
             RunEvent::WindowEvent {
-                label: _,
-                event: WindowEvent::Resized(size),
+                label,
+                event: WindowEvent::Resized(new_size),
                 ..
             } => {
-                let context = app_handle.state::<Mutex<WgpuContext>>();
-                let mut context = context.lock().unwrap();
-                context.resize(size.width, size.height);
+                if label == "main" {
+                    let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
+                    let mut wgpu_context = wgpu_context.lock().unwrap();
+                    wgpu_context.resize(new_size.width, new_size.height);
+                }
             }
             _ => (),
         });

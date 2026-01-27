@@ -4,6 +4,7 @@
    import NodesMenu from './NodesMenu/NodesMenu.svelte'
    import Blackboard from './Variables/Blackboard.svelte'
    import Preview from './Preview.svelte'
+   import { invoke } from '@tauri-apps/api/core'
    import { listen, emit, type Event } from '@tauri-apps/api/event'
    import { onDestroy } from 'svelte'
    import { initMessageConsoleState } from './MessageConsole/MessageConsoleState.svelte'
@@ -36,7 +37,7 @@
       unlisten2()
    })
 
-   emit('frontend_ready')
+   invoke('on_frontend_ready')
 </script>
 
 <main class="flex h-full w-full overflow-hidden">
