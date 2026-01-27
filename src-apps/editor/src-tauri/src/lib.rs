@@ -199,12 +199,10 @@ pub fn run() {
         .setup(|app| {
             // Start loading nodes as soon as possible since it can take a little bit of time
             app.manage(Mutex::new(NodesLibrary::default()));
-            start_hot_reloading_nodes(app.handle().clone());
+            start_hot_reloading_nodes(app.handle().clone()).unwrap();
 
             //
-            let mut blackboard = Blackboard::new();
-            app.manage(Mutex::new(blackboard));
-
+            app.manage(Mutex::new(Blackboard::new()));
             app.manage(Mutex::new(PreviewRect::default())); // TODO should maybe be optional, so we don't render until we know it's size
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
