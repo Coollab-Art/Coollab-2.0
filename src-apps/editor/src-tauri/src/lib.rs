@@ -39,12 +39,6 @@ fn preview_rect_changed(
     };
 }
 
-#[derive(Serialize, Debug, Clone)]
-struct Event_LogMessage {
-    title: String,
-    content: String,
-}
-
 #[tauri::command]
 fn select_node(
     app: tauri::AppHandle,
@@ -72,70 +66,51 @@ fn select_node(
             )
         }
         Err(error) => {
-            app.emit(
-                "log_message",
-                Event_LogMessage {
-                    title: "ISF Error".into(),
-                    content: error.to_string(),
-                },
-            )
-            .unwrap(); // TODO if we fail to send a message to the frontend, store it somewhere and retry later
+            event::LogMessage {
+                title: "ISF Error".into(),
+                content: error.to_string(),
+            }
+            .emit(app); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
             let mut rt = rt.lock().unwrap();
             *rt = None;
         }
     }
 }
 
-struct AppState {
-    playing: bool,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self { playing: false }
-    }
-}
-
 fn create_global_coollab_variables(app: AppHandle) {
     // TODO time var should be of type Time
-    app.emit(
-        "set_variable",
-        event::SetVariable {
-            id: "/Coollab/time".to_owned(),
-            variable: Variable {
-                name: "Time".to_owned(),
-                content: Box::new(Float {
-                    data: FloatData(0.0),
-                    metadata: FloatMetadata {
-                        default: 0.0,
-                        identity: None,
-                        min: None,
-                        max: None,
-                        steps: None,
-                    },
-                }),
-            },
+    event::SetVariable {
+        id: "/Coollab/time".to_owned(),
+        variable: Variable {
+            name: "Time".to_owned(),
+            content: Box::new(Float {
+                data: FloatData(0.0),
+                metadata: FloatMetadata {
+                    default: 0.0,
+                    identity: None,
+                    min: None,
+                    max: None,
+                    steps: None,
+                },
+            }),
         },
-    )
-    .unwrap();
+    }
+    .emit(app.clone());
 
-    app.emit(
-        "set_variable",
-        event::SetVariable {
-            id: "/Coollab/time_is_paused".to_owned(),
-            variable: Variable {
-                name: "Time is Paused".to_owned(),
-                content: Box::new(Bool {
-                    data: BoolData(0),
-                    metadata: BoolMetadata {
-                        default: false,
-                        identity: None,
-                    },
-                }),
-            },
+    event::SetVariable {
+        id: "/Coollab/time_is_paused".to_owned(),
+        variable: Variable {
+            name: "Time is Paused".to_owned(),
+            content: Box::new(Bool {
+                data: BoolData(0),
+                metadata: BoolMetadata {
+                    default: false,
+                    identity: None,
+                },
+            }),
         },
-    )
-    .unwrap();
+    }
+    .emit(app);
 }
 
 fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
@@ -240,8 +215,6 @@ pub fn run() {
                 // ctx.update_gradient_texture(&ColorGradient::default());
                 app.manage(Mutex::new(ctx));
             }
-
-            app.manage(Mutex::new(AppState::default()));
 
             let app_handle2 = app.handle().clone();
             event::SetVariable::listen(app.handle().clone(), move |event: event::SetVariable| {

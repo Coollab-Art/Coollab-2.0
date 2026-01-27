@@ -1,5 +1,7 @@
 pub mod set_variable;
 pub use set_variable::*;
+pub mod log_message;
+pub use log_message::*;
 
 //
 use serde::{Deserialize, Serialize};
