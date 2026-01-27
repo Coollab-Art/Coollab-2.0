@@ -247,11 +247,22 @@ pub fn run() {
             app.manage(Mutex::new(NodesLibrary::default()));
             start_hot_reloading_nodes(app.handle().clone()).unwrap();
 
-            //
+            // Blackboard
             app.manage(Mutex::new(Blackboard::new()));
+            {
+                let app_handle = app.handle().clone();
+                event::SetVariable::listen(app_handle.clone(), move |event: event::SetVariable| {
+                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
+                    let mut blackboard = blackboard.lock().unwrap();
+                    blackboard.set(event.id, event.variable);
+                });
+            }
+
+            // Other variables
             app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
             app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
 
+            // Create wgpu context
             {
                 let window = app.get_webview_window("main").unwrap();
                 let size = window.inner_size().unwrap();
@@ -261,13 +272,6 @@ pub fn run() {
                     size.height,
                 ))));
             }
-
-            let app_handle2 = app.handle().clone();
-            event::SetVariable::listen(app.handle().clone(), move |event: event::SetVariable| {
-                let blackboard = app_handle2.state::<Mutex<Blackboard>>();
-                let mut blackboard = blackboard.lock().unwrap();
-                blackboard.set(event.id, event.variable);
-            });
 
             Ok(())
         })
