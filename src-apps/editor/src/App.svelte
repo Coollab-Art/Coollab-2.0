@@ -22,6 +22,10 @@
       emit('set_variable', { id, variable: { ...variables[id], data } })
    }
 
+   const export_image = () =>{
+    invoke('export_image', {width: 500, height: 500})
+   }
+
    const unlisten = await listen('set_variable', (event: Event<any>) => {
       variables = {
          ...variables,
@@ -49,6 +53,7 @@
    <Resizable.PaneGroup class="h-full flex-1" direction="horizontal">
       <!-- Left Pane -->
       <Resizable.Pane defaultSize={50}>
+        <button onclick={export_image}>Export</button>
          <div class="flex h-full flex-col overflow-auto">
             <NodesMenu />
          </div>

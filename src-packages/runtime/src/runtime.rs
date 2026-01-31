@@ -1,6 +1,7 @@
 use crate::fullscreen_pipeline::*;
 use crate::runtime_desc::*;
 use crate::texture_blitter::TextureBlitter;
+use crate::texture_renderer::TextureRenderer;
 use crate::variables;
 use crate::variables::{blackboard::Blackboard, variable::Variable};
 use crate::wgpu_context::WgpuContext;
@@ -69,23 +70,23 @@ impl Runtime {
             None => true,
             Some(tex) => tex.width() != w || tex.height() != h,
         };
-        if output_texture_dirty {
-            self.output_texture = Some(ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Output texture"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.swapchain_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            }));
+        if !output_texture_dirty {
+            return;
         }
+        self.output_texture = Some(ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Output texture"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.swapchain_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }));
     }
 
     pub fn update(&mut self, blackboard: &mut Blackboard) {
@@ -148,8 +149,49 @@ impl Runtime {
         preview_rect: &PreviewRect,
     ) -> Option<()> {
         let frame = ctx.surface.get_current_texture().ok()?; // Exit as early as possible if no texture is available for rendering
+        self.update_output_texture_ifn(ctx, preview_rect.w as u32, preview_rect.h as u32);
 
-        let render_size = glam::Vec2::new(preview_rect.w, preview_rect.h);
+        self.update_buffer_data(
+            ctx,
+            blackboard,
+            glam::Vec2::new(
+                self.output_texture.as_ref().unwrap().width() as f32,
+                self.output_texture.as_ref().unwrap().height() as f32,
+            ),
+        )?;
+        let output_texture = self.output_texture.as_ref().unwrap(); // unwrap() is safe because update_output_texture_ifn() ensures the texture is created
+
+        let mut encoder = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+
+        self.render(output_texture, &mut encoder);
+
+        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.output_blitter.copy(
+            &ctx.device,
+            &mut encoder,
+            &output_view,
+            &frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            preview_rect.x,
+            preview_rect.y,
+            preview_rect.w,
+            preview_rect.h,
+        );
+
+        ctx.queue.submit(Some(encoder.finish()));
+        frame.present();
+        Some(())
+    }
+
+    fn update_buffer_data(
+        &mut self,
+        ctx: &WgpuContext,
+        blackboard: &Blackboard,
+        render_size: glam::Vec2,
+    ) -> Option<()> {
         for bind_group_data in &self.fullscreen_pipeline.bind_group_datas {
             match bind_group_data {
                 BindGroupData::UniformBuffer { buffer, sources } => {
@@ -184,52 +226,34 @@ impl Runtime {
                 }
             }
         }
-        self.update_output_texture_ifn(ctx, preview_rect.w as u32, preview_rect.h as u32);
-        let output_texture = self.output_texture.as_ref().unwrap(); // unwrap() is safe because update_output_texture_ifn() ensures the texture is created
-        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        {
-            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    depth_slice: None,
-                    view: &output_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(Color {
-                            r: 0.,
-                            g: 0.,
-                            b: 0.,
-                            a: 0.,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-
-            self.fullscreen_pipeline.render(&mut rpass);
-        }
-
-        self.output_blitter.copy(
-            &ctx.device,
-            &mut encoder,
-            &output_view,
-            &frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-            preview_rect.x,
-            preview_rect.y,
-            preview_rect.w,
-            preview_rect.h,
-        );
-
-        ctx.queue.submit(Some(encoder.finish()));
-        frame.present();
         Some(())
+    }
+}
+
+impl TextureRenderer for Runtime {
+    fn render(&self, texture: &wgpu::Texture, encoder: &mut wgpu::CommandEncoder) {
+        let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                depth_slice: None,
+                view: &texture_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(Color {
+                        r: 0.,
+                        g: 0.,
+                        b: 0.,
+                        a: 0.,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+
+        self.fullscreen_pipeline.render(&mut rpass);
     }
 }

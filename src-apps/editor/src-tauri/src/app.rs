@@ -109,6 +109,31 @@ fn select_node(
     }
 }
 
+#[tauri::command]
+fn export_image(app: tauri::AppHandle, width: u32, height: u32) {
+    let ctx = app.state::<Mutex<WgpuContext>>();
+    let ctx = ctx.lock().unwrap();
+
+    let runtime = app.state::<Mutex<Option<Runtime>>>();
+    let runtime = runtime.lock().unwrap();
+
+    if runtime.is_none() {
+        return; // TODO use ? to auto return, and have the Option log an error message
+    }
+
+    let mut exporter = runtime::image_exporter::ImageExporter::default(); // TODO keep the exporter alive to avoid recreating the gpu resources? But they might need to be recreated anyways
+
+    exporter.export(
+        &ctx,
+        runtime::image_exporter::ImageFormat {
+            extension: runtime::image_exporter::ImageExtension::PNG,
+            width,
+            height,
+        },
+        runtime.as_ref().unwrap(),
+    );
+}
+
 fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
     // let base_canon = fs::canonicalize(nodes_root_path)?;
     // let target_canon = fs::canonicalize(path)?;
@@ -279,7 +304,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preview_rect_changed,
             select_node,
-            on_frontend_ready
+            on_frontend_ready,
+            export_image,
         ])
         .build(tauri::generate_context!())
         .unwrap()
