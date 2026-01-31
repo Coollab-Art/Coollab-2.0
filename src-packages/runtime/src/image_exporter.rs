@@ -1,4 +1,6 @@
-use crate::{texture_renderer::TextureRenderer, wgpu_context::WgpuContext};
+use std::path::Path;
+
+use crate::wgpu_context::WgpuContext;
 
 #[derive(Default)]
 pub struct ImageExporter {
@@ -21,17 +23,18 @@ impl ImageExporter {
         &mut self,
         ctx: &WgpuContext,
         format: ImageFormat,
-        renderer: &dyn TextureRenderer,
+        do_render: impl FnOnce(&wgpu::Texture, &mut wgpu::CommandEncoder) -> (),
+        path: impl AsRef<Path>,
     ) {
         self.resize_texture_ifn(ctx, &format);
-        let texture = self.texture.as_ref().unwrap();
+        let texture = self.texture.as_ref().unwrap(); // unwrap() is safe because resize_texture_ifn guarantees to fill the texture
 
         let mut encoder = ctx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ImageExporter encoder"),
             });
-        renderer.render(texture, &mut encoder); // unwrap() is safe because resize_texture_ifn guarantees to fill the texture
+        do_render(texture, &mut encoder);
 
         let bytes_per_pixel = 4u32; // RGBA8
         let unpadded_bytes_per_row = format.width * bytes_per_pixel;
@@ -101,10 +104,10 @@ impl ImageExporter {
 
         // Write PNG
         let image =
-            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(format.width, format.height, pixels)
+            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(format.width, format.height, pixels) // TODO ensure that the format of the texture is RGBA, not BGRA
                 .unwrap();
 
-        image.save("C:/Users/fouch/Downloads/test.png").unwrap();
+        image.save(path).unwrap();
     }
 
     fn resize_texture_ifn(&mut self, ctx: &WgpuContext, format: &ImageFormat) {

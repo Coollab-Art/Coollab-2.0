@@ -23,7 +23,10 @@
    }
 
    const export_image = () =>{
-    invoke('export_image', {width: 500, height: 500})
+    invoke('export_image', {width: 500, height: 500, path: "C:/Users/fouch/Downloads/test.png"})
+   }
+   const export_all_nodes_thumbnails = () =>{
+    invoke('export_all_nodes_thumbnails')
    }
 
    const unlisten = await listen('set_variable', (event: Event<any>) => {
@@ -54,6 +57,7 @@
       <!-- Left Pane -->
       <Resizable.Pane defaultSize={50}>
         <button onclick={export_image}>Export</button>
+        <button onclick={export_all_nodes_thumbnails}>Export All</button>
          <div class="flex h-full flex-col overflow-auto">
             <NodesMenu />
          </div>

@@ -3,12 +3,12 @@ use crate::compiler::compile_isf::compile_isf;
 use crate::compiler::nodeslib::*;
 use crate::error::*;
 use crate::event::{self, EmitableEvent, ListenableEvent};
-use runtime::runtime::*;
 use runtime::variables::blackboard::Blackboard;
 use runtime::variables::variable::*;
 use runtime::variables::*;
 use runtime::wgpu_context::*;
-use std::path::Path;
+use runtime::{runtime::*, wgpu_context};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -72,13 +72,7 @@ fn preview_rect_changed(
 }
 
 #[tauri::command]
-fn select_node(
-    app: tauri::AppHandle,
-    wgpu_ctx: tauri::State<'_, Mutex<WgpuContext>>,
-    rt: tauri::State<'_, Mutex<Option<Runtime>>>,
-    node_content: String,
-    node_path: String,
-) {
+fn select_node(app: tauri::AppHandle, node_content: String, node_path: String) {
     match compile_isf(
         &app.path() // TODO in debug we should use the src-tauri path instead. Or maybe just pass the absolute node path to the frontend so it can pass it back to us
             .resolve(format!("res/Nodes/{node_path}"), BaseDirectory::Resource)
@@ -89,35 +83,48 @@ fn select_node(
         },
     ) {
         Ok(runtime_graph) => {
-            let mut rt = rt.lock().unwrap();
+            let wgpu_ctx = app.state::<Mutex<WgpuContext>>();
             let wgpu_ctx = wgpu_ctx.lock().unwrap();
-            *rt = Runtime::new(
+
+            let output = app.state::<Mutex<Output>>();
+            let output = output.lock().unwrap();
+
+            let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
+            let mut scene_instance = scene_instance.lock().unwrap();
+
+            *scene_instance = SceneInstance::new(
                 // TODO check if still true // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
                 &wgpu_ctx,
                 &runtime_graph,
-            )
+                output.swapchain_format,
+            );
         }
         Err(error) => {
             event::LogMessage {
                 title: "ISF Error".into(),
                 content: error.to_string(),
             }
-            .emit(app); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
-            let mut rt = rt.lock().unwrap();
-            *rt = None;
+            .emit(app.clone()); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
+
+            let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
+            let mut scene_instance = scene_instance.lock().unwrap();
+            *scene_instance = None;
         }
     }
 }
 
 #[tauri::command]
-fn export_image(app: tauri::AppHandle, width: u32, height: u32) {
+fn export_image(app: tauri::AppHandle, width: u32, height: u32, path: PathBuf) {
     let ctx = app.state::<Mutex<WgpuContext>>();
     let ctx = ctx.lock().unwrap();
 
-    let runtime = app.state::<Mutex<Option<Runtime>>>();
-    let runtime = runtime.lock().unwrap();
+    let blackboard = app.state::<Mutex<Blackboard>>();
+    let blackboard = blackboard.lock().unwrap();
 
-    if runtime.is_none() {
+    let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
+    let mut scene_instance = scene_instance.lock().unwrap();
+
+    if scene_instance.is_none() {
         return; // TODO use ? to auto return, and have the Option log an error message
     }
 
@@ -130,8 +137,35 @@ fn export_image(app: tauri::AppHandle, width: u32, height: u32) {
             width,
             height,
         },
-        runtime.as_ref().unwrap(),
+        |texture, encoder| {
+            scene_instance
+                .as_mut()
+                .unwrap()
+                .render(texture, encoder, &ctx, &blackboard);
+        },
+        &path,
     );
+}
+
+#[tauri::command]
+fn export_all_nodes_thumbnails(app: tauri::AppHandle) {
+    let node_lib = app.state::<Mutex<NodesLibrary>>();
+    let node_lib = node_lib.lock().unwrap();
+
+    for tab in &node_lib.tabs {
+        // TODO tabs categories and nodes should not be public, we should just have an iterator over all the nodes
+        for cat in &tab.categories {
+            for node in &cat.nodes {
+                select_node(app.clone(), node.content.clone(), "2D\\Test ISF".into()); // TODO just create a scene here, and give it the right texture format, not the one of the swapchain
+                export_image(
+                    app.clone(),
+                    150,
+                    150,
+                    format!("C:/Users/fouch/Downloads/{}.png", node.name).into(),
+                );
+            }
+        }
+    }
 }
 
 fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
@@ -241,17 +275,20 @@ fn on_frontend_ready(
                 let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
                 let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
-                let runtime = app_handle.state::<Mutex<Option<Runtime>>>();
-                let mut runtime = runtime.lock().unwrap();
-                let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                let mut blackboard = blackboard.lock().unwrap();
+                let scene_instance = app_handle.state::<Mutex<Option<SceneInstance>>>();
+                let mut scene_instance = scene_instance.lock().unwrap();
                 let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
                 let preview_rect = preview_rect.lock().unwrap();
-                if let Some(runtime) = &mut *runtime
+                if let Some(scene_instance) = &mut *scene_instance
                     && let Some(preview_rect) = &*preview_rect
                 {
-                    runtime.draw(&wgpu_context, &blackboard, &preview_rect);
-                    runtime.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
+                    let output = app_handle.state::<Mutex<Output>>();
+                    let mut output = output.lock().unwrap();
+                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
+                    let mut blackboard = blackboard.lock().unwrap();
+
+                    output.render(&wgpu_context, &blackboard, &preview_rect, scene_instance);
+                    scene_instance.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
                     let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                     drop(blackboard); // To avoid deadlock when emitting the set_variable event 
                     event::SetVariable {
@@ -286,18 +323,14 @@ pub fn run() {
 
             // Other variables
             app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
-            app.manage::<Mutex<Option<Runtime>>>(Mutex::new(None));
+            app.manage::<Mutex<Option<SceneInstance>>>(Mutex::new(None));
 
             // Create wgpu context
-            {
-                let window = app.get_webview_window("main").unwrap();
-                let size = window.inner_size().unwrap();
-                app.manage(Mutex::new(block_on(WgpuContext::new(
-                    window,
-                    size.width,
-                    size.height,
-                ))));
-            }
+            let window = app.get_webview_window("main").unwrap();
+            let size = window.inner_size().unwrap();
+            let wgpu_context = block_on(WgpuContext::new(window, size.width, size.height));
+            app.manage::<Mutex<Output>>(Mutex::new(Output::new(&wgpu_context))); // TODO render a checkerboard background on the output immediately
+            app.manage(Mutex::new(wgpu_context));
 
             Ok(())
         })
@@ -306,6 +339,7 @@ pub fn run() {
             select_node,
             on_frontend_ready,
             export_image,
+            export_all_nodes_thumbnails,
         ])
         .build(tauri::generate_context!())
         .unwrap()

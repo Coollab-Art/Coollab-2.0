@@ -1,24 +1,24 @@
 #[derive(Default, Debug, Clone, serde::Serialize)]
 pub struct NodesLibrary {
-    tabs: Vec<Tab>,
+    pub tabs: Vec<Tab>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Tab {
     name: String,
-    categories: Vec<Category>,
+    pub categories: Vec<Category>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Category {
     name: String,
-    nodes: Vec<Node>,
+    pub nodes: Vec<Node>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Node {
-    name: String,
-    content: String, // TODO remove, should be a generic thing containing the parsed content of the node
+    pub name: String,
+    pub content: String, // TODO remove, should be a generic thing containing the parsed content of the node
 }
 
 pub struct NodePath {
