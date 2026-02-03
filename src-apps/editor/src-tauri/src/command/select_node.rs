@@ -1,5 +1,6 @@
 use crate::event;
-use crate::{compiler::compile_isf::compile_isf, event::EmitableEvent};
+use crate::event::EmitableEvent;
+use compiler::compile_isf::compile_isf;
 use runtime::runtime::{Output, SceneInstance};
 use runtime::wgpu_context::WgpuContext;
 use std::sync::Mutex;
@@ -12,8 +13,8 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             .resolve(format!("res/Nodes/{node_path}"), BaseDirectory::Resource)
             .unwrap(),
         &node_content,
-        |event: event::SetVariable| {
-            event.emit(app.clone());
+        |id, variable| {
+            event::SetVariable { id, variable }.emit(app.clone());
         },
     ) {
         Ok(runtime_graph) => {

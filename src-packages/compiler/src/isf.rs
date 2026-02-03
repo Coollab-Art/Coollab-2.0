@@ -1,7 +1,6 @@
-use super::super::error::Result;
-use std::collections::HashMap;
-
+use crate::error::Result;
 use serde::Deserialize;
+use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct ISF<'a> {

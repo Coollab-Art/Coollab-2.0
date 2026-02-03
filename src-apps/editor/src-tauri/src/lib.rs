@@ -1,7 +1,6 @@
 mod app_run;
 mod app_setup;
 mod command;
-mod compiler;
 mod error;
 mod event;
 

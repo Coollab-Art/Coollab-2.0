@@ -1,5 +1,5 @@
 use super::Event;
-use crate::compiler::nodeslib::NodesLibrary;
+use compiler::nodeslib::NodesLibrary;
 use serde::Serialize;
 
 #[derive(Serialize, Debug, Clone)]

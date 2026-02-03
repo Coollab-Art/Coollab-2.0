@@ -1,6 +1,5 @@
 use super::isf;
 use crate::error::*;
-use crate::event;
 use runtime::runtime_desc::*;
 use runtime::variables::*;
 use std::path::Path;
@@ -121,7 +120,7 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
 pub fn compile_isf<'a>(
     path_to_folder_containing_node: &'a Path,
     node_content: &'a str,
-    set_variable: impl Fn(event::SetVariable),
+    set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<RuntimeGraphDesc<'a>> {
     // let bob = parse_code_blocks(&node_content).unwrap();
     // let wgsl_code = bob.iter().find(|e| e.language == "wgsl").unwrap();
@@ -231,17 +230,15 @@ case {name}:
                 add_image(&input.NAME, "../testpattern-1.png");
             }
             _ => {
-                let event = event::SetVariable {
-                    id: input.NAME.clone(),
-                    variable: Variable {
-                        name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
-                        content: conv(&input.metadata),
-                    },
+                let variable_id = input.NAME.clone();
+                let variable = Variable {
+                    name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
+                    content: conv(&input.metadata),
                 };
 
                 ubo_fields += format!(
                     "{} {};\n",
-                    event.variable.content.glsl_type_as_string(),
+                    variable.content.glsl_type_as_string(),
                     input.NAME
                 )
                 .as_str();
@@ -250,18 +247,17 @@ case {name}:
                 defines += format!(
                     "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
                     input.NAME,
-                    event
-                        .variable
+                    variable
                         .content
                         .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
                 )
                 .as_str();
 
                 add_uniform(UniformSourceDesc::BlackboardVariable {
-                    id: event.id.clone(),
+                    id: variable_id.clone(),
                 });
 
-                set_variable(event);
+                set_variable(variable_id, variable);
             }
         }
     }

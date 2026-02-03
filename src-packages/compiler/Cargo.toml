@@ -1,0 +1,12 @@
+[package]
+edition = "2024"
+name = "compiler"
+
+[dependencies]
+glam = {workspace = true}
+naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out"]}# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
+petgraph = {workspace = true}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+
+runtime = {path = "../runtime"}#TODO compiler shouldn't depend on runtime

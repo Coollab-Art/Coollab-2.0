@@ -1,10 +1,7 @@
-use crate::compiler::nodeslib::NodePath;
 use crate::error::Result;
 use crate::event::EmitableEvent;
-use crate::{
-    compiler::nodeslib::NodesLibrary,
-    event::{self, ListenableEvent},
-};
+use crate::event::{self, ListenableEvent};
+use compiler::nodeslib::{NodePath, NodesLibrary};
 use runtime::{
     runtime::{Output, PreviewRect, SceneInstance},
     variables::*,

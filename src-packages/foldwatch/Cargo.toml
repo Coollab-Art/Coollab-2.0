@@ -3,5 +3,5 @@ edition = "2024"
 name = "foldwatch"
 
 [dependencies]
-notify = "8.0.1" # TODO put it in workspace
+notify = {workspace = true}
 walkdir = {workspace = true}

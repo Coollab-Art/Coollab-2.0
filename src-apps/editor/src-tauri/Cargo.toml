@@ -8,22 +8,16 @@ name = "editor_lib" # The `_lib` suffix may seem redundant but it is necessary t
 
 [dependencies]
 # Internal
+compiler = {path = "../../../src-packages/compiler"}
 foldwatch = {path = "../../../src-packages/foldwatch"}
 runtime = {path = "../../../src-packages/runtime"}
 # External
-glam = {workspace = true}
-naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out"] }# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
-petgraph = {workspace = true}
-rand = {workspace = true}
 serde = {workspace = true, features = ["derive"] }
 serde_json = {workspace = true}
 tokio = {workspace = true, features = ["time"] }
 # Tauri
-tauri = {version = "2.9.3", features = [
-  # TODO dep version should be declared in workspace
-  "macos-private-api", # Needed to make the window transparent (TODO do we really need to make the window transparent to be able to render wgpu inside it?)
-] }
-tauri-plugin-opener = "2"
+tauri = {version = "2.10.*", features = ["macos-private-api"] }# macos-private-api is needed to make the window transparent (TODO do we really need to make the window transparent to be able to render wgpu inside it?)
+tauri-plugin-opener = "2.5.*"
 
 [build-dependencies]
-tauri-build = {version = "2.5.2", features = [] }# TODO dep version should be declared in workspace
+tauri-build = { version = "2.5.*", features = [] }
