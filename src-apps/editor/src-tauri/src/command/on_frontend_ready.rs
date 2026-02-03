@@ -17,11 +17,11 @@ pub fn on_frontend_ready(
     window.show().unwrap(); // The window is hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
     {
         let nodes_lib = nodes_lib.lock().unwrap();
-        event::InitNodesLibrary(&*nodes_lib).emit(app.clone());
+        event::InitNodesLibrary(&nodes_lib).emit(app.clone());
     }
     {
         let blackboard = blackboard.lock().unwrap();
-        event::InitBlackboard(&*blackboard).emit(app.clone());
+        event::InitBlackboard(&blackboard).emit(app.clone());
     }
 
     {
@@ -45,7 +45,7 @@ pub fn on_frontend_ready(
                     let blackboard = app_handle.state::<Mutex<Blackboard>>();
                     let mut blackboard = blackboard.lock().unwrap();
 
-                    output.render(&wgpu_context, &blackboard, &preview_rect, scene_instance);
+                    output.render(&wgpu_context, &blackboard, preview_rect, scene_instance);
                     scene_instance.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
                     let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                     drop(blackboard); // To avoid deadlock when emitting the set_variable event 
