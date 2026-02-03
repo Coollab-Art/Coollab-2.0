@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
-use tauri::{
-    Emitter, Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory,
-};
+use tauri::{Manager, RunEvent, WindowEvent, async_runtime::block_on, path::BaseDirectory};
 
 fn create_global_coollab_variables(app: tauri::AppHandle) {
     // TODO time var should be of type Time
@@ -50,103 +48,6 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
         },
     }
     .emit(app.clone());
-}
-
-#[tauri::command]
-fn select_node(app: tauri::AppHandle, node_content: String, node_path: String) {
-    match compile_isf(
-        &app.path() // TODO in debug we should use the src-tauri path instead. Or maybe just pass the absolute node path to the frontend so it can pass it back to us
-            .resolve(format!("res/Nodes/{node_path}"), BaseDirectory::Resource)
-            .unwrap(),
-        &node_content,
-        |event: event::SetVariable| {
-            event.emit(app.clone());
-        },
-    ) {
-        Ok(runtime_graph) => {
-            let wgpu_ctx = app.state::<Mutex<WgpuContext>>();
-            let wgpu_ctx = wgpu_ctx.lock().unwrap();
-
-            let output = app.state::<Mutex<Output>>();
-            let output = output.lock().unwrap();
-
-            let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
-            let mut scene_instance = scene_instance.lock().unwrap();
-
-            *scene_instance = SceneInstance::new(
-                // TODO check if still true // NB: very important to create the pipelines after creating all the variables, because the buffers will be filled with the current values of all the variables so they need to exist. (And also after we lock the blackboard we can't emit events that set  variables, as they would need to lock the blackboard too)
-                &wgpu_ctx,
-                &runtime_graph,
-                output.swapchain_format,
-            );
-        }
-        Err(error) => {
-            event::LogMessage {
-                title: "ISF Error".into(),
-                content: error.to_string(),
-            }
-            .emit(app.clone()); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
-
-            let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
-            let mut scene_instance = scene_instance.lock().unwrap();
-            *scene_instance = None;
-        }
-    }
-}
-
-#[tauri::command]
-fn export_image(app: tauri::AppHandle, width: u32, height: u32, path: PathBuf) {
-    let ctx = app.state::<Mutex<WgpuContext>>();
-    let ctx = ctx.lock().unwrap();
-
-    let blackboard = app.state::<Mutex<Blackboard>>();
-    let blackboard = blackboard.lock().unwrap();
-
-    let scene_instance = app.state::<Mutex<Option<SceneInstance>>>();
-    let mut scene_instance = scene_instance.lock().unwrap();
-
-    if scene_instance.is_none() {
-        return; // TODO use ? to auto return, and have the Option log an error message
-    }
-
-    let mut exporter = runtime::image_exporter::ImageExporter::default(); // TODO keep the exporter alive to avoid recreating the gpu resources? But they might need to be recreated anyways
-
-    exporter.export(
-        &ctx,
-        runtime::image_exporter::ImageFormat {
-            extension: runtime::image_exporter::ImageExtension::PNG,
-            width,
-            height,
-        },
-        |texture, encoder| {
-            scene_instance
-                .as_mut()
-                .unwrap()
-                .render(texture, encoder, &ctx, &blackboard);
-        },
-        &path,
-    );
-}
-
-#[tauri::command]
-fn export_all_nodes_thumbnails(app: tauri::AppHandle) {
-    let node_lib = app.state::<Mutex<NodesLibrary>>();
-    let node_lib = node_lib.lock().unwrap();
-
-    for tab in &node_lib.tabs {
-        // TODO tabs categories and nodes should not be public, we should just have an iterator over all the nodes
-        for cat in &tab.categories {
-            for node in &cat.nodes {
-                select_node(app.clone(), node.content.clone(), "2D\\Test ISF".into()); // TODO just create a scene here, and give it the right texture format, not the one of the swapchain
-                export_image(
-                    app.clone(),
-                    150,
-                    150,
-                    format!("C:/Users/fouch/Downloads/{}.png", node.name).into(),
-                );
-            }
-        }
-    }
 }
 
 fn get_node_path(path: &Path, nodes_root_path: &Path) -> Result<NodePath> {
@@ -227,59 +128,6 @@ fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-fn on_frontend_ready(
-    app: tauri::AppHandle,
-    blackboard: tauri::State<'_, Mutex<Blackboard>>,
-    nodes_lib: tauri::State<'_, Mutex<NodesLibrary>>,
-    window: tauri::Window,
-) {
-    window.show().unwrap(); // The window is hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
-    {
-        let nodes_lib = nodes_lib.lock().unwrap();
-        event::InitNodesLibrary(&*nodes_lib).emit(app.clone());
-    }
-    {
-        let blackboard = blackboard.lock().unwrap();
-        event::InitBlackboard(&*blackboard).emit(app.clone());
-    }
-
-    {
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
-
-                let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-                let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
-
-                let scene_instance = app_handle.state::<Mutex<Option<SceneInstance>>>();
-                let mut scene_instance = scene_instance.lock().unwrap();
-                let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
-                let preview_rect = preview_rect.lock().unwrap();
-                if let Some(scene_instance) = &mut *scene_instance
-                    && let Some(preview_rect) = &*preview_rect
-                {
-                    let output = app_handle.state::<Mutex<Output>>();
-                    let mut output = output.lock().unwrap();
-                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                    let mut blackboard = blackboard.lock().unwrap();
-
-                    output.render(&wgpu_context, &blackboard, &preview_rect, scene_instance);
-                    scene_instance.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
-                    let time_var = blackboard.get("/Coollab/time").unwrap().clone();
-                    drop(blackboard); // To avoid deadlock when emitting the set_variable event 
-                    event::SetVariable {
-                        id: "/Coollab/time".to_owned(),
-                        variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
-                    }
-                    .emit(app_handle.clone())
-                }
-            }
-        });
-    }
-}
-
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -314,10 +162,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             command::preview_rect_changed,
-            select_node,
-            on_frontend_ready,
-            export_image,
-            export_all_nodes_thumbnails,
+            command::select_node,
+            command::on_frontend_ready,
+            command::export_image,
+            command::export_all_nodes_thumbnails,
         ])
         .build(tauri::generate_context!())
         .unwrap()
