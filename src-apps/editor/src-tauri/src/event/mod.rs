@@ -1,7 +1,11 @@
-pub mod set_variable;
+mod set_variable;
 pub use set_variable::*;
-pub mod log_message;
+mod log_message;
 pub use log_message::*;
+mod init_nodes_library;
+pub use init_nodes_library::*;
+mod init_blackboard;
+pub use init_blackboard::*;
 
 //
 use serde::{Deserialize, Serialize};

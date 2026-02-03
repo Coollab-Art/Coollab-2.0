@@ -4,7 +4,7 @@ use crate::texture_blitter::TextureBlitter;
 use crate::variables;
 use crate::variables::{blackboard::Blackboard, variable::Variable};
 use crate::wgpu_context::WgpuContext;
-use wgpu::{Color, TextureViewDescriptor};
+use wgpu::Color;
 
 #[derive(Debug, Default)]
 pub struct PreviewRect {

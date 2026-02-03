@@ -33,18 +33,6 @@ impl<'a> TextureBlitterBuilder<'a> {
         }
     }
 
-    /// Sets the [`Sampler`] Filtering Mode
-    pub fn sample_type(mut self, sample_type: FilterMode) -> Self {
-        self.sample_type = sample_type;
-        self
-    }
-
-    /// Sets the [`BlendState`] that is used.
-    pub fn blend_state(mut self, blend_state: BlendState) -> Self {
-        self.blend_state = Some(blend_state);
-        self
-    }
-
     /// Returns a new [`TextureBlitter`] with given settings.
     pub fn build(self) -> TextureBlitter {
         let sampler = self.device.create_sampler(&SamplerDescriptor {

@@ -22,11 +22,15 @@
       emit('set_variable', { id, variable: { ...variables[id], data } })
    }
 
-   const export_image = () =>{
-    invoke('export_image', {width: 500, height: 500, path: "C:/Users/fouch/Downloads/test.png"})
+   const export_image = () => {
+      invoke('export_image', {
+         width: 500,
+         height: 500,
+         path: 'C:/Users/fouch/Downloads/test.png',
+      })
    }
-   const export_all_nodes_thumbnails = () =>{
-    invoke('export_all_nodes_thumbnails')
+   const export_all_nodes_thumbnails = () => {
+      invoke('export_all_nodes_thumbnails')
    }
 
    const unlisten = await listen('set_variable', (event: Event<any>) => {
@@ -38,7 +42,7 @@
    const unlisten2 = await listen('init_blackboard', (event: Event<any>) => {
       variables = event.payload.variables
    })
-   const unlisten3 = await listen('set_nodes_lib', (event: Event<any>) => {
+   const unlisten3 = await listen('init_nodes_library', (event: Event<any>) => {
       nodesLibraryState.library = event.payload
    })
 
@@ -56,8 +60,8 @@
    <Resizable.PaneGroup class="h-full flex-1" direction="horizontal">
       <!-- Left Pane -->
       <Resizable.Pane defaultSize={50}>
-        <button onclick={export_image}>Export</button>
-        <button onclick={export_all_nodes_thumbnails}>Export All</button>
+         <button onclick={export_image}>Export</button>
+         <button onclick={export_all_nodes_thumbnails}>Export All</button>
          <div class="flex h-full flex-col overflow-auto">
             <NodesMenu />
          </div>

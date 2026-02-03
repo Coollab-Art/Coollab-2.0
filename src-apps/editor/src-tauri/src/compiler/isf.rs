@@ -1,4 +1,4 @@
-use super::super::error::{Error, Result};
+use super::super::error::Result;
 use std::collections::HashMap;
 
 use serde::Deserialize;

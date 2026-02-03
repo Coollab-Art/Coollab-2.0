@@ -1,13 +1,13 @@
 #![allow(clippy::single_match)]
 use crate::compiler::compile_isf::compile_isf;
 use crate::compiler::nodeslib::*;
-use crate::error::*;
 use crate::event::{self, EmitableEvent, ListenableEvent};
+use crate::{command, error::*};
+use runtime::runtime::*;
 use runtime::variables::blackboard::Blackboard;
 use runtime::variables::variable::*;
 use runtime::variables::*;
 use runtime::wgpu_context::*;
-use runtime::{runtime::*, wgpu_context};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -50,25 +50,6 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
         },
     }
     .emit(app.clone());
-}
-
-#[tauri::command]
-fn preview_rect_changed(
-    preview_rect: tauri::State<'_, Mutex<Option<PreviewRect>>>,
-    window: tauri::Window,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-) {
-    let scale_factor = window.scale_factor().unwrap_or(1.0) as f32;
-    let mut preview_rect = preview_rect.lock().unwrap();
-    *preview_rect = Some(PreviewRect {
-        x: x * scale_factor,
-        y: y * scale_factor,
-        w: w * scale_factor,
-        h: h * scale_factor,
-    });
 }
 
 #[tauri::command]
@@ -206,7 +187,7 @@ fn get_node_content(path: &Path) -> Result<String> {
 // TODO recompile when the image used by an ISF import changes
 
 fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
-    let nodes_path = if (cfg!(debug_assertions)) {
+    let nodes_path = if cfg!(debug_assertions) {
         Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
     } else {
         app.path().resolve("res/Nodes", BaseDirectory::Resource)?
@@ -235,12 +216,9 @@ fn start_hot_reloading_nodes(app: AppHandle) -> Result<()> {
                     }
                 });
                 if has_changed {
-                    app.emit(
-                        "set_nodes_lib",
-                        // TODO don't send the whole lib, just the nodes that changed
-                        // TODO don't send the content of the nodes, just their ID and thumbnail and name
-                        node_lib.clone(),
-                    );
+                    // TODO don't send the whole lib, just the nodes that changed
+                    // TODO don't send the content of the nodes, just their ID and thumbnail and name
+                    event::InitNodesLibrary(&*node_lib).emit(app.clone());
                 }
             }
             tokio::time::sleep(Duration::from_millis(1)).await; // Sleep at the beginning because the first time we
@@ -259,11 +237,11 @@ fn on_frontend_ready(
     window.show().unwrap(); // The window is hidden at the beginning and only shown when frontend is ready, to avoid having a fully transparent window which is confusing
     {
         let nodes_lib = nodes_lib.lock().unwrap();
-        app.emit("set_nodes_lib", &*nodes_lib).unwrap();
+        event::InitNodesLibrary(&*nodes_lib).emit(app.clone());
     }
     {
         let blackboard = blackboard.lock().unwrap();
-        app.emit("init_blackboard", &*blackboard).unwrap();
+        event::InitBlackboard(&*blackboard).emit(app.clone());
     }
 
     {
@@ -335,7 +313,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            preview_rect_changed,
+            command::preview_rect_changed,
             select_node,
             on_frontend_ready,
             export_image,
