@@ -38,6 +38,7 @@ impl FullscreenPipeline {
             source: desc.fragment_source.clone(),
         });
 
+        // TODO the ver_shader should be static since it's the same for all FullscreenPipelines
         let vert_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(

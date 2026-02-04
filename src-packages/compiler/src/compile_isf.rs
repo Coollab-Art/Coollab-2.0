@@ -336,7 +336,7 @@ vec2 IMG_SIZE(int name_idx)
             )
         })?;
 
-    let layout = crate::ubo_layout::ubo_layout(&module);
+    let layout = ubo_layout(&module);
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }
@@ -353,13 +353,27 @@ vec2 IMG_SIZE(int name_idx)
         fullscreen_pipeline: FullscreenPipelineDesc {
             // TODO the ShaderSource can be a NagaIR, we don't need to regenerate some wgsl after modifying the AST, we can keep the NAGA IR
             // And does it prevent the crash if shader validation fails? Maybe we can validate the AST properly, and only try to compile the shader if it's ok
-            fragment_source: ShaderSource::Glsl {
-                shader: shader_code.clone().into(),
-                stage: naga::ShaderStage::Fragment,
-                defines: &[],
-            },
+            fragment_source: ShaderSource::Naga(std::borrow::Cow::Owned(module)),
             entry_point: Some("main"),
             bind_groups,
         },
     })
+}
+
+fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {
+    let mut offsets = vec![];
+    let mut size: u32 = 0;
+
+    for ty in module.types.iter() {
+        if ty.1.name == Some("UniformBufferObject".to_owned())
+            && let naga::ir::TypeInner::Struct { members, span } = &ty.1.inner
+        {
+            size = *span;
+            for member in members {
+                offsets.push(member.offset);
+            }
+        }
+    }
+
+    UboLayoutDesc { size, offsets }
 }

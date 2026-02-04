@@ -16,7 +16,7 @@ pub struct RuntimeGraphDesc<'a> {
 
 #[derive(Debug, Clone)]
 pub struct FullscreenPipelineDesc<'a> {
-    pub fragment_source: wgpu::ShaderSource<'a>,
+    pub fragment_source: ShaderSource<'a>,
     pub entry_point: Option<&'a str>,
     pub bind_groups: Vec<BindGroupDesc>,
 }

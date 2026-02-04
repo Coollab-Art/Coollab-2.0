@@ -10,4 +10,4 @@ nokhwa = {workspace = true, features = ["input-native"]}
 serde = {workspace = true, features = ["derive"]}
 tokio = {workspace = true}
 typetag = {workspace = true}
-wgpu = {workspace = true, features = ["glsl"]}#TODO shouldn't need the glsl feature, once we stop using ShaderSource::Glsl in the compiler (should only use naga, not wgpu, and use IR, not glsl code)
+wgpu = {workspace = true, features = ["naga-ir"]}
