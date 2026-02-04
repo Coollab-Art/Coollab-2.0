@@ -1,19 +1,7 @@
-use naga::front::glsl;
 use runtime::runtime_desc::UboLayoutDesc;
 
-pub fn ubo_layout(glsl_code: &str) -> UboLayoutDesc {
-    // TODO pass the naga ir instead of the code as string
+pub fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {
     let mut offsets = vec![];
-    let module = glsl::Frontend::default()
-        .parse(
-            &glsl::Options {
-                stage: naga::ShaderStage::Fragment,
-                defines: Default::default(),
-            },
-            glsl_code,
-        )
-        .expect("GLSL parse failed");
-
     let mut size: u32 = 0;
 
     for ty in module.types.iter() {

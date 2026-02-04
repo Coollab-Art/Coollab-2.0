@@ -16,10 +16,11 @@ pub enum BindGroupData {
         sources: Vec<UniformDesc>,
     },
     Texture2D {
-        texture: wgpu::Texture,
-        sampler: wgpu::Sampler, // TODO don't store it here, but in a SamplerLibrary
-        view: wgpu::TextureView,
-        uniform_buffer: wgpu::Buffer, // To store width and height
+        // NB: These variables don't need to be used, they are just here to keep the resources alive
+        _texture: wgpu::Texture,
+        _sampler: wgpu::Sampler, // TODO don't store it here, but in a SamplerLibrary
+        _view: wgpu::TextureView,
+        _uniform_buffer: wgpu::Buffer, // To store width and height
     },
 }
 
@@ -236,10 +237,10 @@ fn vs_main(
 
                         bind_group_layouts.push(bind_group_layout);
                         bind_group_datas.push(BindGroupData::Texture2D {
-                            texture: img_texture,
-                            sampler: img_sampler,
-                            view: img_texture_view,
-                            uniform_buffer,
+                            _texture: img_texture,
+                            _sampler: img_sampler,
+                            _view: img_texture_view,
+                            _uniform_buffer: uniform_buffer,
                         });
                         bind_groups.push(bind_group);
                     }

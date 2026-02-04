@@ -1,5 +1,6 @@
 use super::isf;
 use crate::error::*;
+use naga::front::glsl;
 use runtime::runtime_desc::*;
 use runtime::variables::*;
 use std::path::Path;
@@ -312,17 +313,30 @@ vec2 IMG_SIZE(int name_idx)
         )
     };
     let shader_code = format!(
-        r"
-out vec4 gl_FragColor;
+        r"out vec4 gl_FragColor;
 {input_declarations}
 {image_declarations}
 
 {}",
         isf.code
     );
-    println!("{}", shader_code);
 
-    let layout = super::ubo_layout::ubo_layout(&shader_code);
+    let module = glsl::Frontend::default()
+        .parse(
+            &glsl::Options {
+                stage: naga::ShaderStage::Fragment,
+                defines: Default::default(),
+            },
+            &shader_code,
+        )
+        .map_err(|e| {
+            format!(
+                "{} while compiling shader:\n\n{shader_code}",
+                e.emit_to_string(&shader_code)
+            )
+        })?;
+
+    let layout = crate::ubo_layout::ubo_layout(&module);
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }

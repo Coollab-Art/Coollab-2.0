@@ -35,6 +35,7 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             );
         }
         Err(error) => {
+            println!("{error}"); // TODO
             event::LogMessage {
                 title: "ISF Error".into(),
                 content: error.to_string(),
