@@ -12,30 +12,7 @@ body,
    overflow: hidden !important; /* enforce no page scroll */
 }
 
-/* TODO remove these custom colors, use shadcn official theme color names*/
-:root {
-   --color-bright: #323943;
-   --color-bright-brighter: #444b56;
-   --color-medium: #1c2025;
-   --color-medium-darker: #0e1217;
-   --color-background: #101214;
-   --color-text: #e4e9e8;
-   --color-accent: #4d72e3;
-   --color-accent-brighter: #6e97ff;
-}
-@media (prefers-color-scheme: dark) {
-   :root {
-      color: #ba0505;
-   }
-}
-
 * {
-   font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-   font-size: 16px;
-   line-height: 24px;
-   font-weight: 400;
-   color: var(--color-text);
-
    font-synthesis: none;
    text-rendering: optimizeLegibility;
    -webkit-font-smoothing: antialiased;
@@ -45,7 +22,7 @@ body,
 
 :root {
    --radius: 0.625rem;
-   --background: oklch(100% 0.00011 271.152 / 0);
+   --background: oklch(100% 0.00011 271.152);
    --foreground: oklch(0.145 0 0);
    --card: oklch(1 0 0);
    --card-foreground: oklch(0.145 0 0);
@@ -74,7 +51,7 @@ body,
 }
 
 .dark {
-   --background: oklch(0.145 0 0 / 0);
+   --background: oklch(0.145 0 0);
    --foreground: oklch(0.985 0 0);
    --card: oklch(0.205 0 0);
    --card-foreground: oklch(0.985 0 0);
@@ -145,6 +122,6 @@ body,
       @apply border-border outline-ring/50;
    }
    body {
-      @apply bg-background text-foreground;
+      @apply text-foreground;
    }
 }

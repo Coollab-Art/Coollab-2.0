@@ -35,10 +35,10 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             );
         }
         Err(error) => {
-            println!("{error}"); // TODO
             event::LogMessage {
-                title: "ISF Error".into(),
-                content: error.to_string(),
+                level: event::LogLevel::Error,
+                short_message: format!("Invalid node \"{node_path}\""),
+                details: error.to_string(),
             }
             .emit(app.clone()); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
 

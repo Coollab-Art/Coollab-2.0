@@ -19,7 +19,7 @@ export default defineConfig({
       hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
       watch: {
          // tell vite to ignore watching our Rust packages
-         ignored: ['**/src-*/**'],
+         ignored: ['**/src-tauri/**'],
       },
    },
    envPrefix: ['VITE_', 'TAURI_ENV_*'],

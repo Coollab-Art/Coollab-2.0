@@ -42,3 +42,7 @@ Only create a new package for:
 #### Build great debug tools
 
 They will help you a lot later down the road. And they can also be helpful to users, so keep them in the final build: for example to view the history, or the registries.
+
+## Adding shadcn components
+
+https://www.shadcn-svelte.com/docs/components

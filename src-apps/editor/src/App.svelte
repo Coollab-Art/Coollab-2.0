@@ -2,9 +2,11 @@
    import * as Resizable from '$lib/components/ui/resizable'
    import MessageConsole from './MessageConsole/MessageConsole.svelte'
    import NodesMenu from './NodesMenu/NodesMenu.svelte'
+   import { Toaster } from '$lib/components/ui/sonner/index.js'
    import Blackboard from './Variables/Blackboard.svelte'
    import Preview from './Preview.svelte'
    import { invoke } from '@tauri-apps/api/core'
+   import { toast } from 'svelte-sonner'
    import { listen, emit, type Event } from '@tauri-apps/api/event'
    import { onDestroy } from 'svelte'
    import { initMessageConsoleState } from './MessageConsole/MessageConsoleState.svelte'
@@ -45,21 +47,26 @@
    const unlisten3 = await listen('init_nodes_library', (event: Event<any>) => {
       nodesLibraryState.library = event.payload
    })
+   const unlisten4 = await listen('log_message', (event: Event<any>) => {
+      toast(event.payload.short_message)
+   })
 
    onDestroy(() => {
       unlisten()
       unlisten2()
       unlisten3()
+      unlisten4()
    })
 
    invoke('on_frontend_ready') // Must be done last, once we are listening to all the events
 </script>
 
 <main class="flex h-full w-full overflow-hidden">
+   <Toaster />
    <!-- Horizontal split -->
    <Resizable.PaneGroup class="h-full flex-1" direction="horizontal">
       <!-- Left Pane -->
-      <Resizable.Pane defaultSize={50}>
+      <Resizable.Pane defaultSize={50} class="bg-background">
          <button onclick={export_image}>Export</button>
          <button onclick={export_all_nodes_thumbnails}>Export All</button>
          <div class="flex h-full flex-col overflow-auto">
@@ -71,10 +78,10 @@
 
       <!-- Right Pane (vertical split) -->
       <Resizable.Pane defaultSize={50}>
-         <Resizable.PaneGroup class="h-full flex-1" direction="vertical">
+         <Resizable.PaneGroup class="h-full flex-1 " direction="vertical">
             <!-- Top pane -->
             <Resizable.Pane defaultSize={10}>
-               <div class="flex h-full flex-col overflow-auto">
+               <div class="bg-background flex h-full flex-col overflow-auto">
                   <MessageConsole />
                </div>
             </Resizable.Pane>
@@ -83,7 +90,7 @@
 
             <!-- Middle pane -->
             <Resizable.Pane defaultSize={40}>
-               <div class="overflow-auto4 flex h-full flex-col">
+               <div class="overflow-auto4 bg-background flex h-full flex-col">
                   <Blackboard {variables} {setVariable} />
                </div>
             </Resizable.Pane>
@@ -92,7 +99,7 @@
 
             <!-- Bottom pane -->
             <Resizable.Pane defaultSize={50}>
-               <div class="flex h-full flex-col overflow-auto">
+               <div class="flex h-full flex-col overflow-auto bg-transparent">
                   <Preview />
                </div>
             </Resizable.Pane>

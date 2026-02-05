@@ -321,7 +321,7 @@ vec2 IMG_SIZE(int name_idx)
         isf.code
     );
 
-    let module = glsl::Frontend::default()
+    let module = glsl::Frontend::default() // TODO reuse the Frontend to improve performance
         .parse(
             &glsl::Options {
                 stage: naga::ShaderStage::Fragment,

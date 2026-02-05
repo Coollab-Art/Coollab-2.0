@@ -7,6 +7,7 @@ use runtime::{
     variables::*,
     wgpu_context::WgpuContext,
 };
+use std::fs::File;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -14,6 +15,36 @@ use tauri::path::BaseDirectory;
 use tauri::{Manager, async_runtime::block_on};
 
 pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    println!(
+        "{:#?}",
+        app.path().resolve("app.log", BaseDirectory::AppData)
+    );
+    tracing_subscriber::fmt()
+        .log_internal_errors(false)
+        .with_ansi(false)
+        .with_file(true)
+        .with_level(true)
+        .with_line_number(true)
+        // .with_span_events(tracing_subscriber::fmt::FmtSpan::None)
+        .with_target(true)
+        .with_thread_ids(true)
+        .with_thread_names(true)
+        .pretty()
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(File::create(app.path().resolve("app.log", BaseDirectory::AppData)?).unwrap()) // TODO this will fail if the AppData dir (com.coollab.editor) does not exist yet. We should make sure to create it first
+        .init();
+
+    // event::LogMessage::listen(app.handle().clone(), |e: event::LogMessage| match e.level {
+    // event::LogLevel::Info => {
+    //     tracing::event!(tracing::Level::INFO, title = e.title, e.content);
+    // }
+    // event::LogLevel::Warn => {
+    //     tracing::event!(tracing::Level::WARN, title = e.title, e.content);
+    // }
+    // event::LogLevel::Error => {
+    //     tracing::event!(tracing::Level::ERROR, title = e.title, e.content);
+    // }
+    // });
     // Start loading nodes as soon as possible since it can take a little bit of time
     app.manage(Mutex::new(NodesLibrary::default()));
     start_hot_reloading_nodes(app.handle().clone()).unwrap();
@@ -35,9 +66,11 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
     app.manage::<Mutex<Option<SceneInstance>>>(Mutex::new(None));
 
     // Create wgpu context
-    let window = app.get_webview_window("main").unwrap();
-    let size = window.inner_size().unwrap();
-    let wgpu_context = block_on(WgpuContext::new(window, size.width, size.height));
+    let wgpu_context = {
+        let window = app.get_webview_window("main").unwrap();
+        let size = window.inner_size().unwrap();
+        block_on(WgpuContext::new(window, size.width, size.height))
+    };
     app.manage::<Mutex<Output>>(Mutex::new(Output::new(&wgpu_context))); // TODO render a checkerboard background on the output immediately
     app.manage(Mutex::new(wgpu_context));
 

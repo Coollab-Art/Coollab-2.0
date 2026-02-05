@@ -1,10 +1,18 @@
 use super::Event;
-use serde::Serialize;
+use serde::{Deserialize, Serialize}; // TODO do we need Deserialize? Only if we really need to listen to the event on Rust side
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub enum LogLevel {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct LogMessage {
-    pub title: String,
-    pub content: String,
+    pub short_message: String,
+    pub details: String,
+    pub level: LogLevel,
 }
 
 impl Event for LogMessage {
