@@ -3,15 +3,15 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 #[derive(Debug)]
-pub struct ISF<'a> {
+pub struct Isf<'a> {
     pub meta: Meta,
     pub code: &'a str,
 }
 
-pub fn parse_isf(isf_text: &str) -> Result<ISF<'_>> {
+pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
     let isf_strings = split_isf(isf_text)?;
     let meta = parse_meta(isf_strings.meta)?;
-    Ok(ISF {
+    Ok(Isf {
         meta,
         code: isf_strings.code,
     })

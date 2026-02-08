@@ -3,7 +3,7 @@
 </script>
 
 <div class="container" {...props}>
-   <div>
+   <div class="font-mono">
       {value.toFixed(2)}
    </div>
    <input

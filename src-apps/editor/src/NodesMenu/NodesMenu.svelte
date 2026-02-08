@@ -8,7 +8,7 @@
 
 <div id="menu">
    {#if libState.library !== null}
-      <div id="tabs">
+      <div id="tabs" class="bg-sidebar text-sidebar-foreground">
          {#each libState.library.tabs as tab, index (index)}
             <div
                class="tab"
@@ -48,19 +48,17 @@
 
       /* Style */
       overflow: hidden;
-      background-color: rgba(0, 0, 0, 0.95); /* Slightly transparent black */
       border-radius: 8px; /* Optional rounded corners */
       box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
    }
 
    #tabs {
-      background-color: var(--color-background);
       width: fit-content;
       padding: 5px;
       display: flex;
       flex-direction: column;
       overflow: auto;
-      border-right: 2px solid var(--color-text);
+      border-right: 2px solid var(--border);
    }
 
    .tab {
@@ -69,16 +67,15 @@
    }
 
    .tab:hover {
-      background-color: var(--color-medium);
+      background-color: var(--card);
    }
 
    .selectTab,
    .selectTab:hover {
-      background-color: var(--color-bright);
+      background-color: var(--color-sidebar-accent);
    }
 
    #categories {
-      background-color: var(--color-medium);
       width: 100%;
       height: 100%;
       overflow: auto;

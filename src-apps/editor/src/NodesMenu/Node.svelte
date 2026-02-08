@@ -14,7 +14,7 @@
 
 <style>
    .node {
-      background-color: var(--color-medium);
+      background-color: red;
       /* border: 1px solid var(--color-accent); */
       border-radius: 5px;
       cursor: pointer;

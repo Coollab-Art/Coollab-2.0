@@ -61,7 +61,7 @@
    invoke('on_frontend_ready') // Must be done last, once we are listening to all the events
 </script>
 
-<main class="flex h-full w-full overflow-hidden">
+<main class="dark flex h-full w-full overflow-hidden">
    <Toaster />
    <!-- Horizontal split -->
    <Resizable.PaneGroup class="h-full flex-1" direction="horizontal">

@@ -42,7 +42,7 @@
 
    .categoryHeader,
    .categoryFooter {
-      background-color: var(--color-bright-brighter);
+      background-color: var(--color-card);
       cursor: pointer;
    }
 
