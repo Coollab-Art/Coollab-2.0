@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use crate::wgpu_context::WgpuContext;
+use crate::{texture_blitter::TextureBlitter, wgpu_context::WgpuContext};
 
 #[derive(Default)]
 pub struct ImageExporter {
     texture: Option<wgpu::Texture>,
     buffer: Option<wgpu::Buffer>,
+    blitter: Option<TextureBlitter>,
 }
 
 pub enum ImageExtension {
@@ -23,19 +24,30 @@ impl ImageExporter {
         &mut self,
         ctx: &WgpuContext,
         format: ImageFormat,
-        do_render: impl FnOnce(&wgpu::Texture, &mut wgpu::CommandEncoder) -> (),
+        output_texture_view: wgpu::TextureView,
         path: impl AsRef<Path>,
     ) {
+        // Render
+        // let output_texture_view = do_render(&mut encoder);
+        // Copy to our texture to make sure it's in the right format
         self.resize_texture_ifn(ctx, &format);
         let texture = self.texture.as_ref().unwrap(); // unwrap() is safe because resize_texture_ifn guarantees to fill the texture
-
+        if self.blitter.is_none() {
+            self.blitter = Some(TextureBlitter::new(&ctx.device, texture.format()));
+        }
         let mut encoder = ctx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ImageExporter encoder"),
+                label: Some("ImageExporter"),
             });
-        do_render(texture, &mut encoder);
-
+        self.blitter.as_ref().unwrap().blit(
+            &ctx.device,
+            &mut encoder,
+            &output_texture_view,
+            &texture.create_view(&Default::default()),
+            None,
+        );
+        // Copy to the buffer to get the pixels on the CPU
         let bytes_per_pixel = 4u32; // RGBA8
         let unpadded_bytes_per_row = format.width * bytes_per_pixel;
         let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(256) * 256;
@@ -73,7 +85,7 @@ impl ImageExporter {
             },
         );
 
-        ctx.queue.submit(Some(encoder.finish()));
+        ctx.queue.submit([encoder.finish()]);
 
         let buffer_slice = buffer.slice(..);
 
@@ -84,8 +96,8 @@ impl ImageExporter {
             // so we don't need to do anything in the callback.
         });
 
-        // Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
-        // to rely on the callback to know when the buffer is mapped.
+        // TODO Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
+        // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?)
         ctx.device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
@@ -104,16 +116,16 @@ impl ImageExporter {
 
         // Write PNG
         let image =
-            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(format.width, format.height, pixels) // TODO ensure that the format of the texture is RGBA, not BGRA
+            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(format.width, format.height, pixels)
                 .unwrap();
 
         image.save(path).unwrap();
     }
 
     fn resize_texture_ifn(&mut self, ctx: &WgpuContext, format: &ImageFormat) {
-        if self.texture.is_some()
-            && self.texture.as_ref().unwrap().width() == format.width
-            && self.texture.as_ref().unwrap().height() == format.height
+        if let Some(texture) = &self.texture
+            && texture.width() == format.width
+            && texture.height() == format.height
         {
             return;
         }
@@ -127,7 +139,7 @@ impl ImageExporter {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: ctx.surface_config.format,
+            format: wgpu::TextureFormat::Rgba8Uint, // No need for Rgba8Unorm since we will never need to read the texture as float in a shader
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         }));

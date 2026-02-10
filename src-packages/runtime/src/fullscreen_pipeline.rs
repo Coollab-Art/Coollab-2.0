@@ -1,11 +1,13 @@
 use crate::runtime_desc::*;
 use crate::wgpu_context::WgpuContext;
 use std::borrow::Cow;
+use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
     bind_groups: Vec<wgpu::BindGroup>,
+    // internal_render_targets: HashMap<String, wgpu::Texture>,
     pub bind_group_datas: Vec<BindGroupData>, // TODO the buffer should not be part of the pipeline (and / or rename this class FullscreenPass)
                                               // TODO share uniform buffers between passes? For example most of them need Time, Render Size, etc.
 }

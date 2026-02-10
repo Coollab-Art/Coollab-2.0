@@ -48,7 +48,8 @@ pub struct UniformDesc {
 #[derive(Debug, Clone)]
 pub enum UniformSourceDesc {
     BlackboardVariable { id: String },
-    InternalVariable { id: String }, // TODO IDs should be int not string
+    RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
+    SceneInternalVariable { id: String },   // TODO IDs should be int not string
     RenderSize,
 }
 

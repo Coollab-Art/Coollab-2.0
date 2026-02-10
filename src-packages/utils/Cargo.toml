@@ -1,7 +1,8 @@
 [package]
 edition = "2024"
-name = "foldwatch"
+name = "utils"
 
 [dependencies]
 notify = {workspace = true}
+num-traits = {workspace = true}
 walkdir = {workspace = true}

@@ -1,4 +1,5 @@
-/// Copied from wgpu::util::texture_blitter, so that we can choose the part of the destination texture that we copy to
+// Copied from wgpu::util::texture_blitter, so that we can choose the part of the destination texture that we copy to
+use utils::Rect;
 use wgpu::{
     AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, BlendState, ColorTargetState, ColorWrites, CommandEncoder,
@@ -158,16 +159,13 @@ impl TextureBlitter {
     /// - `encoder` - A [`CommandEncoder`]
     /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    pub fn copy(
+    pub fn blit(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
         src: &TextureView,
         dst: &TextureView,
-        dst_x: f32,
-        dst_y: f32,
-        dst_w: f32,
-        dst_h: f32,
+        dst_rect: Option<Rect<f32>>,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("wgpu::util::TextureBlitter::bind_group"),
@@ -185,7 +183,7 @@ impl TextureBlitter {
         });
 
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("wgpu::util::TextureBlitter::pass"),
+            label: Some("TextureBlitter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: dst,
                 depth_slice: None,
@@ -199,7 +197,9 @@ impl TextureBlitter {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_viewport(dst_x, dst_y, dst_w, dst_h, 0.0, 1.0);
+        if let Some(dst_rect) = &dst_rect {
+            pass.set_viewport(dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h, 0.0, 1.0);
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);

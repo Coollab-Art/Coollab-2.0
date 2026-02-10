@@ -2,8 +2,9 @@ use crate::error::Result;
 use crate::event::EmitableEvent;
 use crate::event::{self, ListenableEvent};
 use compiler::nodeslib::{NodePath, NodesLibrary};
+use runtime::runtime::Runtime;
 use runtime::{
-    runtime::{Output, PreviewRect, SceneInstance},
+    runtime::{Output, PreviewRect, Scene},
     variables::*,
     wgpu_context::WgpuContext,
 };
@@ -13,12 +14,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::path::BaseDirectory;
 use tauri::{Manager, async_runtime::block_on};
+use utils::foldwatch;
 
 pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    println!(
-        "{:#?}",
-        app.path().resolve("app.log", BaseDirectory::AppData)
-    );
     tracing_subscriber::fmt()
         .log_internal_errors(false)
         .with_ansi(false)
@@ -34,23 +32,15 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         .with_writer(File::create(app.path().resolve("app.log", BaseDirectory::AppData)?).unwrap()) // TODO this will fail if the AppData dir (com.coollab.editor) does not exist yet. We should make sure to create it first
         .init();
 
-    // event::LogMessage::listen(app.handle().clone(), |e: event::LogMessage| match e.level {
-    // event::LogLevel::Info => {
-    //     tracing::event!(tracing::Level::INFO, title = e.title, e.content);
-    // }
-    // event::LogLevel::Warn => {
-    //     tracing::event!(tracing::Level::WARN, title = e.title, e.content);
-    // }
-    // event::LogLevel::Error => {
-    //     tracing::event!(tracing::Level::ERROR, title = e.title, e.content);
-    // }
-    // });
+    event::LogMessage::listen(app.handle().clone(), |e: event::LogMessage| {
+        println!("{:#?}", e);
+    });
     // Start loading nodes as soon as possible since it can take a little bit of time
     app.manage(Mutex::new(NodesLibrary::default()));
     start_hot_reloading_nodes(app.handle().clone()).unwrap();
 
     // Blackboard
-    app.manage(Mutex::new(Blackboard::new()));
+    app.manage(Mutex::new(Blackboard::default()));
     {
         let app_handle = app.handle().clone();
         event::SetVariable::listen(app_handle.clone(), move |event: event::SetVariable| {
@@ -63,7 +53,7 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
 
     // Other variables
     app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
-    app.manage::<Mutex<Option<SceneInstance>>>(Mutex::new(None));
+    app.manage::<Mutex<Runtime>>(Mutex::new(Runtime::default()));
 
     // Create wgpu context
     let wgpu_context = {

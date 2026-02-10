@@ -1,5 +1,6 @@
 use runtime::runtime::PreviewRect;
 use std::sync::Mutex;
+use utils::Rect;
 
 #[tauri::command]
 pub fn preview_rect_changed(
@@ -12,10 +13,10 @@ pub fn preview_rect_changed(
 ) {
     let scale_factor = window.scale_factor().unwrap_or(1.0) as f32;
     let mut preview_rect = preview_rect.lock().unwrap();
-    *preview_rect = Some(PreviewRect {
+    *preview_rect = Some(PreviewRect(Rect {
         x: x * scale_factor,
         y: y * scale_factor,
         w: w * scale_factor,
         h: h * scale_factor,
-    });
+    }));
 }

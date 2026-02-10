@@ -7,9 +7,6 @@ pub struct Blackboard {
     variables: HashMap<String, Variable>,
 }
 impl Blackboard {
-    pub fn new() -> Self {
-        Default::default()
-    }
     pub fn get(&self, name: impl AsRef<str>) -> Option<&Variable> {
         self.variables.get(name.as_ref())
     }

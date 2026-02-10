@@ -1,6 +1,6 @@
 use crate::event::{self, EmitableEvent};
 use compiler::nodeslib::NodesLibrary;
-use runtime::runtime::{Output, PreviewRect, SceneInstance};
+use runtime::runtime::{Output, PreviewRect, Runtime};
 use runtime::variables::Blackboard;
 use runtime::wgpu_context::WgpuContext;
 use std::sync::Mutex;
@@ -28,30 +28,40 @@ pub fn on_frontend_ready(
         let app_handle = app.clone();
         tauri::async_runtime::spawn(async move {
             loop {
+                // TODO move that loop to a separate file, eg "app_run"?
                 tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
 
                 let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
                 let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
 
-                let scene_instance = app_handle.state::<Mutex<Option<SceneInstance>>>();
-                let mut scene_instance = scene_instance.lock().unwrap();
+                let runtime = app_handle.state::<Mutex<Runtime>>();
+                let mut runtime = runtime.lock().unwrap();
                 let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
                 let preview_rect = preview_rect.lock().unwrap();
-                if let Some(scene_instance) = &mut *scene_instance
-                    && let Some(preview_rect) = &*preview_rect
-                {
+                if let Some(preview_rect) = &*preview_rect {
                     let output = app_handle.state::<Mutex<Output>>();
                     let mut output = output.lock().unwrap();
                     let blackboard = app_handle.state::<Mutex<Blackboard>>();
                     let mut blackboard = blackboard.lock().unwrap();
 
-                    output.render(&wgpu_context, &blackboard, preview_rect, scene_instance);
-                    scene_instance.update(&mut blackboard); // Must update after rendering, because on the first frame time, delta time and frame index should be 0
+                    runtime.on_frame_begin(&mut blackboard);
+                    runtime.render(
+                        &wgpu_context,
+                        &blackboard,
+                        preview_rect.w as u32,
+                        preview_rect.h as u32,
+                    );
+                    output.present(
+                        &wgpu_context,
+                        preview_rect,
+                        runtime.get_output_texture_view(),
+                    );
+                    runtime.on_frame_end(&mut blackboard);
                     let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                     drop(blackboard); // To avoid deadlock when emitting the set_variable event 
                     event::SetVariable {
                         id: "/Coollab/time".to_owned(),
-                        variable: time_var, // TODO proper way of telling the frontend that a variable has been updated
+                        variable: time_var, // TODO proper way of telling the frontend that a variable has been updated, and figuring out which variables have changed
                     }
                     .emit(app_handle.clone())
                 }

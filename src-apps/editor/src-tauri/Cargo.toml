@@ -9,8 +9,8 @@ name = "editor_lib" # The `_lib` suffix may seem redundant but it is necessary t
 [dependencies]
 # Internal
 compiler = {path = "../../../src-packages/compiler"}
-foldwatch = {path = "../../../src-packages/foldwatch"}
 runtime = {path = "../../../src-packages/runtime"}
+utils = {path = "../../../src-packages/utils"}
 # External
 serde = {workspace = true, features = ["derive"] }
 serde_json = {workspace = true}

@@ -3,6 +3,9 @@ edition = "2024"
 name = "runtime"
 
 [dependencies]
+# Internal
+utils = {path = "../utils"}
+# External
 bytemuck = {workspace = true, features = ["derive"]}
 glam = {workspace = true, features = ["bytemuck", "serde"]}
 image = {workspace = true}

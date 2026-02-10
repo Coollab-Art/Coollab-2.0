@@ -205,13 +205,13 @@ case {name}:
 
     ubo_fields += "float delta_time;\n";
     defines += "#define TIMEDELTA ubo.delta_time\n";
-    add_uniform(UniformSourceDesc::InternalVariable {
+    add_uniform(UniformSourceDesc::RuntimeInternalVariable {
         id: "delta_time".to_owned(),
     });
 
     ubo_fields += "int frame_index;\n";
     defines += "#define FRAMEINDEX ubo.frame_index\n";
-    add_uniform(UniformSourceDesc::InternalVariable {
+    add_uniform(UniformSourceDesc::SceneInternalVariable {
         id: "frame_index".to_owned(),
     });
 

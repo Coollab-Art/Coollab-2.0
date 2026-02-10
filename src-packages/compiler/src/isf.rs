@@ -43,9 +43,20 @@ pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
-    pub CATEGORIES: Vec<String>, // TODO asset we don't support Categories and you should use folder structure instead ?
+    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ?
     pub INPUTS: Vec<VariableBlueprint>,
     pub IMPORTED: Option<HashMap<String, ImportedImage>>,
+    pub PASSES: Option<Vec<Pass>>,
+}
+
+#[derive(Deserialize, PartialEq, Debug, Default)]
+#[allow(non_snake_case)] // Field names need to match the ISF spec
+pub struct Pass {
+    pub TARGET: Option<String>,
+    pub PERSISTENT: Option<bool>,
+    pub FLOAT: Option<bool>,
+    pub WIDTH: Option<String>,
+    pub HEIGHT: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq, Debug)]
