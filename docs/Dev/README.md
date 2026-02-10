@@ -21,6 +21,16 @@ cd in the folder of the app you want to develop and run
 
 `cargo watch -q -c -x "test -p parsing -- --no-capture"`
 
+## IDE setup
+
+To get tailwind completion in rsx macros: Install tailwind vscode extension, and in settings.json add
+```json
+"tailwindCSS.experimental.classRegex": ["class: \"(.*)\""],
+"tailwindCSS.includeLanguages": {
+    "rust": "html",  
+},
+```
+
 ## Adding a new Variable type
 
 - In `src-variables/src` create a new var_xxx file

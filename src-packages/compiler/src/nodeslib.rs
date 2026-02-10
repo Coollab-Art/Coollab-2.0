@@ -5,17 +5,17 @@ pub struct NodesLibrary {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Tab {
-    name: String,
+    pub name: String,
     pub categories: Vec<Category>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Category {
-    name: String,
+    pub name: String,
     pub nodes: Vec<Node>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct Node {
     pub name: String,
     pub content: String, // TODO remove, should be a generic thing containing the parsed content of the node

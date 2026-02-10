@@ -1,0 +1,17 @@
+[package]
+edition = "2024"
+name = "editor-dioxus"
+
+[dependencies]
+# Internal
+compiler = {path = "../../src-packages/compiler"}
+runtime = {path = "../../src-packages/runtime"}
+utils = {path = "../../src-packages/utils"}
+# External
+dioxus = {version = "0.7.1", features = []}#TODO declare dependency in workspace
+
+[features]
+default = ["desktop"]
+desktop = ["dioxus/desktop"]
+mobile = ["dioxus/mobile"]
+web = ["dioxus/web"]
