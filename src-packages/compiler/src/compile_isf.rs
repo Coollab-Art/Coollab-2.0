@@ -2,8 +2,7 @@ use super::isf;
 use crate::error::*;
 use crate::glsl_to_naga_module::glsl_to_naga_module;
 use crate::isf::Isf;
-use runtime::runtime_desc::*;
-use runtime::variables::*;
+use ::runtime::*;
 use std::path::Path;
 
 pub fn compile_isf<'a>(
@@ -23,7 +22,7 @@ pub fn compile_isf<'a>(
 
     let mut bind_groups = vec![BindGroupDesc {
         index: 0,
-        content: BindGroupContentDesc::UniformBuffer {
+        content: BindGroupDataDesc::UniformBuffer {
             size: layout.size,
             uniforms,
         },
@@ -74,7 +73,7 @@ fn create_shader_code(
             .unwrap(); // Will return an error if the file does not exist
         image_bind_groups.push(BindGroupDesc {
             index: next_bind_group_idx,
-            content: BindGroupContentDesc::Texture2D {
+            content: BindGroupDataDesc::Texture2D {
                 source: Texture2DSourceDesc::ImportFile { path: abs_path },
             },
         });
@@ -156,7 +155,6 @@ case {name}:
                 )
                 .as_str();
 
-                // TODO for bool instead of just return ubo.field we need to compare != 0
                 defines += format!(
                     "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
                     input.NAME,
@@ -244,6 +242,12 @@ vec2 IMG_SIZE(int name_idx)
     );
 
     (shader_code, uniforms, image_bind_groups)
+}
+
+// TODO remove
+pub struct UboLayoutDesc {
+    pub size: u32,
+    pub offsets: Vec<u32>,
 }
 
 fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {

@@ -1,8 +1,7 @@
 use crate::event;
 use crate::event::EmitableEvent;
+use ::runtime::*;
 use compiler::compile_isf::compile_isf;
-use runtime::runtime::{DummyScene, IsfScene, Runtime};
-use runtime::wgpu_context::WgpuContext;
 use std::sync::Mutex;
 use tauri::{Manager, path::BaseDirectory};
 
@@ -17,13 +16,13 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             event::SetVariable { id, variable }.emit(app.clone());
         },
     ) {
-        Ok(runtime_graph) => {
+        Ok(isf_scene_desc) => {
             let ctx = app.state::<Mutex<WgpuContext>>();
             let ctx = ctx.lock().unwrap();
             let runtime = app.state::<Mutex<Runtime>>();
             let mut runtime = runtime.lock().unwrap();
 
-            runtime.set_main_scene(Box::new(IsfScene::new(&ctx, &runtime_graph).unwrap()));
+            runtime.set_main_scene(Box::new(IsfScene::new(&ctx, &isf_scene_desc).unwrap()));
         }
         Err(error) => {
             event::LogMessage {

@@ -1,4 +1,4 @@
-use runtime::runtime::PreviewRect;
+use runtime::PreviewRect;
 use std::sync::Mutex;
 use utils::Rect;
 

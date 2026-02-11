@@ -1,5 +1,4 @@
-use runtime::runtime::Runtime;
-use runtime::{variables::Blackboard, wgpu_context::WgpuContext};
+use ::runtime::*;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::Manager;
 
@@ -14,11 +13,11 @@ pub fn export_image(app: tauri::AppHandle, width: u32, height: u32, path: PathBu
 
     runtime.render(&ctx, &blackboard, width, height);
 
-    let mut exporter = runtime::image_exporter::ImageExporter::default(); // TODO keep the exporter alive to avoid recreating the gpu resources? But they might need to be recreated anyways if the size / format changes
+    let mut exporter = ImageExporter::default(); // TODO keep the exporter alive to avoid recreating the gpu resources? But they might need to be recreated anyways if the size / format changes
     exporter.export(
         &ctx,
-        runtime::image_exporter::ImageFormat {
-            extension: runtime::image_exporter::ImageExtension::PNG,
+        ImageFormat {
+            extension: ImageExtension::PNG,
             width,
             height,
         },

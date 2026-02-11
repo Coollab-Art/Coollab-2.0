@@ -1,29 +1,28 @@
-use crate::runtime_desc::*;
-use crate::wgpu_context::WgpuContext;
+use crate::{bind_group::*, wgpu_context::WgpuContext};
 use std::borrow::Cow;
-use std::collections::HashMap;
+pub use wgpu::ShaderSource;
 use wgpu::util::DeviceExt;
+
+// ----------------
+// Desc
+// ----------------
+
+#[derive(Debug, Clone)]
+pub struct FullscreenPipelineDesc<'a> {
+    pub fragment_source: ShaderSource<'a>,
+    pub entry_point: Option<&'a str>,
+    pub bind_groups: Vec<BindGroupDesc>,
+}
+
+// ----------------
+// Runtime
+// ----------------
 
 pub struct FullscreenPipeline {
     pipeline: wgpu::RenderPipeline,
     bind_groups: Vec<wgpu::BindGroup>,
-    // internal_render_targets: HashMap<String, wgpu::Texture>,
     pub bind_group_datas: Vec<BindGroupData>, // TODO the buffer should not be part of the pipeline (and / or rename this class FullscreenPass)
                                               // TODO share uniform buffers between passes? For example most of them need Time, Render Size, etc.
-}
-
-pub enum BindGroupData {
-    UniformBuffer {
-        buffer: wgpu::Buffer,
-        sources: Vec<UniformDesc>,
-    },
-    Texture2D {
-        // NB: These variables don't need to be used, they are just here to keep the resources alive
-        _texture: wgpu::Texture,
-        _sampler: wgpu::Sampler, // TODO don't store it here, but in a SamplerLibrary
-        _view: wgpu::TextureView,
-        _uniform_buffer: wgpu::Buffer, // To store width and height
-    },
 }
 
 impl FullscreenPipeline {
@@ -76,7 +75,7 @@ fn vs_main(
 
         for bind_group_desc in &desc.bind_groups {
             match &bind_group_desc.content {
-                BindGroupContentDesc::UniformBuffer { size, uniforms } => {
+                BindGroupDataDesc::UniformBuffer { size, uniforms } => {
                     let bind_group_layout =
                         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                             entries: &[wgpu::BindGroupLayoutEntry {
@@ -116,7 +115,7 @@ fn vs_main(
                     });
                     bind_groups.push(bind_group);
                 }
-                BindGroupContentDesc::Texture2D { source } => match source {
+                BindGroupDataDesc::Texture2D { source } => match source {
                     Texture2DSourceDesc::ImportFile { path } => {
                         // TODO make a texture library to avoid importing the same image twice
                         // TODO some of this code doesn't depend on the texture source and can be reused for the other sources

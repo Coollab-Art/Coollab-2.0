@@ -1,5 +1,5 @@
 #![allow(clippy::single_match)]
-use runtime::wgpu_context::WgpuContext;
+use runtime::WgpuContext;
 use std::sync::Mutex;
 use tauri::{Manager, RunEvent, WindowEvent};
 

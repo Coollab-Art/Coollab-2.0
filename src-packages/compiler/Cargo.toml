@@ -4,7 +4,7 @@ name = "compiler"
 
 [dependencies]
 # Internal
-runtime = {path = "../runtime"}#TODO compiler should not depend on runtime
+runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 # External
 glam = {workspace = true}
