@@ -10,7 +10,7 @@ pub struct UboLayoutDesc {
     pub offsets: Vec<u32>,
 }
 
-pub struct RuntimeGraphDesc<'a> {
+pub struct IsfSceneDesc<'a> {
     pub fullscreen_pipeline: FullscreenPipelineDesc<'a>,
 }
 

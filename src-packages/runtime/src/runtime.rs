@@ -219,10 +219,7 @@ pub trait Scene: Send + Sync {
 }
 
 impl IsfScene {
-    pub fn new(
-        ctx: &WgpuContext,
-        graph: &RuntimeGraphDesc, // TODO should be called IsfSceneDesc
-    ) -> Option<Self> {
+    pub fn new(ctx: &WgpuContext, desc: &IsfSceneDesc) -> Option<Self> {
         let mut internal_variables = Blackboard::default();
         internal_variables.set(
             "frame_index".to_owned(),
@@ -238,7 +235,7 @@ impl IsfScene {
         let fullscreen_pipeline = FullscreenPipeline::new(
             ctx,
             &wgpu::TextureFormat::Rgba8Unorm, // TODO this choice of format is duplicated from creating the texture, should refactor
-            &graph.fullscreen_pipeline,
+            &desc.fullscreen_pipeline,
         )?; // TODO should the swapchain_format be part of the ctx?
 
         Some(IsfScene {
