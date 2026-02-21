@@ -1,7 +1,6 @@
 use super::Event;
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
-//
-use runtime::variables::Variable;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SetVariable {

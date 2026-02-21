@@ -1,19 +1,23 @@
+use crate::prelude::*;
+// use crate::render_targets_library::RenderTargetsLibrary;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
-pub struct WgpuContext<'a> {
+#[derive(Debug)]
+pub struct WgpuContext {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pub surface: wgpu::Surface<'a>,
+    pub surface: wgpu::Surface<'static>, // TODO do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: wgpu::SurfaceConfiguration,
+    // pub render_targets_library: RenderTargetsLibrary,
 }
 
-impl<'a> WgpuContext<'a> {
-    pub async fn new(
-        window: impl for<'window> Into<wgpu::SurfaceTarget<'window>>,
-        width: u32,
-        height: u32,
-    ) -> Self {
+impl WgpuContext {
+    pub async fn new<W>(window: W, window_size: ImageSize) -> Self
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+    {
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(window).unwrap();
 
@@ -42,8 +46,8 @@ impl<'a> WgpuContext<'a> {
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: surface_capabilities.formats[0],
-            width,
-            height,
+            width: window_size.width,
+            height: window_size.height,
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode: surface_capabilities.alpha_modes[0],
             view_formats: vec![],
@@ -57,6 +61,7 @@ impl<'a> WgpuContext<'a> {
             queue,
             surface,
             surface_config,
+            // render_targets_library: Default::default(),
         }
     }
 

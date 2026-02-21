@@ -1,0 +1,9 @@
+[package]
+edition = "2024"
+name = "runtime_desc"
+
+[dependencies]
+# Internal
+utils = {path = "../utils"}
+# External
+wgpu = {workspace = true, features = ["naga-ir"]}

@@ -16,13 +16,11 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             event::SetVariable { id, variable }.emit(app.clone());
         },
     ) {
-        Ok(isf_scene_desc) => {
-            let ctx = app.state::<Mutex<WgpuContext>>();
-            let ctx = ctx.lock().unwrap();
+        Ok((graph_desc, output_node_id)) => {
             let runtime = app.state::<Mutex<Runtime>>();
             let mut runtime = runtime.lock().unwrap();
 
-            runtime.set_main_scene(Box::new(IsfScene::new(&ctx, &isf_scene_desc).unwrap()));
+            runtime.set_runtime_graph(&graph_desc, output_node_id);
         }
         Err(error) => {
             event::LogMessage {
@@ -32,9 +30,10 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             }
             .emit(app.clone()); // TODO if we fail to send a message to the frontend, store it somewhere and retry later (maybe do something where we store all events sent before "frontend_ready", and resend them when done? That seems dodgy though
 
-            let runtime = app.state::<Mutex<Runtime>>();
-            let mut runtime = runtime.lock().unwrap();
-            runtime.set_main_scene(Box::new(DummyScene::default()));
+            // TODO
+            // let runtime = app.state::<Mutex<Runtime>>();
+            // let mut runtime = runtime.lock().unwrap();
+            // runtime.set_main_scene(Box::new(DummyScene::default()));
         }
     }
 }

@@ -1,4 +1,5 @@
-use crate::{variables::Blackboard, wgpu_context::WgpuContext};
+use crate::prelude::*;
+use crate::variables::Blackboard;
 
 // ----------------
 // Desc

@@ -1,8 +1,8 @@
 mod app_run;
 mod app_setup;
 mod command;
-mod error;
 mod event;
+mod prelude;
 
 pub fn run() {
     tauri::Builder::default()

@@ -1,6 +1,6 @@
-use crate::{texture_blitter::TextureBlitter, wgpu_context::WgpuContext};
+use crate::gpu::texture_blitter::TextureBlitter;
+use crate::prelude::*;
 use std::ops::Deref;
-use utils::Rect;
 
 #[derive(Debug)]
 pub struct PreviewRect(pub Rect<f32>);
@@ -12,25 +12,37 @@ impl Deref for PreviewRect {
     }
 }
 
-// TODO should be renamed PreviewOutput? Or WindowOutput?
-pub struct Output {
+pub trait Output: Send + Sync + std::fmt::Debug {
+    fn present(
+        &mut self,
+        ctx: &WgpuContext,
+        preview_rect: &PreviewRect,
+        output_texture_view: wgpu::TextureView,
+    ) -> Option<()>;
+}
+
+// TODO should be renamed PreviewOutput?
+#[derive(Debug)]
+pub struct WindowOutput {
     // output_texture: Option<wgpu::Texture>,
     pub swapchain_format: wgpu::TextureFormat,
     output_blitter: TextureBlitter,
 }
 
-impl Output {
+impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Self {
         let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
-        Output {
+        Self {
             swapchain_format,
             output_blitter: TextureBlitter::new(&ctx.device, swapchain_format),
         }
     }
+}
 
-    pub fn present(
+impl Output for WindowOutput {
+    fn present(
         &mut self,
         ctx: &WgpuContext,
         preview_rect: &PreviewRect,

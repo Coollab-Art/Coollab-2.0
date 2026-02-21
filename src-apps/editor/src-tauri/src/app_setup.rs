@@ -1,6 +1,6 @@
-use crate::error::Result;
 use crate::event::EmitableEvent;
 use crate::event::{self, ListenableEvent};
+use crate::prelude::*;
 use compiler::nodeslib::{NodePath, NodesLibrary};
 use runtime::*;
 use std::fs::File;
@@ -9,8 +9,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::path::BaseDirectory;
 use tauri::{Manager, async_runtime::block_on};
+use tracing::Level;
+use tracing_subscriber::fmt::format::FmtSpan;
 use utils::foldwatch;
-
 pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .log_internal_errors(false)
@@ -18,7 +19,7 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         .with_file(true)
         .with_level(true)
         .with_line_number(true)
-        // .with_span_events(tracing_subscriber::fmt::FmtSpan::None)
+        .with_span_events(FmtSpan::ENTER | FmtSpan::EXIT)
         .with_target(true)
         .with_thread_ids(true)
         .with_thread_names(true)
@@ -30,34 +31,37 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
     event::LogMessage::listen(app.handle().clone(), |e: event::LogMessage| {
         println!("{:#?}", e);
     });
+    tracing::event!(Level::INFO, "something has happened!");
     // Start loading nodes as soon as possible since it can take a little bit of time
     app.manage(Mutex::new(NodesLibrary::default()));
     start_hot_reloading_nodes(app.handle().clone()).unwrap();
 
+    // Runtime
+    {
+        let window = app.get_webview_window("main").unwrap();
+        let window_size = window.inner_size().unwrap();
+        app.manage::<Mutex<Runtime>>(Mutex::new(Runtime::new(
+            window.clone(),
+            utils::ImageSize {
+                width: window_size.width,
+                height: window_size.height,
+            },
+        )));
+    }
+    app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
+
     // Blackboard
-    app.manage(Mutex::new(Blackboard::default()));
     {
         let app_handle = app.handle().clone();
         event::SetVariable::listen(app_handle.clone(), move |event: event::SetVariable| {
-            let blackboard = app_handle.state::<Mutex<Blackboard>>();
-            let mut blackboard = blackboard.lock().unwrap();
+            let runtime = app_handle.state::<Mutex<Runtime>>();
+            let runtime = runtime.lock().unwrap();
+            let ctx = runtime.get_context();
+            let mut blackboard = ctx.lock_blackboard_mut();
             blackboard.set(event.id, event.variable);
         });
     }
     create_global_coollab_variables(app.handle().clone()); // Instead of calling many setvar event, init the blackboard with the variables
-
-    // Other variables
-    app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
-    app.manage::<Mutex<Runtime>>(Mutex::new(Runtime::default()));
-
-    // Create wgpu context
-    let wgpu_context = {
-        let window = app.get_webview_window("main").unwrap();
-        let size = window.inner_size().unwrap();
-        block_on(WgpuContext::new(window, size.width, size.height))
-    };
-    app.manage::<Mutex<Output>>(Mutex::new(Output::new(&wgpu_context))); // TODO render a checkerboard background on the output immediately
-    app.manage(Mutex::new(wgpu_context));
 
     Ok(())
 }
@@ -101,11 +105,11 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
 // TODO recompile when node content changes
 // TODO recompile when the image used by an ISF import changes
 fn start_hot_reloading_nodes(app: tauri::AppHandle) -> Result<()> {
-    let nodes_path = if cfg!(debug_assertions) {
-        Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
-    } else {
-        app.path().resolve("res/Nodes", BaseDirectory::Resource)?
-    }; // TODO retry if we fail to start watching
+    // let nodes_path = if cfg!(debug_assertions) {
+    //     Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
+    // } else {
+    let nodes_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
+    // }; // TODO retry if we fail to start watching
     let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["isf"])?; // TODO retry if we fail to start watching
     // TODO in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
     tauri::async_runtime::spawn(async move {

@@ -1,6 +1,5 @@
-use std::path::Path;
-
-use crate::{texture_blitter::TextureBlitter, wgpu_context::WgpuContext};
+use crate::gpu::texture_blitter::TextureBlitter;
+use crate::prelude::*;
 
 #[derive(Default)]
 pub struct ImageExporter {
@@ -21,6 +20,7 @@ pub struct ImageFormat {
 
 impl ImageExporter {
     pub fn export(
+        // TODO should just receive a RuntimeGraph (or a Runtime, with the right Time set, etc.) and ask it to produce a CpuImage. Or receive the CpuImage directly
         &mut self,
         ctx: &WgpuContext,
         format: ImageFormat,

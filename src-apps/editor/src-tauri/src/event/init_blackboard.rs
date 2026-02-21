@@ -1,5 +1,5 @@
 use super::Event;
-use runtime::variables::Blackboard;
+use crate::prelude::*;
 use serde::Serialize;
 
 #[derive(Serialize, Debug, Clone)]

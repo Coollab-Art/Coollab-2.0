@@ -1,9 +1,13 @@
 [workspace]
 members = [
-  "src-apps/editor/src-tauri", #   "src-apps/editor-dioxus",
+  # Apps
+  "src-apps/editor/src-tauri", #   "src-apps/editor-dioxus",  
+  # Packages
   "src-packages/compiler",
   "src-packages/runtime",
+  "src-packages/runtime_desc",
   "src-packages/utils",
+  "src-packages/variables",
 ]
 resolver = "3"
 
@@ -16,14 +20,16 @@ nokhwa = "0.10"
 notify = "8.2"
 num-traits = "0.2"
 petgraph = "0.8"
+pollster = "0.4.0"
 rand = "0.10"
+raw-window-handle = "0.6"
 serde = "1.0"
 serde_json = "1.0"
 tokio = "1.49"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 typetag = "0.2"
-uuid = "1.19"
+uuid = {version = "1.19", features = ["v4"]}
 walkdir = "2.5"
 wgpu = "27.0"
 

@@ -16,7 +16,7 @@ pub fn preview_rect_changed(
     *preview_rect = Some(PreviewRect(Rect {
         x: x * scale_factor,
         y: y * scale_factor,
-        w: w * scale_factor,
-        h: h * scale_factor,
+        w: (w * scale_factor).max(1.), // TODO might not be the right place to ensure that texture size > 0
+        h: (h * scale_factor).max(1.),
     }));
 }

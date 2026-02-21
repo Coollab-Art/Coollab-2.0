@@ -1,60 +1,28 @@
 use super::isf;
 use crate::error::*;
 use crate::glsl_to_naga_module::glsl_to_naga_module;
-use crate::isf::Isf;
-use ::runtime::*;
+use runtime_desc::prelude::*;
 use std::path::Path;
+use tracing::instrument;
+use variables::prelude::*;
 
+#[instrument(skip(set_variable))]
 pub fn compile_isf<'a>(
     path_to_folder_containing_node: &'a Path,
     node_content: &'a str,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
-) -> Result<IsfSceneDesc<'a>> {
+) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
-    let (shader_code, mut uniforms, mut image_bind_groups) =
-        create_shader_code(&isf, set_variable, path_to_folder_containing_node);
-    let module = glsl_to_naga_module(&shader_code, naga::ShaderStage::Fragment)?;
 
-    let layout = ubo_layout(&module);
-    for i in 0..layout.offsets.len() {
-        uniforms[i].offset = layout.offsets[i];
-    }
+    let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
+    let mut code_builder = ShaderCodeBuilder::default();
 
-    let mut bind_groups = vec![BindGroupDesc {
-        index: 0,
-        content: BindGroupDataDesc::UniformBuffer {
-            size: layout.size,
-            uniforms,
-        },
-    }];
-    bind_groups.append(&mut image_bind_groups);
-    Ok(IsfSceneDesc {
-        fullscreen_pipeline: FullscreenPipelineDesc {
-            fragment_source: ShaderSource::Naga(std::borrow::Cow::Owned(module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-            entry_point: Some("main"),
-            bind_groups,
-        },
-    })
-}
-
-fn create_shader_code(
-    isf: &Isf,
-    set_variable: impl Fn(/*variable_id: */ String, Variable),
-    path_to_folder_containing_node: &Path,
-) -> (String, Vec<UniformDesc>, Vec<BindGroupDesc>) /* TODO return a struct with those three fields? */
-{
-    let mut ubo_fields = String::new();
-    let mut defines = String::new();
+    // Desc
+    let mut bind_groups = Vec::<BindGroupDesc>::new(); // TODO there should be one list of bind_groups per pass
+    let mut bind_group_layouts = Vec::<BindGroupLayoutDesc>::new();
     let mut uniforms = Vec::<UniformDesc>::new();
-    let mut imported_image_declarations = String::new();
-    let mut textures_declarations = String::new();
-    let mut img_norm_pixel_switch_cases = String::new();
-    let mut img_pixel_switch_cases = String::new();
-    let mut img_size_switch_cases = String::new();
-    let mut next_bind_group_idx = 1u32; // 0 is already used by the uniforms buffer
-    let mut image_count = 0u32;
-    let mut image_bind_groups = Vec::<BindGroupDesc>::new();
 
+    // add_uniform
     let mut add_uniform = |source: UniformSourceDesc| {
         uniforms.push(UniformDesc {
             offset: 0, // Will be set later once we have the full shader code
@@ -62,72 +30,53 @@ fn create_shader_code(
         });
     };
 
-    // TODO instead of receiving a path, receive an enum which can be either a path or the index of the pass target (or an inputImage from another scene)
-    let mut add_image = |path_to_folder_containing_node: &Path,
-                         name: &str,
-                         path /* : impl AsRef<Path> */| {
+    // add_texture_2d
+    let mut add_texture_2d =
+        |code_builder: &mut ShaderCodeBuilder, name: &str, node_id: RuntimeNodeId| {
+            let bind_group_idx = bind_groups.len();
+            bind_groups.push(BindGroupDesc::Texture2d(Texture2dDesc {
+                source: Texture2dSourceDesc::RuntimeNode { id: node_id },
+            }));
+            bind_group_layouts.push(BindGroupLayoutDesc::Texture2D);
+            code_builder.add_texture_2d(name, bind_group_idx);
+        };
+
+    // add_imported_image
+    let mut add_imported_image = |code_builder: &mut ShaderCodeBuilder, name: &str, path: &Path| {
         // TODO display error to isf dev if "path" is an absolute path
         let abs_path = path_to_folder_containing_node
             .join(path)
             .canonicalize()
             .unwrap(); // Will return an error if the file does not exist
-        image_bind_groups.push(BindGroupDesc {
-            index: next_bind_group_idx,
-            content: BindGroupDataDesc::Texture2D {
-                source: Texture2DSourceDesc::ImportFile { path: abs_path },
-            },
-        });
-        imported_image_declarations += &format!("const int {name} = {image_count};\n");
-        textures_declarations += &format!(
-            r"
-layout(set = {next_bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
-layout(set = {next_bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
-layout(set = {next_bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
-"
-        );
-        img_norm_pixel_switch_cases += &format!(
-            r"
-case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
-    "
-        );
-        img_pixel_switch_cases += &format!(
-            r"
-case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
-    "
-        );
-        img_size_switch_cases += &format!(
-            r"
-case {name}:
-    return {name}CoollabSize;
-    "
-        );
-        image_count += 1;
-        next_bind_group_idx += 1;
+        let node_id = rtgraph_builder.add(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+            path: abs_path,
+            is_hot_reloaded: false, // TODO should be true? Or configurable? Or hot reloaded if in isf dev mode?
+        }));
+        add_texture_2d(code_builder, name, node_id);
     };
 
-    defines += "#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw) // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect\n";
-    defines += "#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n";
+    // Defines
+    code_builder.add_define("#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw) // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect\n");
+    code_builder.add_define("#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n");
 
-    ubo_fields += "float delta_time;\n";
-    defines += "#define TIMEDELTA ubo.delta_time\n";
+    code_builder.add_ubo_fields("vec2 render_size;\n");
+    code_builder.add_define("#define RENDERSIZE ubo.render_size\n");
+    add_uniform(UniformSourceDesc::RenderSize);
+
+    code_builder.add_ubo_fields("float delta_time;\n");
+    code_builder.add_define("#define TIMEDELTA ubo.delta_time\n");
     add_uniform(UniformSourceDesc::RuntimeInternalVariable {
         id: "delta_time".to_owned(),
     });
 
-    ubo_fields += "int frame_index;\n";
-    defines += "#define FRAMEINDEX ubo.frame_index\n";
-    add_uniform(UniformSourceDesc::SceneInternalVariable {
+    code_builder.add_ubo_fields("int frame_index;\n");
+    code_builder.add_define("#define FRAMEINDEX ubo.frame_index\n");
+    add_uniform(UniformSourceDesc::RuntimeInternalVariable {
         id: "frame_index".to_owned(),
     });
 
-    ubo_fields += "vec2 render_size;\n";
-    defines += "#define RENDERSIZE ubo.render_size\n";
-    add_uniform(UniformSourceDesc::RenderSize);
-
-    ubo_fields += "float time;\n";
-    defines += "#define TIME ubo.time\n";
+    code_builder.add_ubo_fields("float time;\n");
+    code_builder.add_define("#define TIME ubo.time\n");
     add_uniform(UniformSourceDesc::BlackboardVariable {
         id: "/Coollab/time".to_owned(),
     });
@@ -135,10 +84,11 @@ case {name}:
     for input in isf.meta.INPUTS.iter() {
         match input.metadata {
             super::isf::Metadata::Image {} => {
-                add_image(
-                    path_to_folder_containing_node,
+                add_imported_image(
+                    // TODO should be adding a texture 2D from a RuntimeNode instead
+                    &mut code_builder,
                     &input.NAME,
-                    "../testpattern-1.png",
+                    Path::new("../testpattern-1.png"),
                 );
             }
             _ => {
@@ -148,34 +98,38 @@ case {name}:
                     content: conv(&input.metadata),
                 };
 
-                ubo_fields += format!(
-                    "{} {};\n",
-                    variable.content.glsl_type_as_string(),
-                    input.NAME
-                )
-                .as_str();
+                code_builder.add_ubo_fields(
+                    format!(
+                        "{type} {name};\n",
+                        r#type = variable.content.glsl_type_as_string(),
+                        name = input.NAME
+                    )
+                    .as_str(),
+                );
 
-                defines += format!(
-                    "#define {} ({})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
-                    input.NAME,
-                    variable
-                        .content
-                        .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
-                )
-                .as_str();
+                code_builder.add_define(
+                    format!(
+                        "#define {name} ({value})\n", // We can't  declare a variable in global scope since it depends on a uniform, so instead we use a define
+                        name = input.NAME,
+                        value = variable
+                            .content
+                            .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
+                    )
+                    .as_str(),
+                );
 
                 add_uniform(UniformSourceDesc::BlackboardVariable {
                     id: variable_id.clone(),
                 });
 
-                set_variable(variable_id, variable);
+                set_variable(variable_id, variable); // TODO instead of setting the variable immediately, maybe we should return a list of VariableDesc that will then be instantiated by the runtime. This allows Variables to move back to the Runtime, and VariableDesc will be in the RuntimeDesc
             }
         }
     }
 
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
-            add_image(path_to_folder_containing_node, kv.0, &kv.1.PATH);
+            add_imported_image(&mut code_builder, kv.0, Path::new(&kv.1.PATH));
         }
     }
 
@@ -187,20 +141,113 @@ case {name}:
     //     }
     // }
 
-    let input_declarations = format!(
-        r"
-layout (set = 0, binding = 0) uniform UniformBufferObject {{
+    let shader_code = code_builder.build(isf.code);
+    println!("{shader_code}");
+    let module = glsl_to_naga_module(&shader_code, naga::ShaderStage::Fragment)?;
+
+    let layout = ubo_layout(&module);
+    for i in 0..layout.offsets.len() {
+        uniforms[i].offset = layout.offsets[i];
+    }
+
+    bind_groups.push(BindGroupDesc::UniformBuffer(UniformBufferDesc {
+        size: layout.size,
+        uniforms,
+    }));
+    bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
+
+    let output_node_id =
+        rtgraph_builder.add(RuntimeNodeDesc::FullscreenShader(RtnFullscreenShaderDesc {
+            pipeline: FullscreenPipelineDesc {
+                fragment_source: ShaderSource::Naga(std::borrow::Cow::Owned(module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                entry_point: Some("main"),
+                bind_group_layouts,
+            },
+            bind_groups,
+        }));
+
+    let graph = rtgraph_builder.build();
+
+    Ok((graph, output_node_id))
+}
+
+#[derive(Default)]
+struct ShaderCodeBuilder {
+    ubo_fields: String,
+    defines: String,
+    imported_image_declarations: String,
+    texture_declarations: String,
+    img_norm_pixel_switch_cases: String,
+    img_pixel_switch_cases: String,
+    img_size_switch_cases: String,
+    image_count: u32,
+}
+
+impl ShaderCodeBuilder {
+    pub fn add_texture_2d(&mut self, name: &str, bind_group_idx: usize) {
+        let image_count = &self.image_count;
+
+        self.imported_image_declarations += &format!("const int {name} = {image_count};\n");
+        self.texture_declarations += &format!(
+            r"
+layout(set = {bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
+layout(set = {bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
+layout(set = {bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
+"
+        );
+        self.img_norm_pixel_switch_cases += &format!(
+            r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
+    "
+        );
+        self.img_pixel_switch_cases += &format!(
+            r"
+case {name}:
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
+    "
+        );
+        self.img_size_switch_cases += &format!(
+            r"
+case {name}:
+    return {name}CoollabSize;
+    "
+        );
+        self.image_count += 1;
+    }
+
+    pub fn add_ubo_fields(&mut self, line: &str) {
+        self.ubo_fields += line;
+    }
+
+    pub fn add_define(&mut self, line: &str) {
+        self.defines += line;
+    }
+
+    pub fn build(self, isf_code: &str) -> String {
+        let ubo_fields = self.ubo_fields;
+        let defines = self.defines;
+        let texture_declarations = self.texture_declarations;
+        let imported_image_declarations = self.imported_image_declarations;
+        let img_norm_pixel_switch_cases = self.img_norm_pixel_switch_cases;
+        let img_pixel_switch_cases = self.img_pixel_switch_cases;
+        let img_size_switch_cases = self.img_size_switch_cases;
+
+        let ubo_set_index = self.image_count;
+        let input_declarations = format!(
+            r"
+layout (set = {ubo_set_index}, binding = 0) uniform UniformBufferObject {{
     {ubo_fields}
 }} ubo;
 {defines}
 "
-    );
-    let image_declarations = if image_count == 0 {
-        String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
-    } else {
-        format!(
-            r"
-{textures_declarations}
+        );
+        let image_declarations = if self.image_count == 0 {
+            String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
+        } else {
+            format!(
+                r"
+{texture_declarations}
 {imported_image_declarations}
 vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
 {{
@@ -229,22 +276,21 @@ vec2 IMG_SIZE(int name_idx)
 #define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
 #define IMG_THIS_PIXEL(name_idx) IMG_PIXEL(name_idx, gl_FragCoord.xy)
 "
-        )
-    };
+            )
+        };
 
-    let shader_code = format!(
-        r"out vec4 gl_FragColor;
+        format!(
+            r"out vec4 gl_FragColor;
 {input_declarations}
 {image_declarations}
 
-{isf_code}",
-        isf_code = isf.code
-    );
-
-    (shader_code, uniforms, image_bind_groups)
+{isf_code}"
+        )
+    }
 }
 
-// TODO remove
+// TODO remove (?)
+#[derive(Debug)]
 pub struct UboLayoutDesc {
     pub size: u32,
     pub offsets: Vec<u32>,
@@ -255,7 +301,7 @@ fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {
     let mut size: u32 = 0;
 
     for ty in module.types.iter() {
-        if ty.1.name == Some("UniformBufferObject".to_owned())
+        if ty.1.name == Some("UniformBufferObject".to_owned()) // TODO shouldn't hardcode the name of the ubo
             && let naga::ir::TypeInner::Struct { members, span } = &ty.1.inner
         {
             size = *span;

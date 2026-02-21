@@ -1,4 +1,5 @@
 use crate::event::{self, EmitableEvent};
+use crate::prelude::*;
 use ::runtime::*;
 use compiler::nodeslib::NodesLibrary;
 use std::sync::Mutex;
@@ -8,7 +9,7 @@ use tauri::Manager;
 #[tauri::command]
 pub fn on_frontend_ready(
     app: tauri::AppHandle,
-    blackboard: tauri::State<'_, Mutex<Blackboard>>,
+    runtime: tauri::State<'_, Mutex<Runtime>>,
     nodes_lib: tauri::State<'_, Mutex<NodesLibrary>>,
     window: tauri::Window,
 ) {
@@ -18,7 +19,9 @@ pub fn on_frontend_ready(
         event::InitNodesLibrary(&nodes_lib).emit(app.clone());
     }
     {
-        let blackboard = blackboard.lock().unwrap();
+        let runtime = runtime.lock().unwrap();
+        let ctx = runtime.get_context();
+        let blackboard = ctx.lock_blackboard();
         event::InitBlackboard(&blackboard).emit(app.clone());
     }
 
@@ -29,37 +32,23 @@ pub fn on_frontend_ready(
                 // TODO move that loop to a separate file, eg "app_run"?
                 tokio::time::sleep(Duration::from_millis(16)).await; // TODO why don't we sleep at the end of the loop? Why is the first frame delayed by 16ms?
 
-                let wgpu_context = app_handle.state::<Mutex<WgpuContext>>();
-                let wgpu_context = wgpu_context.lock().unwrap(); // TODO lock both wgpu_context and runtime at the same time to avoid deadlock
-
+                // TODO lock both preview_rect and runtime at the same time to avoid deadlock
                 let runtime = app_handle.state::<Mutex<Runtime>>();
                 let mut runtime = runtime.lock().unwrap();
                 let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
                 let preview_rect = preview_rect.lock().unwrap();
                 if let Some(preview_rect) = &*preview_rect {
-                    let output = app_handle.state::<Mutex<Output>>();
-                    let mut output = output.lock().unwrap();
-                    let blackboard = app_handle.state::<Mutex<Blackboard>>();
-                    let mut blackboard = blackboard.lock().unwrap();
+                    runtime.update(preview_rect);
 
-                    runtime.on_frame_begin(&mut blackboard);
-                    runtime.render(
-                        &wgpu_context,
-                        &blackboard,
-                        preview_rect.w as u32,
-                        preview_rect.h as u32,
-                    );
-                    output.present(
-                        &wgpu_context,
-                        preview_rect,
-                        runtime.get_output_texture_view(),
-                    );
-                    runtime.on_frame_end(&mut blackboard);
+                    // TODO proper way of telling the frontend that a variable has been updated, and figuring out which variables have changed
+                    let ctx = runtime.get_context();
+                    let blackboard = ctx.lock_blackboard();
                     let time_var = blackboard.get("/Coollab/time").unwrap().clone();
                     drop(blackboard); // To avoid deadlock when emitting the set_variable event 
+                    drop(runtime);
                     event::SetVariable {
                         id: "/Coollab/time".to_owned(),
-                        variable: time_var, // TODO proper way of telling the frontend that a variable has been updated, and figuring out which variables have changed
+                        variable: time_var,
                     }
                     .emit(app_handle.clone())
                 }

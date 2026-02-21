@@ -2,6 +2,8 @@ use crate::error::Result;
 use serde::Deserialize;
 use std::collections::HashMap;
 
+// TODO rename the file as parse_isf, and put it in the same folder as compile_isf
+
 #[derive(Debug)]
 pub struct Isf<'a> {
     pub meta: Meta,
