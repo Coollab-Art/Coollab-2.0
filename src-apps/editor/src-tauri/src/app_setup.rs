@@ -105,11 +105,11 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
 // TODO recompile when node content changes
 // TODO recompile when the image used by an ISF import changes
 fn start_hot_reloading_nodes(app: tauri::AppHandle) -> Result<()> {
-    // let nodes_path = if cfg!(debug_assertions) {
-    //     Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
-    // } else {
-    let nodes_path = app.path().resolve("res/Nodes", BaseDirectory::Resource)?;
-    // }; // TODO retry if we fail to start watching
+    let nodes_path = if cfg!(debug_assertions) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
+    } else {
+        app.path().resolve("res/Nodes", BaseDirectory::Resource)?
+    }; // TODO retry if we fail to start watching
     let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["isf"])?; // TODO retry if we fail to start watching
     // TODO in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
     tauri::async_runtime::spawn(async move {
