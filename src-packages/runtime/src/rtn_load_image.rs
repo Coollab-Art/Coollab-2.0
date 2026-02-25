@@ -21,11 +21,15 @@ impl RtnLoadImage {
 }
 
 impl RuntimeNode for RtnLoadImage {
-    #[instrument]
-    fn execute(&self, _ctx: &RuntimeContextHandle, _render_size: ImageSize) -> RuntimeData {
+    #[instrument(skip(_ctx))]
+    fn execute(&self, _ctx: &mut ExecutionContext) -> RuntimeData {
         // TODO make a texture library to avoid importing the same image twice
         let img = image::open(&self.path).unwrap().flipv();
         RuntimeData::CpuImage(CpuImage(Arc::new(img)))
+    }
+
+    fn kind(&self) -> NodeKind {
+        NodeKind::Cpu
     }
 
     // fn setup() {

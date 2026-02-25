@@ -11,10 +11,6 @@ pub struct RtnFullscreenShader {
     // output_texture: Option<wgpu::Texture>, // TODO the caching of the RuntimeData should be handled outside of the nodes
 }
 
-// struct FullscreenShaderPass{
-//     render_to: ,
-// }
-
 impl RtnFullscreenShader {
     pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Self {
         let pipeline = make_fullscreen_pipeline(
@@ -33,13 +29,6 @@ impl RtnFullscreenShader {
     fn create_texture(&self, ctx: &WgpuContext, size: ImageSize) -> wgpu::Texture {
         let w = size.width;
         let h = size.height;
-        // let output_texture_dirty = match &self.output_texture {
-        //     None => true,
-        //     Some(tex) => tex.width() != w || tex.height() != h,
-        // };
-        // if !output_texture_dirty {
-        //     return;
-        // }
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ISF output texture"),
             size: wgpu::Extent3d {
@@ -56,16 +45,22 @@ impl RtnFullscreenShader {
         })
     }
 
-    fn render(
-        &self,
-        ctx: &RuntimeContextHandle,
-        encoder: &mut wgpu::CommandEncoder,
-        render_size: ImageSize,
-    ) -> Result<wgpu::Texture> {
-        // for pass in self.passes{
-        let wgpu_ctx = ctx.lock_wgpu();
-        let texture = self.create_texture(&wgpu_ctx, render_size);
-        drop(wgpu_ctx);
+    fn render(&self, ctx: &mut ExecutionContext) -> Result<wgpu::Texture> {
+        let texture = self.create_texture(ctx.wgpu, ctx.render_size);
+
+        // Create all bind groups first, before accessing the encoder.
+        // This avoids borrow conflicts: bind group creation reads from ctx fields,
+        // while the render pass borrows the encoder mutably.
+        let bind_groups: Vec<wgpu::BindGroup> = self
+            .bind_groups_desc
+            .iter()
+            .map(|desc| make_bind_group(ctx, desc))
+            .collect::<Result<_>>()?;
+
+        // Now use the encoder for the render pass
+        let encoder = ctx.encoder.as_mut().expect(
+            "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
+        );
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("IsfScene"), // TODO use the name of the RuntimeNode
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -88,11 +83,8 @@ impl RtnFullscreenShader {
         });
 
         render_pass.set_pipeline(&self.pipeline);
-        let mut index = 0;
-        for bind_group_desc in &self.bind_groups_desc {
-            let bind_group = make_bind_group(ctx, render_size, bind_group_desc.clone())?;
-            render_pass.set_bind_group(index, &bind_group, &[]);
-            index += 1;
+        for (index, bind_group) in bind_groups.iter().enumerate() {
+            render_pass.set_bind_group(index as u32, bind_group, &[]);
         }
         render_pass.draw(0..3, 0..1);
 
@@ -101,33 +93,13 @@ impl RtnFullscreenShader {
 }
 
 impl RuntimeNode for RtnFullscreenShader {
-    #[instrument]
-    fn execute(&self, ctx: &RuntimeContextHandle, render_size: ImageSize) -> RuntimeData {
-        // TODO we should not need to create a new encoder for each node, we can reuse the same encoder for all the nodes in the graph and then submit it at the end of the execution of the graph
-        let wgpu_ctx = ctx.lock_wgpu();
-        let wgpu_ctx = &*wgpu_ctx;
-
-        let mut encoder = wgpu_ctx // TODO we could reuse the encoder if several RuntimeNodes in a row all use the GPU
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("RtnFullscreenShader encoder"),
-            });
-        // self.update_output_texture_ifn(ctx.wgpu, ctx.render_size); // TODO the size should be an input of the node, or maybe we can use the size of the first input texture if it exists
-        let texture = self.render(ctx, &mut encoder, render_size).unwrap();
-        wgpu_ctx.queue.submit([encoder.finish()]);
+    #[instrument(skip(ctx))]
+    fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
+        let texture = self.render(ctx).unwrap();
         RuntimeData::GpuTexture2d(GpuTexture2d(texture))
     }
-    // fn update_outputs(inputs: &[&RuntimeNode], outputs: &[&mut RtnOutput]) -> bool {
-    //     let mut needs_to_update = false;
-    //     for input in inputs {
-    //         if input.update_outputs() {
-    //             needs_to_update = true;
-    //         }
-    //     }
-    //     if !needs_to_update {
-    //         return false;
-    //     }
 
-    //     return true;
-    // }
+    fn kind(&self) -> NodeKind {
+        NodeKind::Gpu
+    }
 }

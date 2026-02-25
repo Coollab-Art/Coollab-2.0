@@ -55,10 +55,8 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         let app_handle = app.handle().clone();
         event::SetVariable::listen(app_handle.clone(), move |event: event::SetVariable| {
             let runtime = app_handle.state::<Mutex<Runtime>>();
-            let runtime = runtime.lock().unwrap();
-            let ctx = runtime.get_context();
-            let mut blackboard = ctx.lock_blackboard_mut();
-            blackboard.set(event.id, event.variable);
+            let mut runtime = runtime.lock().unwrap();
+            runtime.blackboard_mut().set(event.id, event.variable);
         });
     }
     create_global_coollab_variables(app.handle().clone()); // Instead of calling many setvar event, init the blackboard with the variables

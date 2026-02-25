@@ -20,9 +20,7 @@ pub fn on_frontend_ready(
     }
     {
         let runtime = runtime.lock().unwrap();
-        let ctx = runtime.get_context();
-        let blackboard = ctx.lock_blackboard();
-        event::InitBlackboard(&blackboard).emit(app.clone());
+        event::InitBlackboard(runtime.blackboard()).emit(app.clone());
     }
 
     {
@@ -38,13 +36,12 @@ pub fn on_frontend_ready(
                 let preview_rect = app_handle.state::<Mutex<Option<PreviewRect>>>();
                 let preview_rect = preview_rect.lock().unwrap();
                 if let Some(preview_rect) = &*preview_rect {
-                    runtime.update(preview_rect);
+                    if let Err(e) = runtime.update(preview_rect) {
+                        tracing::error!("Runtime update failed: {e}");
+                    }
 
                     // TODO proper way of telling the frontend that a variable has been updated, and figuring out which variables have changed
-                    let ctx = runtime.get_context();
-                    let blackboard = ctx.lock_blackboard();
-                    let time_var = blackboard.get("/Coollab/time").unwrap().clone();
-                    drop(blackboard); // To avoid deadlock when emitting the set_variable event 
+                    let time_var = runtime.blackboard().get("/Coollab/time").unwrap().clone();
                     drop(runtime);
                     event::SetVariable {
                         id: "/Coollab/time".to_owned(),

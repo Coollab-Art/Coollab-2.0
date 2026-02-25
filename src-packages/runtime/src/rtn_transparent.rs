@@ -4,10 +4,14 @@ use crate::prelude::*;
 pub struct RtnTransparent;
 
 impl RuntimeNode for RtnTransparent {
-    #[instrument]
-    fn execute(&self, _ctx: &RuntimeContextHandle, _render_size: ImageSize) -> RuntimeData {
+    #[instrument(skip(_ctx))]
+    fn execute(&self, _ctx: &mut ExecutionContext) -> RuntimeData {
         RuntimeData::CpuImage(CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
             image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0])),
         ))))
+    }
+
+    fn kind(&self) -> NodeKind {
+        NodeKind::Cpu
     }
 }

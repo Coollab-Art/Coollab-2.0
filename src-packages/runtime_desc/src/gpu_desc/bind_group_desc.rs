@@ -39,3 +39,20 @@ pub struct Texture2dDesc {
 pub enum Texture2dSourceDesc {
     RuntimeNode { id: RuntimeNodeId },
 }
+
+impl BindGroupDesc {
+    pub fn collect_dependencies(&self, deps: &mut Vec<RuntimeNodeId>) {
+        match self {
+            BindGroupDesc::UniformBuffer(desc) => {
+                for uniform in &desc.uniforms {
+                    if let UniformSourceDesc::RuntimeNode { id } = &uniform.source {
+                        deps.push(id.clone());
+                    }
+                }
+            }
+            BindGroupDesc::Texture2d(desc) => match &desc.source {
+                Texture2dSourceDesc::RuntimeNode { id } => deps.push(id.clone()),
+            },
+        }
+    }
+}

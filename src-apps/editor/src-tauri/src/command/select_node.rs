@@ -20,7 +20,9 @@ pub fn select_node(app: tauri::AppHandle, node_content: String, node_path: Strin
             let runtime = app.state::<Mutex<Runtime>>();
             let mut runtime = runtime.lock().unwrap();
 
-            runtime.set_runtime_graph(&graph_desc, output_node_id);
+            if let Err(e) = runtime.set_runtime_graph(&graph_desc, output_node_id) {
+                tracing::error!("Failed to set runtime graph: {e}");
+            }
         }
         Err(error) => {
             event::LogMessage {

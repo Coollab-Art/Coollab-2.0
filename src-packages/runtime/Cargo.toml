@@ -10,6 +10,7 @@ variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive"]}
 image = {workspace = true}
+petgraph = {workspace = true}
 pollster = {workspace = true}
 raw-window-handle = {workspace = true}
 tokio = {workspace = true}

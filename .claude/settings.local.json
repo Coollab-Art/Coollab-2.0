@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs grep -l \"RuntimeNodeDesc\\\\|RuntimeGraphDesc\")",
+      "Bash(xargs grep -l \"pub struct WgpuContext\")",
+      "Bash(wc -l /c/Dev/Coollab-2.0/src-packages/runtime/src/*.rs)",
+      "Bash(xargs grep -l \"petgraph\\\\|Graph\")",
+      "Bash(find c:/Dev/Coollab-2.0/src-packages/runtime_desc/src/gpu_desc -type f -name \"*.rs\" -exec basename {} ;)",
+      "Bash(cargo check)"
+    ]
+  }
+}
