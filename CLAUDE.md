@@ -7,6 +7,7 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
 Detailed plans and ideas live in `Obsidian-Vault/Coollab/`. Read it for context, but never edit it.
+The developer documentation is in `docs/Dev/Code Structure`.
 
 ## Architecture
 
