@@ -1,6 +1,7 @@
 mod execution_context;
 mod gpu;
 pub mod image_exporter;
+mod image_library;
 mod output;
 mod prelude;
 mod rtn_load_image;

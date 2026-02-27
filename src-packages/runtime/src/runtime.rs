@@ -1,4 +1,5 @@
 use crate::gpu::texture_pool::TexturePool;
+use crate::image_library::ImageLibrary;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
@@ -15,6 +16,7 @@ pub struct Runtime {
     wgpu: WgpuContext,
     outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>,
     texture_pool: TexturePool,
+    image_library: ImageLibrary,
     // osc_manager
     // midi_manager
     last_render_time: f32,
@@ -69,6 +71,7 @@ impl Runtime {
             wgpu,
             outputs: vec![(Box::new(output), output_node_id)],
             texture_pool: TexturePool::default(),
+            image_library: ImageLibrary::default(),
             last_render_time: 0.,
         }
     }
@@ -147,6 +150,7 @@ impl Runtime {
                 render_size,
                 encoder: &mut encoder,
                 texture_pool: &mut self.texture_pool,
+                image_library: &mut self.image_library,
             };
 
             let data = self.graph.node(node_idx).execute(&mut ctx);
@@ -175,6 +179,8 @@ impl Runtime {
                 texture.create_view(&Default::default()),
             );
         }
+
+        self.image_library.maybe_cleanup();
 
         // Must update time after rendering, because on the first frame time and delta time should be 0 (as per the ISF spec)
         self.update_time();

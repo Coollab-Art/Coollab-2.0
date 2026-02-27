@@ -26,13 +26,14 @@ pub struct ImageData {
     pub ownership: DataOwnership,
 }
 
+#[derive(Clone)]
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 // pub struct GpuTexture1d(wgpu::Texture);
 
 impl ImageData {
-    pub fn from_cpu(image: image::DynamicImage, ownership: DataOwnership) -> Self {
+    pub fn from_cpu(image: CpuImage, ownership: DataOwnership) -> Self {
         Self {
-            cpu: Some(CpuImage(Arc::new(image))),
+            cpu: Some(image),
             gpu: None,
             ownership,
         }

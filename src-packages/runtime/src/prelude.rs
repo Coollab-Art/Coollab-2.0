@@ -1,5 +1,6 @@
 pub use crate::execution_context::*;
 pub use crate::gpu::texture_pool::{PooledTexture, TexturePool};
+pub use crate::image_library::ImageLibrary;
 pub use crate::runtime_data::*;
 pub use crate::runtime_node::{NodeKind, RuntimeNode};
 pub use crate::wgpu_context::WgpuContext;

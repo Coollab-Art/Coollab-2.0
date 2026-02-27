@@ -21,11 +21,13 @@ impl RtnLoadImage {
 }
 
 impl RuntimeNode for RtnLoadImage {
-    #[instrument(skip(_ctx))]
-    fn execute(&self, _ctx: &mut ExecutionContext) -> RuntimeData {
-        // TODO make a texture library to avoid importing the same image twice
-        let img = image::open(&self.path).unwrap().flipv();
-        RuntimeData::Image(ImageData::from_cpu(img, DataOwnership::WontChange))
+    #[instrument(skip(ctx))]
+    fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
+        let image = ctx
+            .image_library
+            .get(&self.path)
+            .expect("Failed to load image"); // TODO propagate error once execute() returns Result. The runtime graph should probably handle the error by substituting some dummy data (e.g. magenta image), and then reporting the error directly to the user
+        RuntimeData::Image(ImageData::from_cpu(image, DataOwnership::WontChange))
     }
 
     fn kind(&self) -> NodeKind {

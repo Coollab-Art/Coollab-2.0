@@ -19,4 +19,5 @@ pub struct ExecutionContext<'a> {
     /// Pool of reusable GPU textures. Nodes acquire textures from the pool
     /// instead of creating them from scratch each frame.
     pub texture_pool: &'a mut TexturePool,
+    pub image_library: &'a mut ImageLibrary,
 }
