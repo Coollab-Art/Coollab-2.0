@@ -30,8 +30,7 @@ impl RtnFullscreenShader {
         let texture = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
             &TextureSpec {
-                width: ctx.render_size.width,
-                height: ctx.render_size.height,
+                size: ctx.render_size,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -86,10 +85,7 @@ impl RuntimeNode for RtnFullscreenShader {
     #[instrument(skip(ctx))]
     fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
         let texture = self.render(ctx).unwrap();
-        RuntimeData::GpuTexture2d(GpuTexture2d {
-            texture,
-            ownership: TextureOwnership::Transient,
-        })
+        RuntimeData::Image(ImageData::from_gpu(texture, DataOwnership::WontChange))
     }
 
     fn kind(&self) -> NodeKind {

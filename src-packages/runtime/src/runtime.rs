@@ -142,7 +142,7 @@ impl Runtime {
                 wgpu: &self.wgpu,
                 blackboard: &self.blackboard,
                 internal_variables: &self.internal_variables,
-                node_outputs: &node_outputs,
+                node_outputs: &mut node_outputs,
                 id_to_index: self.graph.id_to_index_map(),
                 render_size,
                 encoder: &mut encoder,
@@ -165,13 +165,14 @@ impl Runtime {
                 .index_of(node_id)
                 .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
             let data = node_outputs
-                .get(&idx)
+                .get_mut(&idx)
                 .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-            let data_texture = data.convert_to_gpu_texture_2d(&self.wgpu);
+            let RuntimeData::Image(image_data) = data;
+            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool);
             output.present(
                 &self.wgpu,
                 preview_rect,
-                data_texture.texture.create_view(&Default::default()),
+                texture.create_view(&Default::default()),
             );
         }
 

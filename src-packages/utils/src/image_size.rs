@@ -5,3 +5,9 @@ pub struct ImageSize {
     pub width: u32,
     pub height: u32,
 }
+
+impl From<(u32, u32)> for ImageSize {
+    fn from((width, height): (u32, u32)) -> Self {
+        Self { width, height }
+    }
+}

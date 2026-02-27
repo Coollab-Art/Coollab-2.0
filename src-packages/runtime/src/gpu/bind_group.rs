@@ -7,7 +7,7 @@ use wgpu::util::DeviceExt;
 // TODO optimize and reuse bind group layouts from the pipeline creation instead if recreating them here?
 // TODO cache bind groups across frames when inputs haven't changed
 
-pub fn make_bind_group(ctx: &ExecutionContext, desc: &BindGroupDesc) -> Result<wgpu::BindGroup> {
+pub fn make_bind_group(ctx: &mut ExecutionContext, desc: &BindGroupDesc) -> Result<wgpu::BindGroup> {
     match desc {
         BindGroupDesc::UniformBuffer(desc) => uniform_buffer_bg(ctx, desc),
         BindGroupDesc::Texture2d(desc) => texture_2d_bg(ctx, desc),
@@ -83,23 +83,22 @@ fn uniform_buffer_bg(
 }
 
 // TODO maybe we don't create bind groups immediately, we create them on the fly with the current texture (eg which of the two textures of the DoubleBufferend is the current one)
-fn texture_2d_bg(ctx: &ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::BindGroup> {
+fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::BindGroup> {
     match &desc.source {
         Texture2dSourceDesc::RuntimeNode { id } => {
             // TODO implement fmt::Display for all ID types?
-            let node_idx = ctx
+            let node_idx = *ctx
                 .id_to_index
                 .get(id)
                 .ok_or_else(|| format!("Node {id:?} not found in id_to_index map"))?;
             let node_data = ctx
                 .node_outputs
-                .get(node_idx)
+                .get_mut(&node_idx)
                 .ok_or_else(|| format!("Output for node {id:?} not found in cache"))?;
 
-            let texture = node_data.convert_to_gpu_texture_2d(ctx.wgpu);
-            let texture_view = texture
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
+            let RuntimeData::Image(image_data) = node_data;
+            let texture = image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool);
+            let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 // TODO this should be configurable
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -117,8 +116,8 @@ fn texture_2d_bg(ctx: &ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::B
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("UBO Buffer"), // TODO
                         contents: bytemuck::cast_slice(&[
-                            texture.texture.width() as f32,
-                            texture.texture.height() as f32,
+                            texture.width() as f32,
+                            texture.height() as f32,
                         ]),
                         usage: wgpu::BufferUsages::UNIFORM, /* | wgpu::BufferUsages::COPY_DST no need for this for now since the image never changes */
                     });

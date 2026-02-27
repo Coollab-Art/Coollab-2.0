@@ -128,7 +128,7 @@ pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub blackboard: &'a Blackboard,
     pub internal_variables: &'a Blackboard,
-    pub node_outputs: &'a HashMap<NodeIndex, RuntimeData>,
+    pub node_outputs: &'a mut HashMap<NodeIndex, RuntimeData>,
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
@@ -152,9 +152,8 @@ The pool uses **Arc reference counting** for automatic lifecycle management:
 
 ```rust
 // Acquiring a texture from the pool
-let pooled_texture = ctx.texture_pool.acquire(&ctx.wgpu.device, &TextureSpec {
-    width: ctx.render_size.width,
-    height: ctx.render_size.height,
+let texture = ctx.texture_pool.acquire(&ctx.wgpu.device, &TextureSpec {
+    size: ctx.render_size,
     format: wgpu::TextureFormat::Rgba8Unorm,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
 });
@@ -162,6 +161,20 @@ let pooled_texture = ctx.texture_pool.acquire(&ctx.wgpu.device, &TextureSpec {
 
 The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Texture` methods work transparently.
 
-`GpuTexture2d` carries a `TextureOwnership` flag (`Transient` or `Persistent`) to signal downstream consumers (e.g. future Feedback nodes) whether the texture can be safely held across frames or must be copied.
+### RuntimeData and ImageData
+
+`RuntimeData` is an enum of possible node output types. Currently only `Image(ImageData)`:
+
+```rust
+pub struct ImageData {
+    pub cpu: Option<CpuImage>,
+    pub gpu: Option<PooledTexture>,
+    pub ownership: DataOwnership, // WontChange or MightChange
+}
+```
+
+CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(img, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU→GPU via the pool and caches the result.
+
+`DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
 See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` for the full design rationale and alternatives considered.

@@ -1,66 +1,87 @@
-use crate::gpu::texture_pool::PooledTexture;
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 use image::GenericImageView;
 
 /// Always cheap to copy, uses Arc or similar mechanisms internally
 pub enum RuntimeData {
-    GpuTexture2d(GpuTexture2d), // TODO specify color space
-    CpuImage(CpuImage),         // TODO specify color space
-                                // GpuTexture1d(GpuTexture1d), // TODO specify color space
-                                // GpuBuffer,
-                                // CpuBuffer,
+    Image(ImageData), // TODO specify color space
+                      // GpuTexture1d(GpuTexture1d), // TODO specify color space
+                      // GpuBuffer,
+                      // CpuBuffer,
 }
 
-/// Distinguishes transient textures (safe to claim) from persistent ones (must copy).
+/// Whether this data might be modified in the future.
 /// Used e.g. by Feedback nodes to decide whether to hold or blit.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TextureOwnership {
-    /// This texture has already been rendered to and will/should never be modified again. It's safe to keep that handle and read from it at any time
-    Transient,
-    /// This texture might be modified again on the next frame. If you want to read from it on the next frame, you should make a deep copy to a new texture
-    Persistent,
+pub enum DataOwnership {
+    /// This data has already been produced and will/should never be modified again. It's safe to keep that handle and read from it at any time
+    WontChange,
+    /// This data might be modified again on the next frame. If you want to read from it on the next frame, you should make a deep copy
+    MightChange,
 }
 
-#[derive(Clone)]
-pub struct GpuTexture2d {
-    pub texture: PooledTexture,
-    pub ownership: TextureOwnership,
+pub struct ImageData {
+    pub cpu: Option<CpuImage>,
+    pub gpu: Option<PooledTexture>,
+    pub ownership: DataOwnership,
 }
 
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 // pub struct GpuTexture1d(wgpu::Texture);
 
-impl RuntimeData {
-    pub fn convert_to_gpu_texture_2d(&self, ctx: &WgpuContext) -> GpuTexture2d {
-        // TODO should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
-        match &self {
-            RuntimeData::GpuTexture2d(gpu_tex_2d) => gpu_tex_2d.clone(),
-            RuntimeData::CpuImage(data) => convert_cpu_image_to_gpu_texture_2d(ctx, data),
-            _ => panic!("Cannot convert to Texture2D"), // TODO better error handling
+impl ImageData {
+    pub fn from_cpu(image: image::DynamicImage, ownership: DataOwnership) -> Self {
+        Self {
+            cpu: Some(CpuImage(Arc::new(image))),
+            gpu: None,
+            ownership,
         }
+    }
+
+    pub fn from_gpu(texture: PooledTexture, ownership: DataOwnership) -> Self {
+        Self {
+            cpu: None,
+            gpu: Some(texture),
+            ownership,
+        }
+    }
+
+    // TODO should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
+    /// Returns the GPU texture, converting from CPU if necessary.
+    /// The result is cached so subsequent calls are free.
+    pub fn as_gpu_texture(
+        &mut self,
+        wgpu: &WgpuContext,
+        texture_pool: &mut TexturePool,
+    ) -> &PooledTexture {
+        if self.gpu.is_none() {
+            let cpu = self
+                .cpu
+                .as_ref()
+                .expect("ImageData has neither cpu nor gpu");
+            self.gpu = Some(convert_cpu_image_to_gpu(wgpu, texture_pool, cpu));
+        }
+        self.gpu.as_ref().unwrap()
     }
 }
 
-fn convert_cpu_image_to_gpu_texture_2d(ctx: &WgpuContext, img: &CpuImage) -> GpuTexture2d {
+fn convert_cpu_image_to_gpu(
+    wgpu: &WgpuContext,
+    texture_pool: &mut TexturePool,
+    img: &CpuImage,
+) -> PooledTexture {
     let img: &image::DynamicImage = img.0.as_ref();
     let img_rgba = img.to_rgba8(); // TODO we could avoid the copy if it's already in the right format
-    let img_dimensions = img.dimensions();
-    let texture_size = wgpu::Extent3d {
-        width: img_dimensions.0,
-        height: img_dimensions.1,
-        depth_or_array_layers: 1,
-    };
-    let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        size: texture_size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb, // TODO sometimes it's not sRGB, maybe we can check the color profile of the dynamic image to know that
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        label: Some("diffuse_texture"), // TODO
-        view_formats: &[],
-    });
-    ctx.queue.write_texture(
+    let size: ImageSize = img.dimensions().into();
+    let texture = texture_pool.acquire(
+        &wgpu.device,
+        &TextureSpec {
+            size,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb, // TODO sometimes it's not sRGB, maybe we can check the color profile of the dynamic image to know that
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        },
+    );
+    wgpu.queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
             mip_level: 0,
@@ -70,14 +91,15 @@ fn convert_cpu_image_to_gpu_texture_2d(ctx: &WgpuContext, img: &CpuImage) -> Gpu
         &img_rgba,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(4 * img_dimensions.0),
-            rows_per_image: Some(img_dimensions.1),
+            bytes_per_row: Some(4 * size.width),
+            rows_per_image: Some(size.height),
         },
-        texture_size,
+        wgpu::Extent3d {
+            width: size.width,
+            height: size.height,
+            depth_or_array_layers: 1,
+        },
     );
 
-    GpuTexture2d {
-        texture: PooledTexture::new(texture),
-        ownership: TextureOwnership::Transient,
-    }
+    texture
 }
