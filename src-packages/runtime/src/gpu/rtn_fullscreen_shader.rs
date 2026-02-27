@@ -1,3 +1,4 @@
+use crate::gpu::texture_pool::TextureSpec;
 use crate::gpu::{bind_group::*, fullscreen_pipeline::*};
 use crate::prelude::*;
 use runtime_desc::prelude::*;
@@ -15,7 +16,7 @@ impl RtnFullscreenShader {
     pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Self {
         let pipeline = make_fullscreen_pipeline(
             ctx,
-            &wgpu::TextureFormat::Rgba8Unorm, // TODO this choice of format is duplicated from creating the texture, should refactor
+            &wgpu::TextureFormat::Rgba8Unorm, // TODO this choice of format is duplicated from the TextureSpec below, should refactor
             &desc.pipeline,
         ); // TODO should the swapchain_format be part of the ctx?
 
@@ -25,28 +26,17 @@ impl RtnFullscreenShader {
         }
     }
 
-    // TODO don't recreate the texture every frame
-    fn create_texture(&self, ctx: &WgpuContext, size: ImageSize) -> wgpu::Texture {
-        let w = size.width;
-        let h = size.height;
-        ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ISF output texture"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
+    fn render(&self, ctx: &mut ExecutionContext) -> Result<PooledTexture> {
+        let texture = ctx.texture_pool.acquire(
+            &ctx.wgpu.device,
+            &TextureSpec {
+                width: ctx.render_size.width,
+                height: ctx.render_size.height,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
             },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-    }
-
-    fn render(&self, ctx: &mut ExecutionContext) -> Result<wgpu::Texture> {
-        let texture = self.create_texture(ctx.wgpu, ctx.render_size);
+        );
 
         // Create all bind groups first, before accessing the encoder.
         // This avoids borrow conflicts: bind group creation reads from ctx fields,
@@ -96,7 +86,10 @@ impl RuntimeNode for RtnFullscreenShader {
     #[instrument(skip(ctx))]
     fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
         let texture = self.render(ctx).unwrap();
-        RuntimeData::GpuTexture2d(GpuTexture2d(texture))
+        RuntimeData::GpuTexture2d(GpuTexture2d {
+            texture,
+            ownership: TextureOwnership::Transient,
+        })
     }
 
     fn kind(&self) -> NodeKind {

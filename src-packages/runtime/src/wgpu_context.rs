@@ -65,9 +65,9 @@ impl WgpuContext {
         }
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) {
-        self.surface_config.width = width.max(1);
-        self.surface_config.height = height.max(1);
+    pub fn resize(&mut self, size: ImageSize) {
+        self.surface_config.width = size.width.max(1); // TODO the max(1) shouldn't be needed since ImageSize should already guarantee that
+        self.surface_config.height = size.height.max(1);
         self.surface.configure(&self.device, &self.surface_config)
     }
 }

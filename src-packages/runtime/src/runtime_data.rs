@@ -1,3 +1,4 @@
+use crate::gpu::texture_pool::PooledTexture;
 use crate::prelude::*;
 use image::GenericImageView;
 
@@ -10,8 +11,22 @@ pub enum RuntimeData {
                                 // CpuBuffer,
 }
 
+/// Distinguishes transient textures (safe to claim) from persistent ones (must copy).
+/// Used e.g. by Feedback nodes to decide whether to hold or blit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextureOwnership {
+    /// This texture has already been rendered to and will/should never be modified again. It's safe to keep that handle and read from it at any time
+    Transient,
+    /// This texture might be modified again on the next frame. If you want to read from it on the next frame, you should make a deep copy to a new texture
+    Persistent,
+}
+
 #[derive(Clone)]
-pub struct GpuTexture2d(pub wgpu::Texture);
+pub struct GpuTexture2d {
+    pub texture: PooledTexture,
+    pub ownership: TextureOwnership,
+}
+
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 // pub struct GpuTexture1d(wgpu::Texture);
 
@@ -61,5 +76,8 @@ fn convert_cpu_image_to_gpu_texture_2d(ctx: &WgpuContext, img: &CpuImage) -> Gpu
         texture_size,
     );
 
-    GpuTexture2d(texture)
+    GpuTexture2d {
+        texture: PooledTexture::new(texture),
+        ownership: TextureOwnership::Transient,
+    }
 }

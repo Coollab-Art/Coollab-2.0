@@ -2,6 +2,7 @@
 use runtime::Runtime;
 use std::sync::Mutex;
 use tauri::{Manager, RunEvent, WindowEvent};
+use utils::ImageSize;
 
 pub fn app_run(app: &tauri::AppHandle, event: RunEvent) {
     match event {
@@ -13,7 +14,11 @@ pub fn app_run(app: &tauri::AppHandle, event: RunEvent) {
             if label == "main" {
                 let runtime = app.state::<Mutex<Runtime>>();
                 let mut runtime = runtime.lock().unwrap();
-                runtime.wgpu_mut().resize(new_size.width, new_size.height);
+                runtime.resize(ImageSize {
+                    // TODO should impl From<PhysicalSize>
+                    width: new_size.width,
+                    height: new_size.height,
+                });
             }
         }
         _ => (),

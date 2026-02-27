@@ -121,7 +121,7 @@ This minimizes GPU queue submissions while correctly handling CPU→GPU→CPU→
 
 ### ExecutionContext
 
-A lightweight struct of plain references (no locks, no Arc) passed to each node during execution:
+A lightweight struct of references passed to each node during execution:
 
 ```rust
 pub struct ExecutionContext<'a> {
@@ -132,7 +132,36 @@ pub struct ExecutionContext<'a> {
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
+    pub texture_pool: &'a mut TexturePool,
 }
 ```
 
 The `encoder` field is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
+
+The `texture_pool` gives nodes access to the pool of reusable GPU textures (see below).
+
+### TexturePool
+
+GPU textures are expensive to allocate. Instead of creating new textures every frame, nodes acquire them from a `TexturePool` that reuses textures across frames.
+
+The pool uses **Arc reference counting** for automatic lifecycle management:
+- Each texture is stored as a `PooledTexture` (newtype around `Arc<wgpu::Texture>`)
+- `Arc::strong_count() == 1` → only the pool holds a reference → available for reuse
+- `Arc::strong_count() > 1` → someone else holds a reference → not available
+- No explicit release or reclaim needed — dropping references auto-frees them
+
+```rust
+// Acquiring a texture from the pool
+let pooled_texture = ctx.texture_pool.acquire(&ctx.wgpu.device, &TextureSpec {
+    width: ctx.render_size.width,
+    height: ctx.render_size.height,
+    format: wgpu::TextureFormat::Rgba8Unorm,
+    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+});
+```
+
+The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Texture` methods work transparently.
+
+`GpuTexture2d` carries a `TextureOwnership` flag (`Transient` or `Persistent`) to signal downstream consumers (e.g. future Feedback nodes) whether the texture can be safely held across frames or must be copied.
+
+See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` for the full design rationale and alternatives considered.

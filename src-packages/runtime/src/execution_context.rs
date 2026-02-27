@@ -1,3 +1,4 @@
+use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;
 use petgraph::graph::NodeIndex;
 use variables::prelude::Blackboard;
@@ -15,4 +16,7 @@ pub struct ExecutionContext<'a> {
     /// Shared command encoder for GPU nodes. Created lazily when a GPU node
     /// needs it, flushed when a CPU node needs GPU results or at end of frame.
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
+    /// Pool of reusable GPU textures. Nodes acquire textures from the pool
+    /// instead of creating them from scratch each frame.
+    pub texture_pool: &'a mut TexturePool,
 }

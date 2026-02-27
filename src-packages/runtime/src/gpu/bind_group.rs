@@ -98,7 +98,7 @@ fn texture_2d_bg(ctx: &ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::B
 
             let texture = node_data.convert_to_gpu_texture_2d(ctx.wgpu);
             let texture_view = texture
-                .0
+                .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
             let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 // TODO this should be configurable
@@ -117,8 +117,8 @@ fn texture_2d_bg(ctx: &ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::B
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("UBO Buffer"), // TODO
                         contents: bytemuck::cast_slice(&[
-                            texture.0.width() as f32,
-                            texture.0.height() as f32,
+                            texture.texture.width() as f32,
+                            texture.texture.height() as f32,
                         ]),
                         usage: wgpu::BufferUsages::UNIFORM, /* | wgpu::BufferUsages::COPY_DST no need for this for now since the image never changes */
                     });

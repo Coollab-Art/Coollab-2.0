@@ -12,7 +12,9 @@
       "Read(//c/Users/fouch/.claude/**)",
       "Read(//c/Dev/Coollab-2.0/**)",
       "Bash(ls -la /c/Dev/Coollab-2.0/*.md /c/Dev/Coollab-2.0/*.toml /c/Dev/Coollab-2.0/*.json)",
-      "Bash(ls -la /c/Dev/Coollab-2.0/src-apps/editor/*.*)"
+      "Bash(ls -la /c/Dev/Coollab-2.0/src-apps/editor/*.*)",
+      "Bash(xargs grep -l \"impl RuntimeNode\")",
+      "Bash(xargs grep -l \"WgpuContext\")"
     ],
     "additionalDirectories": [
       "C:\\Dev\\Coollab-2.0\\.claude"

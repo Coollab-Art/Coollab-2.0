@@ -1,3 +1,4 @@
+use crate::gpu::texture_pool::TexturePool;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
@@ -13,6 +14,7 @@ pub struct Runtime {
     internal_variables: Blackboard,
     wgpu: WgpuContext,
     outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>,
+    texture_pool: TexturePool,
     // osc_manager
     // midi_manager
     last_render_time: f32,
@@ -66,18 +68,19 @@ impl Runtime {
             internal_variables,
             wgpu,
             outputs: vec![(Box::new(output), output_node_id)],
+            texture_pool: TexturePool::default(),
             last_render_time: 0.,
         }
+    }
+
+    pub fn resize(&mut self, new_window_size: ImageSize) {
+        self.wgpu.resize(new_window_size);
+        self.texture_pool.clear(); // We probably won't need any of those textures at the old resolution anymore
     }
 
     // TODO we should not expose wgpu
     pub fn wgpu(&self) -> &WgpuContext {
         &self.wgpu
-    }
-
-    // TODO we should not expose wgpu
-    pub fn wgpu_mut(&mut self) -> &mut WgpuContext {
-        &mut self.wgpu
     }
 
     pub fn blackboard(&self) -> &Blackboard {
@@ -97,6 +100,7 @@ impl Runtime {
         let graph = RuntimeGraph::new(&self.wgpu, desc)?;
         self.graph = graph;
         self.outputs[0].1 = output_node_id;
+        self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
         Ok(())
     }
 
@@ -142,6 +146,7 @@ impl Runtime {
                 id_to_index: self.graph.id_to_index_map(),
                 render_size,
                 encoder: &mut encoder,
+                texture_pool: &mut self.texture_pool,
             };
 
             let data = self.graph.node(node_idx).execute(&mut ctx);
@@ -166,7 +171,7 @@ impl Runtime {
             output.present(
                 &self.wgpu,
                 preview_rect,
-                data_texture.0.create_view(&Default::default()),
+                data_texture.texture.create_view(&Default::default()),
             );
         }
 
