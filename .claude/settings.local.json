@@ -10,7 +10,8 @@
       "Read(//c/Users/fouch/.claude//**)",
       "Read(//c/Users/fouch/.claude/**)",
       "Read(//c/Dev/Coollab-2.0/**)",
-      "Bash(cargo build -p runtime)"
+      "Bash(cargo build -p runtime)",
+      "Bash(cargo check --package runtime)"
     ],
     "additionalDirectories": [
       "C:\\Dev\\Coollab-2.0\\.claude"

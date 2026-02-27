@@ -133,12 +133,15 @@ pub struct ExecutionContext<'a> {
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     pub texture_pool: &'a mut TexturePool,
+    pub image_library: &'a mut ImageLibrary,
 }
 ```
 
 The `encoder` field is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
 
 The `texture_pool` gives nodes access to the pool of reusable GPU textures (see below).
+
+The `image_library` gives nodes access to the shared image cache (see below).
 
 ### TexturePool
 
@@ -173,8 +176,18 @@ pub struct ImageData {
 }
 ```
 
-CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(img, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU→GPU via the pool and caches the result.
+CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(cpu_image, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU→GPU via the pool and caches the result.
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
 See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` for the full design rationale and alternatives considered.
+
+### ImageLibrary
+
+`ImageLibrary` provides centralized, deduplicated image loading. It lives in `Runtime` and is passed to nodes via `ExecutionContext`, following the same pattern as `TexturePool`.
+
+- `get(path)` returns a cached `CpuImage` (Arc-shared) or loads from disk on first access. Paths are canonicalized to deduplicate different relative paths to the same file.
+- `maybe_cleanup()` is called every frame but only runs eviction every 1s. Entries unused for 10s with `Arc::strong_count == 1` are evicted.
+- A `version` field on each entry is reserved for future hot-reload support.
+
+See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design rationale.

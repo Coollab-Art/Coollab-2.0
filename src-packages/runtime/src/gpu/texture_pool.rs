@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use tracing::debug;
 
 /// Description of desired texture properties for pool matching.
 pub struct TextureSpec {
@@ -39,7 +40,10 @@ impl TexturePool {
             }
         }
 
-        // No match found, create a new texture
+        debug!(
+            "Creating new pooled texture ({}x{}, {:?})",
+            spec.size.width, spec.size.height, spec.format
+        );
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Pooled texture"),
             size: wgpu::Extent3d {
@@ -62,6 +66,7 @@ impl TexturePool {
     /// Empty the pool entirely. Textures still held by others survive via Arc,
     /// but the pool no longer tracks them. They'll be freed when all refs are dropped.
     pub fn clear(&mut self) {
+        debug!("Clearing texture pool ({} textures)", self.textures.len());
         self.textures.clear();
     }
 }
