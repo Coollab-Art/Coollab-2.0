@@ -14,7 +14,7 @@ pub struct Runtime {
     blackboard: Blackboard,
     internal_variables: Blackboard,
     wgpu: WgpuContext,
-    outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>,
+    outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>, // TODO should map to a RuntimeGraph, not a RuntimeNodeId. The main output node id of a graph should be stored in the graph itself.
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     // osc_manager

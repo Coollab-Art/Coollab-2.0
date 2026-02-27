@@ -11,7 +11,8 @@
       "Read(//c/Users/fouch/.claude/**)",
       "Read(//c/Dev/Coollab-2.0/**)",
       "Bash(cargo build -p runtime)",
-      "Bash(cargo check --package runtime)"
+      "Bash(cargo check --package runtime)",
+      "Bash(grep -l \"ExecutionContext\" /c/Dev/Coollab-2.0/src-packages/runtime/src/*.rs /c/Dev/Coollab-2.0/src-packages/runtime/src/**/*.rs)"
     ],
     "additionalDirectories": [
       "C:\\Dev\\Coollab-2.0\\.claude"
