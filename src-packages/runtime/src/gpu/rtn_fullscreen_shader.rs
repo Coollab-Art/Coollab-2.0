@@ -1,7 +1,6 @@
 use crate::gpu::texture_pool::TextureSpec;
 use crate::gpu::{bind_group::*, fullscreen_pipeline::*};
 use crate::prelude::*;
-use runtime_desc::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug)]
@@ -84,7 +83,7 @@ impl RtnFullscreenShader {
 
 impl RuntimeNode for RtnFullscreenShader {
     #[instrument(skip(ctx))]
-    fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
         let texture = self.render(ctx).unwrap();
         RuntimeData::Image(ImageData::from_gpu(texture, DataOwnership::WontChange))
     }
@@ -95,28 +94,13 @@ impl RuntimeNode for RtnFullscreenShader {
 
     fn version(&self, ctx: &VersionContext) -> NodeVersion {
         let mut hasher = DefaultHasher::new();
+        // Hash the output texture size (render_size affects the output texture dimensions)
+        ctx.render_size.hash(&mut hasher);
+        // Hash all input node versions (uniform buffer nodes, texture nodes)
         for bind_group in &self.bind_groups_desc {
             match bind_group {
-                BindGroupDesc::UniformBuffer(desc) => {
-                    for uniform in &desc.uniforms {
-                        match &uniform.source {
-                            UniformSourceDesc::BlackboardVariable { id } => {
-                                ctx.variable_version(id).hash(&mut hasher);
-                            }
-                            UniformSourceDesc::RuntimeInternalVariable { id } => {
-                                ctx.internal_variable_version(id).hash(&mut hasher);
-                            }
-                            UniformSourceDesc::RuntimeNode { id } => {
-                                ctx.node_version(id).hash(&mut hasher);
-                            }
-                            UniformSourceDesc::RenderSize => {
-                                ctx.render_size.hash(&mut hasher);
-                            }
-                            UniformSourceDesc::PassIndex => {
-                                todo!();
-                            }
-                        }
-                    }
+                BindGroupDesc::UniformBuffer { node_id } => {
+                    ctx.node_version(node_id).hash(&mut hasher);
                 }
                 BindGroupDesc::Texture2d(desc) => match &desc.source {
                     Texture2dSourceDesc::RuntimeNode { id } => {

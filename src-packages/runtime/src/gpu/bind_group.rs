@@ -2,81 +2,43 @@ use super::bind_group_layout::*;
 use crate::prelude::*;
 use wgpu::util::DeviceExt;
 
-// TODO share uniform buffers between passes? For example most of them need Time, Render Size, etc.
-// TODO optimize and don't recreate the buffers / textures every frame
-// TODO optimize and reuse bind group layouts from the pipeline creation instead if recreating them here?
+// TODO optimize and reuse bind group layouts from the pipeline creation instead of recreating them here?
 // TODO cache bind groups across frames when inputs haven't changed
 
 pub fn make_bind_group(ctx: &mut ExecutionContext, desc: &BindGroupDesc) -> Result<wgpu::BindGroup> {
     match desc {
-        BindGroupDesc::UniformBuffer(desc) => uniform_buffer_bg(ctx, desc),
+        BindGroupDesc::UniformBuffer { node_id } => uniform_buffer_bg(ctx, node_id),
         BindGroupDesc::Texture2d(desc) => texture_2d_bg(ctx, desc),
     }
 }
 
 fn uniform_buffer_bg(
     ctx: &ExecutionContext,
-    desc: &UniformBufferDesc,
+    node_id: &RuntimeNodeId,
 ) -> Result<wgpu::BindGroup> {
-    // TODO only init buffer size, no need to upload data right now
-    let buffer_data = vec![0u8; desc.size as usize];
-    let buffer = ctx.wgpu
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("UBO Buffer"), // TODO all the Desc structs should have a label, that will be assigned to the GPU object, and will also help debugging on the CPU
-            contents: &buffer_data,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-
-    let mut buffer_data = Vec::<u8>::new();
-    // TODO only set the variables if they changed, and instead of updating the whole buffer, just update the one var that changed, no need to recreate the whole buffer CPU-side
-    for uniform in &desc.uniforms {
-        // Check if we need some padding
-        assert!(uniform.offset as usize >= buffer_data.len());
-        let delta = uniform.offset as usize - buffer_data.len();
-        buffer_data.extend_from_slice(&vec![0u8; delta]);
-        //
-        match &uniform.source {
-            UniformSourceDesc::BlackboardVariable { id } => buffer_data.extend_from_slice(
-                ctx.blackboard
-                    .get(id)
-                    .ok_or(format!("Variable {id} not found"))?
-                    .content
-                    .as_bytes(),
-            ),
-            UniformSourceDesc::RuntimeInternalVariable { id } => buffer_data.extend_from_slice(
-                ctx.internal_variables
-                    .get(id)
-                    .ok_or(format!("Internal Variable {id} not found"))?
-                    .content
-                    .as_bytes(),
-            ),
-            UniformSourceDesc::RenderSize => {
-                let size_as_f32 = [ctx.render_size.width as f32, ctx.render_size.height as f32];
-                buffer_data.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
-            }
-            UniformSourceDesc::RuntimeNode { id: _ } => panic!("UniformSourceDesc::RuntimeNode not yet implemented"),
-            UniformSourceDesc::PassIndex => panic!("UniformSourceDesc::PassIndex not yet implemented"),
-        };
-    }
-
-    ctx.wgpu.queue.write_buffer(
-        // TODO use a staging buffer (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
-        &buffer,
-        0,
-        &buffer_data,
-    );
+    let node_idx = *ctx
+        .id_to_index
+        .get(node_id)
+        .ok_or_else(|| format!("Uniform buffer node {node_id:?} not found in id_to_index map"))?;
+    let node_output = ctx
+        .node_outputs
+        .get(&node_idx)
+        .ok_or_else(|| format!("Output for uniform buffer node {node_id:?} not found in cache"))?;
+    let RuntimeData::UniformBuffer(uniform_buffer_data) = &node_output.data else {
+        return Err(format!("Uniform buffer node {node_id:?} output is not a UniformBuffer").into());
+    };
 
     let layout = make_bind_group_layout(ctx.wgpu, &BindGroupLayoutDesc::UniformBuffer);
-    let bind_group = ctx.wgpu
+    let bind_group = ctx
+        .wgpu
         .device
         .create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: buffer.as_entire_binding(),
+                resource: uniform_buffer_data.buffer.as_entire_binding(),
             }],
-            label: Some("ubo_bind_group"), // TODO
+            label: Some("ubo_bind_group"),
         });
 
     Ok(bind_group)
@@ -96,7 +58,9 @@ fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgp
                 .get_mut(&node_idx)
                 .ok_or_else(|| format!("Output for node {id:?} not found in cache"))?;
 
-            let RuntimeData::Image(image_data) = &mut node_output.data;
+            let RuntimeData::Image(image_data) = &mut node_output.data else {
+                return Err(format!("Texture2D bind group expects an Image node output, got something else for node {id:?}").into());
+            };
             let texture = image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool);
             let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {

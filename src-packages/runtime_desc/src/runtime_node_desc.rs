@@ -1,10 +1,33 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
+pub struct RtnUniformBufferDesc {
+    pub size: u32,
+    pub uniforms: Vec<UniformDesc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UniformDesc {
+    /// Offset inside the buffer to send to the GPU
+    pub offset: u32,
+    pub source: UniformSourceDesc,
+}
+
+#[derive(Debug, Clone)]
+pub enum UniformSourceDesc {
+    BlackboardVariable { id: String },
+    RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
+    RuntimeNode { id: RuntimeNodeId },
+    RenderSize,
+    PassIndex,
+}
+
+#[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
     FullscreenShader(RtnFullscreenShaderDesc),
     LoadImage(RtnLoadImageDesc),
     Transparent,
+    UniformBuffer(RtnUniformBufferDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -22,6 +45,15 @@ impl RuntimeNodeDesc {
                 let mut deps = Vec::new();
                 for bg in &desc.bind_groups {
                     bg.collect_dependencies(&mut deps);
+                }
+                deps
+            }
+            RuntimeNodeDesc::UniformBuffer(desc) => {
+                let mut deps = Vec::new();
+                for uniform in &desc.uniforms {
+                    if let UniformSourceDesc::RuntimeNode { id } = &uniform.source {
+                        deps.push(id.clone());
+                    }
                 }
                 deps
             }

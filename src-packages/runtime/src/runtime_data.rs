@@ -6,9 +6,15 @@ use image::GenericImageView;
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData), // TODO specify color space
-                      // GpuTexture1d(GpuTexture1d), // TODO specify color space
+    UniformBuffer(UniformBufferData),
+    // GpuTexture1d(GpuTexture1d), // TODO specify color space
                       // GpuBuffer,
-                      // CpuBuffer,
+    // CpuBuffer,
+}
+
+#[derive(Clone, Debug)]
+pub struct UniformBufferData {
+    pub buffer: wgpu::Buffer,
 }
 
 /// A node's output paired with its version number.

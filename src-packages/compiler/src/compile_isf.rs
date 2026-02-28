@@ -151,10 +151,15 @@ pub fn compile_isf<'a>(
         uniforms[i].offset = layout.offsets[i];
     }
 
-    bind_groups.push(BindGroupDesc::UniformBuffer(UniformBufferDesc {
-        size: layout.size,
-        uniforms,
-    }));
+    // TODO share uniform buffers between passes? For example most of them need Time, Render Size, etc.
+    let uniform_buffer_node_id =
+        rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+            size: layout.size,
+            uniforms,
+        }));
+    bind_groups.push(BindGroupDesc::UniformBuffer {
+        node_id: uniform_buffer_node_id,
+    });
     bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
 
     let output_node_id =

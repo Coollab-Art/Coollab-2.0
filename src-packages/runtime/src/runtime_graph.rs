@@ -1,6 +1,7 @@
 use crate::prelude::*;
 use crate::{
-    gpu::rtn_fullscreen_shader::RtnFullscreenShader, rtn_load_image::RtnLoadImage,
+    gpu::rtn_fullscreen_shader::RtnFullscreenShader,
+    gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
     rtn_transparent::RtnTransparent, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -31,6 +32,9 @@ impl RuntimeGraph {
                     Box::new(RtnLoadImage::new(load_image_desc))
                 }
                 RuntimeNodeDesc::Transparent => Box::new(RtnTransparent),
+                RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
+                    Box::new(RtnUniformBuffer::new(uniform_buffer_desc))
+                }
             };
             let idx = graph.add_node(node);
             id_to_index.insert(id.clone(), idx);
@@ -78,5 +82,15 @@ impl RuntimeGraph {
     pub fn dependencies(&self, idx: NodeIndex) -> impl Iterator<Item = NodeIndex> + '_ {
         self.graph
             .neighbors_directed(idx, petgraph::Direction::Incoming)
+    }
+
+    /// Split borrow: returns a mutable reference to a node AND an immutable reference
+    /// to the id_to_index map. These are disjoint fields, so both can be borrowed simultaneously.
+    /// Used by the runtime update loop which needs `&mut node` for execute() and `&id_to_index` for ExecutionContext.
+    pub fn node_mut_with_id_map(
+        &mut self,
+        idx: NodeIndex,
+    ) -> (&mut dyn RuntimeNode, &HashMap<RuntimeNodeId, NodeIndex>) {
+        (&mut *self.graph[idx], &self.id_to_index)
     }
 }

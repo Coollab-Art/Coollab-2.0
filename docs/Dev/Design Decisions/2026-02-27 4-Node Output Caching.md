@@ -49,6 +49,8 @@ We bump `delta_time`'s version whenever it's non-zero (time is advancing). When 
 
 > "Actually I am convinced that persistent buffers should be handled outside of the node. Also ideally runtime nodes are quite atomic, so we shouldn't hardcode ISF multi pass behaviour into them. Instead a multi pass ISF should generate several RtnFullscreenShader nodes, and they should share persistent buffers with a system a ResourceId or something."
 
+**Update (2026-02-28)**: We switched `execute()` to `&mut self` when implementing `RtnUniformBuffer` — nodes can now hold private persistent state (GPU buffers, version snapshots) directly. The external cache (`node_caches`) still exists for the Runtime's version check, but persistent state lives on the node. See `2026-02-28 Uniform Buffer as RuntimeNode.md`.
+
 ### version() return type
 
 | Approach                                                                                 | Pros                                                           | Cons                                                                     | Why not               |
@@ -89,6 +91,6 @@ We bump `delta_time`'s version whenever it's non-zero (time is advancing). When 
 ## Future Work
 
 - **Compiler dependency analysis**: The compiler should analyze which uniforms an ISF shader actually uses (TIME, TIMEDELTA, RENDERSIZE) to only hash the ones that matter. Currently all declared uniforms are hashed.
-- **Bind group caching**: Cache GPU bind groups across frames when inputs haven't changed (separate from node output caching). Most important for uniform buffers.
+- **Bind group caching**: Cache GPU bind groups across frames when inputs haven't changed (separate from node output caching). The uniform buffer itself is now persistent (see `2026-02-28 Uniform Buffer as RuntimeNode.md`), but the `wgpu::BindGroup` objects are still recreated each frame.
 - **Resource system**: For persistent buffers (ISF multipass) and Feedback nodes. Nodes would reference resources by `ResourceId`. The Resource system would own the data externally, and `version()` would hash the resource's version. Ring-buffer pattern for N-frame history (Feedback keeping last 10 frames).
 - **Image hot-reload**: `ImageLibrary` already has `version` per entry. When a file watcher detects a change, bump the version — `RtnLoadImage::version()` will see the change and re-execute.

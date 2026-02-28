@@ -2,30 +2,8 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone)]
 pub enum BindGroupDesc {
-    UniformBuffer(UniformBufferDesc),
+    UniformBuffer { node_id: RuntimeNodeId },
     Texture2d(Texture2dDesc),
-}
-
-#[derive(Debug, Clone)]
-pub struct UniformBufferDesc {
-    pub size: u32,
-    pub uniforms: Vec<UniformDesc>,
-}
-
-#[derive(Debug, Clone)]
-pub struct UniformDesc {
-    /// Offset inside the buffer to send to the GPU
-    pub offset: u32,
-    pub source: UniformSourceDesc,
-}
-
-#[derive(Debug, Clone)]
-pub enum UniformSourceDesc {
-    BlackboardVariable { id: String },
-    RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
-    RuntimeNode { id: RuntimeNodeId },
-    RenderSize,
-    PassIndex,
 }
 
 #[derive(Debug, Clone)]
@@ -43,12 +21,8 @@ pub enum Texture2dSourceDesc {
 impl BindGroupDesc {
     pub fn collect_dependencies(&self, deps: &mut Vec<RuntimeNodeId>) {
         match self {
-            BindGroupDesc::UniformBuffer(desc) => {
-                for uniform in &desc.uniforms {
-                    if let UniformSourceDesc::RuntimeNode { id } = &uniform.source {
-                        deps.push(id.clone());
-                    }
-                }
+            BindGroupDesc::UniformBuffer { node_id } => {
+                deps.push(node_id.clone());
             }
             BindGroupDesc::Texture2d(desc) => match &desc.source {
                 Texture2dSourceDesc::RuntimeNode { id } => deps.push(id.clone()),

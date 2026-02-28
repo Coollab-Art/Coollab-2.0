@@ -22,7 +22,7 @@ impl RtnLoadImage {
 
 impl RuntimeNode for RtnLoadImage {
     #[instrument(skip(ctx))]
-    fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData {
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
         let image = ctx
             .image_library
             .get(&self.path)

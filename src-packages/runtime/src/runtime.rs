@@ -125,19 +125,35 @@ impl Runtime {
         // Execute all nodes in topological order, skipping cached ones
         let mut encoder: Option<wgpu::CommandEncoder> = None; // TODO if we want subgraphs to use that same encoder too, we should probably move the creation / flush of the encoder to the nodes themselves. There is a risk that we forget, but its a bit more optimized. Also avoids nodes like LoadImage to even check that since they don't depend on anything
 
-        for &node_idx in self.graph.execution_order() {
-            let node = self.graph.node(node_idx);
+        // Clone execution order to release the immutable borrow of self.graph,
+        // allowing us to get &mut node for execute() later in the loop.
+        let execution_order = self.graph.execution_order().to_vec();
 
-            // Check if we can reuse the cached output
-            let version_ctx = VersionContext {
-                blackboard: &self.blackboard,
-                internal_variables: &self.internal_variables,
-                node_outputs: &self.node_caches,
-                id_to_index: self.graph.id_to_index_map(),
-                render_size,
-                image_library: &self.image_library,
-            };
-            let current_version = node.version(&version_ctx);
+        for &node_idx in &execution_order {
+            // Phase 1: Immutable reads from self.graph (version check, kind, flush decision)
+            let current_version;
+            let node_kind;
+            let needs_flush;
+            {
+                let node = self.graph.node(node_idx);
+                let version_ctx = VersionContext {
+                    blackboard: &self.blackboard,
+                    internal_variables: &self.internal_variables,
+                    node_outputs: &self.node_caches,
+                    id_to_index: self.graph.id_to_index_map(),
+                    render_size,
+                    image_library: &self.image_library,
+                };
+                current_version = node.version(&version_ctx);
+                node_kind = node.kind();
+                needs_flush = node_kind == NodeKind::Cpu
+                    && encoder.is_some()
+                    && self
+                        .graph
+                        .dependencies(node_idx)
+                        .any(|dep_idx| self.graph.node(dep_idx).kind() == NodeKind::Gpu);
+            }
+            // All immutable borrows of self.graph are dropped here
 
             let should_execute = match (&current_version, self.node_caches.get(&node_idx)) {
                 (_, None) => true,
@@ -152,17 +168,8 @@ impl Runtime {
 
             debug!("Executing node {node_idx:?}");
 
-            let node_kind = node.kind();
-
-            // If this is a CPU node and there's pending GPU work it depends on, flush
-            if node_kind == NodeKind::Cpu && encoder.is_some() {
-                let needs_flush = self
-                    .graph
-                    .dependencies(node_idx)
-                    .any(|dep_idx| self.graph.node(dep_idx).kind() == NodeKind::Gpu);
-                if needs_flush {
-                    self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
-                }
+            if needs_flush {
+                self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
             }
 
             if node_kind == NodeKind::Gpu && encoder.is_none() {
@@ -173,27 +180,32 @@ impl Runtime {
                 ));
             }
 
+            // Phase 2: Mutable access for execution
+            // Use split borrow to get &mut node and &id_to_index from disjoint fields of self.graph
+            let previous_version = self
+                .node_caches
+                .get(&node_idx)
+                .map(|c| c.version)
+                .unwrap_or(0);
+
+            let (node, id_to_index) = self.graph.node_mut_with_id_map(node_idx);
             let mut ctx = ExecutionContext {
                 wgpu: &self.wgpu,
                 blackboard: &self.blackboard,
                 internal_variables: &self.internal_variables,
                 node_outputs: &mut self.node_caches,
-                id_to_index: self.graph.id_to_index_map(),
+                id_to_index,
                 render_size,
                 encoder: &mut encoder,
                 texture_pool: &mut self.texture_pool,
                 image_library: &mut self.image_library,
             };
 
-            let data = self.graph.node(node_idx).execute(&mut ctx);
+            let data = node.execute(&mut ctx);
             let version = match current_version {
                 NodeVersion::NeverChanges => 0,
                 NodeVersion::DependsOn(v) => v,
-                NodeVersion::AlwaysChanges => self
-                    .node_caches
-                    .get(&node_idx)
-                    .map(|c| c.version + 1)
-                    .unwrap_or(1),
+                NodeVersion::AlwaysChanges => previous_version + 1,
             };
             self.node_caches
                 .insert(node_idx, NodeOutput { data, version });
@@ -214,7 +226,9 @@ impl Runtime {
                 .node_caches
                 .get_mut(&idx)
                 .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = &mut node_output.data;
+            let RuntimeData::Image(image_data) = &mut node_output.data else {
+                return Err(format!("Output node {node_id:?} should produce an Image, not a buffer").into());
+            };
             let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool);
             output.present(
                 &self.wgpu,

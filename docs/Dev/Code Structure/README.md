@@ -87,7 +87,7 @@ The `RuntimeGraph` is a petgraph `DiGraph<Box<dyn RuntimeNode>, ()>`. Each node 
 
 ```rust
 pub trait RuntimeNode {
-    fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData;
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData;
     fn kind(&self) -> NodeKind; // Cpu or Gpu
     fn version(&self, ctx: &VersionContext) -> NodeVersion;
 }
@@ -96,27 +96,34 @@ pub trait RuntimeNode {
 ### Graph Construction
 
 When `set_runtime_graph()` is called:
-1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnFullscreenShader`, `RtnLoadImage`)
-2. `RuntimeNodeDesc::dependencies()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes)
+1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnFullscreenShader`, `RtnLoadImage`, `RtnUniformBuffer`)
+2. `RuntimeNodeDesc::dependencies()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
 ### Execution Loop
 
 `Runtime::update()` iterates over the precomputed topological order. Node outputs are cached across frames in `node_caches: HashMap<NodeIndex, NodeOutput>` (where `NodeOutput` = `RuntimeData` + `version: u64`).
 
-For each node:
+The execution order is cloned before the loop to release the immutable borrow on `self.graph`, which is needed because `execute(&mut self)` requires mutable access to the node. Each iteration has two phases:
 
-1. **Version check**: build a `VersionContext` and call `node.version(&ctx)`. Compare the result against the cached version:
+**Phase 1 — Immutable reads** (scoped block, borrows `self.graph` immutably):
+1. Build a `VersionContext` and call `node.version(&ctx)`. Compare the result against the cached version:
    - `NeverChanges` with existing cache → skip
    - `DependsOn(v)` where `v == cached.version` → skip
    - `AlwaysChanges`, or no cache, or version mismatch → execute
-2. **Encoder management** (only if executing): check the node's `kind()`:
+2. Read the node's `kind()` and check if a flush is needed
+
+**Phase 2 — Mutable execution** (after immutable borrows are dropped):
+1. **Encoder management** (only if executing): check the node's `kind()`:
    - **CPU node depending on GPU results**: flush the current command encoder
    - **GPU node with no encoder**: create a new `wgpu::CommandEncoder`
+2. Use `graph.node_mut_with_id_map()` (split borrow) to get `&mut node` and `&id_to_index` from disjoint struct fields
 3. Build an `ExecutionContext` and call `node.execute(&mut ctx)`
 4. Store the `NodeOutput` in `node_caches` (in-place)
-5. After the loop, flush any remaining GPU work
-6. Present outputs to each registered output (window, etc.)
+
+After the loop: flush any remaining GPU work, then present outputs to each registered output.
+
+See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
 
 ### Command Encoder Batching
 
@@ -194,7 +201,9 @@ The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Te
 
 ### RuntimeData and ImageData
 
-`RuntimeData` is an enum of possible node output types. Currently only `Image(ImageData)`:
+`RuntimeData` is an enum of possible node output types:
+- `Image(ImageData)` — a texture (CPU and/or GPU representation)
+- `UniformBuffer(UniformBufferData)` — a GPU uniform buffer (produced by `RtnUniformBuffer`)
 
 ```rust
 pub struct ImageData {
@@ -219,3 +228,16 @@ See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` for the full design ra
 - A `version` field on each entry is reserved for future hot-reload support.
 
 See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design rationale.
+
+### RtnUniformBuffer
+
+`RtnUniformBuffer` is a RuntimeNode that owns a persistent GPU uniform buffer. Instead of recreating the buffer every frame, it:
+
+- Allocates the GPU buffer once (on first `execute`)
+- Tracks per-uniform version snapshots to detect which uniforms changed
+- Does partial updates via `queue.write_buffer()` — only the changed bytes are written
+- Returns a `RuntimeData::UniformBuffer` containing a clone of the `wgpu::Buffer` handle (cheap, ref-counted)
+
+The compiler creates this node and passes its `RuntimeNodeId` to the shader's `BindGroupDesc::UniformBuffer { node_id }`. The shader node then looks up the buffer from the uniform buffer node's output when creating bind groups.
+
+See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for the full design rationale.
