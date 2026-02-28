@@ -123,7 +123,7 @@ impl Runtime {
         };
 
         // Execute all nodes in topological order, skipping cached ones
-        let mut encoder: Option<wgpu::CommandEncoder> = None;
+        let mut encoder: Option<wgpu::CommandEncoder> = None; // TODO if we want subgraphs to use that same encoder too, we should probably move the creation / flush of the encoder to the nodes themselves. There is a risk that we forget, but its a bit more optimized. Also avoids nodes like LoadImage to even check that since they don't depend on anything
 
         for &node_idx in self.graph.execution_order() {
             let node = self.graph.node(node_idx);
@@ -189,14 +189,14 @@ impl Runtime {
             let version = match current_version {
                 NodeVersion::NeverChanges => 0,
                 NodeVersion::DependsOn(v) => v,
-                NodeVersion::AlwaysChanges => {
-                    self.node_caches
-                        .get(&node_idx)
-                        .map(|c| c.version + 1)
-                        .unwrap_or(1)
-                }
+                NodeVersion::AlwaysChanges => self
+                    .node_caches
+                    .get(&node_idx)
+                    .map(|c| c.version + 1)
+                    .unwrap_or(1),
             };
-            self.node_caches.insert(node_idx, NodeOutput { data, version });
+            self.node_caches
+                .insert(node_idx, NodeOutput { data, version });
         }
 
         // Flush any remaining GPU work

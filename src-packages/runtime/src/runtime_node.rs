@@ -9,7 +9,7 @@ pub enum NodeKind {
 /// Describes whether a node's output has changed.
 pub enum NodeVersion {
     /// The node's output never changes after the first execution (e.g. transparent pixel, constant value).
-    NeverChanges,
+    NeverChanges, // TODO a NeverChanges node should better be a simple constant like a Variable than an actual node no? What are examples of NeverChanges nodes? Except for the RtnTransparent which I think we should remove, in favor of a special TextureSource::Transparent (and TextureSource::Dummy). Since in many places we might want a transparent texture, and if we all link to different RtnTransparent nodes we always have to pay the cost of creating a texture (small cost, but still)
     /// The node's output depends on these inputs. The u64 is a hash of all input versions.
     /// If the hash matches the cached one, the node can be skipped.
     DependsOn(u64),
@@ -18,7 +18,6 @@ pub enum NodeVersion {
 }
 
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
-    /// The `ctx` is `&mut` because GPU nodes need to write to the shared command encoder.
     fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData;
 
     /// Whether this node runs on the CPU or GPU.
@@ -29,6 +28,5 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
 
     /// Hash of all inputs that affect this node's output.
     /// Includes dependency output versions, variable versions, render_size, etc.
-    /// Each node is responsible for checking ALL its inputs, including node dependencies.
     fn version(&self, ctx: &VersionContext) -> NodeVersion;
 }
