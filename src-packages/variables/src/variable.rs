@@ -59,4 +59,6 @@ pub struct Variable {
     pub name: String,
     #[serde(flatten)]
     pub content: Box<dyn VariableContent>,
+    #[serde(skip)]
+    pub version: u64,
 }

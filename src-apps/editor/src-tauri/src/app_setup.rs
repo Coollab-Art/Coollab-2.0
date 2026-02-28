@@ -80,6 +80,7 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
                     steps: None,
                 },
             }),
+            version: 0, // TODO shouldn't need to specify it manually
         },
     }
     .emit(app.clone());
@@ -95,6 +96,7 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
                     identity: None,
                 },
             }),
+            version: 0,
         },
     }
     .emit(app.clone());

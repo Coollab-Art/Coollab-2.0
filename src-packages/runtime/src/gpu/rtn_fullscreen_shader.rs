@@ -2,6 +2,7 @@ use crate::gpu::texture_pool::TextureSpec;
 use crate::gpu::{bind_group::*, fullscreen_pipeline::*};
 use crate::prelude::*;
 use runtime_desc::prelude::*;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug)]
 pub struct RtnFullscreenShader {
@@ -90,5 +91,40 @@ impl RuntimeNode for RtnFullscreenShader {
 
     fn kind(&self) -> NodeKind {
         NodeKind::Gpu
+    }
+
+    fn version(&self, ctx: &VersionContext) -> NodeVersion {
+        let mut hasher = DefaultHasher::new();
+        for bind_group in &self.bind_groups_desc {
+            match bind_group {
+                BindGroupDesc::UniformBuffer(desc) => {
+                    for uniform in &desc.uniforms {
+                        match &uniform.source {
+                            UniformSourceDesc::BlackboardVariable { id } => {
+                                ctx.variable_version(id).hash(&mut hasher);
+                            }
+                            UniformSourceDesc::RuntimeInternalVariable { id } => {
+                                ctx.internal_variable_version(id).hash(&mut hasher);
+                            }
+                            UniformSourceDesc::RuntimeNode { id } => {
+                                ctx.node_version(id).hash(&mut hasher);
+                            }
+                            UniformSourceDesc::RenderSize => {
+                                ctx.render_size.hash(&mut hasher);
+                            }
+                            UniformSourceDesc::PassIndex => {
+                                todo!();
+                            }
+                        }
+                    }
+                }
+                BindGroupDesc::Texture2d(desc) => match &desc.source {
+                    Texture2dSourceDesc::RuntimeNode { id } => {
+                        ctx.node_version(id).hash(&mut hasher);
+                    }
+                },
+            }
+        }
+        NodeVersion::DependsOn(hasher.finish())
     }
 }

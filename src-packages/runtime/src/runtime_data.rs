@@ -3,11 +3,20 @@ use crate::prelude::*;
 use image::GenericImageView;
 
 /// Always cheap to copy, uses Arc or similar mechanisms internally
+#[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData), // TODO specify color space
                       // GpuTexture1d(GpuTexture1d), // TODO specify color space
                       // GpuBuffer,
                       // CpuBuffer,
+}
+
+/// A node's output paired with its version number.
+/// Used both for per-frame node_outputs and persistent node_caches.
+#[derive(Clone, Debug)]
+pub struct NodeOutput {
+    pub data: RuntimeData,
+    pub version: u64,
 }
 
 /// Whether this data might be modified in the future.
@@ -20,6 +29,7 @@ pub enum DataOwnership {
     MightChange,
 }
 
+#[derive(Clone, Debug)]
 pub struct ImageData {
     pub cpu: Option<CpuImage>,
     pub gpu: Option<PooledTexture>,
@@ -28,6 +38,14 @@ pub struct ImageData {
 
 #[derive(Clone)]
 pub struct CpuImage(pub Arc<image::DynamicImage>);
+
+impl std::fmt::Debug for CpuImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("CpuImage")
+            .field(&format_args!("{}x{}", self.0.width(), self.0.height()))
+            .finish()
+    }
+}
 // pub struct GpuTexture1d(wgpu::Texture);
 
 impl ImageData {

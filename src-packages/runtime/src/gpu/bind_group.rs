@@ -91,12 +91,12 @@ fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgp
                 .id_to_index
                 .get(id)
                 .ok_or_else(|| format!("Node {id:?} not found in id_to_index map"))?;
-            let node_data = ctx
+            let node_output = ctx
                 .node_outputs
                 .get_mut(&node_idx)
                 .ok_or_else(|| format!("Output for node {id:?} not found in cache"))?;
 
-            let RuntimeData::Image(image_data) = node_data;
+            let RuntimeData::Image(image_data) = &mut node_output.data;
             let texture = image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool);
             let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {

@@ -76,9 +76,10 @@ This pattern decouples the Compiler from any GPU API — it only ever produces p
 ### Every frame
 
 1. `Runtime::update()` runs
-2. Nodes execute in topological order — each receives an `ExecutionContext` with access to GPU resources, upstream node outputs, the blackboard, and internal variables (time, resolution, etc.)
-3. Each node produces a `RuntimeData` (currently a GPU texture) that downstream nodes can consume
-4. The final output is presented to the window
+2. For each node in topological order, the Runtime checks `version()` against the cached version — if unchanged, the node is skipped
+3. Nodes that execute receive an `ExecutionContext` with access to GPU resources, upstream node outputs, the blackboard, and internal variables (time, resolution, etc.)
+4. Each node produces a `RuntimeData` (currently a GPU texture) that downstream nodes can consume
+5. The final output is presented to the window
 
 ## RuntimeGraph Execution
 
@@ -88,6 +89,7 @@ The `RuntimeGraph` is a petgraph `DiGraph<Box<dyn RuntimeNode>, ()>`. Each node 
 pub trait RuntimeNode {
     fn execute(&self, ctx: &mut ExecutionContext) -> RuntimeData;
     fn kind(&self) -> NodeKind; // Cpu or Gpu
+    fn version(&self, ctx: &VersionContext) -> NodeVersion;
 }
 ```
 
@@ -100,14 +102,19 @@ When `set_runtime_graph()` is called:
 
 ### Execution Loop
 
-`Runtime::update()` iterates over the precomputed topological order:
+`Runtime::update()` iterates over the precomputed topological order. Node outputs are cached across frames in `node_caches: HashMap<NodeIndex, NodeOutput>` (where `NodeOutput` = `RuntimeData` + `version: u64`).
 
-1. For each node, check its `kind()`:
-   - **CPU node depending on GPU results**: flush the current command encoder to ensure GPU work is complete
+For each node:
+
+1. **Version check**: build a `VersionContext` and call `node.version(&ctx)`. Compare the result against the cached version:
+   - `NeverChanges` with existing cache → skip
+   - `DependsOn(v)` where `v == cached.version` → skip
+   - `AlwaysChanges`, or no cache, or version mismatch → execute
+2. **Encoder management** (only if executing): check the node's `kind()`:
+   - **CPU node depending on GPU results**: flush the current command encoder
    - **GPU node with no encoder**: create a new `wgpu::CommandEncoder`
-2. Build an `ExecutionContext` with references to GPU resources, the blackboard, internal variables, upstream outputs, and the shared encoder
-3. Call `node.execute(&mut ctx)` — the node reads its inputs from the output cache and produces a `RuntimeData`
-4. Store the output in the cache
+3. Build an `ExecutionContext` and call `node.execute(&mut ctx)`
+4. Store the `NodeOutput` in `node_caches` (in-place)
 5. After the loop, flush any remaining GPU work
 6. Present outputs to each registered output (window, etc.)
 
@@ -119,16 +126,37 @@ Consecutive GPU nodes share a single `wgpu::CommandEncoder`. The encoder is only
 
 This minimizes GPU queue submissions while correctly handling CPU→GPU→CPU→GPU chains.
 
-### ExecutionContext
+### Node Output Caching
 
-A lightweight struct of references passed to each node during execution:
+Nodes only re-execute when their inputs change. Each node implements `version()` returning a `NodeVersion`:
+
+```rust
+enum NodeVersion {
+    NeverChanges,       // e.g. transparent pixel — execute once, cache forever
+    DependsOn(u64),     // hash of all input versions — skip if hash matches cached
+    AlwaysChanges,      // e.g. random values, webcam — always re-execute
+}
+```
+
+Each node is responsible for hashing ALL its inputs in `version()`, including dependency output versions, variable versions, and render_size. The `VersionContext` provides helpers: `node_version(id)`, `variable_version(id)`, `internal_variable_version(id)`.
+
+Versioning is per-variable: `Variable` has a `version: u64` field. `Blackboard::set()` auto-bumps, `bump_version()` handles in-place mutations (e.g. time advancing).
+
+See `docs/Dev/Design Decisions/2026-02-27 4-Node Output Caching.md` for the full design rationale.
+
+### ExecutionContext and VersionContext
+
+Two context structs are passed to nodes:
+
+- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library.
+- **`VersionContext`** — passed to `version()`. A read-only subset: blackboard, internal_variables, node_caches, id_to_index, render_size, image_library. No wgpu, encoder, or texture_pool.
 
 ```rust
 pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub blackboard: &'a Blackboard,
     pub internal_variables: &'a Blackboard,
-    pub node_outputs: &'a mut HashMap<NodeIndex, RuntimeData>,
+    pub node_outputs: &'a mut HashMap<NodeIndex, NodeOutput>,
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,

@@ -17,4 +17,8 @@ impl RuntimeNode for RtnTransparent {
     fn kind(&self) -> NodeKind {
         NodeKind::Cpu
     }
+
+    fn version(&self, _ctx: &VersionContext) -> NodeVersion {
+        NodeVersion::NeverChanges
+    }
 }

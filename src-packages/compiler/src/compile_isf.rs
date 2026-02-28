@@ -96,6 +96,7 @@ pub fn compile_isf<'a>(
                 let variable = Variable {
                     name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
                     content: conv(&input.metadata),
+                    version: 0,
                 };
 
                 code_builder.add_ubo_fields(

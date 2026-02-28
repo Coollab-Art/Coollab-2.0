@@ -9,7 +9,7 @@ pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub blackboard: &'a Blackboard,
     pub internal_variables: &'a Blackboard,
-    pub node_outputs: &'a mut HashMap<NodeIndex, RuntimeData>,
+    pub node_outputs: &'a mut HashMap<NodeIndex, NodeOutput>,
     /// Maps RuntimeNodeId (used by descs) to petgraph NodeIndex (used by node_outputs).
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
     pub render_size: ImageSize,

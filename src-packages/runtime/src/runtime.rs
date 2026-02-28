@@ -3,8 +3,10 @@ use crate::image_library::ImageLibrary;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
+use crate::version_context::VersionContext;
 use petgraph::graph::NodeIndex;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use tracing::debug;
 use utils::ImageSize;
 use variables::prelude::*;
 
@@ -17,6 +19,7 @@ pub struct Runtime {
     outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>, // TODO should map to a RuntimeGraph, not a RuntimeNodeId. The main output node id of a graph should be stored in the graph itself.
     texture_pool: TexturePool,
     image_library: ImageLibrary,
+    node_caches: HashMap<NodeIndex, NodeOutput>,
     // osc_manager
     // midi_manager
     last_render_time: f32,
@@ -37,6 +40,7 @@ impl Runtime {
                     data: FloatData(0.0),
                     metadata: FloatMetadata::default(),
                 }),
+                version: 0,
             },
         );
         internal_variables.set(
@@ -47,6 +51,7 @@ impl Runtime {
                     data: IntData(0),
                     metadata: IntMetadata::default(),
                 }),
+                version: 0,
             },
         );
 
@@ -72,6 +77,7 @@ impl Runtime {
             outputs: vec![(Box::new(output), output_node_id)],
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
+            node_caches: HashMap::new(),
             last_render_time: 0.,
         }
     }
@@ -104,6 +110,7 @@ impl Runtime {
         self.graph = graph;
         self.outputs[0].1 = output_node_id;
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
+        self.node_caches.clear();
         Ok(())
     }
 
@@ -115,12 +122,37 @@ impl Runtime {
             height: preview_rect.h as u32,
         };
 
-        // Execute all nodes in topological order
-        let mut node_outputs: HashMap<NodeIndex, RuntimeData> = HashMap::new();
+        // Execute all nodes in topological order, skipping cached ones
         let mut encoder: Option<wgpu::CommandEncoder> = None;
 
         for &node_idx in self.graph.execution_order() {
-            let node_kind = self.graph.node(node_idx).kind();
+            let node = self.graph.node(node_idx);
+
+            // Check if we can reuse the cached output
+            let version_ctx = VersionContext {
+                blackboard: &self.blackboard,
+                internal_variables: &self.internal_variables,
+                node_outputs: &self.node_caches,
+                id_to_index: self.graph.id_to_index_map(),
+                render_size,
+                image_library: &self.image_library,
+            };
+            let current_version = node.version(&version_ctx);
+
+            let should_execute = match (&current_version, self.node_caches.get(&node_idx)) {
+                (_, None) => true,
+                (NodeVersion::NeverChanges, Some(_)) => false,
+                (NodeVersion::AlwaysChanges, _) => true,
+                (NodeVersion::DependsOn(v), Some(cached)) => *v != cached.version,
+            };
+
+            if !should_execute {
+                continue;
+            }
+
+            debug!("Executing node {node_idx:?}");
+
+            let node_kind = node.kind();
 
             // If this is a CPU node and there's pending GPU work it depends on, flush
             if node_kind == NodeKind::Cpu && encoder.is_some() {
@@ -145,7 +177,7 @@ impl Runtime {
                 wgpu: &self.wgpu,
                 blackboard: &self.blackboard,
                 internal_variables: &self.internal_variables,
-                node_outputs: &mut node_outputs,
+                node_outputs: &mut self.node_caches,
                 id_to_index: self.graph.id_to_index_map(),
                 render_size,
                 encoder: &mut encoder,
@@ -154,7 +186,17 @@ impl Runtime {
             };
 
             let data = self.graph.node(node_idx).execute(&mut ctx);
-            node_outputs.insert(node_idx, data);
+            let version = match current_version {
+                NodeVersion::NeverChanges => 0,
+                NodeVersion::DependsOn(v) => v,
+                NodeVersion::AlwaysChanges => {
+                    self.node_caches
+                        .get(&node_idx)
+                        .map(|c| c.version + 1)
+                        .unwrap_or(1)
+                }
+            };
+            self.node_caches.insert(node_idx, NodeOutput { data, version });
         }
 
         // Flush any remaining GPU work
@@ -168,10 +210,11 @@ impl Runtime {
                 .graph
                 .index_of(node_id)
                 .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
-            let data = node_outputs
+            let node_output = self
+                .node_caches
                 .get_mut(&idx)
                 .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = data;
+            let RuntimeData::Image(image_data) = &mut node_output.data;
             let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool);
             output.present(
                 &self.wgpu,
@@ -211,6 +254,7 @@ impl Runtime {
                 .unwrap()
                 .data
                 .0 += 0.016; // TODO use real delta time
+            self.blackboard.bump_version("/Coollab/time");
             self.internal_variables
                 .get_mut("frame_index") // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
                 .unwrap()
@@ -220,6 +264,7 @@ impl Runtime {
                 .unwrap()
                 .data
                 .0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
+            self.internal_variables.bump_version("frame_index");
         }
         let new_time = self
             .blackboard
@@ -231,6 +276,7 @@ impl Runtime {
             .unwrap()
             .data
             .0;
+        let delta_time = new_time - self.last_render_time;
         self.internal_variables
             .get_mut("delta_time")
             .unwrap()
@@ -239,7 +285,10 @@ impl Runtime {
             .downcast_mut::<Float>()
             .unwrap()
             .data
-            .0 = new_time - self.last_render_time;
+            .0 = delta_time;
+        if delta_time != 0.0 {
+            self.internal_variables.bump_version("delta_time");
+        }
         self.last_render_time = new_time;
     }
 }
