@@ -255,7 +255,8 @@ fn create_pass_nodes(
     placeholder_node_id: &RuntimeNodeId,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> RuntimeNodeId {
-    // Initialize sources: persistent -> PingPongRead, transient -> placeholder
+    // Initialize sources: persistent buffers always read from their PingPongRead side.
+    // Transient buffers are not inserted yet — they use the placeholder until the pass that writes them.
     let mut named_buffer_sources: HashMap<String, Texture2dSourceDesc> = HashMap::new();
     for buffer in named_buffers {
         if let Some(resource_id) = &buffer.persistent_resource_id {
@@ -265,15 +266,12 @@ fn create_pass_nodes(
                     resource_id: resource_id.clone(),
                 },
             );
-        } else {
-            named_buffer_sources.insert(
-                buffer.name.clone(),
-                Texture2dSourceDesc::RuntimeNode {
-                    id: placeholder_node_id.clone(), // Placeholder for now, will be changed for later passes after we create the node for the one responsible for generating that buffer
-                },
-            );
         }
     }
+
+    let placeholder_source = Texture2dSourceDesc::RuntimeNode {
+        id: placeholder_node_id.clone(),
+    };
 
     let mut output_node_id = placeholder_node_id.clone(); // Will be overwritten by the last pass
     for (pass, module) in passes.iter().zip(modules) {
@@ -283,8 +281,11 @@ fn create_pass_nodes(
         bind_groups.extend(imported_image_bind_groups.iter().cloned());
         // - Named buffers (per-pass sources)
         for buffer in named_buffers {
+            let source = named_buffer_sources
+                .get(&buffer.name)
+                .unwrap_or(&placeholder_source);
             bind_groups.push(BindGroupDesc::Texture2d(Texture2dDesc {
-                source: named_buffer_sources[&buffer.name].clone(),
+                source: source.clone(),
             }));
         }
         // - UBO (shared by all passes)
