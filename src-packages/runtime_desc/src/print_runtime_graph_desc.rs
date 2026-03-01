@@ -80,7 +80,12 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
 
                 writeln!(out, "    bind_groups:").unwrap();
                 for (i, bg) in shader.bind_groups.iter().enumerate() {
-                    writeln!(out, "      [set {i}] {}", format_bind_group(bg, &short_ids)).unwrap();
+                    writeln!(
+                        out,
+                        "      [group {i}] {}",
+                        format_bind_group(bg, &short_ids)
+                    )
+                    .unwrap();
                 }
 
                 // Convert naga module to WGSL
