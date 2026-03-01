@@ -11,8 +11,12 @@ use tauri::path::BaseDirectory;
 use tauri::{Manager, async_runtime::block_on};
 use tracing::Level;
 use tracing_subscriber::fmt::format::FmtSpan;
+use tracing_subscriber::fmt::writer::MakeWriterExt;
 use utils::foldwatch;
 pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let log_file = std::sync::Mutex::new(
+        File::create(app.path().resolve("app.log", BaseDirectory::AppData)?).unwrap(), // TODO this will fail if the AppData dir (com.coollab.editor) does not exist yet. We should make sure to create it first
+    );
     tracing_subscriber::fmt()
         .log_internal_errors(false)
         .with_ansi(false)
@@ -25,7 +29,7 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         .with_thread_names(true)
         .pretty()
         .with_max_level(tracing::Level::WARN)
-        .with_writer(File::create(app.path().resolve("app.log", BaseDirectory::AppData)?).unwrap()) // TODO this will fail if the AppData dir (com.coollab.editor) does not exist yet. We should make sure to create it first
+        .with_writer(log_file.and(std::io::stderr))
         .init();
 
     event::LogMessage::listen(app.handle().clone(), |e: event::LogMessage| {
