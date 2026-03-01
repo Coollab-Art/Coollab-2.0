@@ -59,10 +59,12 @@ impl ImageLibrary {
     pub fn version(&self, path: &Path) -> Result<u64> {
         let canonical = std::fs::canonicalize(path)
             .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()))?;
-        self.entries
-            .get(&canonical)
-            .map(|entry| entry.version)
-            .ok_or_else(|| format!("Image '{}' not found in library", path.display()).into())
+        Ok(
+            self.entries
+                .get(&canonical)
+                .map(|entry| entry.version)
+                .unwrap_or(0), // Return 0 for images not yet loaded, it's the first version that the image will have as soon as we load it
+        )
     }
 
     /// Should be called every frame. Only actually runs eviction logic
