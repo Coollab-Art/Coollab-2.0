@@ -7,11 +7,13 @@ use crate::prelude::*;
 pub struct RuntimeGraphDesc {
     // pub output_node_id: RuntimeNodeId,
     pub nodes: Vec<(RuntimeNodeId, RuntimeNodeDesc)>,
+    pub resources: Vec<(ResourceId, ResourceDesc)>,
 }
 
 #[derive(Default)]
 pub struct RuntimeGraphDescBuilder {
     nodes: Vec<(RuntimeNodeId, RuntimeNodeDesc)>,
+    resources: Vec<(ResourceId, ResourceDesc)>,
 }
 
 impl RuntimeGraphDescBuilder {
@@ -21,7 +23,16 @@ impl RuntimeGraphDescBuilder {
         id
     }
 
+    pub fn add_resource(&mut self, resource_desc: ResourceDesc) -> ResourceId {
+        let id = ResourceId::new();
+        self.resources.push((id.clone(), resource_desc));
+        id
+    }
+
     pub fn build(self) -> RuntimeGraphDesc {
-        RuntimeGraphDesc { nodes: self.nodes }
+        RuntimeGraphDesc {
+            nodes: self.nodes,
+            resources: self.resources,
+        }
     }
 }

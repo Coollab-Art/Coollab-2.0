@@ -2,6 +2,7 @@ use crate::gpu::texture_pool::TexturePool;
 use crate::image_library::ImageLibrary;
 use crate::output::*;
 use crate::prelude::*;
+use crate::resource_store::ResourceStore;
 use crate::runtime_graph::*;
 use crate::version_context::VersionContext;
 use petgraph::graph::NodeIndex;
@@ -20,6 +21,7 @@ pub struct Runtime {
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     node_caches: HashMap<NodeIndex, NodeOutput>,
+    resource_store: ResourceStore,
     // osc_manager
     // midi_manager
     last_render_time: f32,
@@ -78,6 +80,7 @@ impl Runtime {
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             node_caches: HashMap::new(),
+            resource_store: ResourceStore::default(),
             last_render_time: 0.,
         }
     }
@@ -111,6 +114,7 @@ impl Runtime {
         self.outputs[0].1 = output_node_id;
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
         self.node_caches.clear();
+        self.resource_store = ResourceStore::new(&desc.resources);
         Ok(())
     }
 
@@ -143,8 +147,9 @@ impl Runtime {
                     id_to_index: self.graph.id_to_index_map(),
                     render_size,
                     image_library: &self.image_library,
+                    resource_store: &self.resource_store,
                 };
-                current_version = node.version(&version_ctx);
+                current_version = node.version(&version_ctx)?;
                 node_kind = node.kind();
                 needs_flush = node_kind == NodeKind::Cpu
                     && encoder.is_some()
@@ -199,6 +204,7 @@ impl Runtime {
                 encoder: &mut encoder,
                 texture_pool: &mut self.texture_pool,
                 image_library: &mut self.image_library,
+                resource_store: &mut self.resource_store,
             };
 
             let data = node.execute(&mut ctx);

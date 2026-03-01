@@ -6,3 +6,6 @@ pub use bind_group_layout_desc::*;
 
 mod fullscreen_pipeline_desc;
 pub use fullscreen_pipeline_desc::*;
+
+mod output_target_desc;
+pub use output_target_desc::*;

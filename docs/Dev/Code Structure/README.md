@@ -27,7 +27,7 @@ All crates are declared as workspace members in the root `Cargo.toml`, which als
 
 Takes user-created representations and generates a simplified `RuntimeGraphDesc`. Does all the heavy-lifting: parsing shader metadata, generating GLSL, resolving variables, building the dependency graph between nodes, etc.
 
-Currently the compiler handles ISF (Interactive Shader Format) shaders. It parses the ISF JSON header to extract parameters and inputs, generates the corresponding GLSL code, converts it to a Naga module (GPU-agnostic IR), and wraps everything into descriptors the Runtime can consume.
+Currently the compiler handles ISF (Interactive Shader Format) shaders. It parses the ISF JSON header to extract parameters and inputs, generates the corresponding GLSL code, converts it to a Naga module (GPU-agnostic IR), and wraps everything into descriptors the Runtime can consume. Multipass ISF shaders (with `PASSES` metadata) are compiled into one `RtnFullscreenShader` per pass, with PASSINDEX hardcoded via `#define` for dead code elimination. Persistent buffers generate `PingPongTexture` resources.
 
 ### Runtime (`src-packages/runtime`)
 
@@ -89,7 +89,7 @@ The `RuntimeGraph` is a petgraph `DiGraph<Box<dyn RuntimeNode>, ()>`. Each node 
 pub trait RuntimeNode {
     fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData;
     fn kind(&self) -> NodeKind; // Cpu or Gpu
-    fn version(&self, ctx: &VersionContext) -> NodeVersion;
+    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
 }
 ```
 
@@ -97,7 +97,7 @@ pub trait RuntimeNode {
 
 When `set_runtime_graph()` is called:
 1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnFullscreenShader`, `RtnLoadImage`, `RtnUniformBuffer`)
-2. `RuntimeNodeDesc::dependencies()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
+2. `RuntimeNodeDesc::nodes_we_depend_on()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
 ### Execution Loop
@@ -155,28 +155,12 @@ See `docs/Dev/Design Decisions/2026-02-27 4-Node Output Caching.md` for the full
 
 Two context structs are passed to nodes:
 
-- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library.
-- **`VersionContext`** — passed to `version()`. A read-only subset: blackboard, internal_variables, node_caches, id_to_index, render_size, image_library. No wgpu, encoder, or texture_pool.
+- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library, resource_store.
+- **`VersionContext`** — passed to `version()`. A read-only subset: blackboard, internal_variables, node_caches, id_to_index, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
 
-```rust
-pub struct ExecutionContext<'a> {
-    pub wgpu: &'a WgpuContext,
-    pub blackboard: &'a Blackboard,
-    pub internal_variables: &'a Blackboard,
-    pub node_outputs: &'a mut HashMap<NodeIndex, NodeOutput>,
-    pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
-    pub render_size: ImageSize,
-    pub encoder: &'a mut Option<wgpu::CommandEncoder>,
-    pub texture_pool: &'a mut TexturePool,
-    pub image_library: &'a mut ImageLibrary,
-}
-```
+Both contexts include a `resource_store` field for accessing persistent cross-frame resources (see Resource System below). `ExecutionContext` has `&mut ResourceStore` (for writing to ping-pong textures), `VersionContext` has `&ResourceStore` (for querying resource versions). `VersionContext` provides a `resource_version(id)` helper alongside the existing `node_version()`, `variable_version()`, and `internal_variable_version()` helpers.
 
-The `encoder` field is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
-
-The `texture_pool` gives nodes access to the pool of reusable GPU textures (see below).
-
-The `image_library` gives nodes access to the shared image cache (see below).
+The `encoder` field on `ExecutionContext` is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
 
 ### TexturePool
 
@@ -241,3 +225,59 @@ See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design r
 The compiler creates this node and passes its `RuntimeNodeId` to the shader's `BindGroupDesc::UniformBuffer { node_id }`. The shader node then looks up the buffer from the uniform buffer node's output when creating bind groups.
 
 See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for the full design rationale.
+
+### Resource System
+
+Resources are persistent cross-frame data owned by the Runtime, referenced by nodes via `ResourceId`. Unlike node outputs (which are cached versions of computed data), resources persist across frames by design and have their own version tracking.
+
+**Descriptor side** (`runtime_desc`): `ResourceId` (UUID-based, like `RuntimeNodeId`), `ResourceDesc` enum (currently `PingPongTexture` variant), and `PingPongTextureDesc` (stores the texture format). `RuntimeGraphDesc` has a `resources` field alongside `nodes`.
+
+**Runtime side**: `ResourceStore` holds `HashMap<ResourceId, Resource>`. Lives on `Runtime` as a sibling field of `graph` and `node_caches` (not inside RuntimeGraph, to avoid borrow conflicts). Created from descriptors in `set_runtime_graph()`. All methods return `Result` (no panics on missing resources).
+
+### PingPongTexture
+
+A pair of GPU textures that alternate read/write roles across frames. Used by persistent ISF buffers (Game of Life, motion blur, persistent buffers).
+
+- **Lazy allocation**: Textures are `Option<PooledTexture>`, allocated from `TexturePool` on first use
+- **Resize detection**: Tracks `current_size` and reallocates when render_size changes (state is lost on resize)
+- **Version tracking**: `version: u64` bumped on each swap, queried by downstream nodes' `version()` to detect changes
+
+Key methods: `read_texture()` returns the current read side (last frame's output). `acquire_for_write_and_swap_textures()` returns the write side, then swaps the read/write indices and bumps the version.
+
+**Critical ordering rule**: Bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`, because PingPongRead needs the pre-swap state. `RtnFullscreenShader::render()` enforces this: (1) create bind groups, (2) acquire write target, (3) render pass.
+
+### RtnFullscreenShader — Output Target and Format
+
+`RtnFullscreenShader` has two additional fields beyond the pipeline and bind groups:
+
+- **`output_target: OutputTargetDesc`** — where to render. `TransientTexture` acquires from the pool (default behavior). `PingPongWrite { resource_id }` renders to the write side of a PingPongTexture resource.
+- **`output_format: wgpu::TextureFormat`** — used for both pipeline creation and texture creation. Defaults to `Rgba8Unorm`, but ISF passes with `FLOAT: true` use `Rgba32Float`.
+
+The `version()` method hashes all bind group inputs, including resource versions for `PingPongRead` sources. The `execute()` method sets `DataOwnership::MightChange` for PingPongWrite outputs (since the texture will be overwritten next frame).
+
+## ISF Multipass Compilation
+
+The compiler (`compile_isf.rs`) generates one `RtnFullscreenShader` per ISF pass, all sharing a single `RtnUniformBuffer` node.
+
+### Compilation Flow
+
+1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
+2. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
+3. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes
+4. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` via naga's defines parameter, producing a separate naga module with dead code elimination for that pass's branch
+5. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
+6. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnFullscreenShader` node, then update transient buffer sources for subsequent passes
+
+### Named Buffer Source Evolution
+
+Named buffer texture sources evolve during the per-pass compilation loop:
+- **Persistent buffers** → `PingPongRead { resource_id }` from the start, never changes
+- **Transient buffers** → start as a placeholder (`RtnTransparent` node), updated to `RuntimeNode { id }` after the pass that writes them
+
+This ensures each pass reads the correct data: transient buffers from earlier passes, persistent buffers from the resource's read side.
+
+### Bind Group Layout
+
+All passes use the same bind group indices: imported images first, then named buffers (in a fixed order), then the UBO last. This keeps the GLSL texture declarations consistent across passes even though the underlying texture sources differ.
+
+See `docs/Dev/Design Decisions/2026-03-01 Multipass ISF and Resource System.md` for the full design rationale.

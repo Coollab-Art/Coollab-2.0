@@ -35,9 +35,6 @@ impl RtnUniformBuffer {
                 let node_idx = ctx.id_to_index[id];
                 ctx.node_outputs[&node_idx].version
             }
-            UniformSourceDesc::PassIndex => {
-                panic!("UniformSourceDesc::PassIndex not yet implemented")
-            }
         }
     }
 
@@ -74,9 +71,6 @@ impl RtnUniformBuffer {
             }
             UniformSourceDesc::RuntimeNode { id: _ } => {
                 panic!("UniformSourceDesc::RuntimeNode not yet implemented")
-            }
-            UniformSourceDesc::PassIndex => {
-                panic!("UniformSourceDesc::PassIndex not yet implemented")
             }
         }
         Ok(())
@@ -143,7 +137,7 @@ impl RuntimeNode for RtnUniformBuffer {
         NodeKind::Gpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> NodeVersion {
+    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         for uniform in &self.uniform_descs {
             match &uniform.source {
@@ -159,11 +153,8 @@ impl RuntimeNode for RtnUniformBuffer {
                 UniformSourceDesc::RenderSize => {
                     ctx.render_size.hash(&mut hasher);
                 }
-                UniformSourceDesc::PassIndex => {
-                    todo!();
-                }
             }
         }
-        NodeVersion::DependsOn(hasher.finish())
+        Ok(NodeVersion::DependsOn(hasher.finish()))
     }
 }

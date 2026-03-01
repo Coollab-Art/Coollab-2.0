@@ -46,7 +46,7 @@ fn uniform_buffer_bg(
 
 // TODO maybe we don't create bind groups immediately, we create them on the fly with the current texture (eg which of the two textures of the DoubleBufferend is the current one)
 fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgpu::BindGroup> {
-    match &desc.source {
+    let texture = match &desc.source {
         Texture2dSourceDesc::RuntimeNode { id } => {
             // TODO implement fmt::Display for all ID types?
             let node_idx = *ctx
@@ -61,56 +61,62 @@ fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgp
             let RuntimeData::Image(image_data) = &mut node_output.data else {
                 return Err(format!("Texture2D bind group expects an Image node output, got something else for node {id:?}").into());
             };
-            let texture = image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool);
-            let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                // TODO this should be configurable
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                address_mode_w: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Nearest,
-                mipmap_filter: wgpu::FilterMode::Nearest,
-                ..Default::default()
+            image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool).clone()
+        }
+        Texture2dSourceDesc::PingPongRead { resource_id } => {
+            ctx.resource_store
+                .ping_pong_mut(resource_id)?
+                .read_texture(&ctx.wgpu.device, ctx.texture_pool, ctx.render_size)
+                .clone()
+        }
+    };
+
+    let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        // TODO this should be configurable
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::FilterMode::Nearest,
+        ..Default::default()
+    });
+
+    let uniform_buffer =
+        ctx.wgpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("UBO Buffer"), // TODO
+                contents: bytemuck::cast_slice(&[
+                    texture.width() as f32,
+                    texture.height() as f32,
+                ]),
+                usage: wgpu::BufferUsages::UNIFORM, /* | wgpu::BufferUsages::COPY_DST no need for this for now since the image never changes */
             });
 
-            let uniform_buffer =
-                ctx.wgpu
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("UBO Buffer"), // TODO
-                        contents: bytemuck::cast_slice(&[
-                            texture.width() as f32,
-                            texture.height() as f32,
-                        ]),
-                        usage: wgpu::BufferUsages::UNIFORM, /* | wgpu::BufferUsages::COPY_DST no need for this for now since the image never changes */
-                    });
+    let bind_group_layout = make_bind_group_layout(ctx.wgpu, &BindGroupLayoutDesc::Texture2D);
+    let bind_group =
+        ctx.wgpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                layout: &bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&texture_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: uniform_buffer.as_entire_binding(),
+                    },
+                ],
+                label: Some("diffuse_bind_group"), // TODO
+            });
 
-            let bind_group_layout =
-                make_bind_group_layout(ctx.wgpu, &BindGroupLayoutDesc::Texture2D);
-            let bind_group =
-                ctx.wgpu
-                    .device
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        layout: &bind_group_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&texture_view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&sampler),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: uniform_buffer.as_entire_binding(),
-                            },
-                        ],
-                        label: Some("diffuse_bind_group"), // TODO
-                    });
-
-            Ok(bind_group)
-        }
-    }
+    Ok(bind_group)
 }

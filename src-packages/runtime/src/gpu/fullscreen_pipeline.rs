@@ -48,7 +48,7 @@ fn vs_main(
     let bind_group_layouts = desc
         .bind_group_layouts
         .iter()
-        .map(|desc| make_bind_group_layout(ctx, &desc))
+        .map(|desc| make_bind_group_layout(ctx, desc))
         .collect::<Vec<wgpu::BindGroupLayout>>();
 
     let bind_group_layouts_refs = bind_group_layouts

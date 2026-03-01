@@ -20,4 +20,5 @@ pub struct ExecutionContext<'a> {
     /// instead of creating them from scratch each frame.
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
+    pub resource_store: &'a mut ResourceStore,
 }

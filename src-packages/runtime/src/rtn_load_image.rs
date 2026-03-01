@@ -34,8 +34,8 @@ impl RuntimeNode for RtnLoadImage {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> NodeVersion {
-        NodeVersion::DependsOn(ctx.image_library.version(&self.path).unwrap_or(0))
+    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+        Ok(NodeVersion::DependsOn(ctx.image_library.version(&self.path)?))
     }
 
     // fn setup() {

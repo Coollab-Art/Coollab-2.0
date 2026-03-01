@@ -19,7 +19,6 @@ pub enum UniformSourceDesc {
     RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
     RuntimeNode { id: RuntimeNodeId },
     RenderSize,
-    PassIndex,
 }
 
 #[derive(Debug, Clone)]
@@ -33,18 +32,18 @@ pub enum RuntimeNodeDesc {
 #[derive(Debug, Clone)]
 pub struct RtnFullscreenShaderDesc {
     pub pipeline: FullscreenPipelineDesc,
-    pub bind_groups: Vec<BindGroupDesc>, // TODO there should be one vec of BindGroupDesc per pass
-                                         // passes: Vec<RenderTargetId>,
-                                         // internal_render_targets: Vec,
+    pub bind_groups: Vec<BindGroupDesc>,
+    pub output_target: OutputTargetDesc,
+    pub output_format: wgpu::TextureFormat,
 }
 
 impl RuntimeNodeDesc {
-    pub fn dependencies(&self) -> Vec<RuntimeNodeId> {
+    pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeId> {
         match self {
             RuntimeNodeDesc::FullscreenShader(desc) => {
                 let mut deps = Vec::new();
                 for bg in &desc.bind_groups {
-                    bg.collect_dependencies(&mut deps);
+                    bg.collect_nodes_we_depend_on(&mut deps);
                 }
                 deps
             }

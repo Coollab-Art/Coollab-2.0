@@ -28,5 +28,5 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
 
     /// Hash of all inputs that affect this node's output.
     /// Includes dependency output versions, variable versions, render_size, etc.
-    fn version(&self, ctx: &VersionContext) -> NodeVersion;
+    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
 }

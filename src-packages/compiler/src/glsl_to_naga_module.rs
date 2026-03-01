@@ -5,12 +5,13 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 pub fn glsl_to_naga_module(
     glsl_code: &str,
     shader_stage: naga::ShaderStage,
+    defines: naga::FastHashMap<String, String>,
 ) -> Result<naga::Module> {
     let module = glsl::Frontend::default() // TODO reuse the Frontend to improve performance
         .parse(
             &glsl::Options {
                 stage: shader_stage,
-                defines: Default::default(),
+                defines,
             },
             glsl_code,
         )

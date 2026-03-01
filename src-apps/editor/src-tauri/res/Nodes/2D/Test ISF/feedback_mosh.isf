@@ -30,17 +30,17 @@
       "TARGET": "maskBuffer",
       "WIDTH": "$WIDTH/4.0",
       "HEIGHT": "$HEIGHT/4.0",
-      "persistent": true
+      "PERSISTENT": true
     },
     {
       "TARGET": "delayBuffer",
       "WIDTH": "$WIDTH/4.0",
       "HEIGHT": "$HEIGHT/4.0",
-      "persistent": true
+      "PERSISTENT": true
     },
     {
       "TARGET": "feedbackBuffer",
-      "persistent": true
+      "PERSISTENT": true
     },
     {}
   ]
@@ -57,7 +57,7 @@ varying vec2 leftb_coord;
 varying vec2 rightb_coord;
 
 //	based on v002 Optical Flow which is itself a port of Andrew Bensons HS
-//Flow implementation on the GPU. 	https://github.com/v002/v002-Optical-Flow
+// Flow implementation on the GPU. https://github.com/v002/v002-Optical-Flow
 
 const vec4 coeffs = vec4(0.2126, 0.7152, 0.0722, 1.0);
 
@@ -65,8 +65,8 @@ float gray(vec4 n) { return (n.r + n.g + n.b) / 3.0; }
 
 void main() {
   //	on the first pass generate the mask using the previous delayBuffer and
-  //inputImage 	on the 2nd pass update the delayBuffer to hold inputImage 	on the
-  //3rd pass output the new mask
+  // inputImage 	on the 2nd pass update the delayBuffer to hold
+  // inputImage 	on the 3rd pass output the new mask
   if (PASSINDEX == 0) {
     //	convert to grayscale
     vec4 a = IMG_THIS_NORM_PIXEL(motionImage) * coeffs;

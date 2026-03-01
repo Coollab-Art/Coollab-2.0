@@ -5,6 +5,8 @@ use tracing::debug;
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(1);
 const EVICTION_DELAY: Duration = Duration::from_secs(10);
 
+// TODO Also we can store the whole BindGroup, not just the texture, since the BindGroup will also have a uniform buffer with the width and height, which everyone will need (But they might use different samplers, we probably should create one BindGroup per sampler)
+
 struct ImageEntry {
     image: CpuImage,
     version: u64,
@@ -52,11 +54,15 @@ impl ImageLibrary {
         Ok(image)
     }
 
-    /// Returns the version of a cached image, if it exists.
+    /// Returns the version of a cached image.
     /// For future use with persistent caching / hot-reload.
-    pub fn version(&self, path: &Path) -> Option<u64> {
-        let canonical = std::fs::canonicalize(path).ok()?;
-        self.entries.get(&canonical).map(|entry| entry.version)
+    pub fn version(&self, path: &Path) -> Result<u64> {
+        let canonical = std::fs::canonicalize(path)
+            .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()))?;
+        self.entries
+            .get(&canonical)
+            .map(|entry| entry.version)
+            .ok_or_else(|| format!("Image '{}' not found in library", path.display()).into())
     }
 
     /// Should be called every frame. Only actually runs eviction logic

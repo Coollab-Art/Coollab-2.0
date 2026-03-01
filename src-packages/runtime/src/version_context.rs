@@ -11,6 +11,7 @@ pub struct VersionContext<'a> {
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
     pub render_size: ImageSize,
     pub image_library: &'a ImageLibrary,
+    pub resource_store: &'a ResourceStore,
 }
 
 impl VersionContext<'_> {
@@ -25,5 +26,9 @@ impl VersionContext<'_> {
 
     pub fn internal_variable_version(&self, id: &str) -> u64 {
         self.internal_variables.version(id)
+    }
+
+    pub fn resource_version(&self, id: &ResourceId) -> Result<u64> {
+        self.resource_store.resource_version(id)
     }
 }

@@ -36,7 +36,7 @@
   "PASSES": [
     {
       "TARGET": "lastData",
-      "persistent": true
+      "PERSISTENT": true
     }
   ]
 }*/
@@ -69,14 +69,14 @@ void main() {
     }
   } else {
     vec4 color = IMG_PIXEL(lastData, loc);
-    vec4 colorL = IMG_PIXEL(lastData, loc + vec(-1, 0));
-    vec4 colorR = IMG_PIXEL(lastData, loc + vec(+1, 0));
-    vec4 colorA = IMG_PIXEL(lastData, loc + vec(0, +1));
-    vec4 colorB = IMG_PIXEL(lastData, loc + vec(0, -1));
-    vec4 colorLA = IMG_PIXEL(lastData, loc + vec(-1, +1));
-    vec4 colorRA = IMG_PIXEL(lastData, loc + vec(+1, +1));
-    vec4 colorLB = IMG_PIXEL(lastData, loc + vec(-1, -1));
-    vec4 colorRB = IMG_PIXEL(lastData, loc + vec(+1, -1));
+    vec4 colorL = IMG_PIXEL(lastData, loc + vec2(-1, 0));
+    vec4 colorR = IMG_PIXEL(lastData, loc + vec2(+1, 0));
+    vec4 colorA = IMG_PIXEL(lastData, loc + vec2(0, +1));
+    vec4 colorB = IMG_PIXEL(lastData, loc + vec2(0, -1));
+    vec4 colorLA = IMG_PIXEL(lastData, loc + vec2(-1, +1));
+    vec4 colorRA = IMG_PIXEL(lastData, loc + vec2(+1, +1));
+    vec4 colorLB = IMG_PIXEL(lastData, loc + vec2(-1, -1));
+    vec4 colorRB = IMG_PIXEL(lastData, loc + vec2(+1, -1));
 
     float neighborSum = gray(colorL + colorR + colorA + colorB + colorLA +
                              colorRA + colorLB + colorRB);

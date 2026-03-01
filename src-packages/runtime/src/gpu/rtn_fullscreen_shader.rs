@@ -7,46 +7,56 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub struct RtnFullscreenShader {
     pipeline: wgpu::RenderPipeline,
     bind_groups_desc: Vec<BindGroupDesc>,
-    // passes: Vec<RenderTargetId>,
-    // internal_render_targets: Vec,
-    // output_texture: Option<wgpu::Texture>, // TODO the caching of the RuntimeData should be handled outside of the nodes
+    output_target: OutputTargetDesc,
+    output_format: wgpu::TextureFormat,
 }
 
 impl RtnFullscreenShader {
     pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Self {
-        let pipeline = make_fullscreen_pipeline(
-            ctx,
-            &wgpu::TextureFormat::Rgba8Unorm, // TODO this choice of format is duplicated from the TextureSpec below, should refactor
-            &desc.pipeline,
-        ); // TODO should the swapchain_format be part of the ctx?
+        let pipeline = make_fullscreen_pipeline(ctx, &desc.output_format, &desc.pipeline);
 
         Self {
             pipeline,
             bind_groups_desc: desc.bind_groups.clone(),
+            output_target: desc.output_target.clone(),
+            output_format: desc.output_format,
         }
     }
 
     fn render(&self, ctx: &mut ExecutionContext) -> Result<PooledTexture> {
-        let texture = ctx.texture_pool.acquire(
-            &ctx.wgpu.device,
-            &TextureSpec {
-                size: ctx.render_size,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-            },
-        );
-
-        // Create all bind groups first, before accessing the encoder.
-        // This avoids borrow conflicts: bind group creation reads from ctx fields,
-        // while the render pass borrows the encoder mutably.
+        // 1. Create all bind groups FIRST.
+        // IMPORTANT: This must happen BEFORE acquiring the write texture for PingPongWrite targets.
+        // Bind groups for PingPongRead call read_texture() which returns the pre-swap read side
+        // (last frame's data). If we acquired the write texture first, the swap would have already
+        // happened and read_texture() would return the wrong data.
         let bind_groups: Vec<wgpu::BindGroup> = self
             .bind_groups_desc
             .iter()
             .map(|desc| make_bind_group(ctx, desc))
             .collect::<Result<_>>()?;
 
-        // Now use the encoder for the render pass
+        // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
+        let texture = match &self.output_target {
+            OutputTargetDesc::TransientTexture => ctx.texture_pool.acquire(
+                &ctx.wgpu.device,
+                &TextureSpec {
+                    size: ctx.render_size,
+                    format: self.output_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                },
+            ),
+            OutputTargetDesc::PingPongWrite { resource_id } => ctx
+                .resource_store
+                .ping_pong_mut(resource_id)?
+                .acquire_for_write_and_swap_textures(
+                    &ctx.wgpu.device,
+                    ctx.texture_pool,
+                    ctx.render_size,
+                ),
+        };
+
+        // 3. Render pass
         let encoder = ctx.encoder.as_mut().expect(
             "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
         );
@@ -85,14 +95,18 @@ impl RuntimeNode for RtnFullscreenShader {
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
         let texture = self.render(ctx).unwrap();
-        RuntimeData::Image(ImageData::from_gpu(texture, DataOwnership::WontChange))
+        let ownership = match &self.output_target {
+            OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
+            OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
+        };
+        RuntimeData::Image(ImageData::from_gpu(texture, ownership))
     }
 
     fn kind(&self) -> NodeKind {
         NodeKind::Gpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> NodeVersion {
+    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         // Hash the output texture size (render_size affects the output texture dimensions)
         ctx.render_size.hash(&mut hasher);
@@ -106,9 +120,12 @@ impl RuntimeNode for RtnFullscreenShader {
                     Texture2dSourceDesc::RuntimeNode { id } => {
                         ctx.node_version(id).hash(&mut hasher);
                     }
+                    Texture2dSourceDesc::PingPongRead { resource_id } => {
+                        ctx.resource_version(resource_id)?.hash(&mut hasher);
+                    }
                 },
             }
         }
-        NodeVersion::DependsOn(hasher.finish())
+        Ok(NodeVersion::DependsOn(hasher.finish()))
     }
 }

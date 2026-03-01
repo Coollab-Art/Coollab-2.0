@@ -43,7 +43,7 @@ impl RuntimeGraph {
         // 2. Add dependency edges (from dependency → dependent)
         for (id, node_desc) in &desc.nodes {
             let to_idx = id_to_index[id];
-            for dep_id in node_desc.dependencies() {
+            for dep_id in node_desc.nodes_we_depend_on() {
                 let from_idx = *id_to_index
                     .get(&dep_id)
                     .ok_or_else(|| format!("Node {dep_id:?} referenced but not found in graph"))?;
