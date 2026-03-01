@@ -8,8 +8,8 @@
 
 The pool always holds all textures as `PooledTexture` (newtype around `Arc<wgpu::Texture>`). To determine availability, it checks `Arc::strong_count()`:
 
-- **strong_count == 1** → only the pool references it → available
-- **strong_count > 1** → someone else holds a reference → not available
+- **strong_count == 1** -> only the pool references it -> available
+- **strong_count > 1** -> someone else holds a reference -> not available
 
 No explicit release or reclaim step is needed. When external references are dropped (e.g., `node_outputs` goes out of scope), the count auto-decrements, and the texture becomes available on the next `acquire()`.
 
@@ -94,9 +94,9 @@ Must use `Arc` because `Runtime` is stored as `tauri::State<Mutex<Runtime>>`, an
 - **Resize**: `pool.clear()` after invalidating cache. Empties pool entirely. Textures held by others survive via Arc but pool stops tracking them — correct because they're the wrong size
 - **Switcher subgraph change**: Don't clear. Worst-case VRAM is what we must support; textures may be reused when switching back
 
-### RuntimeData Refactor: ImageData with Lazy CPU→GPU Conversion
+### RuntimeData Refactor: ImageData with Lazy CPU->GPU Conversion
 
-Previously `RuntimeData` was an enum with two variants (`GpuTexture2d(GpuTexture2d)`, `CpuImage(CpuImage)`). A separate `GpuTexture2d` struct held `PooledTexture` + `TextureOwnership`. CPU→GPU conversion (`convert_cpu_image_to_gpu_texture_2d`) created a new texture outside the pool every time it was called.
+Previously `RuntimeData` was an enum with two variants (`GpuTexture2d(GpuTexture2d)`, `CpuImage(CpuImage)`). A separate `GpuTexture2d` struct held `PooledTexture` + `TextureOwnership`. CPU->GPU conversion (`convert_cpu_image_to_gpu_texture_2d`) created a new texture outside the pool every time it was called.
 
 Now `RuntimeData` has a single `Image(ImageData)` variant. CPU and GPU are two representations of the same image data:
 
@@ -108,7 +108,7 @@ pub struct ImageData {
 }
 ```
 
-`as_gpu_texture()` lazily converts CPU→GPU via the pool and caches the result. The `GpuTexture2d` struct was dropped — `PooledTexture` and `DataOwnership` now live directly on `ImageData`.
+`as_gpu_texture()` lazily converts CPU->GPU via the pool and caches the result. The `GpuTexture2d` struct was dropped — `PooledTexture` and `DataOwnership` now live directly on `ImageData`.
 
 #### Alternatives for lazy conversion
 
@@ -129,4 +129,4 @@ pub struct ImageData {
 2. **Feedback node**: Hold `PooledTexture` across frames. Check `DataOwnership` to decide blit vs claim. Need to solve `RuntimeNode::execute(&self)` mutability (currently immutable).
 3. **Persistent buffers (ISF "buffer")**: Node holds `PooledTexture` permanently, outputs with `MightChange`. On resize: drop and re-acquire.
 4. **Pre-allocation**: `pool.preallocate(specs)` called at graph creation. Compiler computes budgets.
-5. **CPU→GPU conversion caching**: Done — `ImageData::as_gpu_texture()` lazily converts and caches via the pool.
+5. **CPU->GPU conversion caching**: Done — `ImageData::as_gpu_texture()` lazily converts and caches via the pool.

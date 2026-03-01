@@ -72,10 +72,10 @@ We bump `delta_time`'s version whenever it's non-zero (time is advancing). When 
 
 ### In-place vs separate cache map
 
-| Approach                                                   | Pros                                                                   | Cons                                                                               | Why not              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------- |
-| **In-place `self.node_caches` (chosen)**                   | No allocation, no copy, lazy mutations (CPU→GPU) persist automatically | —                                                                                  | Simpler              |
-| Separate `node_outputs` map, assigned back at end of frame | Clearer separation of "this frame" vs "cached"                         | Extra HashMap, clone for every cache hit, `self.node_caches = node_outputs` at end | Unnecessary overhead |
+| Approach                                                   | Pros                                                                    | Cons                                                                               | Why not              |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------- |
+| **In-place `self.node_caches` (chosen)**                   | No allocation, no copy, lazy mutations (CPU->GPU) persist automatically | —                                                                                  | Simpler              |
+| Separate `node_outputs` map, assigned back at end of frame | Clearer separation of "this frame" vs "cached"                          | Extra HashMap, clone for every cache hit, `self.node_caches = node_outputs` at end | Unnecessary overhead |
 
 ## Implementation Details
 

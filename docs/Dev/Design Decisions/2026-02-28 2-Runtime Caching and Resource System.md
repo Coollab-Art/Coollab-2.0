@@ -29,13 +29,13 @@ We keep the current system: Runtime owns `node_caches`, calls `version()` before
 
 ### Intra-frame memory optimization (deferred)
 
-We discussed frame-graph-style intra-frame lifetime management: dropping intermediate textures as soon as their last consumer finishes, so the TexturePool can reclaim them earlier. Example: V-blur → H-blur, where V-blur's texture could be freed right after H-blur runs.
+We discussed frame-graph-style intra-frame lifetime management: dropping intermediate textures as soon as their last consumer finishes, so the TexturePool can reclaim them earlier. Example: V-blur -> H-blur, where V-blur's texture could be freed right after H-blur runs.
 
 This is a real optimization, but we decided cross-frame caching (avoid recomputation) matters far more than intra-frame memory (save one texture). The two are in tension — caching keeps textures alive, lifetime optimization frees them. We prioritize caching. The intra-frame optimization can be added later via compiler-provided "last consumer" annotations without changing the caching model.
 
 Also the compiler can know that some node outputs actually don't need to be cached. For example if one of the vertical or horizontal pass of a blur needs to rerun, then both need to rerun, so the one that executes first doesn't need to be cached since when its successor executes, itself should re-execute too, there is never a moment where we could reuse a cached result. So the compiler could add a flag on some nodes to tell the runtime to avoid caching them. (There was an alternative idea that caching is done by nodes holding the outputs of other nodes they depend on if they need them, but it introduced more complexity, but would have also helped with intra-frame caching. Not doing this for now.)
 
-- **Cross-frame caching matters most**: Unlike a game engine where everything changes every frame, generative art has mostly static graphs. `LoadImage → Blur` should never recompute the blur when the image hasn't changed. When time is paused, the app should consume zero GPU resources
+- **Cross-frame caching matters most**: Unlike a game engine where everything changes every frame, generative art has mostly static graphs. `LoadImage -> Blur` should never recompute the blur when the image hasn't changed. When time is paused, the app should consume zero GPU resources
 
 ## Decision 2: Update Rate as Declarative Node Metadata
 
@@ -66,7 +66,7 @@ fn update_rate(&self) -> UpdateRate { UpdateRate::EveryFrame }
 - The Game of Life shader has `UpdateRate::FixedInterval(Duration::from_secs(1))`
 - Its `version()` hashes the tick count (provided by the Runtime)
 - Between ticks: runtime skips the node entirely, returns cached output
-- When tick fires: runtime bumps tick count → `version()` hash changes → `execute()` runs → node reads from ping-pong read side, writes to write side → cached output updated
+- When tick fires: runtime bumps tick count -> `version()` hash changes -> `execute()` runs -> node reads from ping-pong read side, writes to write side -> cached output updated
 
 ## Decision 3: Resource System
 
@@ -129,8 +129,8 @@ pub struct PingPongTexture {
 }
 ```
 
-- `read_texture()` → returns the current read side
-- `acquire_for_write()` → returns the current write side, swaps for next time, bumps version
+- `read_texture()` -> returns the current read side
+- `acquire_for_write()` -> returns the current write side, swaps for next time, bumps version
 
 ### Shader integration
 
@@ -161,16 +161,16 @@ pub struct RtnFullscreenShaderDesc {
 ```
 
 `RtnFullscreenShader::execute()` dispatches on `output_target`:
-- `NewTexture` → `texture_pool.acquire(...)` (current behavior)
-- `PingPongWrite { resource_id }` → `resource_store.ping_pong_mut(id).acquire_for_write()`
+- `NewTexture` -> `texture_pool.acquire(...)` (current behavior)
+- `PingPongWrite { resource_id }` -> `resource_store.ping_pong_mut(id).acquire_for_write()`
 
 The shader is generic. It just renders into whatever texture the descriptor points to.
 
 ### Game of Life end-to-end
 
 1. Compiler generates: one `PingPongTexture` resource + one `RtnFullscreenShader` with `output_target: PingPongWrite(id)` and one bind group with `RuntimeNode(id)` + `UpdateRate::FixedInterval(1sec)`
-2. Frame 1 (execute): shader reads texture A (read side), writes texture B (write side). `acquire_for_write()` swaps → now read=B, write=A. Returns texture B. Runtime caches it
+2. Frame 1 (execute): shader reads texture A (read side), writes texture B (write side). `acquire_for_write()` swaps -> now read=B, write=A. Returns texture B. Runtime caches it
 3. Frames 2–59 (cached): runtime returns cached texture B. Shader doesn't execute. No swap
-4. Frame 60 (tick elapses): runtime bumps tick → `version()` changes → execute. Shader reads B (read side), writes A (write side). Swap → read=A, write=B. Returns A. Runtime caches it
+4. Frame 60 (tick elapses): runtime bumps tick -> `version()` changes -> execute. Shader reads B (read side), writes A (write side). Swap -> read=A, write=B. Returns A. Runtime caches it
 
 The two textures stay alive because the `PingPongTexture` resource holds them. The runtime cache holds an Arc/clone of whichever was last returned.

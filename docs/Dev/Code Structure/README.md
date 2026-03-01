@@ -108,9 +108,9 @@ The execution order is cloned before the loop to release the immutable borrow on
 
 **Phase 1 — Immutable reads** (scoped block, borrows `self.graph` immutably):
 1. Build a `VersionContext` and call `node.version(&ctx)`. Compare the result against the cached version:
-   - `NeverChanges` with existing cache → skip
-   - `DependsOn(v)` where `v == cached.version` → skip
-   - `AlwaysChanges`, or no cache, or version mismatch → execute
+   - `NeverChanges` with existing cache -> skip
+   - `DependsOn(v)` where `v == cached.version` -> skip
+   - `AlwaysChanges`, or no cache, or version mismatch -> execute
 2. Read the node's `kind()` and check if a flush is needed
 
 **Phase 2 — Mutable execution** (after immutable borrows are dropped):
@@ -131,7 +131,7 @@ Consecutive GPU nodes share a single `wgpu::CommandEncoder`. The encoder is only
 - A CPU node has a direct dependency on a GPU node's output (needs the GPU work to be complete)
 - The end of the frame is reached
 
-This minimizes GPU queue submissions while correctly handling CPU→GPU→CPU→GPU chains.
+This minimizes GPU queue submissions while correctly handling CPU->GPU->CPU->GPU chains.
 
 ### Node Output Caching
 
@@ -168,8 +168,8 @@ GPU textures are expensive to allocate. Instead of creating new textures every f
 
 The pool uses **Arc reference counting** for automatic lifecycle management:
 - Each texture is stored as a `PooledTexture` (newtype around `Arc<wgpu::Texture>`)
-- `Arc::strong_count() == 1` → only the pool holds a reference → available for reuse
-- `Arc::strong_count() > 1` → someone else holds a reference → not available
+- `Arc::strong_count() == 1` -> only the pool holds a reference -> available for reuse
+- `Arc::strong_count() > 1` -> someone else holds a reference -> not available
 - No explicit release or reclaim needed — dropping references auto-frees them
 
 ```rust
@@ -197,7 +197,7 @@ pub struct ImageData {
 }
 ```
 
-CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(cpu_image, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU→GPU via the pool and caches the result.
+CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(cpu_image, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU->GPU via the pool and caches the result.
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
@@ -271,8 +271,8 @@ The compiler (`compile_isf.rs`) generates one `RtnFullscreenShader` per ISF pass
 ### Named Buffer Source Evolution
 
 Named buffer texture sources evolve during the per-pass compilation loop:
-- **Persistent buffers** → `PingPongRead { resource_id }` from the start, never changes
-- **Transient buffers** → start as a placeholder (`RtnTransparent` node), updated to `RuntimeNode { id }` after the pass that writes them
+- **Persistent buffers** -> `PingPongRead { resource_id }` from the start, never changes
+- **Transient buffers** -> start as a placeholder (`RtnTransparent` node), updated to `RuntimeNode { id }` after the pass that writes them
 
 This ensures each pass reads the correct data: transient buffers from earlier passes, persistent buffers from the resource's read side.
 

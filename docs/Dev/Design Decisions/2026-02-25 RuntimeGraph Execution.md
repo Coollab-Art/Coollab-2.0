@@ -77,11 +77,11 @@ A node might produce data in various formats. For example:
 
 #### Approach 1: Compiler-side conversions
 
-The Compiler analyzes the graph, determines where format mismatches occur, and injects explicit conversion nodes (e.g. "Convert sRGB → LinearRGB") into the RuntimeGraphDesc. Runtime nodes can then assume their inputs are always in the expected format, without checking or converting.
+The Compiler analyzes the graph, determines where format mismatches occur, and injects explicit conversion nodes (e.g. "Convert sRGB -> LinearRGB") into the RuntimeGraphDesc. Runtime nodes can then assume their inputs are always in the expected format, without checking or converting.
 
 **Pros**: Clean separation, runtime stays simple, conversions are visible in the graph, can optimize globally (e.g. avoid redundant conversions by choosing the right format at the source).
 
-**Cons**: Harder to handle when the runtime graph changes dynamically (Switcher node). The Compiler would need to re-plan conversions whenever the Switcher changes scenes. Also, the Compiler might force suboptimal format choices: e.g. a Switcher node would have to always output the same format (say GPU texture), even if some of the scenes it instantiates naturally produce CPU data and the consumer actually wanted CPU — causing unnecessary CPU→GPU→CPU round-trips.
+**Cons**: Harder to handle when the runtime graph changes dynamically (Switcher node). The Compiler would need to re-plan conversions whenever the Switcher changes scenes. Also, the Compiler might force suboptimal format choices: e.g. a Switcher node would have to always output the same format (say GPU texture), even if some of the scenes it instantiates naturally produce CPU data and the consumer actually wanted CPU — causing unnecessary CPU->GPU->CPU round-trips.
 
 #### Approach 2: Runtime-side conversions
 
@@ -101,7 +101,7 @@ This ties into the negotiation mechanism: query the producer for what it can out
 
 #### Current Thinking
 
-The Compiler approach has a real problem with the Switcher node: it forces the Switcher to always output the same kind of data (either GPU or CPU), when actually some scenes will output CPU and others GPU. If the receiving node wanted CPU, in some cases we'd do unnecessary CPU→GPU→CPU conversions. Runtime-side conversions handle this naturally.
+The Compiler approach has a real problem with the Switcher node: it forces the Switcher to always output the same kind of data (either GPU or CPU), when actually some scenes will output CPU and others GPU. If the receiving node wanted CPU, in some cases we'd do unnecessary CPU->GPU->CPU conversions. Runtime-side conversions handle this naturally.
 
 That said, runtime-side conversions won't cost much performance (especially with the multi-format cache), and add less complexity in the Runtime than the equivalent logic would add in the Compiler. So actually doing conversions at runtime might not be a bad idea — unless we find a nice way to do this in the Compiler without performance problems.
 

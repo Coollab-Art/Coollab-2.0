@@ -20,14 +20,14 @@ The uniform buffer has the same lifecycle as any other node: it has dependencies
 ### Execution flow
 
 **Nothing changed** (time paused, no interaction):
-- `RtnUniformBuffer.version()` → hash matches cache → skip
-- `RtnFullscreenShader.version()` → hash matches → skip
+- `RtnUniformBuffer.version()` -> hash matches cache -> skip
+- `RtnFullscreenShader.version()` -> hash matches -> skip
 - Zero GPU work
 
 **One variable changed** (user moved a slider):
-- `RtnUniformBuffer.version()` → hash differs → execute
+- `RtnUniformBuffer.version()` -> hash differs -> execute
 - Execute: compare per-uniform versions, `write_buffer` only the ~4 changed bytes
-- `RtnFullscreenShader.version()` → buffer node version changed → execute
+- `RtnFullscreenShader.version()` -> buffer node version changed -> execute
 - Shader creates bind group from the (reused) buffer, renders
 
 ### Descriptor changes

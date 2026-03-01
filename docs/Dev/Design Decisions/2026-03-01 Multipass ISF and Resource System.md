@@ -10,7 +10,7 @@ ISF shaders can have multiple passes (`PASSES` metadata) and persistent buffers 
 
 ## Decision 1: PASSINDEX as `#define` (not a uniform)
 
-Each pass gets `#define PASSINDEX <i>` injected at GLSL→naga compilation time. This means each pass has its own naga module and pipeline.
+Each pass gets `#define PASSINDEX <i>` injected at GLSL->naga compilation time. This means each pass has its own naga module and pipeline.
 
 **Why**: Enables dead code elimination per pass. ISF shaders branch on PASSINDEX extensively — hardcoding it lets the compiler optimize away unused branches. Also removes the need for a PASSINDEX uniform. And since passes don't necessarily have the same render target format, we would have been forced to duplicate the render pipeline at least in some cases anyways.
 
@@ -35,9 +35,9 @@ PingPongTexture tracks `version: u64`, bumped on each swap. `VersionContext::res
 **Why**: Consider `feedback_mosh.isf` where pass 0 writes to `maskBuffer` and pass 2 reads from it. Without hashing the resource version, pass 2 wouldn't detect that `maskBuffer` was updated by pass 0 earlier in the same frame.
 
 **Correctness trace** (game_of_life, self-referencing):
-- Frame N-1: execute → swap → PP version=5. Cached hash = H(UBO=10, PP=5)
-- Frame N, TIME paused: version() sees UBO=10, PP=5 → hash matches → skip
-- Frame N, TIME running: version() sees UBO=11, PP=5 → hash differs → execute → swap → PP=6
+- Frame N-1: execute -> swap -> PP version=5. Cached hash = H(UBO=10, PP=5)
+- Frame N, TIME paused: version() sees UBO=10, PP=5 -> hash matches -> skip
+- Frame N, TIME running: version() sees UBO=11, PP=5 -> hash differs -> execute -> swap -> PP=6
 
 ## Decision 4: Bind groups BEFORE acquire_for_write
 
@@ -57,7 +57,7 @@ PingPongTexture uses `render_size` dynamically (from ExecutionContext) instead o
 
 `ResourceStore::ping_pong_mut()`, `ResourceStore::resource_version()`, and `RuntimeNode::version()` all return `Result`.
 
-**Why**: Panicking on missing resources would crash the app on any compiler bug or graph construction error. Returning Result lets the Runtime surface errors gracefully. The version() → Result change cascaded naturally since `version()` now calls `ctx.resource_version()` which can fail.
+**Why**: Panicking on missing resources would crash the app on any compiler bug or graph construction error. Returning Result lets the Runtime surface errors gracefully. The version() -> Result change cascaded naturally since `version()` now calls `ctx.resource_version()` which can fail.
 
 ## Decision 7: Shared UBO across all passes
 
