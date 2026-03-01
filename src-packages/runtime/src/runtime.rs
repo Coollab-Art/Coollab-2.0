@@ -233,7 +233,10 @@ impl Runtime {
                 .get_mut(&idx)
                 .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
             let RuntimeData::Image(image_data) = &mut node_output.data else {
-                return Err(format!("Output node {node_id:?} should produce an Image, not a buffer").into());
+                return Err(format!(
+                    "Output node {node_id:?} should produce an Image, not a buffer"
+                )
+                .into());
             };
             let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool);
             output.present(

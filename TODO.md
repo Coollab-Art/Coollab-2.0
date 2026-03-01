@@ -1,4 +1,6 @@
-- finally implement ISF multi-pass on the compiler side
+- test many examples of multipass isf shaders
+- update todo list in Obsidian about ISF implementation
+- parse WIDTH and HEIGHT equations
 - transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data)
 - improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is akward
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))

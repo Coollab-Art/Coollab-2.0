@@ -2,6 +2,7 @@ use super::isf;
 use crate::error::*;
 use crate::glsl_to_naga_module::glsl_to_naga_module;
 use runtime_desc::prelude::*;
+use runtime_desc::print_runtime_graph_desc::print_runtime_graph_desc;
 use runtime_desc::wgpu;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -32,7 +33,6 @@ pub fn compile_isf<'a>(
         );
 
     let shader_code = code_builder.build(isf.code);
-    println!("{shader_code}"); // TODO debug option to choose if we show it or not
 
     let modules = compile_passes(&shader_code, passes.len())?;
     let ubo_node_id = create_ubo_node(&modules[0], &mut uniforms, &mut rtgraph_builder);
@@ -48,7 +48,9 @@ pub fn compile_isf<'a>(
         &mut rtgraph_builder,
     );
 
-    Ok((rtgraph_builder.build(), output_node_id))
+    let graph = rtgraph_builder.build();
+    print_runtime_graph_desc(&graph, &output_node_id); // TODO debug option to choose if we show it or not
+    Ok((graph, output_node_id))
 }
 
 fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
@@ -465,8 +467,7 @@ impl ShaderCodeBuilder {
             r"
 layout(set = {bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
 layout(set = {bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
-layout(set = {bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;
-"
+layout(set = {bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;"
         );
         self.img_norm_pixel_switch_cases += &format!(
             r"
