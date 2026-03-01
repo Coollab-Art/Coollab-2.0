@@ -6,26 +6,22 @@
       "Bash(ls -la *)",
       "Bash(wc -l *)",
       "Bash(cargo check)",
+      "Bash(cargo check *)",
       "Bash(cargo build)",
+      "Bash(cargo build *)",
+      "Bash(cargo test)",
+      "Bash(cargo test *)",
       "Read(//c/Users/fouch/.claude//**)",
       "Read(//c/Users/fouch/.claude/**)",
       "Read(//c/Dev/Coollab-2.0/**)",
-      "Bash(cargo build -p runtime)",
-      "Bash(cargo check --package runtime)",
       "Bash(grep -l \"ExecutionContext\" /c/Dev/Coollab-2.0/src-packages/runtime/src/*.rs /c/Dev/Coollab-2.0/src-packages/runtime/src/**/*.rs)",
-      "Bash(cargo test)",
-      "Bash(cargo check -p runtime_desc)",
-      "Bash(cargo check -p runtime)",
       "Bash(grep -r \"defines:\" target/debug/.fingerprint/naga-*/lib-*)",
       "Bash(grep -rn \"defines\" --include=\"*.rs\" target/debug/build/naga-*/out/)",
       "Bash(cargo doc -p naga --no-deps)",
       "Read(//c/Users/fouch/.cargo/registry/src/**)",
-      "Bash(cargo check -p compiler)",
       "Bash(grep -n \"FastHashMap\" ~/.cargo/registry/src/*/naga-27.0.3/src/lib.rs)",
       "Bash(grep -A2 \"FastHashMap\" ~/.cargo/registry/src/*/naga-27.0.3/src/lib.rs)"
     ],
-    "additionalDirectories": [
-      "C:\\Dev\\Coollab-2.0\\.claude"
-    ]
+    "additionalDirectories": ["C:\\Dev\\Coollab-2.0\\.claude"]
   }
 }

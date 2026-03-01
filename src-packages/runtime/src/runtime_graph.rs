@@ -1,8 +1,7 @@
 use crate::prelude::*;
 use crate::{
-    gpu::rtn_fullscreen_shader::RtnFullscreenShader,
-    gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
-    rtn_transparent::RtnTransparent, runtime_node::RuntimeNode,
+    gpu::rtn_fullscreen_shader::RtnFullscreenShader, gpu::rtn_uniform_buffer::RtnUniformBuffer,
+    rtn_load_image::RtnLoadImage, rtn_transparent::RtnTransparent, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
 
@@ -40,7 +39,7 @@ impl RuntimeGraph {
             id_to_index.insert(id.clone(), idx);
         }
 
-        // 2. Add dependency edges (from dependency → dependent)
+        // 2. Add dependency edges (from dependency -> dependent)
         for (id, node_desc) in &desc.nodes {
             let to_idx = id_to_index[id];
             for dep_id in node_desc.nodes_we_depend_on() {

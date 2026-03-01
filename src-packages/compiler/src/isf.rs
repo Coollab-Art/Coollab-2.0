@@ -51,7 +51,7 @@ pub struct Meta {
     pub PASSES: Option<Vec<Pass>>,
 }
 
-#[derive(Deserialize, PartialEq, Debug, Default)]
+#[derive(Deserialize, PartialEq, Debug, Default, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Pass {
     pub TARGET: Option<String>,
@@ -59,6 +59,7 @@ pub struct Pass {
     pub FLOAT: Option<bool>,
     pub WIDTH: Option<String>,
     pub HEIGHT: Option<String>,
+    pub DESCRIPTION: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq, Debug)]
