@@ -1,4 +1,3 @@
-- in generated isf shader code names should have a prefix to make sure they won't conflict with user defined variables: "UniformBufferObject", "ubo", "RenderSizeUBO" and "render_size_ubo". Also create const variables in rust code to avoid duplicating those names where necessary
 - Turn the RtnFullscreenShader into just RtnRenderPass? (so we can support ISF custom vertex shader)
 - need to give Label name to runtime node to simplify debugging.
 - add serde alias to support lowercase keys

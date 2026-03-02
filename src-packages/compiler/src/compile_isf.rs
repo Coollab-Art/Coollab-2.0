@@ -240,12 +240,14 @@ fn compile_passes(shader_code: &str, num_passes: usize) -> Result<Vec<naga::Modu
         .collect()
 }
 
+const UBO_NAME: &str = "_coollab_UniformBufferObject";
+
 fn create_ubo_node(
     module: &naga::Module,
     uniforms: &mut Vec<UniformDesc>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> RuntimeNodeId {
-    let layout = ubo_layout(module, "UniformBufferObject");
+    let layout = ubo_layout(module, UBO_NAME);
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }
@@ -492,7 +494,9 @@ fn add_builtin_uniform(
 ) {
     let prefix = "_isfbuiltin_"; // Prefix the glsl name of the variable to make sure it won't conflict with an INPUT variable of the ISF
     code_builder.add_ubo_fields(&format!("{glsl_type} {prefix}{glsl_name};\n"));
-    code_builder.add_define(&format!("#define {isf_name} ubo.{prefix}{glsl_name}\n"));
+    code_builder.add_define(&format!(
+        "#define {isf_name} _coollab_ubo.{prefix}{glsl_name}\n"
+    ));
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
         source,
@@ -547,7 +551,7 @@ fn add_blackboard_variable(
             name = input.NAME,
             value = variable
                 .content
-                .eval_uniform_in_glsl(format!("ubo.{}", input.NAME).as_str())
+                .eval_uniform_in_glsl(format!("_coollab_ubo.{}", input.NAME).as_str())
         )
         .as_str(),
     );
@@ -627,13 +631,13 @@ case {name}:
         let render_size_ubo_set_index = ubo_set_index + 1;
         let input_declarations = format!(
             r"
-layout (set = {ubo_set_index}, binding = 0) uniform UniformBufferObject {{
+layout (set = {ubo_set_index}, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
-}} ubo;
-layout (set = {render_size_ubo_set_index}, binding = 0) uniform RenderSizeUBO {{
+}} _coollab_ubo;
+layout (set = {render_size_ubo_set_index}, binding = 0) uniform _coollab_RenderSizeUBO {{
     vec2 _isfbuiltin_render_size;
-}} render_size_ubo;
-#define RENDERSIZE render_size_ubo._isfbuiltin_render_size
+}} _coollab_render_size_ubo;
+#define RENDERSIZE _coollab_render_size_ubo._isfbuiltin_render_size
 {defines}
 "
         );
