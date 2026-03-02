@@ -29,21 +29,18 @@ impl PingPongTexture {
     }
 
     /// Returns the current read side of the ping-pong (last frame's written texture).
-    /// Lazily allocates both textures on first call. Reallocates if render_size changed.
-    pub fn read_texture(
-        &mut self,
-        device: &wgpu::Device,
-        texture_pool: &mut TexturePool,
-        render_size: ImageSize,
-    ) -> &PooledTexture {
-        self.ensure_allocated(device, texture_pool, render_size);
-        self.textures[self.current_read_index]
-            .as_ref()
-            .expect("PingPongTexture should be allocated after ensure_allocated()")
+    /// Returns None if not yet allocated (first frame, before any write).
+    pub fn read_texture(&self) -> Option<&PooledTexture> {
+        self.textures[self.current_read_index].as_ref()
+    }
+
+    // TODO can probably be removed
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
     }
 
     /// Returns the write side of the ping-pong, then swaps the read/write indices and bumps the version.
-    /// Lazily allocates both textures on first call. Reallocates if render_size changed.
+    /// Lazily allocates both textures on first call. Reallocates if pass_size changed.
     ///
     /// **IMPORTANT — ordering pitfall**: Bind groups that use `read_texture()` MUST be created
     /// BEFORE calling this method. After the swap, `read_texture()` returns the yet-to-be-written
@@ -52,9 +49,9 @@ impl PingPongTexture {
         &mut self,
         device: &wgpu::Device,
         texture_pool: &mut TexturePool,
-        render_size: ImageSize,
+        pass_size: ImageSize,
     ) -> PooledTexture {
-        self.ensure_allocated(device, texture_pool, render_size);
+        self.ensure_allocated(device, texture_pool, pass_size);
         let write_index = 1 - self.current_read_index;
         let texture = self.textures[write_index]
             .clone()

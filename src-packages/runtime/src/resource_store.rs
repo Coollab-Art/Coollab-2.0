@@ -27,6 +27,16 @@ impl ResourceStore {
         Self { resources }
     }
 
+    pub fn ping_pong(&self, id: &ResourceId) -> Result<&PingPongTexture> {
+        match self
+            .resources
+            .get(id)
+            .ok_or_else(|| format!("Resource {id:?} not found"))?
+        {
+            Resource::PingPongTexture(pp) => Ok(pp),
+        }
+    }
+
     pub fn ping_pong_mut(&mut self, id: &ResourceId) -> Result<&mut PingPongTexture> {
         match self
             .resources

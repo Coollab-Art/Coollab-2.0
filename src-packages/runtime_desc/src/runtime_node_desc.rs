@@ -18,7 +18,7 @@ pub enum UniformSourceDesc {
     BlackboardVariable { id: String },
     RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
     RuntimeNode { id: RuntimeNodeId },
-    RenderSize,
+    RenderSize(RenderSizeDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +35,7 @@ pub struct RtnFullscreenShaderDesc {
     pub bind_groups: Vec<BindGroupDesc>,
     pub output_target: OutputTargetDesc,
     pub output_format: wgpu::TextureFormat,
+    pub output_size: RenderSizeDesc,
 }
 
 impl RuntimeNodeDesc {

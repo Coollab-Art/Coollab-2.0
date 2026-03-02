@@ -263,10 +263,11 @@ The compiler (`compile_isf.rs`) generates one `RtnFullscreenShader` per ISF pass
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
 2. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-3. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes
+3. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes
 4. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` via naga's defines parameter, producing a separate naga module with dead code elimination for that pass's branch
 5. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
-6. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnFullscreenShader` node, then update transient buffer sources for subsequent passes
+6. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
+7. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnFullscreenShader` node, then update transient buffer sources for subsequent passes
 
 ### Named Buffer Source Evolution
 
@@ -278,6 +279,22 @@ This ensures each pass reads the correct data: transient buffers from earlier pa
 
 ### Bind Group Layout
 
-All passes use the same bind group indices: imported images first, then named buffers (in a fixed order), then the UBO last. This keeps the GLSL texture declarations consistent across passes even though the underlying texture sources differ.
+All passes use the same bind group indices: imported images first, then named buffers (in a fixed order), then the main UBO, then the RENDERSIZE UBO last. This keeps the GLSL texture declarations consistent across passes even though the underlying texture sources differ.
 
 See `docs/Dev/Design Decisions/2026-03-01 Multipass ISF and Resource System.md` for the full design rationale.
+
+### Per-Pass Render Size
+
+ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDTH/2.0"`, `"floor($WIDTH*0.02)"`, `"max(floor($WIDTH*0.02),1.0)"`). Expressions can reference `$WIDTH`, `$HEIGHT` (the global render size), and `$inputVarName` (ISF input variables).
+
+**Descriptor side** (`runtime_desc`): `RenderSizeDesc` stores the raw expressions plus metadata extracted by the compiler: which variables are referenced (`VariablesToInject` with both expression name and blackboard ID), and whether the expression depends on the global render size.
+
+**Runtime side**: `RenderSizeEvaluator` (in `evaluate_size_expression.rs`) preprocesses `$` -> `_v_` prefix, validates expressions at construction time, and evaluates them each frame using `meval::eval_str_with_context`. Two places use it: `RtnFullscreenShader` (to determine the output texture size) and `RtnUniformBuffer` (to write the RENDERSIZE uniform value).
+
+**Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
+
+See `docs/Dev/Design Decisions/2026-03-02 ISF Render Size Expressions.md` for the full design rationale.
+
+### RtnUniformBuffer Internals
+
+`RtnUniformBuffer` stores `Vec<Uniform>` where `Uniform` is a runtime pendant of `UniformDesc`. The `UniformSource` enum mirrors `UniformSourceDesc` but the `RenderSize` variant holds the `RenderSizeEvaluator` directly, avoiding a parallel vec. Each `Uniform` is self-contained with `version()`, `write_bytes()`, and `version_for_caching()` methods.

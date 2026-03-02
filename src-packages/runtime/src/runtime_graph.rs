@@ -25,14 +25,14 @@ impl RuntimeGraph {
         for (id, node_desc) in &desc.nodes {
             let node: Box<dyn RuntimeNode> = match node_desc {
                 RuntimeNodeDesc::FullscreenShader(fullscreen_shader_desc) => {
-                    Box::new(RtnFullscreenShader::new(wgpu, fullscreen_shader_desc))
+                    Box::new(RtnFullscreenShader::new(wgpu, fullscreen_shader_desc)?)
                 }
                 RuntimeNodeDesc::LoadImage(load_image_desc) => {
                     Box::new(RtnLoadImage::new(load_image_desc))
                 }
                 RuntimeNodeDesc::Transparent => Box::new(RtnTransparent),
                 RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
-                    Box::new(RtnUniformBuffer::new(uniform_buffer_desc))
+                    Box::new(RtnUniformBuffer::new(uniform_buffer_desc)?)
                 }
             };
             let idx = graph.add_node(node);

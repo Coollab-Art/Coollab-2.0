@@ -35,7 +35,9 @@ impl RuntimeNode for RtnLoadImage {
     }
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        Ok(NodeVersion::DependsOn(ctx.image_library.version(&self.path)?))
+        Ok(NodeVersion::DependsOn(
+            ctx.image_library_version(&self.path)?,
+        ))
     }
 
     // fn setup() {

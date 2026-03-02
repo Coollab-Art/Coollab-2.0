@@ -45,8 +45,8 @@ pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
-    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ?
-    pub INPUTS: Vec<VariableBlueprint>,
+    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ? // TODO make this an Option?
+    pub INPUTS: Vec<VariableBlueprint>, // TODO make this an Option?
     pub IMPORTED: Option<HashMap<String, ImportedImage>>,
     pub PASSES: Option<Vec<Pass>>,
 }

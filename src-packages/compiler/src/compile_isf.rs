@@ -33,9 +33,22 @@ pub fn compile_isf<'a>(
         );
 
     let shader_code = code_builder.build(isf.code);
+    println!("{shader_code}"); // TODO print shader code only when there is a compilation error of the shader
+
+    // Build mapping from ISF expression name (NAME) to blackboard variable ID.
+    // Currently these are the same, but may diverge in the future.
+    // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
+    let var_name_in_code_to_var_id: HashMap<String, String> = isf
+        .meta
+        .INPUTS
+        .iter()
+        .map(|input| (input.NAME.clone(), input.NAME.clone()))
+        .collect();
 
     let modules = compile_passes(&shader_code, passes.len())?;
     let ubo_node_id = create_ubo_node(&modules[0], &mut uniforms, &mut rtgraph_builder);
+    let render_size_ubo_nodes =
+        create_render_size_ubo_nodes(&passes, &var_name_in_code_to_var_id, &mut rtgraph_builder);
 
     let output_node_id = create_pass_nodes(
         &passes,
@@ -44,6 +57,8 @@ pub fn compile_isf<'a>(
         &imported_image_bind_groups,
         &bind_group_layouts,
         &ubo_node_id,
+        &render_size_ubo_nodes,
+        &var_name_in_code_to_var_id,
         &placeholder_node_id,
         &mut rtgraph_builder,
     );
@@ -117,18 +132,10 @@ fn build_shader_code(
     let mut imported_image_bind_groups: Vec<BindGroupDesc> = Vec::new();
 
     // Defines
-    code_builder.add_define("#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw) // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect\n");
+    code_builder.add_define("#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)\n"); // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect
     code_builder.add_define("#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n");
 
-    // Built-in uniforms
-    add_builtin_uniform(
-        &mut code_builder,
-        &mut uniforms,
-        "vec2",
-        "render_size",
-        "RENDERSIZE",
-        UniformSourceDesc::RenderSize,
-    );
+    // Built-in uniforms (RENDERSIZE is handled separately as its own UBO)
     add_builtin_uniform(
         &mut code_builder,
         &mut uniforms,
@@ -210,7 +217,9 @@ fn build_shader_code(
         code_builder.add_texture_2d(&buffer.name, bind_group_idx);
     }
 
-    // UBO bind group layout (must be last) // TODO i think it must be last? To match the fact that is has the last index in the shader code
+    // UBO bind group layout // TODO i think it must be last? To match the fact that is has the last index in the shader code
+    bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
+    // RENDERSIZE UBO bind group layout
     bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
 
     (
@@ -236,7 +245,7 @@ fn create_ubo_node(
     uniforms: &mut Vec<UniformDesc>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> RuntimeNodeId {
-    let layout = ubo_layout(module);
+    let layout = ubo_layout(module, "UniformBufferObject");
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }
@@ -244,6 +253,109 @@ fn create_ubo_node(
         size: layout.size,
         uniforms: std::mem::take(uniforms),
     }))
+}
+
+/// Groups passes by their render size expression pair and creates one RENDERSIZE UBO node per distinct pair.
+/// Returns a map from expression pair key to the RuntimeNodeId of the RENDERSIZE UBO node.
+fn create_render_size_ubo_nodes(
+    passes: &[isf::Pass],
+    var_name_in_code_to_var_id: &HashMap<String, String>,
+    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+) -> HashMap<(Option<String>, Option<String>), RuntimeNodeId> {
+    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RuntimeNodeId> =
+        HashMap::new();
+
+    for pass in passes {
+        let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        if render_size_ubo_nodes.contains_key(&key) {
+            continue;
+        }
+
+        let render_size_desc = build_render_size_desc(pass, var_name_in_code_to_var_id);
+        let node_id = rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+            size: 8,
+            uniforms: vec![UniformDesc {
+                offset: 0,
+                source: UniformSourceDesc::RenderSize(render_size_desc),
+            }],
+        }));
+        render_size_ubo_nodes.insert(key, node_id);
+    }
+
+    render_size_ubo_nodes
+}
+
+fn build_render_size_desc(
+    pass: &isf::Pass,
+    var_name_in_code_to_var_id: &HashMap<String, String>,
+) -> RenderSizeDesc {
+    let mut depends_on_render_size = false;
+    let mut referenced_variables = Vec::new();
+
+    // None means "use render_size for that dimension" -> depends on render_size
+    if pass.WIDTH.is_none() || pass.HEIGHT.is_none() {
+        depends_on_render_size = true;
+    }
+
+    for expr in [&pass.WIDTH, &pass.HEIGHT].into_iter().flatten() {
+        let (depends, names_in_expression) = extract_variables_used_in_expression(expr);
+        if depends {
+            depends_on_render_size = true;
+        }
+        for name_in_expression in names_in_expression {
+            if referenced_variables
+                .iter()
+                .any(|var: &VariableToInject| var.name_in_expression == name_in_expression)
+            {
+                continue;
+            }
+            let variable_id = var_name_in_code_to_var_id
+                .get(&name_in_expression)
+                .cloned()
+                .unwrap(); // TODO should return an error: the ISF author used a variable that was not declared in INPUT
+            referenced_variables.push(VariableToInject {
+                name_in_expression,
+                blackboard_id: variable_id,
+            });
+        }
+    }
+
+    RenderSizeDesc {
+        width: pass.WIDTH.clone(),
+        height: pass.HEIGHT.clone(),
+        variables: referenced_variables,
+        depends_on_render_size,
+    }
+}
+
+/// Scans an ISF expression string for `$identifier` patterns and classifies them.
+/// Returns (depends_on_render_size, expression_names) where expression_names are the
+/// ISF NAMEs referenced via `$` (excluding WIDTH/HEIGHT).
+fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>) {
+    let mut depends_on_render_size = false;
+    let mut names_in_expression = Vec::new();
+    let mut chars = expression.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '$' {
+            let mut name = String::new();
+            while let Some(&next) = chars.peek() {
+                if next.is_alphanumeric() || next == '_' {
+                    name.push(next);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if !name.is_empty() {
+                if name == "WIDTH" || name == "HEIGHT" {
+                    depends_on_render_size = true;
+                } else if !names_in_expression.contains(&name) {
+                    names_in_expression.push(name);
+                }
+            }
+        }
+    }
+    (depends_on_render_size, names_in_expression)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -254,6 +366,8 @@ fn create_pass_nodes(
     imported_image_bind_groups: &[BindGroupDesc],
     bind_group_layouts: &[BindGroupLayoutDesc],
     ubo_node_id: &RuntimeNodeId,
+    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
+    var_name_in_code_to_var_id: &HashMap<String, String>,
     placeholder_node_id: &RuntimeNodeId,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> RuntimeNodeId {
@@ -290,12 +404,17 @@ fn create_pass_nodes(
                 source: source.clone(),
             }));
         }
-        // - UBO (shared by all passes)
+        // - Main UBO (shared by all passes)
         bind_groups.push(BindGroupDesc::UniformBuffer {
             node_id: ubo_node_id.clone(),
         });
+        // - RENDERSIZE UBO (per distinct expression pair)
+        let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        bind_groups.push(BindGroupDesc::UniformBuffer {
+            node_id: render_size_ubo_nodes[&render_size_key].clone(),
+        });
 
-        // Determine output target and format
+        // Determine output target, format, and size
         let output_format = match &pass.TARGET {
             Some(target) => {
                 named_buffers
@@ -321,6 +440,9 @@ fn create_pass_nodes(
             None => OutputTargetDesc::TransientTexture,
         };
 
+        // Build output size desc
+        let output_size = build_render_size_desc(pass, var_name_in_code_to_var_id);
+
         // Create the shader node
         let node_id =
             rtgraph_builder.add(RuntimeNodeDesc::FullscreenShader(RtnFullscreenShaderDesc {
@@ -332,6 +454,7 @@ fn create_pass_nodes(
                 bind_groups,
                 output_target,
                 output_format,
+                output_size,
             }));
 
         // Update named buffer sources for subsequent passes
@@ -367,8 +490,9 @@ fn add_builtin_uniform(
     isf_name: &str,
     source: UniformSourceDesc,
 ) {
-    code_builder.add_ubo_fields(&format!("{glsl_type} {glsl_name};\n"));
-    code_builder.add_define(&format!("#define {isf_name} ubo.{glsl_name}\n"));
+    let prefix = "_isfbuiltin_"; // Prefix the glsl name of the variable to make sure it won't conflict with an INPUT variable of the ISF
+    code_builder.add_ubo_fields(&format!("{glsl_type} {prefix}{glsl_name};\n"));
+    code_builder.add_define(&format!("#define {isf_name} ubo.{prefix}{glsl_name}\n"));
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
         source,
@@ -401,7 +525,7 @@ fn add_blackboard_variable(
     uniforms: &mut Vec<UniformDesc>,
     set_variable: &impl Fn(String, Variable),
 ) {
-    let variable_id = input.NAME.clone();
+    let variable_id = input.NAME.clone(); // TODO use the variable LABEL as id instead of the NAME? Makes it nicer for people who want to modify it via OSC if the variable as the same name in the UI and in OSC
     let variable = Variable {
         name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
         content: conv(&input.metadata),
@@ -500,24 +624,30 @@ case {name}:
         let img_size_switch_cases = &self.img_size_switch_cases;
 
         let ubo_set_index = self.image_count;
+        let render_size_ubo_set_index = ubo_set_index + 1;
         let input_declarations = format!(
             r"
 layout (set = {ubo_set_index}, binding = 0) uniform UniformBufferObject {{
     {ubo_fields}
 }} ubo;
+layout (set = {render_size_ubo_set_index}, binding = 0) uniform RenderSizeUBO {{
+    vec2 _isfbuiltin_render_size;
+}} render_size_ubo;
+#define RENDERSIZE render_size_ubo._isfbuiltin_render_size
 {defines}
 "
         );
         let image_declarations = if self.image_count == 0 {
             String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
         } else {
+            // TODO using a switch in the shader might not be ideal for performance
             format!(
                 r"
 {texture_declarations}
 {imported_image_declarations}
 vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
 {{
-    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+    switch(name_idx){{
         {img_norm_pixel_switch_cases}
     }}
     return vec4(0.0);
@@ -525,7 +655,7 @@ vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
 
 vec4 IMG_PIXEL(int name_idx, vec2 coord)
 {{
-    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+    switch(name_idx){{
         {img_pixel_switch_cases}
     }}
     return vec4(0.0);
@@ -533,7 +663,7 @@ vec4 IMG_PIXEL(int name_idx, vec2 coord)
 
 vec2 IMG_SIZE(int name_idx)
 {{
-    switch(name_idx){{ // TODO using a switch might not be ideal for performance
+    switch(name_idx){{
         {img_size_switch_cases}
     }}
     return vec2(0.0);
@@ -560,19 +690,18 @@ vec2 IMG_SIZE(int name_idx)
 // UBO layout extraction
 // =====================================================================
 
-// TODO remove (?)
 #[derive(Debug)]
-pub struct UboLayoutDesc {
+struct UboLayout {
     pub size: u32,
     pub offsets: Vec<u32>,
 }
 
-fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {
+fn ubo_layout(module: &naga::Module, ubo_name: &str) -> UboLayout {
     let mut offsets = vec![];
     let mut size: u32 = 0;
 
     for ty in module.types.iter() {
-        if ty.1.name == Some("UniformBufferObject".to_owned()) // TODO shouldn't hardcode the name of the ubo
+        if ty.1.name.as_deref() == Some(ubo_name)
             && let naga::ir::TypeInner::Struct { members, span } = &ty.1.inner
         {
             size = *span;
@@ -582,7 +711,7 @@ fn ubo_layout(module: &naga::Module) -> UboLayoutDesc {
         }
     }
 
-    UboLayoutDesc { size, offsets }
+    UboLayout { size, offsets }
 }
 
 // =====================================================================

@@ -1,3 +1,4 @@
+use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tracing::debug;
@@ -6,85 +7,26 @@ use wgpu::util::DeviceExt;
 #[derive(Debug)]
 pub struct RtnUniformBuffer {
     size: u32,
-    uniform_descs: Vec<UniformDesc>,
-    buffer: Option<wgpu::Buffer>,
-    uniform_versions: Vec<u64>,
+    uniforms: Vec<Uniform>,
+    uniforms_versions_during_last_update: Vec<u64>,
+    /// Cached buffer, we keep it and only update the parts of the buffer corresponding to the variable.s that have changed
+    cached_buffer: Option<wgpu::Buffer>,
 }
 
 impl RtnUniformBuffer {
-    pub fn new(desc: &RtnUniformBufferDesc) -> Self {
-        Self {
+    pub fn new(desc: &RtnUniformBufferDesc) -> Result<Self> {
+        let uniforms = desc
+            .uniforms
+            .iter()
+            .map(Uniform::new)
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(Self {
             size: desc.size,
-            uniform_descs: desc.uniforms.clone(),
-            buffer: None,
-            uniform_versions: vec![0; desc.uniforms.len()],
-        }
-    }
-
-    fn uniform_source_version(source: &UniformSourceDesc, ctx: &ExecutionContext) -> u64 {
-        match source {
-            UniformSourceDesc::BlackboardVariable { id } => ctx.blackboard.version(id),
-            UniformSourceDesc::RuntimeInternalVariable { id } => ctx.internal_variables.version(id),
-            UniformSourceDesc::RenderSize => {
-                // Hash render_size into a u64 for version comparison
-                let mut hasher = DefaultHasher::new();
-                ctx.render_size.hash(&mut hasher);
-                hasher.finish()
-            }
-            UniformSourceDesc::RuntimeNode { id } => {
-                let node_idx = ctx.id_to_index[id];
-                ctx.node_outputs[&node_idx].version
-            }
-        }
-    }
-
-    /// Writes the bytes for a single uniform into `out` (clears it first).
-    /// Reuse the same `out` Vec across calls to avoid per-uniform allocations.
-    fn write_uniform_bytes(
-        source: &UniformSourceDesc,
-        ctx: &ExecutionContext,
-        out: &mut Vec<u8>,
-    ) -> Result<()> {
-        out.clear();
-        match source {
-            UniformSourceDesc::BlackboardVariable { id } => {
-                out.extend_from_slice(
-                    ctx.blackboard
-                        .get(id)
-                        .ok_or(format!("Variable {id} not found"))?
-                        .content
-                        .as_bytes(),
-                );
-            }
-            UniformSourceDesc::RuntimeInternalVariable { id } => {
-                out.extend_from_slice(
-                    ctx.internal_variables
-                        .get(id)
-                        .ok_or(format!("Internal Variable {id} not found"))?
-                        .content
-                        .as_bytes(),
-                );
-            }
-            UniformSourceDesc::RenderSize => {
-                let size_as_f32 = [ctx.render_size.width as f32, ctx.render_size.height as f32];
-                out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
-            }
-            UniformSourceDesc::RuntimeNode { id: _ } => {
-                panic!("UniformSourceDesc::RuntimeNode not yet implemented")
-            }
-        }
-        Ok(())
-    }
-
-    fn build_full_buffer(&self, ctx: &ExecutionContext) -> Result<Vec<u8>> {
-        let mut buffer_data = vec![0u8; self.size as usize];
-        let mut scratch = Vec::<u8>::new();
-        for uniform in &self.uniform_descs {
-            Self::write_uniform_bytes(&uniform.source, ctx, &mut scratch)?;
-            buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
-                .copy_from_slice(&scratch);
-        }
-        Ok(buffer_data)
+            uniforms_versions_during_last_update: vec![0; uniforms.len()],
+            uniforms,
+            cached_buffer: None,
+        })
     }
 }
 
@@ -92,18 +34,18 @@ impl RuntimeNode for RtnUniformBuffer {
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
         let current_versions: Vec<u64> = self
-            .uniform_descs
+            .uniforms
             .iter()
-            .map(|uniform| Self::uniform_source_version(&uniform.source, ctx))
+            .map(|uniform| uniform.version(&VersionContext::from(ctx)))
             .collect();
 
-        if let Some(buffer) = &self.buffer {
+        if let Some(buffer) = &self.cached_buffer {
             // Partial update: write only the uniforms that changed
             let mut scratch = Vec::<u8>::new();
-            for (i, uniform) in self.uniform_descs.iter().enumerate() {
-                if self.uniform_versions[i] != current_versions[i] {
+            for (i, uniform) in self.uniforms.iter().enumerate() {
+                if self.uniforms_versions_during_last_update[i] != current_versions[i] {
                     debug!("Updating uniform {:?}", uniform);
-                    Self::write_uniform_bytes(&uniform.source, ctx, &mut scratch).unwrap();
+                    uniform.write_bytes(ctx, &mut scratch).unwrap();
                     // TODO use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
                     // TODO if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
                     ctx.wgpu
@@ -114,22 +56,26 @@ impl RuntimeNode for RtnUniformBuffer {
         } else {
             // First time: create buffer with all data
             debug!("Creating the uniform buffer");
-            let buffer_data = self.build_full_buffer(ctx).unwrap();
-            self.buffer = Some(
-                ctx.wgpu
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("Uniform Buffer"), // TODO all the Desc structs should have a label, that will be assigned to the GPU object, and will also help debugging on the CPU
-                        contents: &buffer_data,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    }),
-            );
+            let mut buffer_data = vec![0u8; self.size as usize];
+            let mut scratch = Vec::<u8>::new();
+            for uniform in &self.uniforms {
+                uniform.write_bytes(ctx, &mut scratch).unwrap(); // TODO return Result from execute()
+                buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
+                    .copy_from_slice(&scratch);
+            }
+            self.cached_buffer = Some(ctx.wgpu.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("Uniform Buffer"), // TODO all the Desc structs should have a label, that will be assigned to the GPU object, and will also help debugging on the CPU
+                    contents: &buffer_data,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                },
+            ));
         }
 
-        self.uniform_versions = current_versions;
+        self.uniforms_versions_during_last_update = current_versions;
 
         RuntimeData::UniformBuffer(UniformBufferData {
-            buffer: self.buffer.as_ref().unwrap().clone(),
+            buffer: self.cached_buffer.as_ref().unwrap().clone(), // unwrap() is safe because we just constructed the cached buffer
         })
     }
 
@@ -139,22 +85,97 @@ impl RuntimeNode for RtnUniformBuffer {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        for uniform in &self.uniform_descs {
-            match &uniform.source {
-                UniformSourceDesc::BlackboardVariable { id } => {
-                    ctx.variable_version(id).hash(&mut hasher);
-                }
-                UniformSourceDesc::RuntimeInternalVariable { id } => {
-                    ctx.internal_variable_version(id).hash(&mut hasher);
-                }
-                UniformSourceDesc::RuntimeNode { id } => {
-                    ctx.node_version(id).hash(&mut hasher);
-                }
-                UniformSourceDesc::RenderSize => {
-                    ctx.render_size.hash(&mut hasher);
-                }
-            }
+        for uniform in &self.uniforms {
+            uniform.version(ctx).hash(&mut hasher);
         }
         Ok(NodeVersion::DependsOn(hasher.finish()))
+    }
+}
+
+#[derive(Debug)]
+struct Uniform {
+    offset: u32,
+    source: UniformSource,
+}
+
+#[derive(Debug)]
+enum UniformSource {
+    BlackboardVariable { id: String },
+    RuntimeInternalVariable { id: String },
+    RuntimeNode { id: RuntimeNodeId },
+    RenderSize(RenderSizeEvaluator),
+}
+
+impl Uniform {
+    fn new(desc: &UniformDesc) -> Result<Self> {
+        let source = match &desc.source {
+            UniformSourceDesc::BlackboardVariable { id } => {
+                UniformSource::BlackboardVariable { id: id.clone() }
+            }
+            UniformSourceDesc::RuntimeInternalVariable { id } => {
+                UniformSource::RuntimeInternalVariable { id: id.clone() }
+            }
+            UniformSourceDesc::RuntimeNode { id } => UniformSource::RuntimeNode { id: id.clone() },
+            UniformSourceDesc::RenderSize(render_size_desc) => {
+                UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
+            }
+        };
+        Ok(Self {
+            offset: desc.offset,
+            source,
+        })
+    }
+
+    /// Writes the bytes for this uniform into `out` (clears it first).
+    /// Reuse the same `out` Vec across calls to avoid per-uniform allocations.
+    fn write_bytes(&self, ctx: &ExecutionContext, out: &mut Vec<u8>) -> Result<()> {
+        out.clear();
+        match &self.source {
+            UniformSource::BlackboardVariable { id } => {
+                out.extend_from_slice(
+                    ctx.blackboard
+                        .get(id)
+                        .ok_or(format!("Variable {id} not found"))?
+                        .content
+                        .as_bytes(),
+                );
+            }
+            UniformSource::RuntimeInternalVariable { id } => {
+                out.extend_from_slice(
+                    ctx.internal_variables
+                        .get(id)
+                        .ok_or(format!("Internal Variable {id} not found"))?
+                        .content
+                        .as_bytes(),
+                );
+            }
+            UniformSource::RenderSize(evaluator) => {
+                let size = evaluator.evaluate(ctx.render_size, ctx.blackboard)?;
+                let size_as_f32 = [size.width as f32, size.height as f32];
+                out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
+            }
+            UniformSource::RuntimeNode { id: _ } => {
+                panic!("UniformSource::RuntimeNode not yet implemented")
+            }
+        }
+        Ok(())
+    }
+
+    fn version(&self, ctx: &VersionContext) -> u64 {
+        match &self.source {
+            UniformSource::BlackboardVariable { id } => ctx.variable_version(id),
+            UniformSource::RuntimeInternalVariable { id } => ctx.internal_variable_version(id),
+            UniformSource::RuntimeNode { id } => ctx.node_version(id),
+            UniformSource::RenderSize(evaluator) => {
+                let mut hasher = DefaultHasher::new();
+                if evaluator.depends_on_render_size() {
+                    ctx.render_size.hash(&mut hasher);
+                }
+                for var in evaluator.variables() {
+                    ctx.variable_version(&var.blackboard_id).hash(&mut hasher);
+                }
+                hasher.finish()
+            }
+        }
     }
 }

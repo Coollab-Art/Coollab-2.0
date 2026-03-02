@@ -71,6 +71,19 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                 )
                 .unwrap();
                 writeln!(out, "    output_format: {:?}", shader.output_format).unwrap();
+                {
+                    let w = shader
+                        .output_size
+                        .width
+                        .as_deref()
+                        .unwrap_or("render_size.width");
+                    let h = shader
+                        .output_size
+                        .height
+                        .as_deref()
+                        .unwrap_or("render_size.height");
+                    writeln!(out, "    output_size: {w}, {h}").unwrap();
+                }
                 writeln!(
                     out,
                     "    bind_group_layouts: {:?}",
@@ -157,7 +170,11 @@ fn format_uniform_source(
         UniformSourceDesc::BlackboardVariable { id } => format!("Blackboard(\"{id}\")"),
         UniformSourceDesc::RuntimeInternalVariable { id } => format!("Internal(\"{id}\")"),
         UniformSourceDesc::RuntimeNode { id } => format!("Node({:?})", id), // TODO use short id if we add nodes as uniform sources
-        UniformSourceDesc::RenderSize => "RenderSize".to_string(),
+        UniformSourceDesc::RenderSize(isf) => {
+            let w = isf.width.as_deref().unwrap_or("render_size.width");
+            let h = isf.height.as_deref().unwrap_or("render_size.height");
+            format!("RenderSize({w}, {h})")
+        }
     }
 }
 

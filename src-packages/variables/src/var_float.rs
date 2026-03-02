@@ -51,4 +51,8 @@ impl VariableContent for Float {
     fn eval_uniform_in_glsl(&self, name: &str) -> String {
         name.to_string()
     }
+
+    fn as_f64(&self) -> Option<f64> {
+        Some(self.data.0 as f64)
+    }
 }

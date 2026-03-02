@@ -64,10 +64,28 @@ fn texture_2d_bg(ctx: &mut ExecutionContext, desc: &Texture2dDesc) -> Result<wgp
             image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool).clone()
         }
         Texture2dSourceDesc::PingPongRead { resource_id } => {
-            ctx.resource_store
-                .ping_pong_mut(resource_id)?
-                .read_texture(&ctx.wgpu.device, ctx.texture_pool, ctx.render_size)
-                .clone()
+            let ping_pong = ctx.resource_store.ping_pong(resource_id)?;
+            let format = ping_pong.format();
+            let maybe_texture = ping_pong.read_texture().cloned();
+            // Release borrow on ctx.resource_store before accessing ctx.texture_pool
+            match maybe_texture {
+                Some(texture) => texture,
+                None => {
+                    // First frame: not yet written to. Provide a 1x1 placeholder.
+                    ctx.texture_pool.acquire(
+                        &ctx.wgpu.device,
+                        &crate::gpu::texture_pool::TextureSpec {
+                            size: ImageSize {
+                                width: 1,
+                                height: 1,
+                            },
+                            format,
+                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING,
+                        },
+                    )
+                }
+            }
         }
     };
 

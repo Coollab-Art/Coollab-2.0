@@ -54,4 +54,12 @@ impl VariableContent for Enum {
     fn eval_uniform_in_glsl(&self, name: &str) -> String {
         name.to_string()
     }
+
+    fn as_f64(&self) -> Option<f64> {
+        if self.data.0 >= self.metadata.possible_values.len() {
+            // TODO log an error?
+            return Some(-1.0);
+        }
+        Some(self.metadata.possible_values[self.data.0].as_int as f64)
+    }
 }

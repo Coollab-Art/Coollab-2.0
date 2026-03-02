@@ -1,3 +1,4 @@
+use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::gpu::texture_pool::TextureSpec;
 use crate::gpu::{bind_group::*, fullscreen_pipeline::*};
 use crate::prelude::*;
@@ -9,18 +10,18 @@ pub struct RtnFullscreenShader {
     bind_groups_desc: Vec<BindGroupDesc>,
     output_target: OutputTargetDesc,
     output_format: wgpu::TextureFormat,
+    output_size_evaluator: RenderSizeEvaluator,
 }
 
 impl RtnFullscreenShader {
-    pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Self {
-        let pipeline = make_fullscreen_pipeline(ctx, &desc.output_format, &desc.pipeline);
-
-        Self {
-            pipeline,
+    pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Result<Self> {
+        Ok(Self {
+            pipeline: make_fullscreen_pipeline(ctx, &desc.output_format, &desc.pipeline),
             bind_groups_desc: desc.bind_groups.clone(),
             output_target: desc.output_target.clone(),
             output_format: desc.output_format,
-        }
+            output_size_evaluator: RenderSizeEvaluator::new(&desc.output_size)?,
+        })
     }
 
     fn render(&self, ctx: &mut ExecutionContext) -> Result<PooledTexture> {
@@ -36,11 +37,14 @@ impl RtnFullscreenShader {
             .collect::<Result<_>>()?;
 
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
+        let pass_size = self
+            .output_size_evaluator
+            .evaluate(ctx.render_size, ctx.blackboard)?;
         let texture = match &self.output_target {
             OutputTargetDesc::TransientTexture => ctx.texture_pool.acquire(
                 &ctx.wgpu.device,
                 &TextureSpec {
-                    size: ctx.render_size,
+                    size: pass_size,
                     format: self.output_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -49,11 +53,7 @@ impl RtnFullscreenShader {
             OutputTargetDesc::PingPongWrite { resource_id } => ctx
                 .resource_store
                 .ping_pong_mut(resource_id)?
-                .acquire_for_write_and_swap_textures(
-                    &ctx.wgpu.device,
-                    ctx.texture_pool,
-                    ctx.render_size,
-                ),
+                .acquire_for_write_and_swap_textures(&ctx.wgpu.device, ctx.texture_pool, pass_size),
         };
 
         // 3. Render pass
@@ -68,6 +68,7 @@ impl RtnFullscreenShader {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
+                        // Important to clear, since the texture is coming from a pool and might contain unknown data
                         r: 0.,
                         g: 0.,
                         b: 0.,
@@ -108,8 +109,13 @@ impl RuntimeNode for RtnFullscreenShader {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        // Hash the output texture size (render_size affects the output texture dimensions)
-        ctx.render_size.hash(&mut hasher);
+        // Hash the output texture size dependencies
+        if self.output_size_evaluator.depends_on_render_size() {
+            ctx.render_size.hash(&mut hasher);
+        }
+        for var in self.output_size_evaluator.variables() {
+            ctx.variable_version(&var.blackboard_id).hash(&mut hasher);
+        }
         // Hash all input node versions (uniform buffer nodes, texture nodes)
         for bind_group in &self.bind_groups_desc {
             match bind_group {

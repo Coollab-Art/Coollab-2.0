@@ -1,10 +1,17 @@
-- test many examples of multipass isf shaders
-- update todo list in Obsidian about ISF implementation
-- parse WIDTH and HEIGHT equations
-- transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data)
-- improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is akward
+- in generated isf shader code names should have a prefix to make sure they won't conflict with user defined variables: "UniformBufferObject", "ubo", "RenderSizeUBO" and "render_size_ubo". Also create const variables in rust code to avoid duplicating those names where necessary
+- Turn the RtnFullscreenShader into just RtnRenderPass? (so we can support ISF custom vertex shader)
+- need to give Label name to runtime node to simplify debugging.
+- add serde alias to support lowercase keys
+- transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data). Also this ImageLibrary has several sources: load_from_file() like before, but also transparent() and dummy()
+- improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is awkward. Also do // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
 - for switcher node we should have a RtnSubRuntimeGraph node. Maybe then we remove the RuntimeGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing a RuntimeGraph for each Output, either we store a `dyn RuntimeNode`, or we hardcode the fact that it's always a `RtnSubRuntimeGraph`
+- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
+- For post-process switcher, the sub-graphs need the input image? We probably need a new texture source with the ID of the "pin" inside the switcher, or maybe we point them directly to the right RuntimeNode in the parent graph at compile time.
+- How do we share the command encoder between the parent and child graph?
+- Tell Claude to add unit tests as much as possible (especially for the compiler)
+- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
+- a RuntimeNode could output several textures (e.g. a 3D Render has both color and depth). Maybe for now we just create a dedicated RuntimeData type? I don't think we would have a node creating two color textures, especially since they are supposed to be quite atomic
 - make debug print also show in console
 - debug option to print whenever we rerender
 - Setup a nice DebugOption system? But needs UI
