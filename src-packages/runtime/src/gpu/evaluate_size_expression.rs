@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use std::collections::HashMap;
 use variables::prelude::Blackboard;
 
 /// Stores preprocessed expression strings and evaluates them each frame
@@ -51,16 +50,19 @@ impl RenderSizeEvaluator {
         Ok(ImageSize { width, height })
     }
 
-    /// Build a meval context HashMap with current variable values.
+    /// Build a meval context with current variable values and math functions (floor, ceil, etc.).
     fn build_context(
         &self,
         render_size: ImageSize,
         blackboard: &Blackboard,
-    ) -> HashMap<String, f64> {
-        let mut context = HashMap::new();
+    ) -> meval::Context<'static> {
+        let mut context = meval::Context::new();
+        context.func("floor", f64::floor);
+        context.func("ceil", f64::ceil);
+        context.func("round", f64::round);
         if self.depends_on_render_size {
-            context.insert(format!("{VARIABLE_PREFIX}WIDTH"), render_size.width as f64);
-            context.insert(
+            context.var(format!("{VARIABLE_PREFIX}WIDTH"), render_size.width as f64);
+            context.var(
                 format!("{VARIABLE_PREFIX}HEIGHT"),
                 render_size.height as f64,
             );
@@ -70,7 +72,7 @@ impl RenderSizeEvaluator {
                 .get(&var.blackboard_id)
                 .and_then(|v| v.content.as_f64())
                 .unwrap_or(0.0); // TODO error if not found
-            context.insert(
+            context.var(
                 format!("{VARIABLE_PREFIX}{}", var.name_in_expression),
                 value,
             );
@@ -90,7 +92,7 @@ impl RenderSizeEvaluator {
 /// Prefix used to avoid conflicts between ISF variable names and meval built-in functions (e.g. "max")
 const VARIABLE_PREFIX: &str = "_v_";
 
-fn evaluate_expression(expr: &str, context: &HashMap<String, f64>) -> Result<f64> {
+fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
     meval::eval_str_with_context(expr, context)
         .map_err(|e| format!("Failed to evaluate ISF size expression \"{expr}\": {e}").into())
 }
