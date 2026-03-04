@@ -29,16 +29,16 @@ pub enum UniformSourceDesc {
 
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
-    FullscreenShader(RtnFullscreenShaderDesc),
+    RenderPass(RtnRenderPassDesc),
     LoadImage(RtnLoadImageDesc),
     Transparent(RtnTransparentDesc),
     UniformBuffer(RtnUniformBufferDesc),
 }
 
 #[derive(Debug, Clone)]
-pub struct RtnFullscreenShaderDesc {
+pub struct RtnRenderPassDesc {
     pub label: Option<String>,
-    pub pipeline: FullscreenPipelineDesc,
+    pub pipeline: RenderPipelineDesc,
     pub bind_groups: Vec<BindGroupDesc>,
     pub output_target: OutputTargetDesc,
     pub output_format: wgpu::TextureFormat,
@@ -48,7 +48,7 @@ pub struct RtnFullscreenShaderDesc {
 impl RuntimeNodeDesc {
     pub fn label(&self) -> Option<&str> {
         match self {
-            RuntimeNodeDesc::FullscreenShader(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::RenderPass(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Transparent(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
@@ -57,7 +57,7 @@ impl RuntimeNodeDesc {
 
     pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeId> {
         match self {
-            RuntimeNodeDesc::FullscreenShader(desc) => {
+            RuntimeNodeDesc::RenderPass(desc) => {
                 let mut deps = Vec::new();
                 for bg in &desc.bind_groups {
                     bg.collect_nodes_we_depend_on(&mut deps);

@@ -80,8 +80,8 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                     writeln!(out, "    [{i}] offset={}, source={source}", uniform.offset).unwrap();
                 }
             }
-            RuntimeNodeDesc::FullscreenShader(shader) => {
-                writeln!(out, "  [{short}{label_str}] FullscreenShader{output_marker}").unwrap();
+            RuntimeNodeDesc::RenderPass(shader) => {
+                writeln!(out, "  [{short}{label_str}] RenderPass{output_marker}").unwrap();
                 writeln!(
                     out,
                     "    output_target: {}",

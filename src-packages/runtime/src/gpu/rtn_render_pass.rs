@@ -1,28 +1,30 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::gpu::texture_pool::TextureSpec;
-use crate::gpu::{bind_group::*, fullscreen_pipeline::*};
+use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug)]
-pub struct RtnFullscreenShader {
+pub struct RtnRenderPass {
     label: String,
     pipeline: wgpu::RenderPipeline,
+    vertex_count: u32,
     bind_groups_desc: Vec<BindGroupDesc>,
     output_target: OutputTargetDesc,
     output_format: wgpu::TextureFormat,
     output_size_evaluator: RenderSizeEvaluator,
 }
 
-impl RtnFullscreenShader {
-    pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Result<Self> {
-        let default = "FullscreenShader";
+impl RtnRenderPass {
+    pub fn new(ctx: &WgpuContext, desc: &RtnRenderPassDesc) -> Result<Self> {
+        let default = "RenderPass";
         Ok(Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
                 None => default.to_owned(),
             },
-            pipeline: make_fullscreen_pipeline(ctx, &desc.output_format, &desc.pipeline),
+            pipeline: make_render_pipeline(ctx, &desc.output_format, &desc.pipeline)?,
+            vertex_count: desc.pipeline.vertex_count,
             bind_groups_desc: desc.bind_groups.clone(),
             output_target: desc.output_target.clone(),
             output_format: desc.output_format,
@@ -92,13 +94,13 @@ impl RtnFullscreenShader {
         for (index, bind_group) in bind_groups.iter().enumerate() {
             render_pass.set_bind_group(index as u32, bind_group, &[]);
         }
-        render_pass.draw(0..3, 0..1);
+        render_pass.draw(0..self.vertex_count, 0..1);
 
         Ok(texture)
     }
 }
 
-impl RuntimeNode for RtnFullscreenShader {
+impl RuntimeNode for RtnRenderPass {
     fn label(&self) -> &str {
         &self.label
     }

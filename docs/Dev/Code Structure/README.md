@@ -27,7 +27,7 @@ All crates are declared as workspace members in the root `Cargo.toml`, which als
 
 Takes user-created representations and generates a simplified `RuntimeGraphDesc`. Does all the heavy-lifting: parsing shader metadata, generating GLSL, resolving variables, building the dependency graph between nodes, etc.
 
-Currently the compiler handles ISF (Interactive Shader Format) shaders. It parses the ISF JSON header to extract parameters and inputs, generates the corresponding GLSL code, converts it to a Naga module (GPU-agnostic IR), and wraps everything into descriptors the Runtime can consume. Multipass ISF shaders (with `PASSES` metadata) are compiled into one `RtnFullscreenShader` per pass, with PASSINDEX hardcoded via `#define` for dead code elimination. Persistent buffers generate `PingPongTexture` resources.
+Currently the compiler handles ISF (Interactive Shader Format) shaders. It parses the ISF JSON header to extract parameters and inputs, generates the corresponding GLSL code (both vertex and fragment), converts it to Naga modules (GPU-agnostic IR), and wraps everything into descriptors the Runtime can consume. Multipass ISF shaders (with `PASSES` metadata) are compiled into one `RtnRenderPass` per pass, with PASSINDEX hardcoded via `#define` for dead code elimination. Persistent buffers generate `PingPongTexture` resources. Optional custom vertex shaders (`.vs` files) are supported.
 
 ### Runtime (`src-packages/runtime`)
 
@@ -94,14 +94,14 @@ pub trait RuntimeNode {
 }
 ```
 
-`label()` returns a human-readable name for debugging, error messages, and GPU resource labeling. Each node stores a `String` built from a type-based default (e.g. `"FullscreenShader"`, `"LoadImage (file.png)"`) plus an optional desc-provided label. The runtime wraps execute errors with the label: `Operation "{label}" failed: {error}`.
+`label()` returns a human-readable name for debugging, error messages, and GPU resource labeling. Each node stores a `String` built from a type-based default (e.g. `"RenderPass"`, `"LoadImage (file.png)"`) plus an optional desc-provided label. The runtime wraps execute errors with the label: `Operation "{label}" failed: {error}`.
 
 `execute()` returns `Result` so nodes can propagate errors via `?` instead of panicking.
 
 ### Graph Construction
 
 When `set_runtime_graph()` is called:
-1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnFullscreenShader`, `RtnLoadImage`, `RtnUniformBuffer`)
+1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`)
 2. `RuntimeNodeDesc::nodes_we_depend_on()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
@@ -250,30 +250,53 @@ A pair of GPU textures that alternate read/write roles across frames. Used by pe
 
 Key methods: `read_texture()` returns the current read side (last frame's output). `acquire_for_write_and_swap_textures()` returns the write side, then swaps the read/write indices and bumps the version.
 
-**Critical ordering rule**: Bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`, because PingPongRead needs the pre-swap state. `RtnFullscreenShader::render()` enforces this: (1) create bind groups, (2) acquire write target, (3) render pass.
+**Critical ordering rule**: Bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`, because PingPongRead needs the pre-swap state. `RtnRenderPass::render()` enforces this: (1) create bind groups, (2) acquire write target, (3) render pass.
 
-### RtnFullscreenShader — Output Target and Format
+### RtnRenderPass — Output Target and Format
 
-`RtnFullscreenShader` has two additional fields beyond the pipeline and bind groups:
+`RtnRenderPass` (in `runtime/src/gpu/rtn_render_pass.rs`, formerly `RtnFullscreenShader`) has two additional fields beyond the pipeline and bind groups:
 
 - **`output_target: OutputTargetDesc`** — where to render. `TransientTexture` acquires from the pool (default behavior). `PingPongWrite { resource_id }` renders to the write side of a PingPongTexture resource.
 - **`output_format: wgpu::TextureFormat`** — used for both pipeline creation and texture creation. Defaults to `Rgba8Unorm`, but ISF passes with `FLOAT: true` use `Rgba32Float`.
 
 The `version()` method hashes all bind group inputs, including resource versions for `PingPongRead` sources. The `execute()` method sets `DataOwnership::MightChange` for PingPongWrite outputs (since the texture will be overwritten next frame).
 
-## ISF Multipass Compilation
+### RenderPipelineDesc and make_render_pipeline
 
-The compiler (`compile_isf.rs`) generates one `RtnFullscreenShader` per ISF pass, all sharing a single `RtnUniformBuffer` node.
+`RenderPipelineDesc` (in `runtime_desc/src/gpu_desc/render_pipeline_desc.rs`, formerly `FullscreenPipelineDesc`) describes a complete render pipeline with both vertex and fragment shaders. The compiler always provides both shader sources; the runtime never generates its own shaders.
+
+`make_render_pipeline()` (in `runtime/src/gpu/render_pipeline.rs`) creates the wgpu pipeline from the descriptor. It returns `Result` and validates the bind group count against the device limit before creating the pipeline, preventing wgpu validation panics.
+
+## ISF Compilation
+
+The compiler (`compile_isf.rs`) generates one `RtnRenderPass` per ISF pass, all sharing a single `RtnUniformBuffer` node. ISF files use the `.fs` extension (matching ISF ecosystem convention), with optional `.vs` vertex shaders alongside.
+
+### Vertex Shader Support
+
+The compiler always generates both vertex and fragment shaders:
+
+- **Without a `.vs` file**: A minimal default vertex shader is generated (fullscreen triangle, 3 vertices). It only outputs `isf_FragNormCoord` as a varying.
+- **With a `.vs` file**: The custom vertex shader code is loaded, and a header is injected providing `isf_vertShaderInit()` (fullscreen quad, 6 vertices) plus the shared preamble (UBO declarations, texture bindings, ISF helpers). Custom vertex shaders are compiled per-pass (they may use `PASSINDEX`).
+
+Several GLSL compatibility transformations are applied:
+- `varying` -> `in`/`out` via word-boundary-aware text replacement
+- `texture2D`/`texture2DRect` -> `texture`, `gl_VertexID` -> `gl_VertexIndex` (text replacement, not `#define`, because naga's preprocessor chokes on built-in tokens)
+- `__VERSION__` = 450 via naga defines (so `#if __VERSION__ <= 120` guards take the modern branch)
+- All varyings get explicit `layout(location = N)` assignments (naga auto-assigns location 0 to everything otherwise). Array varyings are flattened into individual variables.
+- Fragment shaders that declare varyings without a corresponding `.vs` file get a clear error message.
+
+See `docs/Dev/Design Decisions/2026-03-04 ISF Vertex Shader Support.md` for the full design rationale.
 
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
-2. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-3. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes
-4. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` via naga's defines parameter, producing a separate naga module with dead code elimination for that pass's branch
-5. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
-6. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
-7. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnFullscreenShader` node, then update transient buffer sources for subsequent passes
+2. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
+3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
+4. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced.
+5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
+6. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
+7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
+8. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnRenderPass` node, then update transient buffer sources for subsequent passes
 
 ### Named Buffer Source Evolution
 
@@ -295,7 +318,7 @@ ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDT
 
 **Descriptor side** (`runtime_desc`): `RenderSizeDesc` stores the raw expressions plus metadata extracted by the compiler: which variables are referenced (`VariablesToInject` with both expression name and blackboard ID), and whether the expression depends on the global render size.
 
-**Runtime side**: `RenderSizeEvaluator` (in `evaluate_size_expression.rs`) preprocesses `$` -> `_v_` prefix, validates expressions at construction time, and evaluates them each frame using `meval::eval_str_with_context`. Two places use it: `RtnFullscreenShader` (to determine the output texture size) and `RtnUniformBuffer` (to write the RENDERSIZE uniform value).
+**Runtime side**: `RenderSizeEvaluator` (in `evaluate_size_expression.rs`) preprocesses `$` -> `_v_` prefix, validates expressions at construction time, and evaluates them each frame using `meval::eval_str_with_context`. Two places use it: `RtnRenderPass` (to determine the output texture size) and `RtnUniformBuffer` (to write the RENDERSIZE uniform value).
 
 **Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
 

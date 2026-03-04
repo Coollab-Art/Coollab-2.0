@@ -114,7 +114,7 @@ fn start_hot_reloading_nodes(app: tauri::AppHandle) -> Result<()> {
     } else {
         app.path().resolve("res/Nodes", BaseDirectory::Resource)?
     }; // TODO retry if we fail to start watching
-    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["isf"])?; // TODO retry if we fail to start watching
+    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])?; // TODO retry if we fail to start watching // TODO should also watch for the .vs files, but not add them to list of nodes since they always already accompany a .fs
     // TODO in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
     tauri::async_runtime::spawn(async move {
         loop {

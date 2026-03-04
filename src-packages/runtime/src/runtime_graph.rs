@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use crate::{
-    gpu::rtn_fullscreen_shader::RtnFullscreenShader, gpu::rtn_uniform_buffer::RtnUniformBuffer,
+    gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_uniform_buffer::RtnUniformBuffer,
     rtn_load_image::RtnLoadImage, rtn_transparent::RtnTransparent, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -24,8 +24,8 @@ impl RuntimeGraph {
         // 1. Add all nodes
         for (id, node_desc) in &desc.nodes {
             let node: Box<dyn RuntimeNode> = match node_desc {
-                RuntimeNodeDesc::FullscreenShader(fullscreen_shader_desc) => {
-                    Box::new(RtnFullscreenShader::new(wgpu, fullscreen_shader_desc)?)
+                RuntimeNodeDesc::RenderPass(render_pass_desc) => {
+                    Box::new(RtnRenderPass::new(wgpu, render_pass_desc)?)
                 }
                 RuntimeNodeDesc::LoadImage(load_image_desc) => {
                     Box::new(RtnLoadImage::new(load_image_desc))

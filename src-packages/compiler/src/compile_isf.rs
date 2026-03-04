@@ -20,11 +20,33 @@ pub fn compile_isf<'a>(
     let isf = isf::parse_isf(node_content)?;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
 
+    // Check for a custom vertex shader (.vs file with the same base name)
+    let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+    let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
+    let custom_vertex_code = if vertex_shader_path.exists() {
+        Some(std::fs::read_to_string(&vertex_shader_path).map_err(|e| {
+            format!(
+                "Failed to read vertex shader '{}': {e}",
+                vertex_shader_path.display()
+            )
+        })?)
+    } else {
+        None
+    };
+    // Detect varyings in fragment code without a corresponding .vs file.
+    // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
+    if custom_vertex_code.is_none() && has_varying_declarations(isf.code) {
+        return Err(format!(
+            "This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file."
+        ).into());
+    }
+
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, &mut rtgraph_builder);
-    let placeholder_node_id = rtgraph_builder.add(RuntimeNodeDesc::Transparent(
-        RtnTransparentDesc { label: None },
-    ));
+    let placeholder_node_id =
+        rtgraph_builder.add(RuntimeNodeDesc::Transparent(RtnTransparentDesc {
+            label: None,
+        }));
 
     let (code_builder, bind_group_layouts, mut uniforms, imported_image_bind_groups) =
         build_shader_code(
@@ -35,8 +57,8 @@ pub fn compile_isf<'a>(
             &set_variable,
         );
 
-    let shader_code = code_builder.build(isf.code);
-    println!("{shader_code}"); // TODO print shader code only when there is a compilation error of the shader
+    let shader_code = code_builder.build(isf.code, custom_vertex_code.as_deref());
+    println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     // Build mapping from ISF expression name (NAME) to blackboard variable ID.
     // Currently these are the same, but may diverge in the future.
@@ -48,9 +70,13 @@ pub fn compile_isf<'a>(
         .map(|input| (input.NAME.clone(), input.NAME.clone()))
         .collect();
 
-    let modules = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_id =
-        create_ubo_node(isf_name, &modules[0], &mut uniforms, &mut rtgraph_builder);
+    let compiled_passes = compile_passes(&shader_code, passes.len())?;
+    let ubo_node_id = create_ubo_node(
+        isf_name,
+        &compiled_passes.fragment_modules[0],
+        &mut uniforms,
+        &mut rtgraph_builder,
+    );
     let render_size_ubo_nodes = create_render_size_ubo_nodes(
         isf_name,
         &passes,
@@ -61,7 +87,8 @@ pub fn compile_isf<'a>(
     let output_node_id = create_pass_nodes(
         isf_name,
         &passes,
-        modules,
+        compiled_passes,
+        shader_code.vertex_count,
         &named_buffers,
         &imported_image_bind_groups,
         &bind_group_layouts,
@@ -143,10 +170,6 @@ fn build_shader_code(
     let mut bind_group_layouts = Vec::<BindGroupLayoutDesc>::new();
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut imported_image_bind_groups: Vec<BindGroupDesc> = Vec::new();
-
-    // Defines
-    code_builder.add_define("#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)\n"); // HACK(Jules F) To make sure gl_FragCoord matches the OpenGL convention that ISF shaders will expect
-    code_builder.add_define("#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)\n");
 
     // Built-in uniforms (RENDERSIZE is handled separately as its own UBO)
     add_builtin_uniform(
@@ -245,14 +268,258 @@ fn build_shader_code(
     )
 }
 
-fn compile_passes(shader_code: &str, num_passes: usize) -> Result<Vec<naga::Module>> {
-    (0..num_passes)
+// We use a trick explained here https://stackoverflow.com/a/59739538
+// to draw fullscreen with a single triangle.
+// This is supposed to be more efficient than two triangles
+const DEFAULT_VERTEX_SHADER: &str = r"
+layout(location = 0) out vec2 isf_FragNormCoord;
+
+void main() {
+    const vec2 _isf_positions[3] = vec2[3](vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.));
+    vec2 _isf_pos = _isf_positions[gl_VertexIndex];
+    gl_Position = vec4(_isf_pos, 0.0, 1.0);
+    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5);
+}
+";
+
+const CUSTOM_VERTEX_HEADER: &str = r"
+layout(location = 0) out vec2 isf_FragNormCoord;
+
+const vec2 _isf_positions[6] = vec2[6](
+    vec2(-1., -1.), vec2(1., -1.), vec2(-1., 1.),
+    vec2(1., -1.), vec2(1., 1.), vec2(-1., 1.)
+);
+
+void isf_vertShaderInit() {
+    vec2 _isf_pos = _isf_positions[gl_VertexIndex];
+    gl_Position = vec4(_isf_pos, 0.0, 1.0);
+    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5);
+}
+";
+
+/// Apply OpenGL GLSL -> Vulkan GLSL text replacements that naga requires.
+/// These can't be #defines because naga's preprocessor chokes on GLSL built-in tokens as replacements.
+fn opengl_to_vulkan_compat(code: &str) -> String {
+    let code = replace_keyword(code, "texture2D", "texture");
+    let code = replace_keyword(&code, "texture2DRect", "texture");
+    code
+}
+
+fn opengl_to_vulkan_compat_vertex(code: &str) -> String {
+    let code = replace_keyword(code, "gl_VertexID", "gl_VertexIndex");
+    let code = replace_keyword(&code, "gl_InstanceID", "gl_InstanceIndex");
+    code
+}
+
+struct BuiltShaderCode {
+    fragment: String,
+    vertex: String,
+    vertex_count: u32,
+    has_custom_vertex_shader: bool,
+}
+
+struct CompiledPasses {
+    fragment_modules: Vec<naga::Module>,
+    vertex_modules: Vec<naga::Module>,
+}
+
+fn compile_passes(shader_code: &BuiltShaderCode, num_passes: usize) -> Result<CompiledPasses> {
+    let fragment_modules = (0..num_passes)
         .map(|pass_index| {
             let mut defines = naga::FastHashMap::default();
             defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-            glsl_to_naga_module(shader_code, naga::ShaderStage::Fragment, defines)
+            defines.insert("__VERSION__".to_owned(), "450".to_owned());
+            glsl_to_naga_module(&shader_code.fragment, naga::ShaderStage::Fragment, defines)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+
+    let vertex_modules = if shader_code.has_custom_vertex_shader {
+        // Custom vertex shader: compile per-pass (may use PASSINDEX)
+        (0..num_passes)
+            .map(|pass_index| {
+                let mut defines = naga::FastHashMap::default();
+                defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
+                defines.insert("__VERSION__".to_owned(), "450".to_owned());
+                glsl_to_naga_module(&shader_code.vertex, naga::ShaderStage::Vertex, defines)
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        // Default vertex shader: compile once, clone for each pass
+        let module = glsl_to_naga_module(
+            &shader_code.vertex,
+            naga::ShaderStage::Vertex,
+            naga::FastHashMap::default(),
+        )?;
+        vec![module; num_passes]
+    };
+
+    Ok(CompiledPasses {
+        fragment_modules,
+        vertex_modules,
+    })
+}
+
+/// Check if the ISF code contains varying declarations, either `varying` keyword (old GLSL)
+/// or `in <type> <name>;` declarations (modern GLSL).
+fn has_varying_declarations(code: &str) -> bool {
+    if contains_keyword(code, "varying") {
+        return true;
+    }
+    code.lines().any(|line| {
+        let trimmed = line.trim();
+        parse_scalar_varying(trimmed).is_some() || parse_array_varying(trimmed).is_some()
+    })
+}
+
+/// Check if `keyword` appears as a standalone identifier (not part of a larger word).
+fn contains_keyword(code: &str, keyword: &str) -> bool {
+    let keyword = keyword.as_bytes();
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    while i + keyword.len() <= bytes.len() {
+        if &bytes[i..i + keyword.len()] == keyword {
+            let before_ok = i == 0 || !is_word_char(bytes[i - 1]);
+            let after_ok =
+                i + keyword.len() == bytes.len() || !is_word_char(bytes[i + keyword.len()]);
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Replace all standalone occurrences of `keyword` with `replacement` (word-boundary aware).
+fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
+    let keyword = keyword.as_bytes();
+    let bytes = code.as_bytes();
+    let mut result = String::with_capacity(code.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + keyword.len() <= bytes.len()
+            && &bytes[i..i + keyword.len()] == keyword
+            && (i == 0 || !is_word_char(bytes[i - 1]))
+            && (i + keyword.len() == bytes.len() || !is_word_char(bytes[i + keyword.len()]))
+        {
+            result.push_str(replacement);
+            i += keyword.len();
+        } else {
+            result.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    result
+}
+
+fn is_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Assigns explicit locations to all varying declarations (`in`/`out`) (was not required in OpenGL glsl, but we use Vulkan glsl)
+/// - Non-array varyings like `in vec2 left_coord;` get `layout(location = N)` prepended.
+/// - Array varyings like `in vec2 texOffsets[5];` are flattened into individual variables
+///   (`texOffsets_0`, `texOffsets_1`, ...) with explicit locations, and array accesses are rewritten.
+/// Lines that already have a `layout(location` are left untouched.
+/// Duplicate declarations (e.g. in both `#if`/`#else` branches) get the same locations.
+fn assign_varying_locations(code: &str, start_location: u32) -> String {
+    let mut result = String::with_capacity(code.len() * 2);
+    let mut next_location = start_location;
+    // Track already-assigned names so that duplicate declarations (e.g. in both #if branches)
+    // get the same locations.
+    let mut assigned_scalars: HashMap<String, u32> = HashMap::new(); // name -> location
+    let mut assigned_arrays: HashMap<String, (String, u32, usize)> = HashMap::new(); // name -> (type, start_loc, count)
+
+    for line in code.lines() {
+        let trimmed = line.trim();
+        if let Some((qualifier, type_name, name, count)) = parse_array_varying(trimmed) {
+            // Array varying: flatten into individual variables
+            let (_, start_loc, count) = assigned_arrays.entry(name.clone()).or_insert_with(|| {
+                let start = next_location;
+                next_location += count as u32;
+                (type_name.to_owned(), start, count)
+            });
+            for i in 0..*count {
+                result.push_str(&format!(
+                    "layout(location = {}) {qualifier} {type_name} {name}_{i};\n",
+                    *start_loc + i as u32,
+                ));
+            }
+        } else if let Some((qualifier, type_name, name)) = parse_scalar_varying(trimmed) {
+            // Non-array varying: add explicit location
+            let location = *assigned_scalars.entry(name.clone()).or_insert_with(|| {
+                let loc = next_location;
+                next_location += 1;
+                loc
+            });
+            result.push_str(&format!(
+                "layout(location = {location}) {qualifier} {type_name} {name};\n"
+            ));
+        } else {
+            result.push_str(line);
+            result.push('\n');
+        }
+    }
+
+    // Replace array accesses: NAME[literal] -> NAME_literal
+    for (name, (_, _, count)) in &assigned_arrays {
+        for i in 0..*count {
+            result = result.replace(&format!("{name}[{i}]"), &format!("{name}_{i}"));
+        }
+    }
+
+    result
+}
+
+/// Parse a line like `in vec2 texOffsets[5];` or `out vec2 texOffsets[5];`.
+/// Returns (qualifier, type_name, name, count) if the line is an array varying declaration.
+fn parse_array_varying(trimmed_line: &str) -> Option<(&str, &str, String, usize)> {
+    let mut tokens = trimmed_line.split_whitespace();
+    let qualifier = tokens.next()?;
+    if qualifier != "in" && qualifier != "out" {
+        return None;
+    }
+    let type_name = tokens.next()?;
+    // Join remaining tokens to handle flexible whitespace in "name [ N ] ;"
+    let rest: String = tokens.collect();
+    let rest = rest.trim_end_matches(';').trim_end();
+    let bracket_open = rest.find('[')?;
+    let bracket_close = rest.find(']')?;
+    if bracket_open >= bracket_close {
+        return None;
+    }
+    let name = &rest[..bracket_open];
+    let count: usize = rest[bracket_open + 1..bracket_close].trim().parse().ok()?;
+    if count == 0 {
+        return None;
+    }
+    Some((qualifier, type_name, name.to_owned(), count))
+}
+
+/// Parse a line like `in vec2 left_coord;` or `out vec2 left_coord;` (non-array varying).
+/// Skips lines that already have a `layout(location` prefix.
+/// Returns (qualifier, type_name, name) if the line is a non-array varying declaration.
+fn parse_scalar_varying(trimmed_line: &str) -> Option<(&str, &str, String)> {
+    // Skip lines that already have explicit locations
+    if trimmed_line.starts_with("layout(location") || trimmed_line.starts_with("layout (location") {
+        return None;
+    }
+    let mut tokens = trimmed_line.split_whitespace();
+    let qualifier = tokens.next()?;
+    if qualifier != "in" && qualifier != "out" {
+        return None;
+    }
+    let type_name = tokens.next()?;
+    let rest: String = tokens.collect();
+    let name = rest.trim_end_matches(';').trim();
+    if name.is_empty() || name.contains('[') {
+        return None; // Array or incomplete
+    }
+    // Verify name is a valid identifier
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some((qualifier, type_name, name.to_owned()))
 }
 
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
@@ -387,7 +654,8 @@ fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>)
 fn create_pass_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
-    modules: Vec<naga::Module>,
+    compiled_passes: CompiledPasses,
+    vertex_count: u32,
     named_buffers: &[NamedBuffer],
     imported_image_bind_groups: &[BindGroupDesc],
     bind_group_layouts: &[BindGroupLayoutDesc],
@@ -417,7 +685,12 @@ fn create_pass_nodes(
 
     let is_multi_pass = passes.len() > 1;
     let mut output_node_id = placeholder_node_id.clone(); // Will be overwritten by the last pass
-    for (pass_index, (pass, module)) in passes.iter().zip(modules).enumerate() {
+    for (pass_index, ((pass, fragment_module), vertex_module)) in passes
+        .iter()
+        .zip(compiled_passes.fragment_modules)
+        .zip(compiled_passes.vertex_modules)
+        .enumerate()
+    {
         // Build per-pass bind groups
         let mut bind_groups: Vec<BindGroupDesc> = Vec::new();
         // - Imported images (shared by all passes)
@@ -481,19 +754,21 @@ fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let node_id =
-            rtgraph_builder.add(RuntimeNodeDesc::FullscreenShader(RtnFullscreenShaderDesc {
-                label: Some(label),
-                pipeline: FullscreenPipelineDesc {
-                    fragment_source: ShaderSource::Naga(Cow::Owned(module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-                    entry_point: Some("main"),
-                    bind_group_layouts: bind_group_layouts.to_vec(),
-                },
-                bind_groups,
-                output_target,
-                output_format,
-                output_size,
-            }));
+        let node_id = rtgraph_builder.add(RuntimeNodeDesc::RenderPass(RtnRenderPassDesc {
+            label: Some(label),
+            pipeline: RenderPipelineDesc {
+                vertex_source: ShaderSource::Naga(Cow::Owned(vertex_module)),
+                vertex_entry_point: Some("main"),
+                vertex_count,
+                fragment_source: ShaderSource::Naga(Cow::Owned(fragment_module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                fragment_entry_point: Some("main"),
+                bind_group_layouts: bind_group_layouts.to_vec(),
+            },
+            bind_groups,
+            output_target,
+            output_format,
+            output_size,
+        }));
 
         // Update named buffer sources for subsequent passes
         if let Some(target) = &pass.TARGET
@@ -656,7 +931,7 @@ case {name}:
         self.image_count += 1;
     }
 
-    pub fn build(self, isf_code: &str) -> String {
+    pub fn build(self, fragment_code: &str, custom_vertex_code: Option<&str>) -> BuiltShaderCode {
         let ubo_fields = &self.ubo_fields;
         let defines = &self.defines;
         let texture_declarations = &self.texture_declarations;
@@ -665,6 +940,8 @@ case {name}:
         let img_pixel_switch_cases = &self.img_pixel_switch_cases;
         let img_size_switch_cases = &self.img_size_switch_cases;
 
+        // Shared preamble: UBO declarations, texture bindings, image sampling functions.
+        // Used by both fragment and custom vertex shaders.
         let ubo_set_index = self.image_count;
         let render_size_ubo_set_index = ubo_set_index + 1;
         let input_declarations = format!(
@@ -679,7 +956,7 @@ layout (set = {render_size_ubo_set_index}, binding = 0) uniform _coollab_RenderS
 {defines}
 "
         );
-        let image_declarations = if self.image_count == 0 {
+        let shared_image_declarations = if self.image_count == 0 {
             String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
         } else {
             // TODO using a switch in the shader might not be ideal for performance
@@ -710,21 +987,66 @@ vec2 IMG_SIZE(int name_idx)
     }}
     return vec2(0.0);
 }}
-
-#define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
-#define IMG_THIS_NORM_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
-#define IMG_THIS_PIXEL(name_idx) IMG_PIXEL(name_idx, gl_FragCoord.xy)
 "
             )
         };
 
-        format!(
-            r"out vec4 gl_FragColor;
-{input_declarations}
-{image_declarations}
+        let shared_preamble = format!("{input_declarations}\n{shared_image_declarations}");
 
-{isf_code}"
-        )
+        // Fragment-only: IMG_*_THIS_PIXEL macros (reference isf_FragNormCoord and gl_FragCoord)
+        let fragment_this_pixel_macros = if self.image_count > 0 {
+            r"
+#define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
+#define IMG_THIS_NORM_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
+#define IMG_THIS_PIXEL(name_idx) IMG_PIXEL(name_idx, gl_FragCoord.xy)
+"
+            .to_owned()
+        } else {
+            String::new()
+        };
+
+        // Build both shaders, applying OpenGL -> Vulkan GLSL compatibility replacements
+        // and flattening array varyings (naga doesn't support them).
+        let (fragment_code, vertex_code, vertex_count) = match custom_vertex_code {
+            Some(vertex_code) => {
+                let fragment_code = replace_keyword(fragment_code, "varying", "in");
+                let fragment_code = assign_varying_locations(&fragment_code, 1); // location 0 is isf_FragNormCoord
+
+                let vertex_code = replace_keyword(vertex_code, "varying", "out");
+                let vertex_code = assign_varying_locations(&vertex_code, 1);
+                let vertex_code = opengl_to_vulkan_compat(&vertex_code);
+                let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
+                (
+                    fragment_code,
+                    format!("{CUSTOM_VERTEX_HEADER}\n{shared_preamble}\n{vertex_code}"),
+                    6,
+                )
+            }
+            None => (
+                fragment_code.to_owned(),
+                DEFAULT_VERTEX_SHADER.to_owned(),
+                3,
+            ),
+        };
+        let fragment_code = opengl_to_vulkan_compat(&fragment_code);
+
+        // HACK(Jules F) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
+        let fragment = format!(
+            "\
+layout(location = 0) in vec2 isf_FragNormCoord;
+out vec4 gl_FragColor;
+#define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)
+{shared_preamble}
+{fragment_this_pixel_macros}
+{fragment_code}"
+        );
+
+        BuiltShaderCode {
+            fragment,
+            vertex: vertex_code,
+            vertex_count,
+            has_custom_vertex_shader: custom_vertex_code.is_some(),
+        }
     }
 }
 
