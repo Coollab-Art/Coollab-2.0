@@ -73,13 +73,21 @@ ISF vertex shaders (e.g. 3D Rotate, Vertex Manipulator) read `gl_Position` after
 
 This way `gl_Position` is only ever written (by the wrapper), never read. The user code reads/writes the intermediary freely.
 
-### `IMG_THIS_PIXEL` and `IMG_NORM_THIS_PIXEL` are equivalent
+### ISF image sampling: all coordinates are normalized
 
-Both expand to `IMG_NORM_PIXEL(name, isf_FragNormCoord)`. They use the `isf_FragNormCoord` varying, matching the reference ISF implementation (VVISFKit) which uses per-texture varyings computed in the vertex shader, not `gl_FragCoord`. This is essential for custom vertex shaders (3D Rotate, Vertex Manipulator) where the texture must follow vertex transformations.
+The ISF spec distinguishes "pixel-based" (`IMG_PIXEL`, `IMG_THIS_PIXEL`) from "normalized" (`IMG_NORM_PIXEL`, `IMG_NORM_THIS_PIXEL`) lookups. This distinction only mattered in OpenGL with texture rectangles (which use pixel coordinates natively). In wgpu, all textures use normalized [0,1] coordinates, so:
 
-The ISF spec distinguishes "pixel-based" (`IMG_THIS_PIXEL`) from "normalized" (`IMG_NORM_THIS_PIXEL`) lookups, but this distinction only mattered in OpenGL with texture rectangles (which use pixel coordinates natively). In wgpu, all textures use normalized coordinates, so both are equivalent. Confirmed by testing against the reference ISF editor (https://editor.isf.video/shaders/new).
+- `IMG_PIXEL(name, coord)` divides `coord` by `RENDERSIZE` (not by the texture's own size) then samples
+- `IMG_NORM_PIXEL(name, coord)` samples directly at `coord`
+- `IMG_THIS_PIXEL(name)`, `IMG_NORM_THIS_PIXEL(name)`, `IMG_THIS_NORM_PIXEL(name)` are all equivalent: they expand to `IMG_NORM_PIXEL(name, isf_FragNormCoord)`
+
+All `*THIS_PIXEL` macros use the `isf_FragNormCoord` varying (not `gl_FragCoord`), matching the reference ISF implementation (VVISFKit). This is essential for custom vertex shaders (3D Rotate, Vertex Manipulator) where the texture must follow vertex transformations.
+
+Confirmed by testing against the reference ISF editor (https://editor.isf.video/shaders/new): `IMG_THIS_PIXEL(img)` and `IMG_PIXEL(img, gl_FragCoord.xy)` produce the same result, and both match `IMG_NORM_PIXEL(img, isf_FragNormCoord)`.
 
 **Why not `gl_FragCoord`**: `gl_FragCoord` is screen-space and doesn't follow vertex transformations. It also requires the Y-flip hack (`RENDERSIZE.y - gl_FragCoord.y`) re-evaluated on every use. The varying is both correct for vertex shaders and more efficient.
+
+**Why `RENDERSIZE` not texture size**: In OpenGL, `IMG_PIXEL` divided by the texture's own pixel size because texture rectangles use pixel coordinates. In wgpu (normalized coords only), dividing by texture size would give wrong results when texture size differs from RENDERSIZE (e.g., half-res persistent buffers). Dividing by RENDERSIZE makes `IMG_PIXEL(img, gl_FragCoord.xy)` equivalent to `IMG_NORM_PIXEL(img, isf_FragNormCoord)`, matching the reference implementation.
 
 ## Notes for Later
 
