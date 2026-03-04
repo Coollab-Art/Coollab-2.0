@@ -8,6 +8,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub struct RtnRenderPass {
     label: String,
     pipeline: wgpu::RenderPipeline,
+    bind_group_layouts: Vec<wgpu::BindGroupLayout>,
     vertex_count: u32,
     bind_groups_desc: Vec<BindGroupDesc>,
     output_target: OutputTargetDesc,
@@ -18,12 +19,15 @@ pub struct RtnRenderPass {
 impl RtnRenderPass {
     pub fn new(ctx: &WgpuContext, desc: &RtnRenderPassDesc) -> Result<Self> {
         let default = "RenderPass";
+        let (pipeline, bind_group_layouts) =
+            make_render_pipeline(ctx, &desc.output_format, &desc.pipeline)?;
         Ok(Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
                 None => default.to_owned(),
             },
-            pipeline: make_render_pipeline(ctx, &desc.output_format, &desc.pipeline)?,
+            pipeline,
+            bind_group_layouts,
             vertex_count: desc.pipeline.vertex_count,
             bind_groups_desc: desc.bind_groups.clone(),
             output_target: desc.output_target.clone(),
@@ -41,7 +45,8 @@ impl RtnRenderPass {
         let bind_groups: Vec<wgpu::BindGroup> = self
             .bind_groups_desc
             .iter()
-            .map(|desc| make_bind_group(ctx, desc))
+            .zip(self.bind_group_layouts.iter())
+            .map(|(desc, layout)| make_bind_group(ctx, layout, desc))
             .collect::<Result<_>>()?;
 
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
@@ -130,18 +135,20 @@ impl RuntimeNode for RtnRenderPass {
         }
         // Hash all input node versions (uniform buffer nodes, texture nodes)
         for bind_group in &self.bind_groups_desc {
-            match bind_group {
-                BindGroupDesc::UniformBuffer { node_id } => {
-                    ctx.node_version(node_id).hash(&mut hasher);
+            for entry in &bind_group.entries {
+                match entry {
+                    BindGroupEntryDesc::UniformBuffer { node_id } => {
+                        ctx.node_version(node_id).hash(&mut hasher);
+                    }
+                    BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
+                        Texture2dSourceDesc::RuntimeNode { id } => {
+                            ctx.node_version(id).hash(&mut hasher);
+                        }
+                        Texture2dSourceDesc::PingPongRead { resource_id } => {
+                            ctx.resource_version(resource_id)?.hash(&mut hasher);
+                        }
+                    },
                 }
-                BindGroupDesc::Texture2d(desc) => match &desc.source {
-                    Texture2dSourceDesc::RuntimeNode { id } => {
-                        ctx.node_version(id).hash(&mut hasher);
-                    }
-                    Texture2dSourceDesc::PingPongRead { resource_id } => {
-                        ctx.resource_version(resource_id)?.hash(&mut hasher);
-                    }
-                },
             }
         }
         Ok(NodeVersion::DependsOn(hasher.finish()))

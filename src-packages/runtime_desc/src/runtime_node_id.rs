@@ -4,6 +4,7 @@ use utils::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RuntimeNodeId(pub Uuid);
 
+// TODO implement fmt::Display for all ID types?
 impl RuntimeNodeId {
     #[allow(clippy::new_without_default)] // We want to be explicit when creating a UUID, as it can be "costly"
     pub fn new() -> Self {

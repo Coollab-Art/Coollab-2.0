@@ -59,8 +59,8 @@ impl RuntimeNodeDesc {
         match self {
             RuntimeNodeDesc::RenderPass(desc) => {
                 let mut deps = Vec::new();
-                for bg in &desc.bind_groups {
-                    bg.collect_nodes_we_depend_on(&mut deps);
+                for bind_group in &desc.bind_groups {
+                    bind_group.collect_nodes_we_depend_on(&mut deps);
                 }
                 deps
             }

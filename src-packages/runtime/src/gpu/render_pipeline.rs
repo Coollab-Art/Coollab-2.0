@@ -5,7 +5,7 @@ pub fn make_render_pipeline(
     ctx: &WgpuContext,
     texture_format: &wgpu::TextureFormat,
     desc: &RenderPipelineDesc,
-) -> Result<wgpu::RenderPipeline> {
+) -> Result<(wgpu::RenderPipeline, Vec<wgpu::BindGroupLayout>)> {
     let bind_group_count = desc.bind_group_layouts.len() as u32;
     let max_bind_groups = ctx.device.limits().max_bind_groups;
     if bind_group_count > max_bind_groups {
@@ -70,5 +70,5 @@ pub fn make_render_pipeline(
             cache: None,
         });
 
-    Ok(pipeline)
+    Ok((pipeline, bind_group_layouts))
 }

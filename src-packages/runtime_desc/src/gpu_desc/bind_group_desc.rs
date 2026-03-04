@@ -1,9 +1,14 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
-pub enum BindGroupDesc {
+pub enum BindGroupEntryDesc {
     UniformBuffer { node_id: RuntimeNodeId },
     Texture2d(Texture2dDesc),
+}
+
+#[derive(Debug, Clone)]
+pub struct BindGroupDesc {
+    pub entries: Vec<BindGroupEntryDesc>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,14 +25,16 @@ pub enum Texture2dSourceDesc {
 
 impl BindGroupDesc {
     pub fn collect_nodes_we_depend_on(&self, deps: &mut Vec<RuntimeNodeId>) {
-        match self {
-            BindGroupDesc::UniformBuffer { node_id } => {
-                deps.push(node_id.clone());
+        for entry in &self.entries {
+            match entry {
+                BindGroupEntryDesc::UniformBuffer { node_id } => {
+                    deps.push(node_id.clone());
+                }
+                BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
+                    Texture2dSourceDesc::RuntimeNode { id } => deps.push(id.clone()),
+                    Texture2dSourceDesc::PingPongRead { .. } => {} // No node dependency
+                },
             }
-            BindGroupDesc::Texture2d(desc) => match &desc.source {
-                Texture2dSourceDesc::RuntimeNode { id } => deps.push(id.clone()),
-                Texture2dSourceDesc::PingPongRead { .. } => {} // No node dependency
-            },
         }
     }
 }

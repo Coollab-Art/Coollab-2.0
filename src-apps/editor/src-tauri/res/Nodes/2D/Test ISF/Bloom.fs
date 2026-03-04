@@ -17,7 +17,7 @@
             "TYPE": "float"
         },
         {
-            "DEFAULT": 0,
+            "DEFAULT": 1,
             "MAX": 1,
             "MIN": 0,
             "NAME": "intensity",
@@ -78,7 +78,7 @@ void main() {
   int blurLevel = int(floor(blurAmount / 6.0));
   float blurLevelModulus = mod(blurAmount, 6.0);
   //	first three passes are just copying the input image into the buffer at
-  //varying sizes
+  // varying sizes
   if (PASSINDEX == 0) {
     gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord);
   } else if (PASSINDEX == 1) {
@@ -87,8 +87,8 @@ void main() {
     gl_FragColor = IMG_NORM_PIXEL(quarterSizeBaseRender, isf_FragNormCoord);
   }
   //	start reading from the previous stage- each two passes completes a
-  //gaussian blur, then 	we increase the resolution & blur (the lower-res blurred
-  //image from the previous pass) again...
+  // gaussian blur, then 	we increase the resolution & blur (the lower-res
+  // blurred image from the previous pass) again...
   else if (PASSINDEX == 3) {
     vec4 sample0 = IMG_NORM_PIXEL(eighthSizeBaseRender, texOffsets[0]);
     vec4 sample1 = IMG_NORM_PIXEL(eighthSizeBaseRender, texOffsets[1]);
@@ -121,8 +121,8 @@ void main() {
     gl_FragColor = vec4((sample0 + sample1 + sample2).rgba / (3.0));
   } else if (PASSINDEX == 6) {
     //	this is the last pass- calculate the blurred image as i have in previous
-    //passes, then mix it in with the full-size input image using the blur
-    //amount so i get a smooth transition into the blur at low blur levels
+    // passes, then mix it in with the full-size input image using the blur
+    // amount so i get a smooth transition into the blur at low blur levels
     vec4 sample0 = IMG_NORM_PIXEL(fullGaussA, texOffsets[0]);
     vec4 sample1 = IMG_NORM_PIXEL(fullGaussA, texOffsets[1]);
     vec4 sample2 = IMG_NORM_PIXEL(fullGaussA, texOffsets[2]);

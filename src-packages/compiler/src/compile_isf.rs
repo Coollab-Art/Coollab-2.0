@@ -48,14 +48,13 @@ pub fn compile_isf<'a>(
             label: None,
         }));
 
-    let (code_builder, bind_group_layouts, mut uniforms, imported_image_bind_groups) =
-        build_shader_code(
-            &isf,
-            path_to_folder_containing_node,
-            &named_buffers,
-            &mut rtgraph_builder,
-            &set_variable,
-        );
+    let (code_builder, mut uniforms, shared_image_entries) = build_shader_code(
+        &isf,
+        path_to_folder_containing_node,
+        &named_buffers,
+        &mut rtgraph_builder,
+        &set_variable,
+    );
 
     let shader_code = code_builder.build(isf.code, custom_vertex_code.as_deref());
     println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
@@ -84,13 +83,33 @@ pub fn compile_isf<'a>(
         &mut rtgraph_builder,
     );
 
+    // Build bind group layouts:
+    // Group 0 (shared): main UBO + imported/input images
+    // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
+    let mut shared_layout_entries = vec![BindGroupLayoutEntryDesc::UniformBuffer];
+    for _ in &shared_image_entries {
+        shared_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
+    }
+    let mut per_pass_layout_entries = vec![BindGroupLayoutEntryDesc::UniformBuffer];
+    for _ in &named_buffers {
+        per_pass_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
+    }
+    let bind_group_layouts = vec![
+        BindGroupLayoutDesc {
+            entries: shared_layout_entries,
+        },
+        BindGroupLayoutDesc {
+            entries: per_pass_layout_entries,
+        },
+    ];
+
     let output_node_id = create_pass_nodes(
         isf_name,
         &passes,
         compiled_passes,
         shader_code.vertex_count,
         &named_buffers,
-        &imported_image_bind_groups,
+        &shared_image_entries,
         &bind_group_layouts,
         &ubo_node_id,
         &render_size_ubo_nodes,
@@ -160,16 +179,12 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
     set_variable: &impl Fn(String, Variable),
-) -> (
-    ShaderCodeBuilder,
-    Vec<BindGroupLayoutDesc>,
-    Vec<UniformDesc>,
-    Vec<BindGroupDesc>,
-) {
+) -> (ShaderCodeBuilder, Vec<UniformDesc>, Vec<BindGroupEntryDesc>) {
     let mut code_builder = ShaderCodeBuilder::default();
-    let mut bind_group_layouts = Vec::<BindGroupLayoutDesc>::new();
     let mut uniforms = Vec::<UniformDesc>::new();
-    let mut imported_image_bind_groups: Vec<BindGroupDesc> = Vec::new();
+    let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
+    // Next binding index in group 0 (binding 0 is the main UBO)
+    let mut shared_next_binding = 1u32;
 
     // Built-in uniforms (RENDERSIZE is handled separately as its own UBO)
     add_builtin_uniform(
@@ -217,8 +232,9 @@ fn build_shader_code(
                     &input.NAME,
                     format!("INPUT image '{}'", input.NAME),
                     abs_path,
-                    &mut bind_group_layouts,
-                    &mut imported_image_bind_groups,
+                    0,
+                    &mut shared_next_binding,
+                    &mut shared_image_entries,
                     rtgraph_builder,
                 );
             }
@@ -241,31 +257,22 @@ fn build_shader_code(
                 kv.0,
                 format!("IMPORTED image '{}'", kv.0),
                 abs_path,
-                &mut bind_group_layouts,
-                &mut imported_image_bind_groups,
+                0,
+                &mut shared_next_binding,
+                &mut shared_image_entries,
                 rtgraph_builder,
             );
         }
     }
 
-    // Named buffer texture declarations (same bind group index across all passes, source varies per pass)
+    // Named buffer texture declarations (group 1, binding starts at 1 after RENDERSIZE UBO at binding 0)
+    let mut per_pass_next_binding = 1u32;
     for buffer in named_buffers {
-        let bind_group_idx = bind_group_layouts.len();
-        bind_group_layouts.push(BindGroupLayoutDesc::Texture2D);
-        code_builder.add_texture_2d(&buffer.name, bind_group_idx);
+        code_builder.add_texture_2d(&buffer.name, 1, per_pass_next_binding);
+        per_pass_next_binding += 3;
     }
 
-    // UBO bind group layout // TODO i think it must be last? To match the fact that is has the last index in the shader code
-    bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
-    // RENDERSIZE UBO bind group layout
-    bind_group_layouts.push(BindGroupLayoutDesc::UniformBuffer);
-
-    (
-        code_builder,
-        bind_group_layouts,
-        uniforms,
-        imported_image_bind_groups,
-    )
+    (code_builder, uniforms, shared_image_entries)
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -657,7 +664,7 @@ fn create_pass_nodes(
     compiled_passes: CompiledPasses,
     vertex_count: u32,
     named_buffers: &[NamedBuffer],
-    imported_image_bind_groups: &[BindGroupDesc],
+    shared_image_entries: &[BindGroupEntryDesc],
     bind_group_layouts: &[BindGroupLayoutDesc],
     ubo_node_id: &RuntimeNodeId,
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
@@ -691,28 +698,35 @@ fn create_pass_nodes(
         .zip(compiled_passes.vertex_modules)
         .enumerate()
     {
-        // Build per-pass bind groups
-        let mut bind_groups: Vec<BindGroupDesc> = Vec::new();
-        // - Imported images (shared by all passes)
-        bind_groups.extend(imported_image_bind_groups.iter().cloned());
-        // - Named buffers (per-pass sources)
+        // Build 2 bind groups per pass:
+        // Group 0 (shared): main UBO + imported/input images
+        let mut shared_entries = vec![BindGroupEntryDesc::UniformBuffer {
+            node_id: ubo_node_id.clone(),
+        }];
+        shared_entries.extend(shared_image_entries.iter().cloned());
+
+        // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
+        let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        let mut per_pass_entries = vec![BindGroupEntryDesc::UniformBuffer {
+            node_id: render_size_ubo_nodes[&render_size_key].clone(),
+        }];
         for buffer in named_buffers {
             let source = named_buffer_sources
                 .get(&buffer.name)
                 .unwrap_or(&placeholder_source);
-            bind_groups.push(BindGroupDesc::Texture2d(Texture2dDesc {
+            per_pass_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
                 source: source.clone(),
             }));
         }
-        // - Main UBO (shared by all passes)
-        bind_groups.push(BindGroupDesc::UniformBuffer {
-            node_id: ubo_node_id.clone(),
-        });
-        // - RENDERSIZE UBO (per distinct expression pair)
-        let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
-        bind_groups.push(BindGroupDesc::UniformBuffer {
-            node_id: render_size_ubo_nodes[&render_size_key].clone(),
-        });
+
+        let bind_groups = vec![
+            BindGroupDesc {
+                entries: shared_entries,
+            },
+            BindGroupDesc {
+                entries: per_pass_entries,
+            },
+        ];
 
         // Determine output target, format, and size
         let output_format = match &pass.TARGET {
@@ -819,8 +833,9 @@ fn add_image_node(
     name: &str,
     label: String,
     path: std::path::PathBuf,
-    bind_group_layouts: &mut Vec<BindGroupLayoutDesc>,
-    imported_image_bind_groups: &mut Vec<BindGroupDesc>,
+    group_index: u32,
+    next_binding: &mut u32,
+    entries: &mut Vec<BindGroupEntryDesc>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) {
     let node_id = rtgraph_builder.add(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
@@ -828,12 +843,11 @@ fn add_image_node(
         path,
         is_hot_reloaded: false, // TODO should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
-    let bind_group_idx = bind_group_layouts.len();
-    imported_image_bind_groups.push(BindGroupDesc::Texture2d(Texture2dDesc {
+    entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
         source: Texture2dSourceDesc::RuntimeNode { id: node_id },
     }));
-    bind_group_layouts.push(BindGroupLayoutDesc::Texture2D);
-    code_builder.add_texture_2d(name, bind_group_idx);
+    code_builder.add_texture_2d(name, group_index, *next_binding);
+    *next_binding += 3;
 }
 
 fn add_blackboard_variable(
@@ -900,15 +914,18 @@ impl ShaderCodeBuilder {
         self.defines += line;
     }
 
-    fn add_texture_2d(&mut self, name: &str, bind_group_idx: usize) {
+    fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
         let image_count = &self.image_count;
+        let binding_texture = binding_start;
+        let binding_sampler = binding_start + 1;
+        let binding_size = binding_start + 2;
 
         self.imported_image_declarations += &format!("const int {name} = {image_count};\n");
         self.texture_declarations += &format!(
             r"
-layout(set = {bind_group_idx}, binding = 0) uniform texture2D {name}CoollabTexture;
-layout(set = {bind_group_idx}, binding = 1) uniform sampler {name}CoollabSampler;
-layout(set = {bind_group_idx}, binding = 2) uniform vec2 {name}CoollabSize;"
+layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name}CoollabTexture;
+layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
+layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
         );
         self.img_norm_pixel_switch_cases += &format!(
             r"
@@ -942,14 +959,14 @@ case {name}:
 
         // Shared preamble: UBO declarations, texture bindings, image sampling functions.
         // Used by both fragment and custom vertex shaders.
-        let ubo_set_index = self.image_count;
-        let render_size_ubo_set_index = ubo_set_index + 1;
+        // Group 0 (shared): main UBO at binding 0, imported/input images at binding 1+
+        // Group 1 (per-pass): RENDERSIZE UBO at binding 0, named buffer textures at binding 1+
         let input_declarations = format!(
             r"
-layout (set = {ubo_set_index}, binding = 0) uniform {UBO_NAME} {{
+layout (set = 0, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
 }} _coollab_ubo;
-layout (set = {render_size_ubo_set_index}, binding = 0) uniform _coollab_RenderSizeUBO {{
+layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
     vec2 _isfbuiltin_render_size;
 }} _coollab_render_size_ubo;
 #define RENDERSIZE _coollab_render_size_ubo._isfbuiltin_render_size

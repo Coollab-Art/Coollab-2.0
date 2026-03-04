@@ -111,12 +111,15 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
 
                 writeln!(out, "    bind_groups:").unwrap();
                 for (i, bg) in shader.bind_groups.iter().enumerate() {
-                    writeln!(
-                        out,
-                        "      [group {i}] {}",
-                        format_bind_group(bg, &short_ids, &node_labels, &resource_labels)
-                    )
-                    .unwrap();
+                    writeln!(out, "      [group {i}]").unwrap();
+                    for (j, entry) in bg.entries.iter().enumerate() {
+                        writeln!(
+                            out,
+                            "        [{j}] {}",
+                            format_bind_group_entry(entry, &short_ids, &node_labels, &resource_labels)
+                        )
+                        .unwrap();
+                    }
                 }
 
                 // Convert naga module to WGSL
@@ -230,17 +233,17 @@ fn format_resource_ref(
     format!("{short}{label_str}")
 }
 
-fn format_bind_group(
-    bg: &BindGroupDesc,
+fn format_bind_group_entry(
+    entry: &BindGroupEntryDesc,
     short_ids: &HashMap<IdKey, String>,
     node_labels: &HashMap<RuntimeNodeId, Option<&str>>,
     resource_labels: &HashMap<ResourceId, Option<&str>>,
 ) -> String {
-    match bg {
-        BindGroupDesc::UniformBuffer { node_id } => {
+    match entry {
+        BindGroupEntryDesc::UniformBuffer { node_id } => {
             format!("UniformBuffer(node={})", format_node_ref(node_id, short_ids, node_labels))
         }
-        BindGroupDesc::Texture2d(desc) => match &desc.source {
+        BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
             Texture2dSourceDesc::RuntimeNode { id } => {
                 format!("Texture2d(node={})", format_node_ref(id, short_ids, node_labels))
             }

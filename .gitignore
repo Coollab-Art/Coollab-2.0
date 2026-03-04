@@ -11,3 +11,4 @@ vite.config.ts.timestamp-*
 target
 **/.tmp-projections
 .claude/settings.local.json
+wip.md
