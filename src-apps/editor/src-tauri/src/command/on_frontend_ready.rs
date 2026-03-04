@@ -37,7 +37,12 @@ pub fn on_frontend_ready(
                 let preview_rect = preview_rect.lock().unwrap();
                 if let Some(preview_rect) = &*preview_rect {
                     if let Err(e) = runtime.update(preview_rect) {
-                        tracing::error!("Runtime update failed: {e}");
+                        event::LogMessage {
+                            level: event::LogLevel::Error,
+                            short_message: format!("Runtime update failed: {e}"),
+                            details: "".into(),
+                        }
+                        .emit(app.clone());
                     }
 
                     // TODO proper way of telling the frontend that a variable has been updated, and figuring out which variables have changed

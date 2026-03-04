@@ -27,7 +27,12 @@ pub fn select_node(
             let mut runtime = runtime.lock().unwrap();
 
             if let Err(e) = runtime.set_runtime_graph(&graph_desc, output_node_id) {
-                tracing::error!("Failed to set runtime graph: {e}");
+                event::LogMessage {
+                    level: event::LogLevel::Error,
+                    short_message: format!("Failed to set runtime graph: {e}"),
+                    details: "".into(),
+                }
+                .emit(app.clone());
             }
         }
         Err(error) => {
