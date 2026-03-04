@@ -297,9 +297,13 @@ const vec2 _isf_positions[6] = vec2[6](
     vec2(1., -1.), vec2(1., 1.), vec2(-1., 1.)
 );
 
+// gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders read it back
+// after isf_vertShaderInit() sets it. We use a readable intermediary variable instead.
+vec4 _isf_gl_Position;
+
 void isf_vertShaderInit() {
     vec2 _isf_pos = _isf_positions[gl_VertexIndex];
-    gl_Position = vec4(_isf_pos, 0.0, 1.0);
+    _isf_gl_Position = vec4(_isf_pos, 0.0, 1.0);
     isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5);
 }
 ";
@@ -936,7 +940,7 @@ case {name}:
         self.img_pixel_switch_cases += &format!(
             r"
 case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / {name}CoollabSize);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / RENDERSIZE);
     "
         );
         self.img_size_switch_cases += &format!(
@@ -1010,12 +1014,14 @@ vec2 IMG_SIZE(int name_idx)
 
         let shared_preamble = format!("{input_declarations}\n{shared_image_declarations}");
 
-        // Fragment-only: IMG_*_THIS_PIXEL macros (reference isf_FragNormCoord and gl_FragCoord)
+        // Fragment-only: IMG_*_THIS_PIXEL macros
+        // All three are equivalent: they sample at the current fragment's position using the
+        // isf_FragNormCoord varying. This matches the reference ISF implementation (cf https://editor.isf.video/shaders/new)
         let fragment_this_pixel_macros = if self.image_count > 0 {
             r"
 #define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
 #define IMG_THIS_NORM_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
-#define IMG_THIS_PIXEL(name_idx) IMG_PIXEL(name_idx, gl_FragCoord.xy)
+#define IMG_THIS_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
 "
             .to_owned()
         } else {
@@ -1033,9 +1039,24 @@ vec2 IMG_SIZE(int name_idx)
                 let vertex_code = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
+                // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders
+                // read it back after isf_vertShaderInit() sets it. Redirect all usage
+                // to a readable variable, then copy to gl_Position via a wrapper main().
+                let vertex_code = replace_keyword(&vertex_code, "gl_Position", "_isf_gl_Position");
+                let vertex_code = replace_keyword(&vertex_code, "main", "_isf_user_main");
                 (
                     fragment_code,
-                    format!("{CUSTOM_VERTEX_HEADER}\n{shared_preamble}\n{vertex_code}"),
+                    format!(
+                        "\
+{CUSTOM_VERTEX_HEADER}
+{shared_preamble}
+{vertex_code}
+void main() {{
+    _isf_user_main();
+    gl_Position = _isf_gl_Position;
+}}
+"
+                    ),
                     6,
                 )
             }

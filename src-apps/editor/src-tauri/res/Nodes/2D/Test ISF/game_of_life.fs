@@ -1,5 +1,3 @@
-// https://editor.isf.video/shaders/5e7a80437c113618206dee06
-
 /*{
   "DESCRIPTION": "Based on Conway Game of Life",
   "CREDIT": "VIDVOX",
@@ -36,7 +34,7 @@
   "PASSES": [
     {
       "TARGET": "lastData",
-      "PERSISTENT": true
+      "persistent": true
     }
   ]
 }*/
@@ -50,6 +48,16 @@ if by over-population. Any dead cell with exactly three live neighbours becomes
 a live cell, as if by reproduction.
 
 */
+
+varying vec2 left_coord;
+varying vec2 right_coord;
+varying vec2 above_coord;
+varying vec2 below_coord;
+
+varying vec2 lefta_coord;
+varying vec2 righta_coord;
+varying vec2 leftb_coord;
+varying vec2 rightb_coord;
 
 float gray(vec4 n) { return (n.r + n.g + n.b) / 3.0; }
 
@@ -69,14 +77,15 @@ void main() {
     }
   } else {
     vec4 color = IMG_PIXEL(lastData, loc);
-    vec4 colorL = IMG_PIXEL(lastData, loc + vec2(-1, 0));
-    vec4 colorR = IMG_PIXEL(lastData, loc + vec2(+1, 0));
-    vec4 colorA = IMG_PIXEL(lastData, loc + vec2(0, +1));
-    vec4 colorB = IMG_PIXEL(lastData, loc + vec2(0, -1));
-    vec4 colorLA = IMG_PIXEL(lastData, loc + vec2(-1, +1));
-    vec4 colorRA = IMG_PIXEL(lastData, loc + vec2(+1, +1));
-    vec4 colorLB = IMG_PIXEL(lastData, loc + vec2(-1, -1));
-    vec4 colorRB = IMG_PIXEL(lastData, loc + vec2(+1, -1));
+    vec4 colorL = IMG_PIXEL(lastData, left_coord);
+    vec4 colorR = IMG_PIXEL(lastData, right_coord);
+    vec4 colorA = IMG_PIXEL(lastData, above_coord);
+    vec4 colorB = IMG_PIXEL(lastData, below_coord);
+
+    vec4 colorLA = IMG_PIXEL(lastData, lefta_coord);
+    vec4 colorRA = IMG_PIXEL(lastData, righta_coord);
+    vec4 colorLB = IMG_PIXEL(lastData, leftb_coord);
+    vec4 colorRB = IMG_PIXEL(lastData, rightb_coord);
 
     float neighborSum = gray(colorL + colorR + colorA + colorB + colorLA +
                              colorRA + colorLB + colorRB);

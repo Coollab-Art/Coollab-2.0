@@ -61,11 +61,28 @@ Location 0 is reserved for `isf_FragNormCoord`; user varyings start at location 
 
 wgpu panics on validation errors (e.g. exceeding `max_bind_groups`). We added upfront validation (bind group count check) and changed `make_render_pipeline` to return `Result`, which propagates cleanly through `RtnRenderPass::new()`.
 
+### `gl_Position` is write-only in Vulkan/WGSL
+
+ISF vertex shaders (e.g. 3D Rotate, Vertex Manipulator) read `gl_Position` after `isf_vertShaderInit()` sets it. This works in OpenGL but not in Vulkan/WGSL where `gl_Position` is write-only.
+
+**Fix**: The compiler redirects all `gl_Position` usage in user code to a readable intermediary:
+1. `CUSTOM_VERTEX_HEADER` declares `vec4 _isf_gl_Position;` and `isf_vertShaderInit()` writes to it instead of `gl_Position`
+2. `replace_keyword("gl_Position", "_isf_gl_Position")` on user's vertex code
+3. `replace_keyword("main", "_isf_user_main")` renames user's entry point
+4. A wrapper `void main() { _isf_user_main(); gl_Position = _isf_gl_Position; }` is appended
+
+This way `gl_Position` is only ever written (by the wrapper), never read. The user code reads/writes the intermediary freely.
+
+### `IMG_THIS_PIXEL` and `IMG_NORM_THIS_PIXEL` are equivalent
+
+Both expand to `IMG_NORM_PIXEL(name, isf_FragNormCoord)`. They use the `isf_FragNormCoord` varying, matching the reference ISF implementation (VVISFKit) which uses per-texture varyings computed in the vertex shader, not `gl_FragCoord`. This is essential for custom vertex shaders (3D Rotate, Vertex Manipulator) where the texture must follow vertex transformations.
+
+The ISF spec distinguishes "pixel-based" (`IMG_THIS_PIXEL`) from "normalized" (`IMG_NORM_THIS_PIXEL`) lookups, but this distinction only mattered in OpenGL with texture rectangles (which use pixel coordinates natively). In wgpu, all textures use normalized coordinates, so both are equivalent. Confirmed by testing against the reference ISF editor (https://editor.isf.video/shaders/new).
+
+**Why not `gl_FragCoord`**: `gl_FragCoord` is screen-space and doesn't follow vertex transformations. It also requires the Y-flip hack (`RENDERSIZE.y - gl_FragCoord.y`) re-evaluated on every use. The varying is both correct for vertex shaders and more efficient.
+
 ## Notes for Later
 
-- **Bind group limit is 8** (wgpu hard cap). Multi-pass ISF shaders with many textures exceed this (Bloom has 8 textures + 2 UBOs = 10). Two fix ideas discussed:
-  1. Use naga to analyze which textures each pass actually uses and only bind those
-  2. Pack all textures into one bind group with separate bindings (set=0, binding=0/1/2 for texture A, binding=3/4/5 for texture B, etc.)
-  - Option 2 is cleaner and more general
 - **Hot-reload for `.vs` files**: Currently only `.fs` files are watched. When a `.vs` changes, the user must also touch the `.fs` to trigger recompilation
-- **Vertex shader testing**: Bloom.vs, Edges.vs, Sharpen Luminance.vs, Soft Blur.vs, Multi Pass Gaussian Blur.vs downloaded from VDVX ISF-Files repo. All compile successfully but visual testing blocked by bind group limit for multipass shaders
+- **Vertex shader testing**: 3D Rotate and Vertex Manipulator added as test nodes. Bloom.vs, Edges.vs, Sharpen Luminance.vs, Soft Blur.vs, Multi Pass Gaussian Blur.vs downloaded from VDVX ISF-Files repo. All compile successfully. `gl_Position` workaround applied but visual testing of position-modifying shaders not yet confirmed
+- **Y-flip consistency**: `isf_FragNormCoord` currently has Vulkan Y convention (y=0 at top). `IMG_THIS_PIXEL` now uses the varying instead of `gl_FragCoord`, so the Y-flip hack is no longer involved in texture sampling. The remaining `gl_FragCoord` Y-flip hack is only used for standalone `gl_FragCoord` references in user code

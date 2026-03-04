@@ -284,8 +284,9 @@ Several GLSL compatibility transformations are applied:
 - `__VERSION__` = 450 via naga defines (so `#if __VERSION__ <= 120` guards take the modern branch)
 - All varyings get explicit `layout(location = N)` assignments (naga auto-assigns location 0 to everything otherwise). Array varyings are flattened into individual variables.
 - Fragment shaders that declare varyings without a corresponding `.vs` file get a clear error message.
+- `gl_Position` is write-only in Vulkan/WGSL, but ISF vertex shaders read it back after `isf_vertShaderInit()`. The compiler works around this by replacing `gl_Position` with a readable `_isf_gl_Position` intermediary in user code, renaming user's `main` to `_isf_user_main`, and appending a wrapper `main()` that copies to `gl_Position`.
 
-See `docs/Dev/Design Decisions/2026-03-04 ISF Vertex Shader Support.md` for the full design rationale.
+See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for the full design rationale.
 
 ### Compilation Flow
 
