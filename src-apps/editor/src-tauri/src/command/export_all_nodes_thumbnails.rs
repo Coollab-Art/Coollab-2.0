@@ -14,7 +14,7 @@ pub fn export_all_nodes_thumbnails(app: tauri::AppHandle) {
         // TODO tabs categories and nodes should not be public, we should just have an iterator over all the nodes
         for cat in &tab.categories {
             for node in &cat.nodes {
-                select_node(app.clone(), node.content.clone(), "2D\\Test ISF".into()); // TODO just create a scene here, and give it the right texture format, not the one of the swapchain
+                select_node(app.clone(), node.content.clone(), "2D\\Test ISF".into(), node.name.clone()); // TODO just create a scene here, and give it the right texture format, not the one of the swapchain
                 export_image(
                     app.clone(),
                     150,

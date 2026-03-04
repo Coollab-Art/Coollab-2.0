@@ -7,5 +7,14 @@ pub enum ResourceDesc {
 
 #[derive(Debug, Clone)]
 pub struct PingPongTextureDesc {
+    pub label: Option<String>,
     pub format: wgpu::TextureFormat,
+}
+
+impl ResourceDesc {
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            ResourceDesc::PingPongTexture(desc) => desc.label.as_deref(),
+        }
+    }
 }

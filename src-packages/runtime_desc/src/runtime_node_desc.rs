@@ -1,7 +1,13 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
+pub struct RtnTransparentDesc {
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {
+    pub label: Option<String>,
     pub size: u32,
     pub uniforms: Vec<UniformDesc>,
 }
@@ -25,12 +31,13 @@ pub enum UniformSourceDesc {
 pub enum RuntimeNodeDesc {
     FullscreenShader(RtnFullscreenShaderDesc),
     LoadImage(RtnLoadImageDesc),
-    Transparent,
+    Transparent(RtnTransparentDesc),
     UniformBuffer(RtnUniformBufferDesc),
 }
 
 #[derive(Debug, Clone)]
 pub struct RtnFullscreenShaderDesc {
+    pub label: Option<String>,
     pub pipeline: FullscreenPipelineDesc,
     pub bind_groups: Vec<BindGroupDesc>,
     pub output_target: OutputTargetDesc,
@@ -39,6 +46,15 @@ pub struct RtnFullscreenShaderDesc {
 }
 
 impl RuntimeNodeDesc {
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            RuntimeNodeDesc::FullscreenShader(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::Transparent(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
+        }
+    }
+
     pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeId> {
         match self {
             RuntimeNodeDesc::FullscreenShader(desc) => {
@@ -57,13 +73,14 @@ impl RuntimeNodeDesc {
                 }
                 deps
             }
-            RuntimeNodeDesc::LoadImage(_) | RuntimeNodeDesc::Transparent => vec![],
+            RuntimeNodeDesc::LoadImage(_) | RuntimeNodeDesc::Transparent(_) => vec![],
         }
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct RtnLoadImageDesc {
+    pub label: Option<String>,
     // TODO The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
     pub path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
     pub is_hot_reloaded: bool,

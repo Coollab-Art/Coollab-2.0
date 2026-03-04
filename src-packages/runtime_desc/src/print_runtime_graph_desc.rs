@@ -6,6 +6,16 @@ use std::fmt::Write;
 
 pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &RuntimeNodeId) {
     let short_ids = build_short_id_map(desc);
+    let node_labels: HashMap<RuntimeNodeId, Option<&str>> = desc
+        .nodes
+        .iter()
+        .map(|(id, node_desc)| (id.clone(), node_desc.label()))
+        .collect();
+    let resource_labels: HashMap<ResourceId, Option<&str>> = desc
+        .resources
+        .iter()
+        .map(|(id, resource_desc)| (id.clone(), resource_desc.label()))
+        .collect();
 
     let mut out = String::new();
     writeln!(
@@ -22,9 +32,13 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
         writeln!(out, "--- Resources ---").unwrap();
         for (id, resource) in &desc.resources {
             let short = &short_ids[&IdKey::Resource(id.clone())];
+            let label_str = match resource.label() {
+                Some(label) => format!(" \"{label}\""),
+                None => String::new(),
+            };
             match resource {
                 ResourceDesc::PingPongTexture(pp) => {
-                    writeln!(out, "  [{short}] PingPongTexture (format: {:?})", pp.format).unwrap();
+                    writeln!(out, "  [{short}{label_str}] PingPongTexture (format: {:?})", pp.format).unwrap();
                 }
             }
         }
@@ -37,10 +51,14 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
         let short = &short_ids[&IdKey::Node(id.clone())];
         let is_output = id == output_node_id;
         let output_marker = if is_output { " [OUTPUT]" } else { "" };
+        let label_str = match node_desc.label() {
+            Some(label) => format!(" \"{label}\""),
+            None => String::new(),
+        };
 
         match node_desc {
-            RuntimeNodeDesc::Transparent => {
-                writeln!(out, "  [{short}] Transparent{output_marker}").unwrap();
+            RuntimeNodeDesc::Transparent(_) => {
+                writeln!(out, "  [{short}{label_str}] Transparent{output_marker}").unwrap();
             }
             RuntimeNodeDesc::LoadImage(img) => {
                 let filename = img
@@ -48,12 +66,12 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                     .file_name()
                     .map(|f| f.to_string_lossy().to_string())
                     .unwrap_or_else(|| img.path.display().to_string());
-                writeln!(out, "  [{short}] LoadImage(\"{filename}\"){output_marker}").unwrap();
+                writeln!(out, "  [{short}{label_str}] LoadImage(\"{filename}\"){output_marker}").unwrap();
             }
             RuntimeNodeDesc::UniformBuffer(ubo) => {
                 writeln!(
                     out,
-                    "  [{short}] UniformBuffer (size: {} bytes){output_marker}",
+                    "  [{short}{label_str}] UniformBuffer (size: {} bytes){output_marker}",
                     ubo.size
                 )
                 .unwrap();
@@ -63,11 +81,11 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                 }
             }
             RuntimeNodeDesc::FullscreenShader(shader) => {
-                writeln!(out, "  [{short}] FullscreenShader{output_marker}").unwrap();
+                writeln!(out, "  [{short}{label_str}] FullscreenShader{output_marker}").unwrap();
                 writeln!(
                     out,
                     "    output_target: {}",
-                    format_output_target(&shader.output_target, &short_ids)
+                    format_output_target(&shader.output_target, &short_ids, &resource_labels)
                 )
                 .unwrap();
                 writeln!(out, "    output_format: {:?}", shader.output_format).unwrap();
@@ -96,7 +114,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                     writeln!(
                         out,
                         "      [group {i}] {}",
-                        format_bind_group(bg, &short_ids)
+                        format_bind_group(bg, &short_ids, &node_labels, &resource_labels)
                     )
                     .unwrap();
                 }
@@ -178,43 +196,70 @@ fn format_uniform_source(
     }
 }
 
-fn format_bind_group(bg: &BindGroupDesc, short_ids: &HashMap<IdKey, String>) -> String {
+fn format_node_ref(
+    node_id: &RuntimeNodeId,
+    short_ids: &HashMap<IdKey, String>,
+    node_labels: &HashMap<RuntimeNodeId, Option<&str>>,
+) -> String {
+    let short = short_ids
+        .get(&IdKey::Node(node_id.clone()))
+        .map(|s| s.as_str())
+        .unwrap_or("???");
+    let label_str = node_labels
+        .get(node_id)
+        .and_then(|l| *l)
+        .map(|l| format!(" \"{l}\""))
+        .unwrap_or_default();
+    format!("{short}{label_str}")
+}
+
+fn format_resource_ref(
+    resource_id: &ResourceId,
+    short_ids: &HashMap<IdKey, String>,
+    resource_labels: &HashMap<ResourceId, Option<&str>>,
+) -> String {
+    let short = short_ids
+        .get(&IdKey::Resource(resource_id.clone()))
+        .map(|s| s.as_str())
+        .unwrap_or("???");
+    let label_str = resource_labels
+        .get(resource_id)
+        .and_then(|l| *l)
+        .map(|l| format!(" \"{l}\""))
+        .unwrap_or_default();
+    format!("{short}{label_str}")
+}
+
+fn format_bind_group(
+    bg: &BindGroupDesc,
+    short_ids: &HashMap<IdKey, String>,
+    node_labels: &HashMap<RuntimeNodeId, Option<&str>>,
+    resource_labels: &HashMap<ResourceId, Option<&str>>,
+) -> String {
     match bg {
         BindGroupDesc::UniformBuffer { node_id } => {
-            let short = short_ids
-                .get(&IdKey::Node(node_id.clone()))
-                .map(|s| s.as_str())
-                .unwrap_or("???");
-            format!("UniformBuffer(node={short})")
+            format!("UniformBuffer(node={})", format_node_ref(node_id, short_ids, node_labels))
         }
         BindGroupDesc::Texture2d(desc) => match &desc.source {
             Texture2dSourceDesc::RuntimeNode { id } => {
-                let short = short_ids
-                    .get(&IdKey::Node(id.clone()))
-                    .map(|s| s.as_str())
-                    .unwrap_or("???");
-                format!("Texture2d(node={short})")
+                format!("Texture2d(node={})", format_node_ref(id, short_ids, node_labels))
             }
             Texture2dSourceDesc::PingPongRead { resource_id } => {
-                let short = short_ids
-                    .get(&IdKey::Resource(resource_id.clone()))
-                    .map(|s| s.as_str())
-                    .unwrap_or("???");
-                format!("Texture2d(PingPongRead={short})")
+                format!("Texture2d(PingPongRead={})", format_resource_ref(resource_id, short_ids, resource_labels))
             }
         },
     }
 }
 
-fn format_output_target(target: &OutputTargetDesc, short_ids: &HashMap<IdKey, String>) -> String {
+fn format_output_target(
+    target: &OutputTargetDesc,
+    short_ids: &HashMap<IdKey, String>,
+    resource_labels: &HashMap<ResourceId, Option<&str>>,
+) -> String {
     match target {
         OutputTargetDesc::TransientTexture => "TransientTexture".to_string(),
         OutputTargetDesc::PingPongWrite { resource_id } => {
-            let short = short_ids
-                .get(&IdKey::Resource(resource_id.clone()))
-                .map(|s| s.as_str())
-                .unwrap_or("???");
-            format!("PingPongWrite({short})")
+            format!("PingPongWrite({})", format_resource_ref(resource_id, short_ids, resource_labels))
         }
     }
 }

@@ -6,6 +6,7 @@ use wgpu::util::DeviceExt;
 
 #[derive(Debug)]
 pub struct RtnUniformBuffer {
+    label: String,
     size: u32,
     uniforms: Vec<Uniform>,
     uniforms_versions_during_last_update: Vec<u64>,
@@ -21,7 +22,12 @@ impl RtnUniformBuffer {
             .map(Uniform::new)
             .collect::<Result<Vec<_>>>()?;
 
+        let default = "UniformBuffer";
         Ok(Self {
+            label: match &desc.label {
+                Some(desc_label) => format!("{default} {desc_label}"),
+                None => default.to_owned(),
+            },
             size: desc.size,
             uniforms_versions_during_last_update: vec![0; uniforms.len()],
             uniforms,
@@ -31,8 +37,12 @@ impl RtnUniformBuffer {
 }
 
 impl RuntimeNode for RtnUniformBuffer {
+    fn label(&self) -> &str {
+        &self.label
+    }
+
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
         let current_versions: Vec<u64> = self
             .uniforms
             .iter()
@@ -45,7 +55,7 @@ impl RuntimeNode for RtnUniformBuffer {
             for (i, uniform) in self.uniforms.iter().enumerate() {
                 if self.uniforms_versions_during_last_update[i] != current_versions[i] {
                     debug!("Updating uniform {:?}", uniform);
-                    uniform.write_bytes(ctx, &mut scratch).unwrap();
+                    uniform.write_bytes(ctx, &mut scratch)?;
                     // TODO use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
                     // TODO if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
                     ctx.wgpu
@@ -59,13 +69,13 @@ impl RuntimeNode for RtnUniformBuffer {
             let mut buffer_data = vec![0u8; self.size as usize];
             let mut scratch = Vec::<u8>::new();
             for uniform in &self.uniforms {
-                uniform.write_bytes(ctx, &mut scratch).unwrap(); // TODO return Result from execute()
+                uniform.write_bytes(ctx, &mut scratch)?;
                 buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
                     .copy_from_slice(&scratch);
             }
             self.cached_buffer = Some(ctx.wgpu.device.create_buffer_init(
                 &wgpu::util::BufferInitDescriptor {
-                    label: Some("Uniform Buffer"), // TODO all the Desc structs should have a label, that will be assigned to the GPU object, and will also help debugging on the CPU
+                    label: Some(&self.label),
                     contents: &buffer_data,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 },
@@ -74,9 +84,9 @@ impl RuntimeNode for RtnUniformBuffer {
 
         self.uniforms_versions_during_last_update = current_versions;
 
-        RuntimeData::UniformBuffer(UniformBufferData {
+        Ok(RuntimeData::UniformBuffer(UniformBufferData {
             buffer: self.cached_buffer.as_ref().unwrap().clone(), // unwrap() is safe because we just constructed the cached buffer
-        })
+        }))
     }
 
     fn kind(&self) -> NodeKind {

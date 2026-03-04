@@ -14,14 +14,17 @@ use variables::prelude::*;
 pub fn compile_isf<'a>(
     path_to_folder_containing_node: &'a Path,
     node_content: &'a str,
+    isf_name: &str,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(&passes, &mut rtgraph_builder);
-    let placeholder_node_id = rtgraph_builder.add(RuntimeNodeDesc::Transparent);
+    let named_buffers = collect_named_buffers(isf_name, &passes, &mut rtgraph_builder);
+    let placeholder_node_id = rtgraph_builder.add(RuntimeNodeDesc::Transparent(
+        RtnTransparentDesc { label: None },
+    ));
 
     let (code_builder, bind_group_layouts, mut uniforms, imported_image_bind_groups) =
         build_shader_code(
@@ -46,11 +49,17 @@ pub fn compile_isf<'a>(
         .collect();
 
     let modules = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_id = create_ubo_node(&modules[0], &mut uniforms, &mut rtgraph_builder);
-    let render_size_ubo_nodes =
-        create_render_size_ubo_nodes(&passes, &var_name_in_code_to_var_id, &mut rtgraph_builder);
+    let ubo_node_id =
+        create_ubo_node(isf_name, &modules[0], &mut uniforms, &mut rtgraph_builder);
+    let render_size_ubo_nodes = create_render_size_ubo_nodes(
+        isf_name,
+        &passes,
+        &var_name_in_code_to_var_id,
+        &mut rtgraph_builder,
+    );
 
     let output_node_id = create_pass_nodes(
+        isf_name,
         &passes,
         modules,
         &named_buffers,
@@ -90,6 +99,7 @@ fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
 }
 
 fn collect_named_buffers(
+    isf_name: &str,
     passes: &[isf::Pass],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> Vec<NamedBuffer> {
@@ -99,7 +109,10 @@ fn collect_named_buffers(
             let format = pass_output_format(pass);
             let persistent_resource_id = if pass.PERSISTENT == Some(true) {
                 Some(rtgraph_builder.add_resource(ResourceDesc::PingPongTexture(
-                    PingPongTextureDesc { format },
+                    PingPongTextureDesc {
+                        label: Some(format!("{target} ({isf_name})")),
+                        format,
+                    },
                 )))
             } else {
                 None
@@ -179,6 +192,7 @@ fn build_shader_code(
                 add_image_node(
                     &mut code_builder,
                     &input.NAME,
+                    format!("INPUT image '{}'", input.NAME),
                     abs_path,
                     &mut bind_group_layouts,
                     &mut imported_image_bind_groups,
@@ -202,6 +216,7 @@ fn build_shader_code(
             add_image_node(
                 &mut code_builder,
                 kv.0,
+                format!("IMPORTED image '{}'", kv.0),
                 abs_path,
                 &mut bind_group_layouts,
                 &mut imported_image_bind_groups,
@@ -243,6 +258,7 @@ fn compile_passes(shader_code: &str, num_passes: usize) -> Result<Vec<naga::Modu
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 
 fn create_ubo_node(
+    isf_name: &str,
     module: &naga::Module,
     uniforms: &mut Vec<UniformDesc>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
@@ -252,6 +268,7 @@ fn create_ubo_node(
         uniforms[i].offset = layout.offsets[i];
     }
     rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+        label: Some(format!("Uniforms ({isf_name})")),
         size: layout.size,
         uniforms: std::mem::take(uniforms),
     }))
@@ -260,6 +277,7 @@ fn create_ubo_node(
 /// Groups passes by their render size expression pair and creates one RENDERSIZE UBO node per distinct pair.
 /// Returns a map from expression pair key to the RuntimeNodeId of the RENDERSIZE UBO node.
 fn create_render_size_ubo_nodes(
+    isf_name: &str,
     passes: &[isf::Pass],
     var_name_in_code_to_var_id: &HashMap<String, String>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
@@ -274,7 +292,12 @@ fn create_render_size_ubo_nodes(
         }
 
         let render_size_desc = build_render_size_desc(pass, var_name_in_code_to_var_id);
+        let label = match (&pass.WIDTH, &pass.HEIGHT) {
+            (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
+            _ => format!("RENDERSIZE ({isf_name})"),
+        };
         let node_id = rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+            label: Some(label),
             size: 8,
             uniforms: vec![UniformDesc {
                 offset: 0,
@@ -362,6 +385,7 @@ fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>)
 
 #[allow(clippy::too_many_arguments)]
 fn create_pass_nodes(
+    isf_name: &str,
     passes: &[isf::Pass],
     modules: Vec<naga::Module>,
     named_buffers: &[NamedBuffer],
@@ -391,8 +415,9 @@ fn create_pass_nodes(
         id: placeholder_node_id.clone(),
     };
 
+    let is_multi_pass = passes.len() > 1;
     let mut output_node_id = placeholder_node_id.clone(); // Will be overwritten by the last pass
-    for (pass, module) in passes.iter().zip(modules) {
+    for (pass_index, (pass, module)) in passes.iter().zip(modules).enumerate() {
         // Build per-pass bind groups
         let mut bind_groups: Vec<BindGroupDesc> = Vec::new();
         // - Imported images (shared by all passes)
@@ -446,8 +471,19 @@ fn create_pass_nodes(
         let output_size = build_render_size_desc(pass, var_name_in_code_to_var_id);
 
         // Create the shader node
+        let label = if is_multi_pass {
+            let target_suffix = pass
+                .TARGET
+                .as_ref()
+                .map(|t| format!(" ({t})"))
+                .unwrap_or_default();
+            format!("'{isf_name}' Pass {pass_index}{target_suffix}")
+        } else {
+            format!("'{isf_name}'")
+        };
         let node_id =
             rtgraph_builder.add(RuntimeNodeDesc::FullscreenShader(RtnFullscreenShaderDesc {
+                label: Some(label),
                 pipeline: FullscreenPipelineDesc {
                     fragment_source: ShaderSource::Naga(Cow::Owned(module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
                     entry_point: Some("main"),
@@ -506,12 +542,14 @@ fn add_builtin_uniform(
 fn add_image_node(
     code_builder: &mut ShaderCodeBuilder,
     name: &str,
+    label: String,
     path: std::path::PathBuf,
     bind_group_layouts: &mut Vec<BindGroupLayoutDesc>,
     imported_image_bind_groups: &mut Vec<BindGroupDesc>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) {
     let node_id = rtgraph_builder.add(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+        label: Some(label),
         path,
         is_hot_reloaded: false, // TODO should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));

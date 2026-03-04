@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(xargs grep -l *)",
+      "Bash(grep *)",
       "Bash(find *)",
       "Bash(ls -la *)",
       "Bash(wc -l *)",
@@ -14,13 +15,8 @@
       "Read(//c/Users/fouch/.claude//**)",
       "Read(//c/Users/fouch/.claude/**)",
       "Read(//c/Dev/Coollab-2.0/**)",
-      "Bash(grep -l \"ExecutionContext\" /c/Dev/Coollab-2.0/src-packages/runtime/src/*.rs /c/Dev/Coollab-2.0/src-packages/runtime/src/**/*.rs)",
-      "Bash(grep -r \"defines:\" target/debug/.fingerprint/naga-*/lib-*)",
-      "Bash(grep -rn \"defines\" --include=\"*.rs\" target/debug/build/naga-*/out/)",
       "Bash(cargo doc -p naga --no-deps)",
-      "Read(//c/Users/fouch/.cargo/registry/src/**)",
-      "Bash(grep -n \"FastHashMap\" ~/.cargo/registry/src/*/naga-27.0.3/src/lib.rs)",
-      "Bash(grep -A2 \"FastHashMap\" ~/.cargo/registry/src/*/naga-27.0.3/src/lib.rs)"
+      "Read(//c/Users/fouch/.cargo/registry/src/**)"
     ],
     "additionalDirectories": ["C:\\Dev\\Coollab-2.0\\.claude"]
   }

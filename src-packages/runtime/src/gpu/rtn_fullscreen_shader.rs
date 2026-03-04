@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug)]
 pub struct RtnFullscreenShader {
+    label: String,
     pipeline: wgpu::RenderPipeline,
     bind_groups_desc: Vec<BindGroupDesc>,
     output_target: OutputTargetDesc,
@@ -15,7 +16,12 @@ pub struct RtnFullscreenShader {
 
 impl RtnFullscreenShader {
     pub fn new(ctx: &WgpuContext, desc: &RtnFullscreenShaderDesc) -> Result<Self> {
+        let default = "FullscreenShader";
         Ok(Self {
+            label: match &desc.label {
+                Some(desc_label) => format!("{default} {desc_label}"),
+                None => default.to_owned(),
+            },
             pipeline: make_fullscreen_pipeline(ctx, &desc.output_format, &desc.pipeline),
             bind_groups_desc: desc.bind_groups.clone(),
             output_target: desc.output_target.clone(),
@@ -61,7 +67,7 @@ impl RtnFullscreenShader {
             "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
         );
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("IsfScene"), // TODO use the name of the RuntimeNode
+            label: Some(&self.label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 depth_slice: None,
                 view: &texture.create_view(&Default::default()),
@@ -93,14 +99,18 @@ impl RtnFullscreenShader {
 }
 
 impl RuntimeNode for RtnFullscreenShader {
+    fn label(&self) -> &str {
+        &self.label
+    }
+
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData {
-        let texture = self.render(ctx).unwrap();
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+        let texture = self.render(ctx)?;
         let ownership = match &self.output_target {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
         };
-        RuntimeData::Image(ImageData::from_gpu(texture, ownership))
+        Ok(RuntimeData::Image(ImageData::from_gpu(texture, ownership)))
     }
 
     fn kind(&self) -> NodeKind {

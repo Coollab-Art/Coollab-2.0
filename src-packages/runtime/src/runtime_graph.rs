@@ -30,7 +30,9 @@ impl RuntimeGraph {
                 RuntimeNodeDesc::LoadImage(load_image_desc) => {
                     Box::new(RtnLoadImage::new(load_image_desc))
                 }
-                RuntimeNodeDesc::Transparent => Box::new(RtnTransparent),
+                RuntimeNodeDesc::Transparent(transparent_desc) => {
+                    Box::new(RtnTransparent::new(transparent_desc))
+                }
                 RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
                     Box::new(RtnUniformBuffer::new(uniform_buffer_desc)?)
                 }

@@ -65,7 +65,10 @@ impl Runtime {
 
         let (graph_desc, output_node_id) = {
             let mut graph_builder = RuntimeGraphDescBuilder::default();
-            let output_node_id = graph_builder.add(RuntimeNodeDesc::Transparent);
+            let output_node_id =
+                graph_builder.add(RuntimeNodeDesc::Transparent(RtnTransparentDesc {
+                    label: None,
+                }));
             (graph_builder.build(), output_node_id)
         };
 
@@ -171,7 +174,9 @@ impl Runtime {
                 continue;
             }
 
-            debug!("Executing node {node_idx:?}");
+            // Read label before mutable borrow (label() is &self, execute() is &mut self)
+            let label = self.graph.node(node_idx).label().to_owned();
+            debug!("Executing node {node_idx:?} ({label})");
 
             if needs_flush {
                 self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
@@ -207,7 +212,9 @@ impl Runtime {
                 resource_store: &mut self.resource_store,
             };
 
-            let data = node.execute(&mut ctx);
+            let data = node
+                .execute(&mut ctx)
+                .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?; // TODO should we really stop the whole execution here? Or just log an error and use dummy data instead? Actually might be ok since errors should be fixed by the user at edition time (pb: what if we have a switcher node and don't realise that one subgraph has been broken (e.g. image not found?) Maybe we should have a way to run through all branches to make sure they all execute successfully)
             let version = match current_version {
                 NodeVersion::NeverChanges => 0,
                 NodeVersion::DependsOn(v) => v,

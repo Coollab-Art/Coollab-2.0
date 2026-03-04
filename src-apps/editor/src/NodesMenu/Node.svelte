@@ -6,7 +6,7 @@
 <div
    class="node"
    onclick={() =>
-      invoke('select_node', { nodeContent: content, nodePath: nodePath })}
+      invoke('select_node', { nodeContent: content, nodePath: nodePath, nodeName: name })}
 >
    <img src={imageSrc} />
    <div class="text">{name}</div>

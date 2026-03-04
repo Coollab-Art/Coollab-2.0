@@ -40,12 +40,14 @@ impl TexturePool {
             }
         }
 
+        let index = self.textures.len();
         debug!(
-            "Creating new pooled texture ({}x{}, {:?})",
+            "Creating PooledTexture {index} ({}x{}, {:?})",
             spec.size.width, spec.size.height, spec.format
         );
+        let label = format!("PooledTexture {index}");
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Pooled texture"),
+            label: Some(&label),
             size: wgpu::Extent3d {
                 width: spec.size.width,
                 height: spec.size.height,

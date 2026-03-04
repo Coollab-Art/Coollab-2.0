@@ -18,7 +18,10 @@ pub enum NodeVersion {
 }
 
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData;
+    /// Human-readable label for debugging and GPU resource labeling.
+    fn label(&self) -> &str;
+
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData>;
 
     /// Whether this node runs on the CPU or GPU.
     /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:

@@ -87,11 +87,16 @@ The `RuntimeGraph` is a petgraph `DiGraph<Box<dyn RuntimeNode>, ()>`. Each node 
 
 ```rust
 pub trait RuntimeNode {
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> RuntimeData;
+    fn label(&self) -> &str;
+    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData>;
     fn kind(&self) -> NodeKind; // Cpu or Gpu
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
 }
 ```
+
+`label()` returns a human-readable name for debugging, error messages, and GPU resource labeling. Each node stores a `String` built from a type-based default (e.g. `"FullscreenShader"`, `"LoadImage (file.png)"`) plus an optional desc-provided label. The runtime wraps execute errors with the label: `Operation "{label}" failed: {error}`.
+
+`execute()` returns `Result` so nodes can propagate errors via `?` instead of panicking.
 
 ### Graph Construction
 
@@ -171,6 +176,7 @@ The pool uses **Arc reference counting** for automatic lifecycle management:
 - `Arc::strong_count() == 1` -> only the pool holds a reference -> available for reuse
 - `Arc::strong_count() > 1` -> someone else holds a reference -> not available
 - No explicit release or reclaim needed — dropping references auto-frees them
+- Each texture gets a wgpu label `PooledTexture {index}` for GPU debugger identification
 
 ```rust
 // Acquiring a texture from the pool
@@ -294,6 +300,10 @@ ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDT
 **Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
 
 See `docs/Dev/Design Decisions/2026-03-02 ISF Render Size Expressions.md` for the full design rationale.
+
+### Debug Print
+
+`print_runtime_graph_desc()` (in `runtime_desc/src/print_runtime_graph_desc.rs`) dumps a human-readable text representation of the entire `RuntimeGraphDesc`. It assigns short IDs (`N0`, `N1`, `R0`) for readability and shows node/resource labels, bind group contents (with referenced node labels), shader WGSL source, uniform sources, and output targets. Used during compilation to inspect the generated graph.
 
 ### RtnUniformBuffer Internals
 
