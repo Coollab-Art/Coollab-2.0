@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs grep -l *)",
+      "Bash(grep *)",
+      "Bash(find *)",
+      "Bash(ls -la *)",
+      "Bash(wc -l *)",
+      "Bash(cargo check)",
+      "Bash(cargo check *)",
+      "Bash(cargo build)",
+      "Bash(cargo build *)",
+      "Bash(cargo test)",
+      "Bash(cargo test *)",
+      "Read(//c/Users/fouch/.claude//**)",
+      "Read(//c/Users/fouch/.claude/**)",
+      "Read(//c/Dev/Coollab-2.0/**)",
+      "Bash(cargo doc -p naga --no-deps)",
+      "Read(//c/Users/fouch/.cargo/registry/src/**)",
+      "WebFetch(dosdfmain:raw.githubusercontent.com)"
+    ],
+    "additionalDirectories": ["C:\\Dev\\Coollab-2.0\\.claude"]
+  }
+}

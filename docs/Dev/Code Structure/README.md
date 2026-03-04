@@ -265,7 +265,7 @@ The `version()` method hashes all bind group inputs, including resource versions
 
 `RenderPipelineDesc` (in `runtime_desc/src/gpu_desc/render_pipeline_desc.rs`, formerly `FullscreenPipelineDesc`) describes a complete render pipeline with both vertex and fragment shaders. The compiler always provides both shader sources; the runtime never generates its own shaders.
 
-`make_render_pipeline()` (in `runtime/src/gpu/render_pipeline.rs`) creates the wgpu pipeline from the descriptor. It returns `Result` and validates the bind group count against the device limit before creating the pipeline, preventing wgpu validation panics.
+`make_render_pipeline()` (in `runtime/src/gpu/render_pipeline.rs`) creates the wgpu pipeline from the descriptor. It returns `Result<(wgpu::RenderPipeline, Vec<wgpu::BindGroupLayout>)>` — the layouts are returned so `RtnRenderPass` can reuse them when creating bind groups each frame. It validates the bind group count against the device limit before creating the pipeline, preventing wgpu validation panics.
 
 ## ISF Compilation
 
@@ -306,11 +306,18 @@ Named buffer texture sources evolve during the per-pass compilation loop:
 
 This ensures each pass reads the correct data: transient buffers from earlier passes, persistent buffers from the resource's read side.
 
-### Bind Group Layout
+### Bind Group Packing
 
-All passes use the same bind group indices: imported images first, then named buffers (in a fixed order), then the main UBO, then the RENDERSIZE UBO last. This keeps the GLSL texture declarations consistent across passes even though the underlying texture sources differ.
+Resources are packed into 2 bind groups organized by update frequency, to stay within wgpu's 8-group limit:
 
-See `docs/Dev/Design Decisions/2026-03-01 Multipass ISF and Resource System.md` for the full design rationale.
+- **Group 0 (shared across all passes):** Main UBO at binding 0, then imported images and input images. Identical for every pass.
+- **Group 1 (per-pass):** RENDERSIZE UBO at binding 0, then named buffer textures. Varies per pass because each pass reads different named buffers.
+
+Each texture occupies 3 consecutive bindings (texture view, sampler, size uniform). `BindGroupDesc` is a struct with `entries: Vec<BindGroupEntryDesc>`, and `BindGroupLayoutDesc` wraps `Vec<BindGroupLayoutEntryDesc>`. The compiler builds 2 `BindGroupLayoutDesc` and 2 `BindGroupDesc` per pass.
+
+At runtime, `make_bind_group` uses a two-phase approach: first resolve all texture sources to `PooledTexture` (needs mutable access for lazy CPU->GPU upload), then build the `wgpu::BindGroupEntry` array (immutable access).
+
+See `docs/Dev/Design Decisions/2026-03-01 Multipass ISF and Resource System.md` and `docs/Dev/Design Decisions/2026-03-04 2-Bind Group Packing.md` for the full design rationale.
 
 ### Per-Pass Render Size
 
@@ -318,7 +325,7 @@ ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDT
 
 **Descriptor side** (`runtime_desc`): `RenderSizeDesc` stores the raw expressions plus metadata extracted by the compiler: which variables are referenced (`VariablesToInject` with both expression name and blackboard ID), and whether the expression depends on the global render size.
 
-**Runtime side**: `RenderSizeEvaluator` (in `evaluate_size_expression.rs`) preprocesses `$` -> `_v_` prefix, validates expressions at construction time, and evaluates them each frame using `meval::eval_str_with_context`. Two places use it: `RtnRenderPass` (to determine the output texture size) and `RtnUniformBuffer` (to write the RENDERSIZE uniform value).
+**Runtime side**: `RenderSizeEvaluator` (in `evaluate_size_expression.rs`) preprocesses `$` -> `_v_` prefix, validates expressions at construction time, and evaluates them each frame using `meval::eval_str_with_context` with a `meval::Context` that provides math functions (`floor`, `ceil`, `round`) and variable values. Two places use it: `RtnRenderPass` (to determine the output texture size) and `RtnUniformBuffer` (to write the RENDERSIZE uniform value).
 
 **Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
 
