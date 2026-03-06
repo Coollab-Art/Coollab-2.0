@@ -45,8 +45,10 @@ pub struct Meta {
     pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
-    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ? // TODO make this an Option?
-    pub INPUTS: Vec<VariableBlueprint>, // TODO make this an Option?
+    #[serde(default)]
+    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ?
+    #[serde(default)]
+    pub INPUTS: Vec<VariableBlueprint>,
     #[serde(default, deserialize_with = "deserialize_imported")]
     pub IMPORTED: Option<HashMap<String, ImportedImage>>,
     pub PASSES: Option<Vec<Pass>>,
@@ -96,7 +98,9 @@ pub enum Metadata {
     Long {
         DEFAULT: Option<usize>, // We use usize because this is an index into the VALUES/LABELS array, not an i32 like the content of the VALUES (at least I have to assume so, since the spec is unclear about this)
         IDENTITY: Option<usize>,
+        #[serde(default)]
         VALUES: Vec<i32>,
+        #[serde(default)]
         LABELS: Vec<String>,
     },
     #[serde(rename = "point2D")]
@@ -201,8 +205,9 @@ fn deserialize_from_bool_or_number<'de, D: serde::Deserializer<'de>>(
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
         Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v > 0.0))),
-        other => serde_json::from_value(serde_json::Value::from(other))
-            .map_err(serde::de::Error::custom),
+        other => {
+            serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
+        }
     }
 }
 

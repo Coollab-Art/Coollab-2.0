@@ -1,9 +1,4 @@
 /*{
-    "CATEGORIES": [
-    "TEST-GLSL FX"
-],
-
-"INPUTS":[]
 }
 */
 
