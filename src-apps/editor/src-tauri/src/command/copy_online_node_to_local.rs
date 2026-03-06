@@ -1,4 +1,4 @@
-use crate::github_isf::{self, OnlineShaderIndex};
+use crate::github_isf::{self, OnlineShaderIndex, ShaderSource};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -8,6 +8,7 @@ use tauri::path::BaseDirectory;
 pub async fn copy_online_node_to_local(
     app: tauri::AppHandle,
     shader_name: String,
+    source: ShaderSource,
 ) -> Result<(), String> {
     // Look up the shader in the cached index
     let entry = {
@@ -15,7 +16,7 @@ pub async fn copy_online_node_to_local(
         let index = index_state.lock().unwrap();
         let index = index.as_ref().ok_or("Online shader index not loaded")?;
         index
-            .find(&shader_name)
+            .find(&shader_name, source)
             .ok_or(format!(
                 "Shader '{shader_name}' not found in online index"
             ))?
@@ -50,24 +51,26 @@ pub async fn copy_online_node_to_local(
             .map_err(|e| format!("Failed to write vertex shader file: {e}"))?;
     }
 
-    // Download IMPORTED images
-    let shader_dir = entry
-        .fs_path
-        .rsplit_once('/')
-        .map(|(dir, _)| dir)
-        .unwrap_or("");
-    let parsed_isf = compiler::isf::parse_isf(&fs_content).map_err(|e| e.to_string())?;
-    if let Some(imported) = &parsed_isf.meta.IMPORTED {
-        for (_name, img) in imported {
-            let repo_image_path = normalize_path(&format!("{shader_dir}/{}", img.PATH));
-            let image_bytes = github_isf::fetch_raw_file_bytes(&repo_image_path).await?;
-            let local_path = dest_dir.join(&img.PATH);
-            if let Some(parent) = local_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("Failed to create directory for imported image: {e}"))?;
+    // Download IMPORTED images (only for GitHub shaders — community shaders don't have repo files)
+    if entry.source == ShaderSource::Official {
+        let shader_dir = entry
+            .github_fs_path
+            .as_ref()
+            .and_then(|p| p.rsplit_once('/').map(|(dir, _)| dir))
+            .unwrap_or("");
+        let parsed_isf = compiler::isf::parse_isf(&fs_content).map_err(|e| e.to_string())?;
+        if let Some(imported) = &parsed_isf.meta.IMPORTED {
+            for (_name, img) in imported {
+                let repo_image_path = normalize_path(&format!("{shader_dir}/{}", img.PATH));
+                let image_bytes = github_isf::fetch_raw_file_bytes(&repo_image_path).await?;
+                let local_path = dest_dir.join(&img.PATH);
+                if let Some(parent) = local_path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("Failed to create directory for imported image: {e}"))?;
+                }
+                std::fs::write(&local_path, &image_bytes)
+                    .map_err(|e| format!("Failed to write imported image: {e}"))?;
             }
-            std::fs::write(&local_path, &image_bytes)
-                .map_err(|e| format!("Failed to write imported image: {e}"))?;
         }
     }
 

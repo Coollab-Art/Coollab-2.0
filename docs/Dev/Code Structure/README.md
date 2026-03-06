@@ -67,11 +67,24 @@ This pattern decouples the Compiler from any GPU API — it only ever produces p
 
 ### When the user picks a node
 
-1. Frontend calls the `select_node` command
-2. Backend loads the node file and calls the Compiler
+1. Frontend calls the `select_node` command (local nodes) or `select_online_node` command (online shaders)
+2. Backend loads the node file (or fetches it from GitHub) and calls the Compiler
 3. Compiler produces a `RuntimeGraphDesc` + a set of `Variable` definitions
 4. `Runtime::set_runtime_graph()` builds a `RuntimeGraph` from the descriptor
 5. Variable definitions are sent to the frontend so it can show the matching widgets
+
+### Online Shader Browser
+
+The editor can browse ISF shaders from the Vidvox/ISF-Files GitHub repository. The `github_isf` module (in `editor/src-tauri/src/github_isf.rs`) fetches the repo's file tree via the GitHub API, caches it in memory, and downloads individual shader content from `raw.githubusercontent.com` on demand.
+
+Three Tauri commands support this:
+- `fetch_online_shaders` -- streams the shader list to the frontend via `online_shaders_batch` events (one batch per source/page), emits `online_shaders_done` when complete. The `OnlineShaderIndex` cache is initialized immediately and updated incrementally so shaders are clickable as soon as they appear
+- `select_online_node` -- fetches shader content, downloads any IMPORTED images to a temp directory, compiles and runs in-memory
+- `copy_online_node_to_local` -- downloads shader files (`.fs`, `.vs`, imported images) to `res/Nodes/Online/Online/` where foldwatch auto-discovers them
+
+The `compile_isf` function accepts `Option<&Path>` for the node folder, `Option<&str>` for vertex shader code, and a `&Path` fallback image. This allows remote shaders to compile without a local disk path -- vertex shader code is passed directly, and image inputs fall back to the test pattern.
+
+See `docs/Dev/Design Decisions/2026-03-06 5-Online ISF Shader Browser.md` for the full design rationale.
 
 ### Every frame
 
@@ -270,6 +283,8 @@ The `version()` method hashes all bind group inputs, including resource versions
 ## ISF Compilation
 
 The compiler (`compile_isf.rs`) generates one `RtnRenderPass` per ISF pass, all sharing a single `RtnUniformBuffer` node. ISF files use the `.fs` extension (matching ISF ecosystem convention), with optional `.vs` vertex shaders alongside.
+
+`compile_isf` accepts `Option<&Path>` for the node folder (allows remote shaders without a disk path), `Option<&str>` for explicit vertex shader code (avoids disk lookup for online shaders), and a `&Path` fallback image (test pattern for when the node folder is unavailable). Image inputs fall back to the test pattern; IMPORTED images also fall back gracefully.
 
 ### Vertex Shader Support
 

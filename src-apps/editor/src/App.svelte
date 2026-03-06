@@ -48,7 +48,11 @@
       nodesLibraryState.library = event.payload
    })
    const unlisten4 = await listen('log_message', (event: Event<any>) => {
-      toast(event.payload.short_message)
+      if (event.payload.level === 'Error') {
+         toast.error(event.payload.short_message)
+      } else {
+         toast(event.payload.short_message)
+      }
    })
 
    onDestroy(() => {

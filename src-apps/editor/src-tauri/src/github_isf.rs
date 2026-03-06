@@ -7,15 +7,25 @@ const GITHUB_TREE_URL: &str =
     "https://api.github.com/repos/Vidvox/ISF-Files/git/trees/master?recursive=1";
 const RAW_CONTENT_BASE_URL: &str =
     "https://raw.githubusercontent.com/Vidvox/ISF-Files/master/";
+const ISF_EDITOR_API_URL: &str = "https://editor.isf.video/api/shaders";
 const INDEX_TTL_SECONDS: u64 = 3600; // Refresh the shader index after 1 hour
+const ISF_EDITOR_PAGE_SIZE: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShaderSource {
+    Official,  // Vidvox/ISF-Files GitHub repo
+    Community, // editor.isf.video user-submitted
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OnlineShaderEntry {
     pub name: String,
-    pub fs_path: String,
-    pub vs_path: Option<String>,
-    /// Other files in the same directory (for IMPORTED images etc.)
-    pub sibling_paths: Vec<String>,
+    pub source: ShaderSource,
+    pub has_vertex_shader: bool,
+    pub github_fs_path: Option<String>,
+    pub github_vs_path: Option<String>,
+    pub github_sibling_paths: Vec<String>,
+    pub isf_editor_id: Option<String>,
 }
 
 pub struct OnlineShaderIndex {
@@ -28,10 +38,14 @@ impl OnlineShaderIndex {
         self.fetched_at.elapsed().as_secs() > INDEX_TTL_SECONDS
     }
 
-    pub fn find(&self, shader_name: &str) -> Option<&OnlineShaderEntry> {
-        self.shaders.iter().find(|s| s.name == shader_name)
+    pub fn find(&self, shader_name: &str, source: ShaderSource) -> Option<&OnlineShaderEntry> {
+        self.shaders
+            .iter()
+            .find(|s| s.name == shader_name && s.source == source)
     }
 }
+
+// --- GitHub API ---
 
 #[derive(Deserialize)]
 struct GitHubTreeResponse {
@@ -45,7 +59,7 @@ struct GitHubTreeEntry {
     entry_type: String,
 }
 
-pub async fn fetch_shader_index() -> Result<OnlineShaderIndex, String> {
+pub async fn fetch_github_shaders() -> Result<Vec<OnlineShaderEntry>, String> {
     let client = reqwest::Client::new();
     let response: GitHubTreeResponse = client
         .get(GITHUB_TREE_URL)
@@ -57,10 +71,9 @@ pub async fn fetch_shader_index() -> Result<OnlineShaderIndex, String> {
         .await
         .map_err(|e| format!("Failed to parse GitHub tree response: {e}"))?;
 
-    // Collect all .fs and .vs files, grouped by directory + base name
-    let mut fs_files: HashMap<String, String> = HashMap::new(); // base_name -> path
-    let mut vs_files: HashMap<String, String> = HashMap::new(); // base_name -> path
-    let mut dir_files: HashMap<String, Vec<String>> = HashMap::new(); // directory -> [paths]
+    let mut fs_files: HashMap<String, String> = HashMap::new();
+    let mut vs_files: HashMap<String, String> = HashMap::new();
+    let mut dir_files: HashMap<String, Vec<String>> = HashMap::new();
 
     for entry in &response.tree {
         if entry.entry_type != "blob" {
@@ -117,20 +130,19 @@ pub async fn fetch_shader_index() -> Result<OnlineShaderIndex, String> {
                 .unwrap_or_default();
 
             OnlineShaderEntry {
-                name: fs_name,
-                fs_path,
-                vs_path,
-                sibling_paths,
+                name: fs_name.clone(),
+                source: ShaderSource::Official,
+                has_vertex_shader: vs_path.is_some(),
+                github_fs_path: Some(fs_path),
+                github_vs_path: vs_path,
+                github_sibling_paths: sibling_paths,
+                isf_editor_id: None,
             }
         })
         .collect();
 
-    shaders.sort_by(|a, b| a.name.cmp(&b.name));
-
-    Ok(OnlineShaderIndex {
-        shaders,
-        fetched_at: Instant::now(),
-    })
+    shaders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(shaders)
 }
 
 pub async fn fetch_raw_file(path: &str) -> Result<String, String> {
@@ -154,14 +166,108 @@ pub async fn fetch_raw_file_bytes(path: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Failed to read response for '{path}': {e}"))
 }
 
-/// Fetches the .fs content and optionally the .vs content for a shader.
-pub async fn fetch_shader_content(
+pub async fn fetch_github_shader_content(
     entry: &OnlineShaderEntry,
 ) -> Result<(String, Option<String>), String> {
-    let fs_content = fetch_raw_file(&entry.fs_path).await?;
-    let vs_content = match &entry.vs_path {
+    let fs_path = entry
+        .github_fs_path
+        .as_ref()
+        .ok_or("Not a GitHub shader")?;
+    let fs_content = fetch_raw_file(fs_path).await?;
+    let vs_content = match &entry.github_vs_path {
         Some(vs_path) => Some(fetch_raw_file(vs_path).await?),
         None => None,
     };
     Ok((fs_content, vs_content))
+}
+
+// --- ISF Editor API ---
+
+#[derive(Deserialize)]
+#[allow(non_snake_case)]
+struct IsfEditorShader {
+    _id: String,
+    title: String,
+    rawFragmentSource: Option<String>,
+    rawVertexSource: Option<String>,
+}
+
+/// Fetches one page of ISF editor shaders. Returns the entries and whether there are more pages.
+pub async fn fetch_isf_editor_shaders_page(
+    skip: usize,
+) -> Result<(Vec<OnlineShaderEntry>, bool), String> {
+    let client = reqwest::Client::new();
+    let url = format!(
+        "{ISF_EDITOR_API_URL}?private=false&limit={ISF_EDITOR_PAGE_SIZE}&skip={skip}&sort=title"
+    );
+    let batch: Vec<IsfEditorShader> = client
+        .get(&url)
+        .header("User-Agent", "Coollab")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch ISF editor shaders: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse ISF editor response: {e}"))?;
+
+    let has_more = batch.len() >= ISF_EDITOR_PAGE_SIZE;
+    let entries: Vec<OnlineShaderEntry> = batch
+        .into_iter()
+        .map(|shader| {
+            let has_vs = shader
+                .rawVertexSource
+                .as_ref()
+                .is_some_and(|s| !s.trim().is_empty());
+            OnlineShaderEntry {
+                name: format!("{}.fs", shader.title),
+                source: ShaderSource::Community,
+                has_vertex_shader: has_vs,
+                github_fs_path: None,
+                github_vs_path: None,
+                github_sibling_paths: Vec::new(),
+                isf_editor_id: Some(shader._id),
+            }
+        })
+        .collect();
+
+    Ok((entries, has_more))
+}
+
+pub async fn fetch_isf_editor_shader_content(
+    shader_id: &str,
+) -> Result<(String, Option<String>), String> {
+    let url = format!("{ISF_EDITOR_API_URL}/{shader_id}");
+    let shader: IsfEditorShader = reqwest::Client::new()
+        .get(&url)
+        .header("User-Agent", "Coollab")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch shader from ISF editor: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse ISF editor shader: {e}"))?;
+
+    let fs_content = shader
+        .rawFragmentSource
+        .ok_or("Shader has no fragment source")?;
+    let vs_content = shader
+        .rawVertexSource
+        .filter(|s| !s.trim().is_empty());
+
+    Ok((fs_content, vs_content))
+}
+
+pub async fn fetch_shader_content(
+    entry: &OnlineShaderEntry,
+) -> Result<(String, Option<String>), String> {
+    match entry.source {
+        ShaderSource::Official => fetch_github_shader_content(entry).await,
+        ShaderSource::Community => {
+            let id = entry
+                .isf_editor_id
+                .as_ref()
+                .ok_or("Community shader missing ID")?;
+            fetch_isf_editor_shader_content(id).await
+        }
+    }
 }

@@ -3,36 +3,44 @@
    import OnlineNode from './OnlineNode.svelte'
    import { getNodesLibraryState } from './NodesLibraryState.svelte'
    import { invoke } from '@tauri-apps/api/core'
+   import { listen } from '@tauri-apps/api/event'
+   import { onDestroy } from 'svelte'
 
    const libState = getNodesLibraryState()
    let selectedTabIndex = $state(0)
 
    // Online tab state
-   let onlineShaders = $state(null)
+   let onlineShaders = $state([])
    let onlineLoading = $state(false)
-   let onlineError = $state(null)
+   let onlineFetched = $state(false)
    let searchQuery = $state('')
 
    let tabCount = $derived(libState.library ? libState.library.tabs.length : 0)
    let isOnlineTab = $derived(selectedTabIndex === tabCount)
    let filteredShaders = $derived(
-      onlineShaders
-         ? onlineShaders.filter((s) =>
-              s.name.toLowerCase().includes(searchQuery.toLowerCase()),
-           )
-         : [],
+      onlineShaders.filter((s) =>
+         s.name.toLowerCase().includes(searchQuery.toLowerCase()),
+      ),
    )
 
-   async function loadOnlineShaders() {
-      if (onlineShaders !== null || onlineLoading) return
-      onlineLoading = true
-      onlineError = null
-      try {
-         onlineShaders = await invoke('fetch_online_shaders')
-      } catch (e) {
-         onlineError = String(e)
-      }
+   // Listen for streaming batches
+   const unlistenBatch = listen('online_shaders_batch', (event) => {
+      onlineShaders = [...onlineShaders, ...event.payload.shaders]
+   })
+   const unlistenDone = listen('online_shaders_done', () => {
       onlineLoading = false
+   })
+
+   onDestroy(async () => {
+      ;(await unlistenBatch)()
+      ;(await unlistenDone)()
+   })
+
+   function loadOnlineShaders() {
+      if (onlineFetched || onlineLoading) return
+      onlineFetched = true
+      onlineLoading = true
+      invoke('fetch_online_shaders')
    }
 
    function selectTab(index) {
@@ -72,19 +80,17 @@
                   bind:value={searchQuery}
                   class="search-input"
                />
+               <div class="online-grid">
+                  {#each filteredShaders as shader (shader.source + ':' + shader.name)}
+                     <OnlineNode name={shader.name} source={shader.source} />
+                  {/each}
+               </div>
                {#if onlineLoading}
-                  <div class="status-message">Loading shaders...</div>
-               {:else if onlineError}
-                  <div class="status-message error">{onlineError}</div>
-               {:else if onlineShaders}
-                  <div class="online-grid">
-                     {#each filteredShaders as shader (shader.name)}
-                        <OnlineNode name={shader.name} />
-                     {/each}
-                  </div>
-                  {#if filteredShaders.length === 0}
-                     <div class="status-message">No shaders match your search.</div>
-                  {/if}
+                  <div class="status-message">Loading more shaders...</div>
+               {:else if onlineShaders.length === 0}
+                  <div class="status-message">No shaders found.</div>
+               {:else if filteredShaders.length === 0}
+                  <div class="status-message">No shaders match your search.</div>
                {/if}
             </div>
          {:else}

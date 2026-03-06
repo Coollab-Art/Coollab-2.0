@@ -1,13 +1,13 @@
 <script>
    import { invoke } from '@tauri-apps/api/core'
    import { toast } from 'svelte-sonner'
-   let { name } = $props()
+   let { name, source } = $props()
    let loading = $state(false)
 
    async function selectShader() {
       loading = true
       try {
-         await invoke('select_online_node', { shaderName: name })
+         await invoke('select_online_node', { shaderName: name, source })
       } catch (e) {
          toast.error(String(e))
       }
@@ -17,7 +17,7 @@
    async function copyToLocal(event) {
       event.stopPropagation()
       try {
-         await invoke('copy_online_node_to_local', { shaderName: name })
+         await invoke('copy_online_node_to_local', { shaderName: name, source })
          toast.success(`Copied "${name}" to local Nodes folder`)
       } catch (e) {
          toast.error(String(e))
@@ -26,6 +26,9 @@
 </script>
 
 <div class="online-node" class:loading onclick={selectShader}>
+   <span class="source-badge" class:official={source === 'Official'}
+      >{source === 'Official' ? 'V' : 'C'}</span
+   >
    <div class="name">{name}</div>
    <button class="download-button" onclick={copyToLocal} title="Copy to local Nodes folder">
       ↓
@@ -51,6 +54,20 @@
    .online-node.loading {
       opacity: 0.5;
       pointer-events: none;
+   }
+
+   .source-badge {
+      font-size: 10px;
+      font-weight: bold;
+      border-radius: 3px;
+      padding: 1px 4px;
+      flex-shrink: 0;
+      background-color: #555;
+      color: white;
+   }
+
+   .source-badge.official {
+      background-color: #2a7;
    }
 
    .name {

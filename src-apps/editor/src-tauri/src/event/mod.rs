@@ -6,6 +6,8 @@ mod init_nodes_library;
 pub use init_nodes_library::*;
 mod init_blackboard;
 pub use init_blackboard::*;
+mod online_shaders_batch;
+pub use online_shaders_batch::*;
 
 //
 use serde::{Deserialize, Serialize};
