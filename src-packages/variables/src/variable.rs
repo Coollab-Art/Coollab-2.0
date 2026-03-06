@@ -8,8 +8,13 @@ pub trait VariableContent:
 /* TODO "Any" is to allow us to downcast, e.g. to update Time manually, but maybe we want to use a different approach */
 {
     fn as_bytes(&self) -> &[u8]; // TODO i think it can return a copy since we need to copy to the uniform buffer anyways. This would allow boolean to store an actual bool and just return uint there (maybe the name of the function should be more explicit ? eg as bytes for uniform buffer, just in case we could use it as bytes in other contexts where a bool is fine and we don't need a uint)
-    fn glsl_type_as_string(&self) -> &'static str;
-    fn eval_uniform_in_glsl(&self, name: &str) -> String;
+    fn glsl_type(&self) -> &'static str;
+    fn glsl_type_in_ubo(&self) -> &'static str {
+        self.glsl_type()
+    }
+    fn eval_uniform_in_glsl(&self, name: &str) -> String {
+        name.to_string()
+    }
     /// Returns None for types that can't be represented as a single scalar (e.g. Color, Vec2).
     fn as_f64(&self) -> Option<f64>;
 }

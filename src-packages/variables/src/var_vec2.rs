@@ -36,12 +36,8 @@ impl VariableContent for Vec2 {
         bytemuck::bytes_of(&self.data.0)
     }
 
-    fn glsl_type_as_string(&self) -> &'static str {
+    fn glsl_type(&self) -> &'static str {
         "vec2"
-    }
-
-    fn eval_uniform_in_glsl(&self, name: &str) -> String {
-        name.to_string()
     }
 
     fn as_f64(&self) -> Option<f64> {

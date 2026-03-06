@@ -947,22 +947,26 @@ fn add_blackboard_variable(
     code_builder.add_ubo_fields(
         format!(
             "{glsl_type} {name};\n",
-            glsl_type = variable.content.glsl_type_as_string(),
+            glsl_type = variable.content.glsl_type_in_ubo(),
             name = input.NAME
         )
         .as_str(),
     );
 
-    code_builder.add_define(
-        format!(
-            "#define {name} ({value})\n", // We can't declare a variable in global scope since it depends on a uniform, so instead we use a define
-            name = input.NAME,
-            value = variable
-                .content
-                .eval_uniform_in_glsl(format!("_coollab_ubo.{}", input.NAME).as_str())
-        )
-        .as_str(),
-    );
+    code_builder.add_global_variable_declaration(&format!(
+        "{glsl_type} {name};\n",
+        glsl_type = variable.content.glsl_type(),
+        name = input.NAME,
+    ));
+
+    // Initialize the global variable from the UBO, injected at the start of a wrapper main(), since we can't initialize the variable in global scope since it depends on a uniform
+    code_builder.add_main_initialization(&format!(
+        "{name} = {value};\n",
+        name = input.NAME,
+        value = variable
+            .content
+            .eval_uniform_in_glsl(&format!("_coollab_ubo.{}", input.NAME)),
+    ));
 
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
@@ -984,6 +988,8 @@ struct ShaderCodeBuilder {
     img_pixel_switch_cases: String,
     img_size_switch_cases: String,
     image_count: u32,
+    global_variable_declarations: String,
+    main_initializations: String,
 }
 
 impl ShaderCodeBuilder {
@@ -993,6 +999,14 @@ impl ShaderCodeBuilder {
 
     fn add_define(&mut self, line: &str) {
         self.defines += line;
+    }
+
+    fn add_global_variable_declaration(&mut self, line: &str) {
+        self.global_variable_declarations += line;
+    }
+
+    fn add_main_initialization(&mut self, line: &str) {
+        self.main_initializations += line;
     }
 
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
@@ -1037,6 +1051,8 @@ case {name}:
         let img_norm_pixel_switch_cases = &self.img_norm_pixel_switch_cases;
         let img_pixel_switch_cases = &self.img_pixel_switch_cases;
         let img_size_switch_cases = &self.img_size_switch_cases;
+        let global_variable_declarations = &self.global_variable_declarations;
+        let main_initializations = &self.main_initializations;
 
         // Shared preamble: UBO declarations, texture bindings, image sampling functions.
         // Used by both fragment and custom vertex shaders.
@@ -1060,6 +1076,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 }} _coollab_render_size_ubo;
 #define RENDERSIZE _coollab_render_size_ubo._isfbuiltin_render_size
 {defines}
+{global_variable_declarations}
 "
         );
         let shared_image_declarations = if self.image_count == 0 {
@@ -1137,6 +1154,7 @@ vec2 IMG_SIZE(int name_idx)
 {shared_preamble}
 {vertex_code}
 void main() {{
+    {main_initializations}
     _isf_user_main();
     gl_Position = _isf_gl_Position;
 }}
@@ -1152,6 +1170,23 @@ void main() {{
             ),
         };
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
+
+        // Wrap the user's main() to initialize ISF input global variables from the UBO.
+        // This is needed because ISF inputs are declared as global variables (for proper GLSL
+        // scoping / shadowing), but can't be initialized at global scope from a uniform.
+        let fragment_code = if self.main_initializations.is_empty() {
+            fragment_code
+        } else {
+            let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
+            format!(
+                r"
+{fragment_code}
+void main() {{
+    {main_initializations}
+    _isf_user_main();
+}}"
+            )
+        };
 
         // HACK(Jules F) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let fragment = format!(

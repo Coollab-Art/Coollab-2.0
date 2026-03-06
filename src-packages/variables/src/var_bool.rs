@@ -53,12 +53,16 @@ impl VariableContent for Bool {
         bytemuck::bytes_of(&self.data.0)
     }
 
-    fn glsl_type_as_string(&self) -> &'static str {
+    fn glsl_type(&self) -> &'static str {
+        "bool"
+    }
+
+    fn glsl_type_in_ubo(&self) -> &'static str {
         "uint"
     }
 
     fn eval_uniform_in_glsl(&self, name: &str) -> String {
-        format!("{} != 0u", name)
+        format!("{name} != 0u")
     }
 
     fn as_f64(&self) -> Option<f64> {
