@@ -48,7 +48,7 @@ pub fn compile_isf<'a>(
             label: None,
         }));
 
-    let (code_builder, mut uniforms, shared_image_entries) = build_shader_code(
+    let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
         &isf,
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
@@ -71,12 +71,16 @@ pub fn compile_isf<'a>(
         .collect();
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_id = create_ubo_node(
-        isf_name,
-        &compiled_passes.fragment_modules[0],
-        &mut uniforms,
-        &mut rtgraph_builder,
-    );
+    let ubo_node_id = if has_ubo {
+        Some(create_ubo_node(
+            isf_name,
+            &compiled_passes.fragment_modules[0],
+            &mut uniforms,
+            &mut rtgraph_builder,
+        ))
+    } else {
+        None
+    };
     let render_size_ubo_nodes = create_render_size_ubo_nodes(
         isf_name,
         &passes,
@@ -85,9 +89,12 @@ pub fn compile_isf<'a>(
     );
 
     // Build bind group layouts:
-    // Group 0 (shared): main UBO + imported/input images
+    // Group 0 (shared): main UBO (if any) + imported/input images
     // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
-    let mut shared_layout_entries = vec![BindGroupLayoutEntryDesc::UniformBuffer];
+    let mut shared_layout_entries = Vec::new();
+    if has_ubo {
+        shared_layout_entries.push(BindGroupLayoutEntryDesc::UniformBuffer);
+    }
     for _ in &shared_image_entries {
         shared_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
     }
@@ -112,7 +119,7 @@ pub fn compile_isf<'a>(
         &named_buffers,
         &shared_image_entries,
         &bind_group_layouts,
-        &ubo_node_id,
+        ubo_node_id.as_ref(),
         &render_size_ubo_nodes,
         &var_name_in_code_to_var_id,
         &placeholder_node_id,
@@ -181,12 +188,15 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
     set_variable: &impl Fn(String, Variable),
-) -> (ShaderCodeBuilder, Vec<UniformDesc>, Vec<BindGroupEntryDesc>) {
+) -> (
+    ShaderCodeBuilder,
+    Vec<UniformDesc>,
+    Vec<BindGroupEntryDesc>,
+    bool, /* has_ubo */
+) {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
-    // Next binding index in group 0 (binding 0 is the main UBO)
-    let mut shared_next_binding = 1u32;
 
     // Only add built-in uniforms that the shader actually uses.
     // This avoids unnecessary cache invalidation (e.g. TIME changes every frame,
@@ -247,29 +257,35 @@ fn build_shader_code(
         );
     }
 
-    // ISF inputs (images and user variables)
+    // ISF variable inputs (non-image): process first so we know if UBO will have fields
     for input in isf.meta.INPUTS.iter() {
-        match input.metadata {
-            super::isf::Metadata::Image {} => {
-                // TODO display error to isf dev if "path" is an absolute path
-                let abs_path = path_to_folder_containing_node
-                    .join(Path::new("../testpattern-1.png")) // TODO should be adding a texture 2D from a RuntimeNode instead
-                    .canonicalize()
-                    .unwrap(); // Will return an error if the file does not exist
-                add_image_node(
-                    &mut code_builder,
-                    &input.NAME,
-                    format!("INPUT image '{}'", input.NAME),
-                    abs_path,
-                    0,
-                    &mut shared_next_binding,
-                    &mut shared_image_entries,
-                    rtgraph_builder,
-                );
-            }
-            _ => {
-                add_blackboard_variable(&mut code_builder, input, &mut uniforms, set_variable);
-            }
+        if !matches!(input.metadata, super::isf::Metadata::Image {}) {
+            add_blackboard_variable(&mut code_builder, input, &mut uniforms, set_variable);
+        }
+    }
+
+    // Now we know if the UBO has fields (built-in uniforms + variable inputs are done)
+    let has_ubo = !uniforms.is_empty();
+    let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
+
+    // ISF image inputs
+    for input in isf.meta.INPUTS.iter() {
+        if matches!(input.metadata, super::isf::Metadata::Image {}) {
+            // TODO display error to isf dev if "path" is an absolute path
+            let abs_path = path_to_folder_containing_node
+                .join(Path::new("../testpattern-1.png")) // TODO should be adding a texture 2D from a RuntimeNode instead
+                .canonicalize()
+                .unwrap(); // Will return an error if the file does not exist
+            add_image_node(
+                &mut code_builder,
+                &input.NAME,
+                format!("INPUT image '{}'", input.NAME),
+                abs_path,
+                0,
+                &mut shared_next_binding,
+                &mut shared_image_entries,
+                rtgraph_builder,
+            );
         }
     }
 
@@ -301,7 +317,7 @@ fn build_shader_code(
         per_pass_next_binding += 3;
     }
 
-    (code_builder, uniforms, shared_image_entries)
+    (code_builder, uniforms, shared_image_entries, has_ubo)
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -728,7 +744,7 @@ fn create_pass_nodes(
     named_buffers: &[NamedBuffer],
     shared_image_entries: &[BindGroupEntryDesc],
     bind_group_layouts: &[BindGroupLayoutDesc],
-    ubo_node_id: &RuntimeNodeId,
+    ubo_node_id: Option<&RuntimeNodeId>,
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
     var_name_in_code_to_var_id: &HashMap<String, String>,
     placeholder_node_id: &RuntimeNodeId,
@@ -761,10 +777,13 @@ fn create_pass_nodes(
         .enumerate()
     {
         // Build 2 bind groups per pass:
-        // Group 0 (shared): main UBO + imported/input images
-        let mut shared_entries = vec![BindGroupEntryDesc::UniformBuffer {
-            node_id: ubo_node_id.clone(),
-        }];
+        // Group 0 (shared): main UBO (if any) + imported/input images
+        let mut shared_entries = Vec::new();
+        if let Some(ubo_node_id) = ubo_node_id {
+            shared_entries.push(BindGroupEntryDesc::UniformBuffer {
+                node_id: ubo_node_id.clone(),
+            });
+        }
         shared_entries.extend(shared_image_entries.iter().cloned());
 
         // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
@@ -1021,13 +1040,21 @@ case {name}:
 
         // Shared preamble: UBO declarations, texture bindings, image sampling functions.
         // Used by both fragment and custom vertex shaders.
-        // Group 0 (shared): main UBO at binding 0, imported/input images at binding 1+
+        // Group 0 (shared): main UBO at binding 0 (if any), imported/input images
         // Group 1 (per-pass): RENDERSIZE UBO at binding 0, named buffer textures at binding 1+
-        let input_declarations = format!(
-            r"
+        let ubo_declaration = if self.ubo_fields.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r"
 layout (set = 0, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
-}} _coollab_ubo;
+}} _coollab_ubo;"
+            )
+        };
+        let input_declarations = format!(
+            r"
+{ubo_declaration}
 layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
     vec2 _isfbuiltin_render_size;
 }} _coollab_render_size_ubo;
