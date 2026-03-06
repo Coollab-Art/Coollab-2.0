@@ -118,10 +118,43 @@ pub enum Metadata {
 }
 
 fn parse_meta(json: &str) -> Result<Meta> {
-    let value: serde_json::Value = serde_json::from_str(json)?;
+    let sanitized = sanitize_json_control_characters(json);
+    let value: serde_json::Value = serde_json::from_str(&sanitized)?;
     let normalized = uppercase_json_keys(value);
     let meta: Meta = serde_json::from_value(normalized)?;
     Ok(meta)
+}
+
+/// Replace control characters (newlines, tabs, etc.) inside JSON string values
+/// with spaces. Some real-world ISF shaders have literal newlines in their
+/// DESCRIPTION field, which is invalid JSON.
+fn sanitize_json_control_characters(json: &str) -> String {
+    let mut result = String::with_capacity(json.len());
+    let mut in_string = false;
+    let mut chars = json.chars();
+    while let Some(ch) = chars.next() {
+        if in_string {
+            if ch == '\\' {
+                result.push(ch);
+                if let Some(next) = chars.next() {
+                    result.push(next);
+                }
+            } else if ch == '"' {
+                in_string = false;
+                result.push(ch);
+            } else if ch.is_control() {
+                result.push(' ');
+            } else {
+                result.push(ch);
+            }
+        } else {
+            if ch == '"' {
+                in_string = true;
+            }
+            result.push(ch);
+        }
+    }
+    result
 }
 
 /// Recursively uppercases all JSON object keys so that ISF metadata parsing
@@ -426,6 +459,15 @@ void main()
         let pass: Pass = serde_json::from_str(r#"{}"#).unwrap();
         assert_eq!(pass.PERSISTENT, None);
         assert_eq!(pass.FLOAT, None);
+    }
+
+    #[test]
+    fn test_parse_meta_with_literal_newlines_in_string() {
+        // Some ISF shaders have literal newlines in DESCRIPTION — invalid JSON but common in the wild
+        parse_meta(
+            "{ \"DESCRIPTION\": \"line1\nline2\nline3\", \"CATEGORIES\": [], \"INPUTS\": [] }",
+        )
+        .unwrap();
     }
 
     #[test]
