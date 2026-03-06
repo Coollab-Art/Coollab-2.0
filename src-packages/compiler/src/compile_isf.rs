@@ -51,6 +51,7 @@ pub fn compile_isf<'a>(
     let (code_builder, mut uniforms, shared_image_entries) = build_shader_code(
         &isf,
         path_to_folder_containing_node,
+        custom_vertex_code.as_deref(),
         &named_buffers,
         &mut rtgraph_builder,
         &set_variable,
@@ -176,6 +177,7 @@ fn collect_named_buffers(
 fn build_shader_code(
     isf: &isf::Isf,
     path_to_folder_containing_node: &Path,
+    custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
     set_variable: &impl Fn(String, Variable),
@@ -186,45 +188,64 @@ fn build_shader_code(
     // Next binding index in group 0 (binding 0 is the main UBO)
     let mut shared_next_binding = 1u32;
 
-    // Built-in uniforms (RENDERSIZE is handled separately as its own UBO)
-    add_builtin_uniform(
-        &mut code_builder,
-        &mut uniforms,
-        "float",
-        "delta_time",
-        "TIMEDELTA",
-        UniformSourceDesc::RuntimeInternalVariable {
-            id: "delta_time".to_owned(),
-        },
-    );
-    add_builtin_uniform(
-        &mut code_builder,
-        &mut uniforms,
-        "int",
-        "frame_index",
-        "FRAMEINDEX",
-        UniformSourceDesc::RuntimeInternalVariable {
-            id: "frame_index".to_owned(),
-        },
-    );
-    add_builtin_uniform(
-        &mut code_builder,
-        &mut uniforms,
-        "float",
-        "time",
-        "TIME",
-        UniformSourceDesc::BlackboardVariable {
-            id: "/Coollab/time".to_owned(),
-        },
-    );
-    add_builtin_uniform(
-        &mut code_builder,
-        &mut uniforms,
-        "vec4",
-        "date",
-        "DATE",
-        UniformSourceDesc::Date,
-    );
+    // Only add built-in uniforms that the shader actually uses.
+    // This avoids unnecessary cache invalidation (e.g. TIME changes every frame,
+    // so a shader that doesn't use it shouldn't re-render every frame).
+    let stripped_code = {
+        let mut code = strip_glsl_comments(isf.code);
+        if let Some(vertex_code) = custom_vertex_code {
+            code.push('\n');
+            code.push_str(&strip_glsl_comments(vertex_code));
+        }
+        code
+    };
+
+    if contains_keyword(&stripped_code, "TIMEDELTA") {
+        add_builtin_uniform(
+            &mut code_builder,
+            &mut uniforms,
+            "float",
+            "delta_time",
+            "TIMEDELTA",
+            UniformSourceDesc::RuntimeInternalVariable {
+                id: "delta_time".to_owned(),
+            },
+        );
+    }
+    if contains_keyword(&stripped_code, "FRAMEINDEX") {
+        add_builtin_uniform(
+            &mut code_builder,
+            &mut uniforms,
+            "int",
+            "frame_index",
+            "FRAMEINDEX",
+            UniformSourceDesc::RuntimeInternalVariable {
+                id: "frame_index".to_owned(),
+            },
+        );
+    }
+    if contains_keyword(&stripped_code, "TIME") {
+        add_builtin_uniform(
+            &mut code_builder,
+            &mut uniforms,
+            "float",
+            "time",
+            "TIME",
+            UniformSourceDesc::BlackboardVariable {
+                id: "/Coollab/time".to_owned(),
+            },
+        );
+    }
+    if contains_keyword(&stripped_code, "DATE") {
+        add_builtin_uniform(
+            &mut code_builder,
+            &mut uniforms,
+            "vec4",
+            "date",
+            "DATE",
+            UniformSourceDesc::Date,
+        );
+    }
 
     // ISF inputs (images and user variables)
     for input in isf.meta.INPUTS.iter() {
@@ -433,6 +454,35 @@ fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
 
 fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Remove all GLSL comments (`// ...` and `/* ... */`) from the source code.
+/// This is used to avoid false positives when checking if a keyword is actually used
+/// (as opposed to just mentioned in a comment).
+fn strip_glsl_comments(code: &str) -> String {
+    let bytes = code.as_bytes();
+    let mut result = String::with_capacity(code.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            // Line comment: skip until end of line
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            // Block comment: skip until */
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i += 2; // Skip the closing */
+        } else {
+            result.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    result
 }
 
 /// Assigns explicit locations to all varying declarations (`in`/`out`) (was not required in OpenGL glsl, but we use Vulkan glsl)
@@ -1239,5 +1289,99 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
             // TODO error, this function should not handle Image, they should be handled beforehand
             unimplemented!()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_glsl_comments_removes_line_comments() {
+        assert_eq!(
+            strip_glsl_comments("float x = 1.0; // this is TIME\nfloat y = 2.0;"),
+            "float x = 1.0; \nfloat y = 2.0;"
+        );
+    }
+
+    #[test]
+    fn strip_glsl_comments_removes_block_comments() {
+        assert_eq!(
+            strip_glsl_comments("float x = /* TIME */ 1.0;"),
+            "float x =  1.0;"
+        );
+    }
+
+    #[test]
+    fn strip_glsl_comments_removes_multiline_block_comments() {
+        assert_eq!(
+            strip_glsl_comments("a\n/* block\ncomment\nwith TIME */\nb"),
+            "a\n\nb"
+        );
+    }
+
+    #[test]
+    fn strip_glsl_comments_ignores_slash_inside_block_comment() {
+        assert_eq!(
+            strip_glsl_comments("/* // not a line comment */ real_code"),
+            " real_code"
+        );
+    }
+
+    #[test]
+    fn strip_glsl_comments_ignores_block_start_inside_line_comment() {
+        assert_eq!(
+            strip_glsl_comments("code // /* not a block\nmore_code"),
+            "code \nmore_code"
+        );
+    }
+
+    #[test]
+    fn strip_glsl_comments_no_comments() {
+        assert_eq!(
+            strip_glsl_comments("float x = TIME + 1.0;"),
+            "float x = TIME + 1.0;"
+        );
+    }
+
+    #[test]
+    fn contains_keyword_does_not_confuse_time_and_timedelta() {
+        assert!(!contains_keyword("TIMEDELTA", "TIME"));
+        assert!(contains_keyword("TIMEDELTA", "TIMEDELTA"));
+        assert!(contains_keyword("x + TIME * 2.0", "TIME"));
+        assert!(!contains_keyword("x + TIME * 2.0", "TIMEDELTA"));
+    }
+
+    #[test]
+    fn contains_keyword_respects_word_boundaries() {
+        assert!(!contains_keyword("MY_FRAMEINDEX", "FRAMEINDEX"));
+        assert!(!contains_keyword("FRAMEINDEX_2", "FRAMEINDEX"));
+        assert!(contains_keyword("if (FRAMEINDEX == 0)", "FRAMEINDEX"));
+        assert!(contains_keyword("FRAMEINDEX", "FRAMEINDEX"));
+    }
+
+    #[test]
+    fn builtin_detection_ignores_keywords_in_comments() {
+        let code = r"
+            // Uses TIME to animate
+            /* Also uses DATE for something */
+            float x = myVariable;
+        ";
+        let stripped = strip_glsl_comments(code);
+        assert!(!contains_keyword(&stripped, "TIME"));
+        assert!(!contains_keyword(&stripped, "DATE"));
+    }
+
+    #[test]
+    fn builtin_detection_finds_keywords_outside_comments() {
+        let code = r"
+            // This comment mentions TIMEDELTA
+            float x = TIME + FRAMEINDEX;
+        ";
+        let stripped = strip_glsl_comments(code);
+        assert!(contains_keyword(&stripped, "TIME"));
+        assert!(contains_keyword(&stripped, "FRAMEINDEX"));
+        assert!(!contains_keyword(&stripped, "TIMEDELTA"));
+        assert!(!contains_keyword(&stripped, "DATE"));
     }
 }

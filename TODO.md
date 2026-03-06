@@ -1,5 +1,3 @@
-- last silly ISF values (Date, etc)
-- really need to check what isf actually uses (e.g. DATE, TIME, DELTA_TIME would otherwise force us to rerender all the time)
 - improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is awkward. Also do // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
 - transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data). Also this ImageLibrary has several sources: load_from_file() like before, but also transparent() and dummy()
 - data_block isf is a bit laggy
