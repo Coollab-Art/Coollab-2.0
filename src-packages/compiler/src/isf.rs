@@ -113,8 +113,47 @@ pub enum Metadata {
 }
 
 fn parse_meta(json: &str) -> Result<Meta> {
-    let meta = serde_json::from_str::<Meta>(json)?;
+    let value: serde_json::Value = serde_json::from_str(json)?;
+    let normalized = uppercase_json_keys(value);
+    let meta: Meta = serde_json::from_value(normalized)?;
     Ok(meta)
+}
+
+/// Recursively uppercases all JSON object keys so that ISF metadata parsing
+/// is case-insensitive (some real-world ISF shaders use lowercase keys).
+fn uppercase_json_keys(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let new_map = map
+                .into_iter()
+                .map(|(key, val)| {
+                    let upper_key = key.to_uppercase();
+                    let new_val = if upper_key == "IMPORTED" {
+                        // Preserve the keys inside `IMPORTED` entries, since those are image names referenced in shader code and must stay as-is
+                        match val {
+                            serde_json::Value::Object(imported_map) => serde_json::Value::Object(
+                                imported_map
+                                    .into_iter()
+                                    .map(|(image_name, image_val)| {
+                                        (image_name, uppercase_json_keys(image_val))
+                                    })
+                                    .collect(),
+                            ),
+                            other => other,
+                        }
+                    } else {
+                        uppercase_json_keys(val)
+                    };
+                    (upper_key, new_val)
+                })
+                .collect();
+            serde_json::Value::Object(new_map)
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.into_iter().map(uppercase_json_keys).collect())
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +189,103 @@ void main()
 
     fn without_whitespace(text: &str) -> String {
         text.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    #[test]
+    fn test_parsing_meta_with_lowercase_keys() {
+        assert_eq!(
+            parse_meta(
+                r#"
+{
+  "description": "Test",
+  "categories": [],
+  "inputs": [
+    {
+      "name": "speed",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 10.0
+    }
+  ]
+}
+    "#
+            )
+            .unwrap(),
+            Meta {
+                DESCRIPTION: Some("Test".to_owned()),
+                CATEGORIES: vec![],
+                INPUTS: vec![VariableBlueprint {
+                    NAME: "speed".to_owned(),
+                    LABEL: None,
+                    metadata: Metadata::Float {
+                        DEFAULT: Some(1.0),
+                        IDENTITY: None,
+                        MIN: Some(0.0),
+                        MAX: Some(10.0),
+                    },
+                }],
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn test_parsing_meta_with_mixed_case_keys() {
+        assert_eq!(
+            parse_meta(
+                r#"
+{
+  "Description": "Test",
+  "Categories": [],
+  "Inputs": [
+    {
+      "Name": "speed",
+      "Type": "float",
+      "Default": 1.0,
+      "Min": 0.0,
+      "Max": 10.0
+    }
+  ]
+}
+    "#
+            )
+            .unwrap(),
+            Meta {
+                DESCRIPTION: Some("Test".to_owned()),
+                CATEGORIES: vec![],
+                INPUTS: vec![VariableBlueprint {
+                    NAME: "speed".to_owned(),
+                    LABEL: None,
+                    metadata: Metadata::Float {
+                        DEFAULT: Some(1.0),
+                        IDENTITY: None,
+                        MIN: Some(0.0),
+                        MAX: Some(10.0),
+                    },
+                }],
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn test_imported_image_names_are_preserved() {
+        let meta = parse_meta(
+            r#"
+{
+  "imported": {
+    "myNoise": { "path": "noise.png" }
+  },
+  "categories": [],
+  "inputs": []
+}
+    "#,
+        )
+        .unwrap();
+        let imported = meta.IMPORTED.unwrap();
+        assert!(imported.contains_key("myNoise"));
+        assert_eq!(imported["myNoise"].PATH, "noise.png");
     }
 
     #[test]
