@@ -1,3 +1,4 @@
+- dl isf go to Test ISF, not Online
 - test more isf shaders from online
 - support ISF v1 (cf TurbulentShapes)
 - use 16 bit textures when we do feedback ? cf weirdWorms

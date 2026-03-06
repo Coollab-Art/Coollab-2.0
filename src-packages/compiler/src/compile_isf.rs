@@ -1151,7 +1151,7 @@ case {name}:
         self.img_pixel_switch_cases += &format!(
             r"
 case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, RENDERSIZE.y - coord.y) / RENDERSIZE);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
     "
         );
         self.img_size_switch_cases += &format!(
