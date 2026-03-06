@@ -299,9 +299,9 @@ See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
 2. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced.
+4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
-6. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
+6. **Create shared UBO node** (conditional): One `RtnUniformBuffer` for all passes (same layout, same variables). Skipped entirely if no uniforms exist (no built-in uniforms used + no variable inputs).
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
 8. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnRenderPass` node, then update transient buffer sources for subsequent passes
 
@@ -317,7 +317,7 @@ This ensures each pass reads the correct data: transient buffers from earlier pa
 
 Resources are packed into 2 bind groups organized by update frequency, to stay within wgpu's 8-group limit:
 
-- **Group 0 (shared across all passes):** Main UBO at binding 0, then imported images and input images. Identical for every pass.
+- **Group 0 (shared across all passes):** Main UBO at binding 0 (if the shader has any uniforms), then imported images and input images. Identical for every pass. When an ISF has no inputs and no used built-in uniforms, the UBO is skipped entirely and images start at binding 0. The group can be completely empty (wgpu accepts this).
 - **Group 1 (per-pass):** RENDERSIZE UBO at binding 0, then named buffer textures. Varies per pass because each pass reads different named buffers.
 
 Each texture occupies 3 consecutive bindings (texture view, sampler, size uniform). `BindGroupDesc` is a struct with `entries: Vec<BindGroupEntryDesc>`, and `BindGroupLayoutDesc` wraps `Vec<BindGroupLayoutEntryDesc>`. The compiler builds 2 `BindGroupLayoutDesc` and 2 `BindGroupDesc` per pass.
