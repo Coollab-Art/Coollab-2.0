@@ -316,9 +316,23 @@ See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for th
 
 ### Built-in Uniform Dependency Analysis
 
-The compiler only adds built-in uniforms that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, the `IMG_SIZE` function is only generated for v2+ shaders.
+The compiler only adds built-in uniforms that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
 
 See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
+
+### ISF Image Sampling
+
+ISF image sampling functions (`IMG_NORM_PIXEL`, `IMG_PIXEL`, `IMG_THIS_PIXEL`, `IMG_SIZE`, and direct `texture(imageName, ...)` calls) are expanded in Rust before naga compilation, matching the official ISF implementation (VVISFKit's `ISFDoc.cpp`).
+
+For each image, the compiler generates per-image GLSL helper functions:
+- `_coollab_img_norm_pixel_{name}(vec2 coord)` -- samples with normalized coords + Y-flip
+- `_coollab_img_pixel_{name}(vec2 coord)` -- samples with pixel coords + Y-flip + size division
+
+Then `expand_isf_image_calls()` does Rust-side text replacement on user code, turning e.g. `IMG_NORM_PIXEL(img, uv)` into `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` into `imgCoollabSize`, and `texture(img, uv)` into `_coollab_img_norm_pixel_img(uv)`. This naturally supports Shadertoy-style shaders that use `texture()` directly on image names.
+
+The expansion runs after `opengl_to_vulkan_compat()` (so `texture2D` -> `texture` happens first) but before `main` -> `_isf_user_main` renaming. It is applied to both fragment and vertex user code.
+
+See `docs/Dev/Design Decisions/2026-03-06 7-ISF Image Sampling Macro Expansion.md` for the full design rationale.
 
 ### Y-Coordinate Convention
 
@@ -326,7 +340,7 @@ ISF shaders expect OpenGL conventions (Y=0 at bottom), but wgpu textures have Y=
 
 - **`isf_FragNormCoord`**: Already in OpenGL convention because wgpu clip space is Y-up (like OpenGL). No flip needed in the vertex shader.
 - **`gl_FragCoord`**: A `#define` hack flips Y so it matches OpenGL convention (`RENDERSIZE.y - gl_FragCoord.y`).
-- **Sampling functions** (`IMG_NORM_PIXEL`, `IMG_PIXEL`): Convert from OpenGL coords to wgpu texture UV by flipping Y at the sampling boundary. This is where the convention mismatch is resolved.
+- **Sampling functions** (`_coollab_img_norm_pixel_{name}`, `_coollab_img_pixel_{name}`): Convert from OpenGL coords to wgpu texture UV by flipping Y at the sampling boundary. This is where the convention mismatch is resolved.
 - **Imported images**: Loaded without `.flipv()` since image files and wgpu textures share the same convention (Y=0 at top).
 - **Output blit** (`blit.wgsl`): Flips Y for final screen display.
 
@@ -340,7 +354,7 @@ See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Texture
 2. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
 3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
+4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, per-image helper functions, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
 6. **Create shared UBO node** (conditional): One `RtnUniformBuffer` for all passes (same layout, same variables). Skipped entirely if no uniforms exist (no built-in uniforms used + no variable inputs).
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node

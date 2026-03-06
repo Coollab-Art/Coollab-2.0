@@ -1,8 +1,11 @@
 - fix "RGB Display" isf
-- use 16 bit textures when we do feedback ? cf weirdWorms
+- compile_isf starts to be a bit of a big file, would be nice to split it a bit, maybe extract a file with some more generic OpenGL code handling (will be reused in the future by a ShaderToy compiler), generic source code handling (e.g. replace_keyword, etc.) Also do the TODO in isf.rs telling to move it next to compile_isf.rs
+- also can we optimize ? I think there are many times where we go over the whole shader code to do text replacements (if it's not a big perf problem then keep it as is the code is simpler)
+- smarter idea that the big switch for the IMG_PIXEL functions?
+- fix "Video Snake" isf
+- use 16 bit float textures when we do feedback ? cf weirdWorms
 - test more isf shaders from online
-- make ui also browse shaders from isf.video editor
-- setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc), and also the default value of the params), and random aspect ratio. Create a new app with custom UI / no UI for now, that uses Compiler and Runtime packages. Add tons of isf shaders from online (the whole vidvox repo?) as tests
+- setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc), and also the default value of the params), and random aspect ratio. Create a new app with custom UI / no UI for now, that uses Compiler and Runtime packages. Add tons of isf shaders from online (the whole vidvox repo?) as tests. Need to recreate a runtime every time to ensure time is at the same value all the time (todo to test frame index, delta time etc maybe we want to force the runtime to have a specific value for these ISFs. Are maybe we just randomize them for every shader to ensure it won't be 0 all the time). Then tell Claude to run these non-reg test when it makes changes to the compiler that have a least a little chance of breaking things (but not too often because they take a while to run)
 - publish our DATE ISF shader on the online ISF browsing site
 - choose a UI framework:
   - ease of complex layouts
@@ -17,7 +20,6 @@
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
 - Reuse Group 0 bind group across passes: create a runtime node responsible for creating the bind group (separate from the one creating the uniform buffer)
 - the "3D Rotate" isf would benefit from mipmaps
-- smarter idea that the big switch for the IMG_PIXEL functions?
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
 - for switcher node we should have a RtnSubRuntimeGraph node. Maybe then we remove the RuntimeGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing a RuntimeGraph for each Output, either we store a `dyn RuntimeNode`, or we hardcode the fact that it's always a `RtnSubRuntimeGraph`
 - Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them

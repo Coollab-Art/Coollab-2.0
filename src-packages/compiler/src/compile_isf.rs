@@ -81,7 +81,7 @@ pub fn compile_isf<'a>(
         &set_variable,
     );
 
-    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version);
+    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version)?;
     println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     // Build mapping from ISF expression name (NAME) to blackboard variable ID.
@@ -507,6 +507,334 @@ fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
 
 fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Find the position of the closing `)` that matches the opening `(` at `open_paren`.
+/// Returns `None` if no matching paren is found (malformed code).
+fn find_matching_paren(bytes: &[u8], open_paren: usize) -> Option<usize> {
+    debug_assert_eq!(bytes[open_paren], b'(');
+    let mut depth = 1;
+    let mut i = open_paren + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Extract the first argument from a comma-separated argument list, respecting nested parentheses.
+/// E.g. `"sampler2D(tex, samp), uv"` -> `"sampler2D(tex, samp)"` (not `"sampler2D(tex"`).
+fn first_top_level_arg(args: &str) -> &str {
+    let bytes = args.as_bytes();
+    let mut depth = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b',' if depth == 0 => return args[..i].trim(),
+            _ => {}
+        }
+    }
+    args.trim()
+}
+
+fn skip_whitespace(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+/// Check if `keyword` appears as a standalone word at position `i` in `bytes`.
+fn there_is_keyword_at(bytes: &[u8], i: usize, keyword: &[u8]) -> bool {
+    i + keyword.len() <= bytes.len()
+        && &bytes[i..i + keyword.len()] == keyword
+        && (i == 0 || !is_word_char(bytes[i - 1]))
+        && (i + keyword.len() == bytes.len() || !is_word_char(bytes[i + keyword.len()]))
+}
+
+/// ISF image function names that should be fully expanded after processing.
+/// If any remain in the code after expansion, it means the image name wasn't found.
+const ISF_IMAGE_FUNCTIONS: &[&str] = &[
+    "IMG_NORM_THIS_PIXEL",
+    "IMG_THIS_NORM_PIXEL",
+    "IMG_THIS_PIXEL",
+    "IMG_SIZE",
+    "IMG_NORM_PIXEL",
+    "IMG_PIXEL",
+];
+
+/// Direct texture sampling functions. After expansion, any remaining calls are errors:
+/// ISF shaders can't declare their own samplers, so these necessarily reference undefined
+/// images or bypass our Y-flip correction.
+const TEXTURE_FUNCTIONS: &[&str] = &["texture2DRect", "texture2D", "texture"];
+
+enum Expansion {
+    /// func_name(imageName) — no coordinate argument
+    OneArg(fn(&str) -> String),
+    /// func_name(imageName, coord) — with coordinate argument
+    TwoArg(fn(&str, &str) -> String),
+}
+
+struct Pattern {
+    func_name: &'static str,
+    expansion: Expansion,
+}
+
+/// Expand ISF image-related calls in user code to per-image function calls.
+///
+/// Handles: IMG_NORM_PIXEL, IMG_PIXEL, IMG_THIS_PIXEL, IMG_NORM_THIS_PIXEL, IMG_THIS_NORM_PIXEL,
+/// IMG_SIZE (v2 only), and direct `texture(imageName, ...)` calls.
+///
+/// This matches the official ISF implementation (VVISFKit) which uses host-side string replacement
+/// rather than int-based runtime dispatch.
+///
+/// Returns an error if an ISF image function is called with an image name that doesn't exist.
+fn expand_isf_image_calls(
+    code: &str,
+    image_names: &[String],
+    version: super::isf::IsfVersion,
+) -> Result<String> {
+    if image_names.is_empty() {
+        return Ok(code.to_owned());
+    }
+
+    // Process each function pattern. Order matters: longer prefixes first to avoid
+    // substring matches (e.g. IMG_NORM_THIS_PIXEL before IMG_NORM_PIXEL).
+    let patterns: &[Pattern] = &[
+        // 1-arg patterns (must come before 2-arg ones that share a prefix)
+        Pattern {
+            func_name: "IMG_NORM_THIS_PIXEL",
+            expansion: Expansion::OneArg(|name| {
+                format!("_coollab_img_norm_pixel_{name}(isf_FragNormCoord)")
+            }),
+        },
+        Pattern {
+            func_name: "IMG_THIS_NORM_PIXEL",
+            expansion: Expansion::OneArg(|name| {
+                format!("_coollab_img_norm_pixel_{name}(isf_FragNormCoord)")
+            }),
+        },
+        Pattern {
+            func_name: "IMG_THIS_PIXEL",
+            expansion: Expansion::OneArg(|name| {
+                format!("_coollab_img_norm_pixel_{name}(isf_FragNormCoord)")
+            }),
+        },
+        Pattern {
+            func_name: "IMG_SIZE",
+            expansion: Expansion::OneArg(|name| format!("{name}CoollabSize")),
+        },
+        // 2-arg patterns
+        Pattern {
+            func_name: "IMG_NORM_PIXEL",
+            expansion: Expansion::TwoArg(|name, coord| {
+                format!("_coollab_img_norm_pixel_{name}({coord})")
+            }),
+        },
+        Pattern {
+            func_name: "IMG_PIXEL",
+            expansion: Expansion::TwoArg(|name, coord| {
+                format!("_coollab_img_pixel_{name}({coord})")
+            }),
+        },
+        // Direct texture calls — texture2DRect uses pixel coords, texture2D and texture use normalized coords.
+        // texture2DRect must come before texture2D (substring match).
+        // These are processed before opengl_to_vulkan_compat so we can distinguish them (opengl_to_vulkan_compat would convert all of them to `texture` because the others are not valid in Vulkan glsl)
+        Pattern {
+            func_name: "texture2DRect",
+            expansion: Expansion::TwoArg(|name, coord| {
+                format!("_coollab_img_pixel_{name}({coord})")
+            }),
+        },
+        Pattern {
+            func_name: "texture2D",
+            expansion: Expansion::TwoArg(|name, coord| {
+                format!("_coollab_img_norm_pixel_{name}({coord})")
+            }),
+        },
+        // Catch-all for plain `texture()` (e.g. already-modern GLSL or after manual compat)
+        Pattern {
+            func_name: "texture",
+            expansion: Expansion::TwoArg(|name, coord| {
+                format!("_coollab_img_norm_pixel_{name}({coord})")
+            }),
+        },
+    ];
+
+    let mut result = code.to_owned();
+    for pattern in patterns {
+        if pattern.func_name == "IMG_SIZE" && version != super::isf::IsfVersion::V2 {
+            continue;
+        }
+        for image_name in image_names {
+            result =
+                expand_single_pattern(&result, pattern.func_name, image_name, &pattern.expansion);
+        }
+    }
+
+    // Check for unexpanded ISF image calls — these indicate a reference to a nonexistent image
+    check_unexpanded_image_calls(&result, image_names, version)?;
+
+    Ok(result)
+}
+
+/// GLSL only allows ASCII characters. Non-ASCII (e.g. smart quotes, accented letters)
+/// would cause confusing errors from naga, so we detect them early with a clear message.
+fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
+    for (line_number, line) in code.lines().enumerate() {
+        if let Some(col) = line.bytes().position(|b| !b.is_ascii()) {
+            let char = line[col..].chars().next().unwrap();
+            return Err(format!(
+                "Non-ASCII character '{}' (U+{:04X}) in {shader_kind} shader at line {}, column {}. GLSL only supports ASCII.",
+                char, char as u32, line_number + 1, col + 1
+            ).into());
+        }
+    }
+    Ok(())
+}
+
+/// After expansion, any remaining ISF image function calls or texture sampling calls
+/// indicate a problem. ISF shaders can't declare their own sampler uniforms, so any
+/// remaining `texture(...)` / `texture2D(...)` / `texture2DRect(...)` after expansion is
+/// either referencing an undefined image or manually accessing internal bindings (which
+/// would bypass our Y-flip correction).
+///
+/// This check runs on user code before the preamble is added, so our generated
+/// `_coollab_img_*` helper functions won't trigger false positives.
+fn check_unexpanded_image_calls(
+    code: &str,
+    image_names: &[String],
+    version: super::isf::IsfVersion,
+) -> Result<()> {
+    let bytes = code.as_bytes();
+
+    let list_available_image_names = || {
+        if image_names.is_empty() {
+            "No images are defined in the JSON".to_owned()
+        } else {
+            format!("Available images: {}", image_names.join(", "))
+        }
+    };
+
+    let function_names: Vec<&str> = ISF_IMAGE_FUNCTIONS
+        .iter()
+        .filter(|&&name| name != "IMG_SIZE" || version == super::isf::IsfVersion::V2) // IMG_SIZE is v2-only: v1 shaders may define their own IMG_SIZE function
+        .copied()
+        .chain(TEXTURE_FUNCTIONS.iter().copied())
+        .collect();
+
+    for func_name in &function_names {
+        let func_bytes = func_name.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if there_is_keyword_at(bytes, i, func_bytes) {
+                let after_func = skip_whitespace(bytes, i + func_bytes.len());
+                if after_func < bytes.len()
+                    && bytes[after_func] == b'('
+                    && let Some(close_paren) = find_matching_paren(bytes, after_func)
+                {
+                    let inner = &code[after_func + 1..close_paren];
+                    let first_arg = first_top_level_arg(inner);
+                    return Err(format!(
+r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}".
+Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with correct Y-coordinate handling. {}"#,
+                        list_available_image_names()
+                    )
+                    .into());
+                }
+            }
+            i += 1;
+        }
+    }
+
+    Ok(())
+}
+
+/// Expand all occurrences of `func_name(image_name, ...)` or `func_name(image_name)` in `code`.
+fn expand_single_pattern(
+    code: &str,
+    func_name: &str,
+    image_name: &str,
+    expansion: &Expansion,
+) -> String {
+    let bytes = code.as_bytes();
+    let func_bytes = func_name.as_bytes();
+    let image_bytes = image_name.as_bytes();
+    let mut result = String::with_capacity(code.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        // Check for func_name as standalone keyword
+        if !there_is_keyword_at(bytes, i, func_bytes) {
+            result.push(bytes[i] as char);
+            i += 1;
+            continue;
+        }
+
+        let after_func = i + func_bytes.len();
+        let after_ws = skip_whitespace(bytes, after_func);
+
+        // Must be followed by (
+        if after_ws >= bytes.len() || bytes[after_ws] != b'(' {
+            result.push_str(func_name);
+            i = after_func;
+            continue;
+        }
+
+        let open_paren = after_ws;
+        let after_open = skip_whitespace(bytes, open_paren + 1);
+
+        // First argument must be our image name as a standalone keyword
+        if !there_is_keyword_at(bytes, after_open, image_bytes) {
+            result.push_str(func_name);
+            i = after_func;
+            continue;
+        }
+
+        let after_image = after_open + image_bytes.len();
+        let Some(close_paren) = find_matching_paren(bytes, open_paren) else {
+            // Malformed code, just copy as-is
+            result.push_str(func_name);
+            i = after_func;
+            continue;
+        };
+
+        let after_image_ws = skip_whitespace(bytes, after_image);
+        match expansion {
+            Expansion::OneArg(expand) => {
+                if after_image_ws == close_paren {
+                    result.push_str(&expand(image_name));
+                    i = close_paren + 1;
+                } else {
+                    result.push_str(func_name);
+                    i = after_func;
+                }
+            }
+            Expansion::TwoArg(expand) => {
+                if after_image_ws < close_paren && bytes[after_image_ws] == b',' {
+                    let coord_start = after_image_ws + 1;
+                    let coord = code[coord_start..close_paren].trim();
+                    result.push_str(&expand(image_name, coord));
+                    i = close_paren + 1;
+                } else {
+                    result.push_str(func_name);
+                    i = after_func;
+                }
+            }
+        }
+    }
+
+    result
 }
 
 /// Remove all GLSL comments (`// ...` and `/* ... */`) from the source code.
@@ -1122,12 +1450,9 @@ fn add_blackboard_variable(
 struct ShaderCodeBuilder {
     ubo_fields: String,
     defines: String,
-    imported_image_declarations: String,
     texture_declarations: String,
-    img_norm_pixel_switch_cases: String,
-    img_pixel_switch_cases: String,
-    img_size_switch_cases: String,
-    image_count: u32,
+    image_functions: String,
+    image_names: Vec<String>,
     global_variable_declarations: String,
     main_initializations: String,
 }
@@ -1150,39 +1475,30 @@ impl ShaderCodeBuilder {
     }
 
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
-        let image_count = &self.image_count;
         let binding_texture = binding_start;
         let binding_sampler = binding_start + 1;
         let binding_size = binding_start + 2;
 
-        self.imported_image_declarations += &format!("const int {name} = {image_count};\n");
         self.texture_declarations += &format!(
             r"
 layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name}CoollabTexture;
 layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
 layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
         );
-        // Flip Y: ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
+        // Per-image functions for sampling with Y-flip.
+        // ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
         // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
-        self.img_norm_pixel_switch_cases += &format!(
+        self.image_functions += &format!(
             r"
-case {name}:
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y));
-    "
-        );
-        self.img_pixel_switch_cases += &format!(
-            r"
-case {name}:
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord) {{
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
-    "
+}}
+"
         );
-        self.img_size_switch_cases += &format!(
-            r"
-case {name}:
-    return {name}CoollabSize;
-    "
-        );
-        self.image_count += 1;
+        self.image_names.push(name.to_owned());
     }
 
     pub fn build(
@@ -1190,18 +1506,20 @@ case {name}:
         fragment_code: &str,
         custom_vertex_code: Option<&str>,
         version: isf::IsfVersion,
-    ) -> BuiltShaderCode {
+    ) -> Result<BuiltShaderCode> {
+        check_for_non_ascii(fragment_code, "fragment")?;
+        if let Some(vertex_code) = custom_vertex_code {
+            check_for_non_ascii(vertex_code, "vertex")?;
+        }
+
         let ubo_fields = &self.ubo_fields;
         let defines = &self.defines;
         let texture_declarations = &self.texture_declarations;
-        let imported_image_declarations = &self.imported_image_declarations;
-        let img_norm_pixel_switch_cases = &self.img_norm_pixel_switch_cases;
-        let img_pixel_switch_cases = &self.img_pixel_switch_cases;
-        let img_size_switch_cases = &self.img_size_switch_cases;
+        let image_functions = &self.image_functions;
         let global_variable_declarations = &self.global_variable_declarations;
         let main_initializations = &self.main_initializations;
 
-        // Shared preamble: UBO declarations, texture bindings, image sampling functions.
+        // Shared preamble: UBO declarations, texture bindings, per-image functions.
         // Used by both fragment and custom vertex shaders.
         // Group 0 (shared): main UBO at binding 0 (if any), imported/input images
         // Group 1 (per-pass): RENDERSIZE UBO at binding 0, named buffer textures at binding 1+
@@ -1215,7 +1533,7 @@ layout (set = 0, binding = 0) uniform {UBO_NAME} {{
 }} _coollab_ubo;"
             )
         };
-        let input_declarations = format!(
+        let shared_preamble = format!(
             r"
 {ubo_declaration}
 layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
@@ -1224,67 +1542,10 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 #define RENDERSIZE _coollab_render_size_ubo._isfbuiltin_render_size
 {defines}
 {global_variable_declarations}
+{texture_declarations}
+{image_functions}
 "
         );
-        let shared_image_declarations = if self.image_count == 0 {
-            String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
-        } else {
-            // IMG_SIZE is v2-only: a v1 shader could define its own IMG_SIZE function
-            let img_size_function = if version == isf::IsfVersion::V2 {
-                format!(
-                    r"
-vec2 IMG_SIZE(int name_idx)
-{{
-    switch(name_idx){{
-        {img_size_switch_cases}
-    }}
-    return vec2(0.0);
-}}
-"
-                )
-            } else {
-                String::new()
-            };
-            // TODO using a switch in the shader might not be ideal for performance
-            format!(
-                r"
-{texture_declarations}
-{imported_image_declarations}
-vec4 IMG_NORM_PIXEL(int name_idx, vec2 coord)
-{{
-    switch(name_idx){{
-        {img_norm_pixel_switch_cases}
-    }}
-    return vec4(0.0);
-}}
-
-vec4 IMG_PIXEL(int name_idx, vec2 coord)
-{{
-    switch(name_idx){{
-        {img_pixel_switch_cases}
-    }}
-    return vec4(0.0);
-}}
-{img_size_function}
-"
-            )
-        };
-
-        let shared_preamble = format!("{input_declarations}\n{shared_image_declarations}");
-
-        // Fragment-only: IMG_*_THIS_PIXEL macros
-        // All three are equivalent: they sample at the current fragment's position using the
-        // isf_FragNormCoord varying. This matches the reference ISF implementation (cf https://editor.isf.video/shaders/new)
-        let fragment_this_pixel_macros = if self.image_count > 0 {
-            r"
-#define IMG_NORM_THIS_PIXEL(name_idx) IMG_NORM_PIXEL(name_idx, isf_FragNormCoord)
-#define IMG_THIS_NORM_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
-#define IMG_THIS_PIXEL(name_idx) IMG_NORM_THIS_PIXEL(name_idx)
-"
-            .to_owned()
-        } else {
-            String::new()
-        };
 
         // Build both shaders, applying OpenGL -> Vulkan GLSL compatibility replacements,
         // flattening array varyings and decomposing matrix varyings (naga doesn't support them).
@@ -1311,6 +1572,7 @@ vec4 IMG_PIXEL(int name_idx, vec2 coord)
                 let vertex_code = replace_keyword(vertex_code, "varying", "out");
                 let vertex_result = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = vertex_result.code;
+                let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names, version)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
 
@@ -1356,6 +1618,7 @@ void main() {{
                 3,
             ),
         };
+        let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names, version)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
 
         // Wrap the user's main() in a wrapper that:
@@ -1380,16 +1643,15 @@ layout(location = 0) in vec2 isf_FragNormCoord;
 out vec4 gl_FragColor;
 #define gl_FragCoord vec4(gl_FragCoord.x, RENDERSIZE.y - gl_FragCoord.y, gl_FragCoord.zw)
 {shared_preamble}
-{fragment_this_pixel_macros}
 {fragment_code}"
         );
 
-        BuiltShaderCode {
+        Ok(BuiltShaderCode {
             fragment,
             vertex: vertex_code,
             vertex_count,
             has_custom_vertex_shader: custom_vertex_code.is_some(),
-        }
+        })
     }
 }
 
@@ -1630,5 +1892,266 @@ mod tests {
         assert!(contains_keyword(&stripped, "FRAMEINDEX"));
         assert!(!contains_keyword(&stripped, "TIMEDELTA"));
         assert!(!contains_keyword(&stripped, "DATE"));
+    }
+
+    // =====================================================================
+    // expand_isf_image_calls tests
+    // =====================================================================
+
+    fn expand_v2(code: &str, image_names: &[&str]) -> String {
+        let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
+        expand_isf_image_calls(code, &names, isf::IsfVersion::V2).unwrap()
+    }
+
+    fn expand_v1(code: &str, image_names: &[&str]) -> String {
+        let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
+        expand_isf_image_calls(code, &names, isf::IsfVersion::V1).unwrap()
+    }
+
+    #[test]
+    fn expand_img_norm_pixel() {
+        assert_eq!(
+            expand_v2("IMG_NORM_PIXEL(img, uv)", &["img"]),
+            "_coollab_img_norm_pixel_img(uv)"
+        );
+    }
+
+    #[test]
+    fn expand_img_pixel() {
+        assert_eq!(
+            expand_v2("IMG_PIXEL(img, gl_FragCoord.xy)", &["img"]),
+            "_coollab_img_pixel_img(gl_FragCoord.xy)"
+        );
+    }
+
+    #[test]
+    fn expand_img_this_pixel() {
+        assert_eq!(
+            expand_v2("IMG_THIS_PIXEL(img)", &["img"]),
+            "_coollab_img_norm_pixel_img(isf_FragNormCoord)"
+        );
+    }
+
+    #[test]
+    fn expand_img_norm_this_pixel() {
+        assert_eq!(
+            expand_v2("IMG_NORM_THIS_PIXEL(img)", &["img"]),
+            "_coollab_img_norm_pixel_img(isf_FragNormCoord)"
+        );
+    }
+
+    #[test]
+    fn expand_img_this_norm_pixel() {
+        assert_eq!(
+            expand_v2("IMG_THIS_NORM_PIXEL(img)", &["img"]),
+            "_coollab_img_norm_pixel_img(isf_FragNormCoord)"
+        );
+    }
+
+    #[test]
+    fn expand_img_size_v2() {
+        assert_eq!(expand_v2("IMG_SIZE(img)", &["img"]), "imgCoollabSize");
+    }
+
+    #[test]
+    fn expand_img_size_not_expanded_for_v1() {
+        assert_eq!(expand_v1("IMG_SIZE(img)", &["img"]), "IMG_SIZE(img)");
+    }
+
+    #[test]
+    fn expand_texture_direct_call() {
+        assert_eq!(
+            expand_v2("texture(iChannel0, uv)", &["iChannel0"]),
+            "_coollab_img_norm_pixel_iChannel0(uv)"
+        );
+    }
+
+    #[test]
+    fn expand_texture_does_not_match_sampler2d() {
+        // texture(sampler2D(...), ...) should NOT be expanded since sampler2D is not an image name
+        // But it IS flagged as an error because ISF shaders can't declare their own samplers
+        let result = expand_v2_raw("texture(sampler2D(tex, samp), uv)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("sampler2D(tex, samp)"),
+            "Error should show the full first arg: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_nested_parens_in_coord() {
+        assert_eq!(
+            expand_v2("IMG_NORM_PIXEL(img, vec2(a, b))", &["img"]),
+            "_coollab_img_norm_pixel_img(vec2(a, b))"
+        );
+    }
+
+    #[test]
+    fn expand_deeply_nested_parens() {
+        assert_eq!(
+            expand_v2("IMG_PIXEL(img, foo(bar(x, y), z))", &["img"]),
+            "_coollab_img_pixel_img(foo(bar(x, y), z))"
+        );
+    }
+
+    #[test]
+    fn expand_multiple_calls_on_same_line() {
+        assert_eq!(
+            expand_v2(
+                "mix(IMG_NORM_PIXEL(a, uv1), IMG_NORM_PIXEL(b, uv2), 0.5)",
+                &["a", "b"]
+            ),
+            "mix(_coollab_img_norm_pixel_a(uv1), _coollab_img_norm_pixel_b(uv2), 0.5)"
+        );
+    }
+
+    #[test]
+    fn expand_multiple_images() {
+        assert_eq!(
+            expand_v2(
+                "IMG_THIS_PIXEL(inputImage) + IMG_PIXEL(feedbackBuffer, loc)",
+                &["inputImage", "feedbackBuffer"]
+            ),
+            "_coollab_img_norm_pixel_inputImage(isf_FragNormCoord) + _coollab_img_pixel_feedbackBuffer(loc)"
+        );
+    }
+
+    fn expand_v2_raw(code: &str, image_names: &[&str]) -> Result<String> {
+        let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
+        expand_isf_image_calls(code, &names, isf::IsfVersion::V2)
+    }
+
+    #[test]
+    fn expand_unknown_image_name_gives_error() {
+        let result = expand_v2_raw("IMG_NORM_PIXEL(unknown, uv)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("unknown"),
+            "Error should mention the unknown name: {err}"
+        );
+        assert!(
+            err.contains("img"),
+            "Error should list available images: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_partial_image_name_gives_error() {
+        // "img" should not match "imgExtra", so imgExtra stays unexpanded and triggers an error
+        let result = expand_v2_raw("IMG_THIS_PIXEL(imgExtra)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("imgExtra"),
+            "Error should mention the unknown name: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_preserves_surrounding_code() {
+        assert_eq!(
+            expand_v2("vec4 c = IMG_THIS_PIXEL(img); gl_FragColor = c;", &["img"]),
+            "vec4 c = _coollab_img_norm_pixel_img(isf_FragNormCoord); gl_FragColor = c;"
+        );
+    }
+
+    #[test]
+    fn expand_whitespace_tolerance() {
+        assert_eq!(
+            expand_v2("IMG_NORM_PIXEL( img , uv )", &["img"]),
+            "_coollab_img_norm_pixel_img(uv)"
+        );
+    }
+
+    #[test]
+    fn expand_no_images_returns_unchanged() {
+        let code = "IMG_NORM_PIXEL(img, uv)";
+        assert_eq!(expand_v2(code, &[]), code);
+    }
+
+    #[test]
+    fn expand_texture2d_direct_call() {
+        // texture2D is expanded directly (before opengl_to_vulkan_compat), using normalized coords
+        assert_eq!(
+            expand_v2("texture2D(iChannel0, p / iResolution.xy)", &["iChannel0"]),
+            "_coollab_img_norm_pixel_iChannel0(p / iResolution.xy)"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_rect_uses_pixel_coords() {
+        // texture2DRect uses pixel coordinates -> _coollab_img_pixel_
+        assert_eq!(
+            expand_v2("texture2DRect(img, pixelCoord)", &["img"]),
+            "_coollab_img_pixel_img(pixelCoord)"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_rect_does_not_match_texture2d() {
+        // texture2DRect should not be partially matched by texture2D
+        assert_eq!(
+            expand_v2("texture2DRect(img, coord)", &["img"]),
+            "_coollab_img_pixel_img(coord)"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_and_texture2d_rect_coexist() {
+        assert_eq!(
+            expand_v2(
+                "texture2D(img, normCoord) + texture2DRect(img, pixelCoord)",
+                &["img"]
+            ),
+            "_coollab_img_norm_pixel_img(normCoord) + _coollab_img_pixel_img(pixelCoord)"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_unknown_image_gives_error() {
+        let result = expand_v2_raw("texture2D(typo, uv)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("typo"),
+            "Error should mention the unknown name: {err}"
+        );
+        assert!(
+            err.contains("img"),
+            "Error should list available images: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_rect_unknown_image_gives_error() {
+        let result = expand_v2_raw("texture2DRect(badName, coord)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("badName"),
+            "Error should mention the unknown name: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_texture_unknown_image_gives_error() {
+        let result = expand_v2_raw("texture(typo, uv)", &["img"]);
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("typo"),
+            "Error should mention the unknown name: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_texture_sampler2d_flagged_as_error() {
+        // texture(sampler2D(...), uv) is flagged because ISF shaders can't declare their own samplers
+        let result = expand_v2_raw("texture(sampler2D(tex, samp), uv)", &["img"]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn expand_img_size_in_expression() {
+        assert_eq!(
+            expand_v2("vec2 s = IMG_SIZE(img) / vec2(1000, 562);", &["img"]),
+            "vec2 s = imgCoollabSize / vec2(1000, 562);"
+        );
     }
 }
