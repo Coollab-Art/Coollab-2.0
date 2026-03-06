@@ -294,6 +294,20 @@ The compiler only adds built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) tha
 
 See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
+### Y-Coordinate Convention
+
+ISF shaders expect OpenGL conventions (Y=0 at bottom), but wgpu textures have Y=0 at top. The coordinate handling works as follows:
+
+- **`isf_FragNormCoord`**: Already in OpenGL convention because wgpu clip space is Y-up (like OpenGL). No flip needed in the vertex shader.
+- **`gl_FragCoord`**: A `#define` hack flips Y so it matches OpenGL convention (`RENDERSIZE.y - gl_FragCoord.y`).
+- **Sampling functions** (`IMG_NORM_PIXEL`, `IMG_PIXEL`): Convert from OpenGL coords to wgpu texture UV by flipping Y at the sampling boundary. This is where the convention mismatch is resolved.
+- **Imported images**: Loaded without `.flipv()` since image files and wgpu textures share the same convention (Y=0 at top).
+- **Output blit** (`blit.wgsl`): Flips Y for final screen display.
+
+This design ensures ping-pong texture feedback reads sample correctly: the shader computes in OpenGL coords, sampling flips to wgpu UV, and the rendered texture has wgpu convention. Next frame's read applies the same flip, preventing accumulating Y-flip artifacts.
+
+See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
+
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`

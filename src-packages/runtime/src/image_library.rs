@@ -90,8 +90,9 @@ impl ImageLibrary {
 
 fn load_image(path: &Path) -> Result<CpuImage> {
     let image = image::open(path)
-        .map_err(|e| format!("Failed to load image '{}': {e}", path.display()))?
-        .flipv(); // GPU coordinate convention: origin at bottom-left
+        .map_err(|e| format!("Failed to load image '{}': {e}", path.display()))?;
+    // No flipv(): wgpu textures have Y=0 at top, matching image file convention.
+    // The Y-flip for OpenGL-convention shaders is handled in the sampling functions (IMG_NORM_PIXEL, IMG_PIXEL).
     Ok(CpuImage(Arc::new(image)))
 }
 

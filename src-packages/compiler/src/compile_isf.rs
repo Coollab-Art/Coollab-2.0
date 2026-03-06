@@ -345,7 +345,7 @@ void main() {
     const vec2 _isf_positions[3] = vec2[3](vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.));
     vec2 _isf_pos = _isf_positions[gl_VertexIndex];
     gl_Position = vec4(_isf_pos, 0.0, 1.0);
-    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5);
+    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5); // wgpu clip space is Y-up (like OpenGL), so this directly gives OpenGL convention (Y=0 at bottom).
 }
 ";
 
@@ -364,7 +364,7 @@ vec4 _isf_gl_Position;
 void isf_vertShaderInit() {
     vec2 _isf_pos = _isf_positions[gl_VertexIndex];
     _isf_gl_Position = vec4(_isf_pos, 0.0, 1.0);
-    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5);
+    isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5); // wgpu clip space is Y-up (like OpenGL), so this directly gives OpenGL convention (Y=0 at bottom).
 }
 ";
 
@@ -668,10 +668,7 @@ fn matrix_decompositions(matrix_varyings: &[DecomposedMatrixVarying]) -> String 
     for m in matrix_varyings {
         for i in 0..m.column_count {
             let col_name = matrix_column_varying_name(&m.name, i);
-            result.push_str(&format!(
-                "{col_name} = {name}[{i}];\n    ",
-                name = m.name,
-            ));
+            result.push_str(&format!("{col_name} = {name}[{i}];\n    ", name = m.name,));
         }
     }
     result
@@ -1143,16 +1140,18 @@ layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name
 layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
 layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
         );
+        // Flip Y: ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
+        // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
         self.img_norm_pixel_switch_cases += &format!(
             r"
 case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y));
     "
         );
         self.img_pixel_switch_cases += &format!(
             r"
 case {name}:
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), coord / RENDERSIZE);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, RENDERSIZE.y - coord.y) / RENDERSIZE);
     "
         );
         self.img_size_switch_cases += &format!(
