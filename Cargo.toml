@@ -22,6 +22,7 @@ nokhwa = "0.10"
 notify = "8.2"
 num-traits = "0.2"
 petgraph = "0.8"
+reqwest = { version = "0.12", features = ["json"] }
 pollster = "0.4.0"
 rand = "0.10"
 raw-window-handle = "0.6"

@@ -1,0 +1,89 @@
+use crate::github_isf::{self, OnlineShaderIndex};
+use std::path::Path;
+use std::sync::Mutex;
+use tauri::Manager;
+use tauri::path::BaseDirectory;
+
+#[tauri::command]
+pub async fn copy_online_node_to_local(
+    app: tauri::AppHandle,
+    shader_name: String,
+) -> Result<(), String> {
+    // Look up the shader in the cached index
+    let entry = {
+        let index_state = app.state::<Mutex<Option<OnlineShaderIndex>>>();
+        let index = index_state.lock().unwrap();
+        let index = index.as_ref().ok_or("Online shader index not loaded")?;
+        index
+            .find(&shader_name)
+            .ok_or(format!(
+                "Shader '{shader_name}' not found in online index"
+            ))?
+            .clone()
+    };
+
+    // Fetch content
+    let (fs_content, vs_content) = github_isf::fetch_shader_content(&entry).await?;
+
+    // Determine the local destination
+    let nodes_base = if cfg!(debug_assertions) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("res/Nodes")
+    } else {
+        app.path()
+            .resolve("res/Nodes", BaseDirectory::Resource)
+            .unwrap()
+    };
+    let dest_dir = nodes_base.join("Online").join("Online");
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("Failed to create destination directory: {e}"))?;
+
+    // Write .fs file
+    let fs_dest = dest_dir.join(&shader_name);
+    std::fs::write(&fs_dest, &fs_content)
+        .map_err(|e| format!("Failed to write shader file: {e}"))?;
+
+    // Write .vs file if present
+    if let Some(vs_content) = &vs_content {
+        let base = shader_name.strip_suffix(".fs").unwrap_or(&shader_name);
+        let vs_dest = dest_dir.join(format!("{base}.vs"));
+        std::fs::write(&vs_dest, vs_content)
+            .map_err(|e| format!("Failed to write vertex shader file: {e}"))?;
+    }
+
+    // Download IMPORTED images
+    let shader_dir = entry
+        .fs_path
+        .rsplit_once('/')
+        .map(|(dir, _)| dir)
+        .unwrap_or("");
+    let parsed_isf = compiler::isf::parse_isf(&fs_content).map_err(|e| e.to_string())?;
+    if let Some(imported) = &parsed_isf.meta.IMPORTED {
+        for (_name, img) in imported {
+            let repo_image_path = normalize_path(&format!("{shader_dir}/{}", img.PATH));
+            let image_bytes = github_isf::fetch_raw_file_bytes(&repo_image_path).await?;
+            let local_path = dest_dir.join(&img.PATH);
+            if let Some(parent) = local_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create directory for imported image: {e}"))?;
+            }
+            std::fs::write(&local_path, &image_bytes)
+                .map_err(|e| format!("Failed to write imported image: {e}"))?;
+        }
+    }
+
+    Ok(())
+}
+
+fn normalize_path(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}

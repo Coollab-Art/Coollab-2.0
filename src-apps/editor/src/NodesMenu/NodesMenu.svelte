@@ -1,9 +1,46 @@
 <script>
    import Category from './Category.svelte'
+   import OnlineNode from './OnlineNode.svelte'
    import { getNodesLibraryState } from './NodesLibraryState.svelte'
+   import { invoke } from '@tauri-apps/api/core'
 
    const libState = getNodesLibraryState()
    let selectedTabIndex = $state(0)
+
+   // Online tab state
+   let onlineShaders = $state(null)
+   let onlineLoading = $state(false)
+   let onlineError = $state(null)
+   let searchQuery = $state('')
+
+   let tabCount = $derived(libState.library ? libState.library.tabs.length : 0)
+   let isOnlineTab = $derived(selectedTabIndex === tabCount)
+   let filteredShaders = $derived(
+      onlineShaders
+         ? onlineShaders.filter((s) =>
+              s.name.toLowerCase().includes(searchQuery.toLowerCase()),
+           )
+         : [],
+   )
+
+   async function loadOnlineShaders() {
+      if (onlineShaders !== null || onlineLoading) return
+      onlineLoading = true
+      onlineError = null
+      try {
+         onlineShaders = await invoke('fetch_online_shaders')
+      } catch (e) {
+         onlineError = String(e)
+      }
+      onlineLoading = false
+   }
+
+   function selectTab(index) {
+      selectedTabIndex = index
+      if (index === tabCount) {
+         loadOnlineShaders()
+      }
+   }
 </script>
 
 <div id="menu">
@@ -13,20 +50,52 @@
             <div
                class="tab"
                class:selectTab={selectedTabIndex === index}
-               onclick={() => (selectedTabIndex = index)}
+               onclick={() => selectTab(index)}
             >
                {tab.name}
             </div>
          {/each}
+         <div
+            class="tab"
+            class:selectTab={isOnlineTab}
+            onclick={() => selectTab(tabCount)}
+         >
+            Online
+         </div>
       </div>
       <div id="categories">
-         {#each libState.library.tabs[selectedTabIndex].categories as category}
-            <Category
-               name={category.name}
-               nodes={category.nodes}
-               tabName={libState.library.tabs[selectedTabIndex].name}
-            />
-         {/each}
+         {#if isOnlineTab}
+            <div id="online-content">
+               <input
+                  type="text"
+                  placeholder="Search shaders..."
+                  bind:value={searchQuery}
+                  class="search-input"
+               />
+               {#if onlineLoading}
+                  <div class="status-message">Loading shaders...</div>
+               {:else if onlineError}
+                  <div class="status-message error">{onlineError}</div>
+               {:else if onlineShaders}
+                  <div class="online-grid">
+                     {#each filteredShaders as shader (shader.name)}
+                        <OnlineNode name={shader.name} />
+                     {/each}
+                  </div>
+                  {#if filteredShaders.length === 0}
+                     <div class="status-message">No shaders match your search.</div>
+                  {/if}
+               {/if}
+            </div>
+         {:else}
+            {#each libState.library.tabs[selectedTabIndex].categories as category}
+               <Category
+                  name={category.name}
+                  nodes={category.nodes}
+                  tabName={libState.library.tabs[selectedTabIndex].name}
+               />
+            {/each}
+         {/if}
       </div>
    {/if}
 </div>
@@ -85,5 +154,45 @@
       padding: 10px;
       align-items: top;
       justify-items: top;
+   }
+
+   #online-content {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+   }
+
+   .search-input {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background-color: var(--color-card);
+      color: var(--foreground);
+      font-size: 14px;
+   }
+
+   .search-input:focus {
+      outline: none;
+      border-color: var(--color-sidebar-accent);
+   }
+
+   .online-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 6px;
+   }
+
+   .status-message {
+      padding: 20px;
+      text-align: center;
+      color: var(--foreground);
+      opacity: 0.7;
+   }
+
+   .status-message.error {
+      color: red;
+      opacity: 1;
    }
 </style>

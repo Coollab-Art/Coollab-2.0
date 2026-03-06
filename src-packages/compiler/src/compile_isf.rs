@@ -12,9 +12,11 @@ use variables::prelude::*;
 
 #[instrument(skip(set_variable))]
 pub fn compile_isf<'a>(
-    path_to_folder_containing_node: &'a Path,
+    path_to_folder_containing_node: Option<&'a Path>,
     node_content: &'a str,
     isf_name: &str,
+    vertex_shader_code: Option<&str>,
+    fallback_image_path: &Path,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
@@ -22,14 +24,20 @@ pub fn compile_isf<'a>(
 
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
-    let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
-    let custom_vertex_code = if vertex_shader_path.exists() {
-        Some(std::fs::read_to_string(&vertex_shader_path).map_err(|e| {
-            format!(
-                "Failed to read vertex shader '{}': {e}",
-                vertex_shader_path.display()
-            )
-        })?)
+    let custom_vertex_code = if let Some(code) = vertex_shader_code {
+        Some(code.to_owned())
+    } else if let Some(folder) = path_to_folder_containing_node {
+        let vertex_shader_path = folder.join(format!("{base_name}.vs"));
+        if vertex_shader_path.exists() {
+            Some(std::fs::read_to_string(&vertex_shader_path).map_err(|e| {
+                format!(
+                    "Failed to read vertex shader '{}': {e}",
+                    vertex_shader_path.display()
+                )
+            })?)
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -53,6 +61,7 @@ pub fn compile_isf<'a>(
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
         &named_buffers,
+        fallback_image_path,
         &mut rtgraph_builder,
         &set_variable,
     );
@@ -183,9 +192,10 @@ fn collect_named_buffers(
 
 fn build_shader_code(
     isf: &isf::Isf,
-    path_to_folder_containing_node: &Path,
+    path_to_folder_containing_node: Option<&Path>,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
+    fallback_image_path: &Path,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
     set_variable: &impl Fn(String, Variable),
 ) -> (
@@ -272,10 +282,14 @@ fn build_shader_code(
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
             // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = path_to_folder_containing_node
-                .join(Path::new("../testpattern-1.png")) // TODO should be adding a texture 2D from a RuntimeNode instead
-                .canonicalize()
-                .unwrap(); // Will return an error if the file does not exist
+            let abs_path = if let Some(folder) = path_to_folder_containing_node {
+                folder
+                    .join(Path::new("../testpattern-1.png")) // TODO should be adding a texture 2D from a RuntimeNode instead
+                    .canonicalize()
+                    .unwrap() // Will return an error if the file does not exist
+            } else {
+                fallback_image_path.to_owned()
+            };
             add_image_node(
                 &mut code_builder,
                 &input.NAME,
@@ -293,10 +307,14 @@ fn build_shader_code(
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
             // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = path_to_folder_containing_node
-                .join(Path::new(&kv.1.PATH))
-                .canonicalize()
-                .unwrap(); // Will return an error if the file does not exist
+            let abs_path = if let Some(folder) = path_to_folder_containing_node {
+                folder
+                    .join(Path::new(&kv.1.PATH))
+                    .canonicalize()
+                    .unwrap() // Will return an error if the file does not exist
+            } else {
+                fallback_image_path.to_owned()
+            };
             add_image_node(
                 &mut code_builder,
                 kv.0,

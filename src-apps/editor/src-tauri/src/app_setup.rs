@@ -1,5 +1,6 @@
 use crate::event::EmitableEvent;
 use crate::event::{self, ListenableEvent};
+use crate::github_isf::OnlineShaderIndex;
 use crate::prelude::*;
 use compiler::nodeslib::{NodePath, NodesLibrary};
 use runtime::*;
@@ -53,6 +54,7 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         )));
     }
     app.manage::<Mutex<Option<PreviewRect>>>(Mutex::new(None));
+    app.manage::<Mutex<Option<OnlineShaderIndex>>>(Mutex::new(None));
 
     // Blackboard
     {

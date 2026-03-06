@@ -1,7 +1,9 @@
+use crate::command::select_online_node::resolve_fallback_image_path;
 use crate::event;
 use crate::event::EmitableEvent;
 use ::runtime::*;
 use compiler::compile_isf::compile_isf;
+use std::path::Path;
 use std::sync::Mutex;
 use tauri::{Manager, path::BaseDirectory};
 
@@ -12,12 +14,21 @@ pub fn select_node(
     node_path: String,
     node_name: String,
 ) {
+    let fallback_image_path = resolve_fallback_image_path(&app);
+    let nodes_base = if cfg!(debug_assertions) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("res/Nodes")
+    } else {
+        app.path()
+            .resolve("res/Nodes", BaseDirectory::Resource)
+            .unwrap()
+    };
+    let node_folder = nodes_base.join(&node_path);
     match compile_isf(
-        &app.path() // TODO in debug we should use the src-tauri path instead. Or maybe just pass the absolute node path to the frontend so it can pass it back to us
-            .resolve(format!("res/Nodes/{node_path}"), BaseDirectory::Resource)
-            .unwrap(),
+        Some(&node_folder),
         &node_content,
         &node_name,
+        None,
+        &fallback_image_path,
         |id, variable| {
             event::SetVariable { id, variable }.emit(app.clone());
         },

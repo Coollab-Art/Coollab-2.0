@@ -13,6 +13,7 @@ runtime = {path = "../../../src-packages/runtime"}
 utils = {path = "../../../src-packages/utils"}
 variables = {path = "../../../src-packages/variables"}
 # External
+reqwest = {workspace = true}
 serde = {workspace = true, features = ["derive"] }
 serde_json = {workspace = true}
 tokio = {workspace = true, features = ["time"] }

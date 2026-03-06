@@ -12,3 +12,4 @@ target
 **/.tmp-projections
 .claude/settings.local.json
 wip.md
+src-apps/editor/dist

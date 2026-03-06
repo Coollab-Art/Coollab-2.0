@@ -3,6 +3,6 @@ pub mod compile_isf; // TODO should not be public
 mod convgraph;
 mod error;
 mod glsl_to_naga_module;
-mod isf;
+pub mod isf;
 pub mod nodeslib; // TODO should be public?
 mod parsing;
