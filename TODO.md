@@ -1,7 +1,6 @@
-- dl isf go to Test ISF, not Online
-- test more isf shaders from online
 - support ISF v1 (cf TurbulentShapes)
 - use 16 bit textures when we do feedback ? cf weirdWorms
+- test more isf shaders from online
 - make ui also browse shaders from isf.video editor
 - setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc), and also the default value of the params), and random aspect ratio. Create a new app with custom UI / no UI for now, that uses Compiler and Runtime packages. Add tons of isf shaders from online (the whole vidvox repo?) as tests
 - publish our DATE ISF shader on the online ISF browsing site

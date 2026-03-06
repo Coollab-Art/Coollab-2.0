@@ -34,7 +34,7 @@ pub async fn copy_online_node_to_local(
             .resolve("res/Nodes", BaseDirectory::Resource)
             .unwrap()
     };
-    let dest_dir = nodes_base.join("Online").join("Online");
+    let dest_dir = nodes_base.join("2D").join("Test ISF");
     std::fs::create_dir_all(&dest_dir)
         .map_err(|e| format!("Failed to create destination directory: {e}"))?;
 
