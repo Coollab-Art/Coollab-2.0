@@ -81,7 +81,7 @@
                   class="search-input"
                />
                <div class="online-grid">
-                  {#each filteredShaders as shader (shader.source + ':' + shader.name)}
+                  {#each filteredShaders as shader, i (shader.source + ':' + shader.name + ':' + i)}
                      <OnlineNode name={shader.name} source={shader.source} />
                   {/each}
                </div>
