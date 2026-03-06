@@ -288,12 +288,18 @@ Several GLSL compatibility transformations are applied:
 
 See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for the full design rationale.
 
+### Built-in Uniform Dependency Analysis
+
+The compiler only adds built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame.
+
+See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
+
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
 2. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-4. **Build shared shader code**: All passes share the same GLSL source. UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced.
+4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced.
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
 6. **Create shared UBO node**: One `RtnUniformBuffer` for all passes (same layout, same variables)
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
