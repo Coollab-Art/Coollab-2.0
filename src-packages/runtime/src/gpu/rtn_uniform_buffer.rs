@@ -1,5 +1,6 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
+use chrono::{Datelike, Timelike};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tracing::debug;
 use wgpu::util::DeviceExt;
@@ -114,6 +115,7 @@ enum UniformSource {
     RuntimeInternalVariable { id: String },
     RuntimeNode { id: RuntimeNodeId },
     RenderSize(RenderSizeEvaluator),
+    Date,
 }
 
 impl Uniform {
@@ -129,6 +131,7 @@ impl Uniform {
             UniformSourceDesc::RenderSize(render_size_desc) => {
                 UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
             }
+            UniformSourceDesc::Date => UniformSource::Date,
         };
         Ok(Self {
             offset: desc.offset,
@@ -167,6 +170,18 @@ impl Uniform {
             UniformSource::RuntimeNode { id: _ } => {
                 panic!("UniformSource::RuntimeNode not yet implemented")
             }
+            UniformSource::Date => {
+                let now = chrono::Local::now();
+                let seconds_in_day = now.num_seconds_from_midnight() as f32
+                    + now.nanosecond() as f32 / 1_000_000_000.0;
+                let date: [f32; 4] = [
+                    now.year() as f32,
+                    now.month() as f32,
+                    now.day() as f32,
+                    seconds_in_day,
+                ];
+                out.extend_from_slice(bytemuck::cast_slice(&date));
+            }
         }
         Ok(())
     }
@@ -185,6 +200,14 @@ impl Uniform {
                     ctx.variable_version(&var.blackboard_id).hash(&mut hasher);
                 }
                 hasher.finish()
+            }
+            UniformSource::Date => {
+                // Wall-clock time always changes, so return a unique version each frame
+                // TODO maybe all version() functions should return the enum Always/Never/u64
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u64
             }
         }
     }

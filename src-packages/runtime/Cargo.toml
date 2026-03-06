@@ -9,6 +9,7 @@ utils = {path = "../utils"}
 variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive"]}
+chrono = {workspace = true}
 image = {workspace = true}
 meval = {workspace = true}
 petgraph = {workspace = true}

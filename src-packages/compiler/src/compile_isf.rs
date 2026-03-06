@@ -217,6 +217,14 @@ fn build_shader_code(
             id: "/Coollab/time".to_owned(),
         },
     );
+    add_builtin_uniform(
+        &mut code_builder,
+        &mut uniforms,
+        "vec4",
+        "date",
+        "DATE",
+        UniformSourceDesc::Date,
+    );
 
     // ISF inputs (images and user variables)
     for input in isf.meta.INPUTS.iter() {

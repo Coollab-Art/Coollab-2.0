@@ -191,6 +191,7 @@ fn format_uniform_source(
         UniformSourceDesc::BlackboardVariable { id } => format!("Blackboard(\"{id}\")"),
         UniformSourceDesc::RuntimeInternalVariable { id } => format!("Internal(\"{id}\")"),
         UniformSourceDesc::RuntimeNode { id } => format!("Node({:?})", id), // TODO use short id if we add nodes as uniform sources
+        UniformSourceDesc::Date => "Date".to_string(),
         UniformSourceDesc::RenderSize(isf) => {
             let w = isf.width.as_deref().unwrap_or("render_size.width");
             let h = isf.height.as_deref().unwrap_or("render_size.height");

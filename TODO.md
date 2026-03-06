@@ -1,12 +1,13 @@
+- last silly ISF values (Date, etc)
+- really need to check what isf actually uses (e.g. DATE, TIME, DELTA_TIME would otherwise force us to rerender all the time)
+- improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is awkward. Also do // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
+- transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data). Also this ImageLibrary has several sources: load_from_file() like before, but also transparent() and dummy()
+- data_block isf is a bit laggy
+- setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc))
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
 - Reuse Group 0 bind group across passes: create a runtime node responsible for creating the bind group (separate from the one creating the uniform buffer)
 - the "3D Rotate" isf would benefit from mipmaps
-- transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data). Also this ImageLibrary has several sources: load_from_file() like before, but also transparent() and dummy()
 - smarter idea that the big switch for the IMG_PIXEL functions?
-- setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc))
-- data_block isf is a bit laggy
-- last silly ISF values (Date, etc)
-- improve Variable system: add Desc, make it so when changing value in Blackboard we don't need to also re-set metadata and version. internal_variables should not use the Variable type since it doesn't need metadata. Move Variable package back to runtime? Also bool var currently uses u32 which is awkward. Also do // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
 - for switcher node we should have a RtnSubRuntimeGraph node. Maybe then we remove the RuntimeGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing a RuntimeGraph for each Output, either we store a `dyn RuntimeNode`, or we hardcode the fact that it's always a `RtnSubRuntimeGraph`
 - Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
