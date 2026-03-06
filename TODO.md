@@ -1,4 +1,4 @@
-- add serde alias to support lowercase keys. Also sometimes they use an int or float to describe a bool...
+- export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
 - Reuse Group 0 bind group across passes: create a runtime node responsible for creating the bind group (separate from the one creating the uniform buffer)
 - the "3D Rotate" isf would benefit from mipmaps
 - transparent and dummy textures + loaded images, currently we share the CPU data, but each node would then convert it to texture on its own. This generalized image library should store ImageData, containing possibly both the CPU and GPU version (the GPU version is created lazily, and then everyone benefits from it, since its an Arc of the data). Also this ImageLibrary has several sources: load_from_file() like before, but also transparent() and dummy()

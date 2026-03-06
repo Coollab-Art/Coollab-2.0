@@ -55,7 +55,9 @@ pub struct Meta {
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Pass {
     pub TARGET: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
     pub PERSISTENT: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
     pub FLOAT: Option<bool>,
     pub WIDTH: Option<String>,
     pub HEIGHT: Option<String>,
@@ -77,7 +79,9 @@ pub struct VariableBlueprint {
 pub enum Metadata {
     #[serde(rename = "bool")]
     Bool {
+        #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
         DEFAULT: Option<bool>,
+        #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
         IDENTITY: Option<bool>,
     },
     #[serde(rename = "float")]
@@ -153,6 +157,21 @@ fn uppercase_json_keys(value: serde_json::Value) -> serde_json::Value {
             serde_json::Value::Array(arr.into_iter().map(uppercase_json_keys).collect())
         }
         other => other,
+    }
+}
+
+/// ISF allows boolean values to be specified as numbers (strictly positive = true, otherwise false).
+fn deserialize_from_bool_or_number<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<bool>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        None => Ok(None),
+        Some(serde_json::Value::Bool(b)) => Ok(Some(b)),
+        Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v > 0.0))),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected bool or number, got {other}"
+        ))),
     }
 }
 
@@ -337,6 +356,71 @@ void main()
                     },
                 }],
                 ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn test_pass_bool_from_numbers() {
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": 1, "FLOAT": 0}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(true));
+        assert_eq!(pass.FLOAT, Some(false));
+    }
+
+    #[test]
+    fn test_pass_bool_from_actual_bools() {
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": true, "FLOAT": false}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(true));
+        assert_eq!(pass.FLOAT, Some(false));
+    }
+
+    #[test]
+    fn test_pass_bool_from_floats() {
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": 1.5}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(true));
+
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": 0.0}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(false));
+    }
+
+    #[test]
+    fn test_pass_bool_from_negative_numbers() {
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": -1}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(false));
+
+        let pass: Pass = serde_json::from_str(r#"{"FLOAT": -0.5}"#).unwrap();
+        assert_eq!(pass.FLOAT, Some(false));
+    }
+
+    #[test]
+    fn test_pass_bool_absent_is_none() {
+        let pass: Pass = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, None);
+        assert_eq!(pass.FLOAT, None);
+    }
+
+    #[test]
+    fn test_bool_input_default_from_number() {
+        let meta = parse_meta(
+            r#"
+{
+  "CATEGORIES": [],
+  "INPUTS": [
+    {
+      "NAME": "toggle",
+      "TYPE": "bool",
+      "DEFAULT": 1
+    }
+  ]
+}
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            meta.INPUTS[0].metadata,
+            Metadata::Bool {
+                DEFAULT: Some(true),
+                IDENTITY: None,
             }
         );
     }
