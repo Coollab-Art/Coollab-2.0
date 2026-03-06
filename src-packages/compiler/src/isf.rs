@@ -200,12 +200,9 @@ fn deserialize_from_bool_or_number<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<bool>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        None => Ok(None),
-        Some(serde_json::Value::Bool(b)) => Ok(Some(b)),
         Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v > 0.0))),
-        Some(other) => Err(serde::de::Error::custom(format!(
-            "expected bool or number, got {other}"
-        ))),
+        other => serde_json::from_value(serde_json::Value::from(other))
+            .map_err(serde::de::Error::custom),
     }
 }
 
@@ -216,24 +213,10 @@ fn deserialize_imported<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<HashMap<String, ImportedImage>>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        None => Ok(None),
-        Some(serde_json::Value::Object(map)) => {
-            let map: HashMap<String, ImportedImage> =
-                serde_json::from_value(serde_json::Value::Object(map))
-                    .map_err(serde::de::Error::custom)?;
-            if map.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(map))
-            }
-        }
         Some(serde_json::Value::Array(arr)) if arr.is_empty() => Ok(None),
-        Some(serde_json::Value::Array(_)) => Err(serde::de::Error::custom(
-            "IMPORTED should be an object, not a non-empty array",
-        )),
-        Some(other) => Err(serde::de::Error::custom(format!(
-            "expected object or empty array for IMPORTED, got {other}"
-        ))),
+        other => {
+            serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
+        }
     }
 }
 
