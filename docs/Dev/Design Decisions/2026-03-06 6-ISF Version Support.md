@@ -1,0 +1,49 @@
+# ISF v1/v2 Version Support
+
+## Problem
+
+ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shaders in the wild (especially from the Vidvox GitHub repo) are v1. Per the ISF spec, shaders without an `ISFVSN` field must be treated as v1.
+
+## v1 -> v2 Differences
+
+1. **Prefix rename**: `vv_FragNormCoord` -> `isf_FragNormCoord`, `vv_vertShaderInit()` -> `isf_vertShaderInit()`
+2. **New uniforms in v2**: `TIMEDELTA`, `DATE`, `FRAMEINDEX`
+3. **New function in v2**: `IMG_SIZE(image)`
+4. **`PERSISTENT_BUFFERS` removed in v2**: v1 uses a top-level field (array or dict), v2 uses per-pass `PERSISTENT`/`FLOAT` fields
+5. **New input types in v2**: `audio`, `audioFFT`
+6. **New fields in v2**: `ISFVSN`, `VSN`
+7. **Image filter/transition conventions** (`inputImage`, `startImage`/`endImage`/`progress`): But these conventions existed informally in v1 even though they were only formalized in v2. We will still handle them in v1 ISFs
+
+## Decisions
+
+### Version detection
+
+`IsfVersion` enum (V1/V2). Missing ISFVSN -> V1. Future versions (>2.0.0) -> treat as V2 with a `tracing::warn!`. This way we don't break on hypothetical v3 shaders, but the user knows it might not work.
+
+### `vv_` -> `isf_` prefix conversion
+
+**Chosen**: Text replacement via existing `replace_keyword()`, applied to both fragment and vertex code before any other processing.
+
+### v2-only builtins gated behind version check
+
+For v1 shaders, skip adding `TIMEDELTA`, `DATE`, `FRAMEINDEX` builtins entirely, and skip generating the `IMG_SIZE` function. This prevents name conflicts: a v1 shader could define an INPUT variable or function with the same name as a v2 builtin, and the `#define` for builtins would redirect that name everywhere (including in UBO field references), breaking the shader.
+
+### PERSISTENT_BUFFERS resolved at parse time
+
+**Chosen**: Parse `PERSISTENT_BUFFERS` in `isf.rs` and merge into `PASSES` vec immediately, so `compile_isf.rs` always sees v2-style passes. The field lives on `Meta` for deserialization but is consumed/cleared by `resolve_persistent_buffers()`.
+
+**Alternative considered**: Handle `PERSISTENT_BUFFERS` in the compiler. Rejected because resolving at parse time is simpler and keeps the compiler free of v1 concerns.
+
+`PERSISTENT_BUFFERS` supports two JSON formats (both handled by a custom deserializer):
+- Array: `["bufA", "bufB"]`
+- Dict: `{"bufA": {"FLOAT": true, "WIDTH": "$WIDTH/2"}}`
+
+`uppercase_json_keys()` preserves buffer name keys (like it does for `IMPORTED` keys), since they're referenced in shader code.
+
+### Real-world usage of PERSISTENT_BUFFERS
+
+We searched GitHub and found zero ISF shaders using `PERSISTENT_BUFFERS`. The reference ISF runtime (VVISFKit) implements it but marks it as "ISF v1, deprecated and no longer in use now". All real-world persistent-buffer shaders use v2 per-pass syntax. Our support is purely defensive.
+
+## Notes for Later
+
+- **ISF v3**: A v3 spec is "proposed" (would add 3D geometry support) but doesn't exist yet. Our future-version handling (warn + treat as V2) is ready for it

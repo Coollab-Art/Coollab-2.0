@@ -4,19 +4,79 @@ use std::collections::HashMap;
 
 // TODO rename the file as parse_isf, and put it in the same folder as compile_isf
 
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum IsfVersion {
+    V1,
+    V2,
+}
+
 #[derive(Debug)]
 pub struct Isf<'a> {
+    pub version: IsfVersion,
     pub meta: Meta,
     pub code: &'a str,
 }
 
 pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
     let isf_strings = split_isf(isf_text)?;
-    let meta = parse_meta(isf_strings.meta)?;
+    let mut meta = parse_meta(isf_strings.meta)?;
+    let version = parse_isf_version(&meta.ISFVSN);
+    resolve_persistent_buffers(&mut meta)?;
     Ok(Isf {
+        version,
         meta,
         code: isf_strings.code,
     })
+}
+
+fn parse_isf_version(isfvsn: &Option<String>) -> IsfVersion {
+    match isfvsn.as_deref() {
+        None | Some("1") | Some("1.0") | Some("1.0.0") => IsfVersion::V1,
+        Some("2") | Some("2.0") | Some("2.0.0") => IsfVersion::V2,
+        Some(other) => {
+            tracing::warn!(
+                r"ISF version '{other}' is not officially supported.
+The shader will be loaded as ISF 2.0, but it may not work as expected.
+Please let us know so we can implement support for this version."
+            );
+            return IsfVersion::V2;
+        }
+    }
+}
+
+/// If the v1 `PERSISTENT_BUFFERS` field is present, move its info into the `PASSES` vec
+/// so that the rest of the code always sees v2-style per-pass properties.
+fn resolve_persistent_buffers(meta: &mut Meta) -> Result<()> {
+    let persistent_buffers = std::mem::take(&mut meta.PERSISTENT_BUFFERS);
+    if persistent_buffers.is_empty() {
+        return Ok(());
+    }
+
+    let passes = meta.PASSES.get_or_insert_with(Vec::new);
+    for (name, props) in persistent_buffers {
+        if let Some(pass) = passes
+            .iter_mut()
+            .find(|p| p.TARGET.as_deref() == Some(&name))
+        {
+            // Pass already exists for this target, just update it's properties (NB: shouldn't happen, but just in case)
+            pass.PERSISTENT = Some(true);
+            pass.FLOAT = props.FLOAT;
+            pass.WIDTH = props.WIDTH;
+            pass.HEIGHT = props.HEIGHT;
+        } else {
+            // No pass exists for this target yet, create one
+            passes.push(Pass {
+                TARGET: Some(name),
+                PERSISTENT: Some(true),
+                FLOAT: props.FLOAT,
+                WIDTH: props.WIDTH,
+                HEIGHT: props.HEIGHT,
+                DESCRIPTION: None,
+            });
+        }
+    }
+
+    Ok(())
 }
 
 struct IsfStrings<'a> {
@@ -42,7 +102,7 @@ pub struct ImportedImage {
 #[derive(Deserialize, PartialEq, Debug, Default)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Meta {
-    pub ISFVSN: Option<String>, // TODO assert that we only support version 2.0
+    pub ISFVSN: Option<String>,
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     #[serde(default)]
@@ -52,6 +112,19 @@ pub struct Meta {
     #[serde(default, deserialize_with = "deserialize_imported")]
     pub IMPORTED: Option<HashMap<String, ImportedImage>>,
     pub PASSES: Option<Vec<Pass>>,
+    /// ISF v1 syntax for persistent buffers. Resolved into per-pass `PERSISTENT` fields
+    /// by `resolve_persistent_buffers()` during parsing, so this is always empty after `parse_isf()`.
+    #[serde(default, deserialize_with = "deserialize_persistent_buffers")]
+    pub PERSISTENT_BUFFERS: HashMap<String, PersistentBufferProps>,
+}
+
+#[derive(Deserialize, PartialEq, Debug, Default, Clone)]
+#[allow(non_snake_case)] // Field names need to match the ISF spec
+pub struct PersistentBufferProps {
+    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+    pub FLOAT: Option<bool>,
+    pub WIDTH: Option<String>,
+    pub HEIGHT: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq, Debug, Default, Clone)]
@@ -170,15 +243,14 @@ fn uppercase_json_keys(value: serde_json::Value) -> serde_json::Value {
                 .into_iter()
                 .map(|(key, val)| {
                     let upper_key = key.to_uppercase();
-                    let new_val = if upper_key == "IMPORTED" {
-                        // Preserve the keys inside `IMPORTED` entries, since those are image names referenced in shader code and must stay as-is
+                    let new_val = if upper_key == "IMPORTED" || upper_key == "PERSISTENT_BUFFERS" {
+                        // Preserve the keys inside `IMPORTED` and `PERSISTENT_BUFFERS` entries,
+                        // since those are names referenced in shader code and must stay as-is
                         match val {
-                            serde_json::Value::Object(imported_map) => serde_json::Value::Object(
-                                imported_map
+                            serde_json::Value::Object(inner_map) => serde_json::Value::Object(
+                                inner_map
                                     .into_iter()
-                                    .map(|(image_name, image_val)| {
-                                        (image_name, uppercase_json_keys(image_val))
-                                    })
+                                    .map(|(name, inner_val)| (name, uppercase_json_keys(inner_val)))
                                     .collect(),
                             ),
                             other => other,
@@ -208,6 +280,40 @@ fn deserialize_from_bool_or_number<'de, D: serde::Deserializer<'de>>(
         other => {
             serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
         }
+    }
+}
+
+/// ISF v1 `PERSISTENT_BUFFERS` can be either:
+/// - An array of buffer names: `["bufA", "bufB"]`
+/// - A dict with per-buffer properties: `{"bufA": {"FLOAT": true, "WIDTH": "$WIDTH"}}`
+/// The dict form is handled by serde's default HashMap deserialization;
+/// only the array form needs custom handling.
+fn deserialize_persistent_buffers<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<HashMap<String, PersistentBufferProps>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value {
+        serde_json::Value::Array(arr) => {
+            let mut map = HashMap::new();
+            for item in arr {
+                if let serde_json::Value::String(name) = item {
+                    map.insert(
+                        name,
+                        PersistentBufferProps {
+                            FLOAT: None,
+                            WIDTH: None,
+                            HEIGHT: None,
+                        },
+                    );
+                } else {
+                    return Err(serde::de::Error::custom(
+                        "PERSISTENT_BUFFERS array must only contain strings",
+                    ));
+                }
+            }
+            Ok(map)
+        }
+        other => serde_json::from_value(other).map_err(serde::de::Error::custom),
     }
 }
 
@@ -482,5 +588,117 @@ void main()
                 IDENTITY: None,
             }
         );
+    }
+
+    #[test]
+    fn test_version_missing_is_v1() {
+        assert_eq!(parse_isf_version(&None), IsfVersion::V1);
+    }
+
+    #[test]
+    fn test_version_1_variants() {
+        assert_eq!(parse_isf_version(&Some("1".to_owned())), IsfVersion::V1);
+        assert_eq!(parse_isf_version(&Some("1.0".to_owned())), IsfVersion::V1);
+        assert_eq!(parse_isf_version(&Some("1.0.0".to_owned())), IsfVersion::V1);
+    }
+
+    #[test]
+    fn test_version_2_variants() {
+        assert_eq!(parse_isf_version(&Some("2".to_owned())), IsfVersion::V2);
+        assert_eq!(parse_isf_version(&Some("2.0".to_owned())), IsfVersion::V2);
+        assert_eq!(parse_isf_version(&Some("2.0.0".to_owned())), IsfVersion::V2);
+    }
+
+    #[test]
+    fn test_version_unknown_warns_but_returns_v2() {
+        assert_eq!(parse_isf_version(&Some("3".to_owned())), IsfVersion::V2);
+        assert_eq!(parse_isf_version(&Some("3.0".to_owned())), IsfVersion::V2);
+        assert_eq!(parse_isf_version(&Some("abc".to_owned())), IsfVersion::V2);
+    }
+
+    #[test]
+    fn test_persistent_buffers_array_form() {
+        let isf = parse_isf(
+            r#"/*{
+  "PASSES": [
+    {"TARGET": "bufA"},
+    {"TARGET": "bufB"}
+  ],
+  "PERSISTENT_BUFFERS": ["bufA"]
+}*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(isf.version, IsfVersion::V1);
+        let passes = isf.meta.PASSES.unwrap();
+        assert_eq!(passes[0].PERSISTENT, Some(true));
+        assert_eq!(passes[1].PERSISTENT, None);
+    }
+
+    #[test]
+    fn test_persistent_buffers_dict_form() {
+        let isf = parse_isf(
+            r#"/*{
+  "PASSES": [
+    {"TARGET": "bufA"}
+  ],
+  "PERSISTENT_BUFFERS": {
+    "bufA": {"FLOAT": true, "WIDTH": "$WIDTH/2", "HEIGHT": "$HEIGHT/2"}
+  }
+}*/
+void main() {}"#,
+        )
+        .unwrap();
+        let passes = isf.meta.PASSES.unwrap();
+        assert_eq!(passes[0].PERSISTENT, Some(true));
+        assert_eq!(passes[0].FLOAT, Some(true));
+        assert_eq!(passes[0].WIDTH.as_deref(), Some("$WIDTH/2"));
+        assert_eq!(passes[0].HEIGHT.as_deref(), Some("$HEIGHT/2"));
+    }
+
+    #[test]
+    fn test_persistent_buffers_creates_pass_if_missing() {
+        let isf = parse_isf(
+            r#"/*{
+  "PERSISTENT_BUFFERS": ["myBuffer"]
+}*/
+void main() {}"#,
+        )
+        .unwrap();
+        let passes = isf.meta.PASSES.unwrap();
+        assert_eq!(passes.len(), 1);
+        assert_eq!(passes[0].TARGET.as_deref(), Some("myBuffer"));
+        assert_eq!(passes[0].PERSISTENT, Some(true));
+    }
+
+    #[test]
+    fn test_persistent_buffers_consumed_after_parsing() {
+        let isf = parse_isf(
+            r#"/*{
+  "PERSISTENT_BUFFERS": ["bufA"]
+}*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert!(isf.meta.PERSISTENT_BUFFERS.is_empty());
+    }
+
+    #[test]
+    fn test_persistent_buffers_lowercase_keys() {
+        let isf = parse_isf(
+            r#"/*{
+  "passes": [
+    {"target": "bufA"}
+  ],
+  "persistent_buffers": {
+    "bufA": {"float": true}
+  }
+}*/
+void main() {}"#,
+        )
+        .unwrap();
+        let passes = isf.meta.PASSES.unwrap();
+        assert_eq!(passes[0].PERSISTENT, Some(true));
+        assert_eq!(passes[0].FLOAT, Some(true));
     }
 }

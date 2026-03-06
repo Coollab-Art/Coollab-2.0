@@ -1,4 +1,4 @@
-- support ISF v1 (cf TurbulentShapes)
+- fix "RGB Display" isf
 - use 16 bit textures when we do feedback ? cf weirdWorms
 - test more isf shaders from online
 - make ui also browse shaders from isf.video editor

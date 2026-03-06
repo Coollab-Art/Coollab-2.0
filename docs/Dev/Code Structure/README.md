@@ -286,6 +286,17 @@ The compiler (`compile_isf.rs`) generates one `RtnRenderPass` per ISF pass, all 
 
 `compile_isf` accepts `Option<&Path>` for the node folder (allows remote shaders without a disk path), `Option<&str>` for explicit vertex shader code (avoids disk lookup for online shaders), and a `&Path` fallback image (test pattern for when the node folder is unavailable). Image inputs fall back to the test pattern; IMPORTED images also fall back gracefully.
 
+### ISF Version Support
+
+Both ISF v1 and v2 are supported. `IsfVersion` enum (V1/V2) is determined from the `ISFVSN` metadata field at parse time (in `isf.rs`). Missing ISFVSN means v1. Future versions (>2) are treated as v2 with a warning.
+
+For v1 shaders, the compiler applies automatic conversion before any other processing:
+- `vv_FragNormCoord` -> `isf_FragNormCoord` and `vv_vertShaderInit` -> `isf_vertShaderInit` via `replace_keyword()`
+- v2-only builtins (`TIMEDELTA`, `DATE`, `FRAMEINDEX`) and the `IMG_SIZE` function are not generated, to prevent name conflicts with user-defined variables/functions
+- The v1 `PERSISTENT_BUFFERS` JSON field (array or dict syntax) is resolved into per-pass `PERSISTENT`/`FLOAT`/`WIDTH`/`HEIGHT` fields at parse time, so the compiler always sees v2-style passes
+
+See `docs/Dev/Design Decisions/2026-03-06 6-ISF Version Support.md` for the full design rationale.
+
 ### Vertex Shader Support
 
 The compiler always generates both vertex and fragment shaders:
@@ -305,7 +316,7 @@ See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for th
 
 ### Built-in Uniform Dependency Analysis
 
-The compiler only adds built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame.
+The compiler only adds built-in uniforms that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, the `IMG_SIZE` function is only generated for v2+ shaders.
 
 See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
@@ -325,8 +336,9 @@ See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Texture
 
 ### Compilation Flow
 
-1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`
-2. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
+1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`. Determine ISF version from `ISFVSN`. Resolve v1 `PERSISTENT_BUFFERS` into per-pass fields
+2. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
+3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
 4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, imported images, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.

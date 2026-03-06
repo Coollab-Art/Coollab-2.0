@@ -20,11 +20,16 @@ pub fn compile_isf<'a>(
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
+    let version = isf.version;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
+
+    // For v1 shaders, convert vv_ prefixes to isf_ so the rest of the compiler can assume v2 naming
+    let fragment_code;
+    let custom_vertex_code;
 
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
-    let custom_vertex_code = if let Some(code) = vertex_shader_code {
+    let raw_custom_vertex_code = if let Some(code) = vertex_shader_code {
         Some(code.to_owned())
     } else if let Some(folder) = path_to_folder_containing_node {
         let vertex_shader_path = folder.join(format!("{base_name}.vs"));
@@ -41,9 +46,18 @@ pub fn compile_isf<'a>(
     } else {
         None
     };
+
+    if version == isf::IsfVersion::V1 {
+        fragment_code = isf_v1_to_v2_compat(isf.code);
+        custom_vertex_code = raw_custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
+    } else {
+        fragment_code = isf.code.to_owned();
+        custom_vertex_code = raw_custom_vertex_code;
+    }
+
     // Detect varyings in fragment code without a corresponding .vs file.
     // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
-    if custom_vertex_code.is_none() && has_varying_declarations(isf.code) {
+    if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
         return Err(format!(
             "This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file."
         ).into());
@@ -58,6 +72,7 @@ pub fn compile_isf<'a>(
 
     let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
         &isf,
+        version,
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
         &named_buffers,
@@ -66,7 +81,7 @@ pub fn compile_isf<'a>(
         &set_variable,
     );
 
-    let shader_code = code_builder.build(isf.code, custom_vertex_code.as_deref());
+    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version);
     println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     // Build mapping from ISF expression name (NAME) to blackboard variable ID.
@@ -192,6 +207,7 @@ fn collect_named_buffers(
 
 fn build_shader_code(
     isf: &isf::Isf,
+    version: isf::IsfVersion,
     path_to_folder_containing_node: Option<&Path>,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
@@ -220,7 +236,8 @@ fn build_shader_code(
         code
     };
 
-    if contains_keyword(&stripped_code, "TIMEDELTA") {
+    // TIMEDELTA, DATE, and FRAMEINDEX are v2-only builtins. Skip them for v1 shaders to avoid conflicts with user-defined variables that happen to have the same name.
+    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "TIMEDELTA") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -232,7 +249,7 @@ fn build_shader_code(
             },
         );
     }
-    if contains_keyword(&stripped_code, "FRAMEINDEX") {
+    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "FRAMEINDEX") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -256,7 +273,7 @@ fn build_shader_code(
             },
         );
     }
-    if contains_keyword(&stripped_code, "DATE") {
+    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "DATE") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -367,6 +384,11 @@ void isf_vertShaderInit() {
     isf_FragNormCoord = 0.5 * _isf_pos + vec2(0.5); // wgpu clip space is Y-up (like OpenGL), so this directly gives OpenGL convention (Y=0 at bottom).
 }
 ";
+
+fn isf_v1_to_v2_compat(code: &str) -> String {
+    let code = replace_keyword(code, "vv_FragNormCoord", "isf_FragNormCoord");
+    replace_keyword(&code, "vv_vertShaderInit", "isf_vertShaderInit")
+}
 
 /// Apply OpenGL GLSL -> Vulkan GLSL text replacements that naga requires.
 /// These can't be #defines because naga's preprocessor chokes on GLSL built-in tokens as replacements.
@@ -1163,7 +1185,12 @@ case {name}:
         self.image_count += 1;
     }
 
-    pub fn build(self, fragment_code: &str, custom_vertex_code: Option<&str>) -> BuiltShaderCode {
+    pub fn build(
+        self,
+        fragment_code: &str,
+        custom_vertex_code: Option<&str>,
+        version: isf::IsfVersion,
+    ) -> BuiltShaderCode {
         let ubo_fields = &self.ubo_fields;
         let defines = &self.defines;
         let texture_declarations = &self.texture_declarations;
@@ -1202,6 +1229,22 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
         let shared_image_declarations = if self.image_count == 0 {
             String::new() // TODO(Error) make a clear error message if the code contains a call IMG_NORM_PIXEL but has no images defined (otherwise they will get a weird error that IMG_NORM_PIXEL is not defined and not realize that the real problem is that they have not defined an image
         } else {
+            // IMG_SIZE is v2-only: a v1 shader could define its own IMG_SIZE function
+            let img_size_function = if version == isf::IsfVersion::V2 {
+                format!(
+                    r"
+vec2 IMG_SIZE(int name_idx)
+{{
+    switch(name_idx){{
+        {img_size_switch_cases}
+    }}
+    return vec2(0.0);
+}}
+"
+                )
+            } else {
+                String::new()
+            };
             // TODO using a switch in the shader might not be ideal for performance
             format!(
                 r"
@@ -1222,14 +1265,7 @@ vec4 IMG_PIXEL(int name_idx, vec2 coord)
     }}
     return vec4(0.0);
 }}
-
-vec2 IMG_SIZE(int name_idx)
-{{
-    switch(name_idx){{
-        {img_size_switch_cases}
-    }}
-    return vec2(0.0);
-}}
+{img_size_function}
 "
             )
         };
