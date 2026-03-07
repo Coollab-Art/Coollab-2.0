@@ -61,8 +61,8 @@ impl VariableContent for Bool {
         "uint"
     }
 
-    fn eval_uniform_in_glsl(&self, name: &str) -> String {
-        format!("{name} != 0u")
+    fn is_bool(&self) -> bool {
+        true
     }
 
     fn as_f64(&self) -> Option<f64> {

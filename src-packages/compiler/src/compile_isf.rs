@@ -242,7 +242,6 @@ fn build_shader_code(
             &mut code_builder,
             &mut uniforms,
             "float",
-            "delta_time",
             "TIMEDELTA",
             UniformSourceDesc::RuntimeInternalVariable {
                 id: "delta_time".to_owned(),
@@ -254,7 +253,6 @@ fn build_shader_code(
             &mut code_builder,
             &mut uniforms,
             "int",
-            "frame_index",
             "FRAMEINDEX",
             UniformSourceDesc::RuntimeInternalVariable {
                 id: "frame_index".to_owned(),
@@ -266,7 +264,6 @@ fn build_shader_code(
             &mut code_builder,
             &mut uniforms,
             "float",
-            "time",
             "TIME",
             UniformSourceDesc::BlackboardVariable {
                 id: "/Coollab/time".to_owned(),
@@ -278,7 +275,6 @@ fn build_shader_code(
             &mut code_builder,
             &mut uniforms,
             "vec4",
-            "date",
             "DATE",
             UniformSourceDesc::Date,
         );
@@ -690,13 +686,14 @@ fn expand_isf_image_calls(
 
 /// GLSL only allows ASCII characters. Non-ASCII (e.g. smart quotes, accented letters)
 /// would cause confusing errors from naga, so we detect them early with a clear message.
+/// Should be called on comment-stripped code, since comments can legitimately contain non-ASCII.
 fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
-    for (line_number, line) in code.lines().enumerate() {
+    for line in code.lines() {
         if let Some(col) = line.bytes().position(|b| !b.is_ascii()) {
             let char = line[col..].chars().next().unwrap();
             return Err(format!(
-                "Non-ASCII character '{}' (U+{:04X}) in {shader_kind} shader at line {}, column {}. GLSL only supports ASCII.",
-                char, char as u32, line_number + 1, col + 1
+                "Non-ASCII character '{char}' (U+{:04X}) in {shader_kind} shader. GLSL only supports ASCII.",
+                char as u32,
             ).into());
         }
     }
@@ -1356,21 +1353,17 @@ fn create_pass_nodes(
 
 // =====================================================================
 // ShaderCodeBuilder
+// See "docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md"
 // =====================================================================
 
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut Vec<UniformDesc>,
     glsl_type: &str,
-    glsl_name: &str,
     isf_name: &str,
     source: UniformSourceDesc,
 ) {
-    let prefix = "_isfbuiltin_"; // Prefix the glsl name of the variable to make sure it won't conflict with an INPUT variable of the ISF
-    code_builder.add_ubo_fields(&format!("{glsl_type} {prefix}{glsl_name};\n"));
-    code_builder.add_define(&format!(
-        "#define {isf_name} _coollab_ubo.{prefix}{glsl_name}\n"
-    ));
+    code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
         source,
@@ -1421,20 +1414,9 @@ fn add_blackboard_variable(
         .as_str(),
     );
 
-    code_builder.add_global_variable_declaration(&format!(
-        "{glsl_type} {name};\n",
-        glsl_type = variable.content.glsl_type(),
-        name = input.NAME,
-    ));
-
-    // Initialize the global variable from the UBO, injected at the start of a wrapper main(), since we can't initialize the variable in global scope since it depends on a uniform
-    code_builder.add_main_initialization(&format!(
-        "{name} = {value};\n",
-        name = input.NAME,
-        value = variable
-            .content
-            .eval_uniform_in_glsl(&format!("_coollab_ubo.{}", input.NAME)),
-    ));
+    if variable.content.is_bool() {
+        code_builder.bool_replacements.push(input.NAME.clone());
+    }
 
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
@@ -1449,12 +1431,10 @@ fn add_blackboard_variable(
 #[derive(Default)]
 struct ShaderCodeBuilder {
     ubo_fields: String,
-    defines: String,
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    global_variable_declarations: String,
-    main_initializations: String,
+    bool_replacements: Vec<String>,
 }
 
 impl ShaderCodeBuilder {
@@ -1462,16 +1442,11 @@ impl ShaderCodeBuilder {
         self.ubo_fields += line;
     }
 
-    fn add_define(&mut self, line: &str) {
-        self.defines += line;
-    }
-
-    fn add_global_variable_declaration(&mut self, line: &str) {
-        self.global_variable_declarations += line;
-    }
-
-    fn add_main_initialization(&mut self, line: &str) {
-        self.main_initializations += line;
+    fn apply_bool_replacements(&self, mut code: String) -> String {
+        for name in &self.bool_replacements {
+            code = replace_keyword(&code, name, &format!("({name} != 0u)"));
+        }
+        code
     }
 
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
@@ -1507,17 +1482,14 @@ vec4 _coollab_img_pixel_{name}(vec2 coord) {{
         custom_vertex_code: Option<&str>,
         version: isf::IsfVersion,
     ) -> Result<BuiltShaderCode> {
-        check_for_non_ascii(fragment_code, "fragment")?;
+        check_for_non_ascii(&strip_glsl_comments(fragment_code), "fragment")?;
         if let Some(vertex_code) = custom_vertex_code {
-            check_for_non_ascii(vertex_code, "vertex")?;
+            check_for_non_ascii(&strip_glsl_comments(vertex_code), "vertex")?;
         }
 
         let ubo_fields = &self.ubo_fields;
-        let defines = &self.defines;
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
-        let global_variable_declarations = &self.global_variable_declarations;
-        let main_initializations = &self.main_initializations;
 
         // Shared preamble: UBO declarations, texture bindings, per-image functions.
         // Used by both fragment and custom vertex shaders.
@@ -1530,18 +1502,15 @@ vec4 _coollab_img_pixel_{name}(vec2 coord) {{
                 r"
 layout (set = 0, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
-}} _coollab_ubo;"
+}};"
             )
         };
         let shared_preamble = format!(
             r"
 {ubo_declaration}
 layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
-    vec2 _isfbuiltin_render_size;
-}} _coollab_render_size_ubo;
-#define RENDERSIZE _coollab_render_size_ubo._isfbuiltin_render_size
-{defines}
-{global_variable_declarations}
+    vec2 RENDERSIZE;
+}};
 {texture_declarations}
 {image_functions}
 "
@@ -1572,9 +1541,15 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = replace_keyword(vertex_code, "varying", "out");
                 let vertex_result = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = vertex_result.code;
+                let vertex_code = self.apply_bool_replacements(vertex_code);
                 let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names, version)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
+
+                // Split global variable initializers so naga doesn't drop them
+                let split = split_global_initializers(&vertex_code);
+                let vertex_code = split.code;
+                let vertex_global_initializations = split.initializations;
 
                 // Generate matrix decomposition code for vertex shader:
                 // - Global declarations replace the removed `out matN name;`
@@ -1600,7 +1575,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 {vertex_matrix_globals}
 {vertex_code}
 void main() {{
-    {main_initializations}
+    {vertex_global_initializations}
     _isf_user_main();
     {vertex_matrix_decompositions}
     gl_Position = _isf_gl_Position;
@@ -1618,11 +1593,17 @@ void main() {{
                 3,
             ),
         };
+        let fragment_code = self.apply_bool_replacements(fragment_code);
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names, version)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
 
+        // Split global variable initializers so naga doesn't drop them
+        let split = split_global_initializers(&fragment_code);
+        let fragment_code = split.code;
+        let fragment_global_initializations = split.initializations;
+
         // Wrap the user's main() in a wrapper that:
-        // - Initializes ISF input global variables from the UBO
+        // - Initializes global variables that had non-const initializers (naga workaround)
         // - Reconstructs matrix varyings from their decomposed column vectors
         let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
         let fragment_code = format!(
@@ -1631,7 +1612,7 @@ void main() {{
 {fragment_code}
 void main() {{
     {fragment_matrix_reconstructions}
-    {main_initializations}
+    {fragment_global_initializations}
     _isf_user_main();
 }}"
         );
@@ -1652,6 +1633,81 @@ out vec4 gl_FragColor;
             vertex_count,
             has_custom_vertex_shader: custom_vertex_code.is_some(),
         })
+    }
+}
+
+// =====================================================================
+// Global initializer splitting
+// See docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md
+// =====================================================================
+
+/// naga doesn't correctly translate non-const GLSL global variable initializers
+/// that reference uniforms: it reads the values but drops the assignments.
+/// Work around this by splitting `type name = expr;` at global scope into
+/// a bare declaration (`type name;`) and an initialization (`name = expr;`)
+/// that gets injected into the main() wrapper where naga handles it correctly.
+struct SplitGlobalInitializers {
+    code: String,
+    initializations: String,
+}
+
+fn split_global_initializers(code: &str) -> SplitGlobalInitializers {
+    let skip_keywords: &[&str] = &[
+        "const",
+        "layout",
+        "uniform",
+        "in ",
+        "out ",
+        "varying",
+        "struct",
+        "precision",
+        "void",
+        "#",
+        "//",
+        "/*",
+    ];
+
+    let mut result = String::new();
+    let mut initializations = String::new();
+    let mut brace_depth: i32 = 0;
+
+    for line in code.lines() {
+        let trimmed = line.trim();
+
+        // At global scope (before any braces on this line), check for variable initializers
+        if brace_depth == 0
+            && trimmed.ends_with(';')
+            && !skip_keywords.iter().any(|kw| trimmed.starts_with(kw))
+        {
+            if let Some(eq_pos) = trimmed.find('=') {
+                let before_eq = trimmed[..eq_pos].trim();
+                let after_eq = trimmed[eq_pos + 1..trimmed.len() - 1].trim(); // strip trailing ;
+
+                // Extract the variable name (last word before '=')
+                if let Some(name) = before_eq.split_whitespace().last() {
+                    result += &format!("{before_eq};\n");
+                    initializations += &format!("{name} = {after_eq};\n");
+                    continue;
+                }
+            }
+        }
+
+        // Track brace depth
+        for ch in trimmed.chars() {
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => brace_depth = (brace_depth - 1).max(0),
+                _ => {}
+            }
+        }
+
+        result += line;
+        result += "\n";
+    }
+
+    SplitGlobalInitializers {
+        code: result,
+        initializations,
     }
 }
 
@@ -2153,5 +2209,62 @@ mod tests {
             expand_v2("vec2 s = IMG_SIZE(img) / vec2(1000, 562);", &["img"]),
             "vec2 s = imgCoollabSize / vec2(1000, 562);"
         );
+    }
+
+    // =====================================================
+    // split_global_initializers tests
+    // =====================================================
+
+    #[test]
+    fn split_global_initializers_basic() {
+        let result = split_global_initializers("int x = 5;\nvoid main() { x = 3; }");
+        assert_eq!(result.code.trim(), "int x;\nvoid main() { x = 3; }");
+        assert_eq!(result.initializations.trim(), "x = 5;");
+    }
+
+    #[test]
+    fn split_global_initializers_uniform_reference() {
+        let code = "vec3 iResolution = vec3(RENDERSIZE, 1.0);\nint CELL_SIZE = int(CELLSIZE);\nfloat CELL_SIZE_FLOAT = float(CELL_SIZE);";
+        let result = split_global_initializers(code);
+        assert_eq!(
+            result.code.trim(),
+            "vec3 iResolution;\nint CELL_SIZE;\nfloat CELL_SIZE_FLOAT;"
+        );
+        assert!(
+            result
+                .initializations
+                .contains("iResolution = vec3(RENDERSIZE, 1.0);")
+        );
+        assert!(
+            result
+                .initializations
+                .contains("CELL_SIZE = int(CELLSIZE);")
+        );
+        assert!(
+            result
+                .initializations
+                .contains("CELL_SIZE_FLOAT = float(CELL_SIZE);")
+        );
+    }
+
+    #[test]
+    fn split_global_initializers_skips_const() {
+        let result = split_global_initializers("const float PI = 3.14159;");
+        assert_eq!(result.code.trim(), "const float PI = 3.14159;");
+        assert!(result.initializations.is_empty());
+    }
+
+    #[test]
+    fn split_global_initializers_skips_inside_functions() {
+        let code = "void foo() {\n    int x = 5;\n}";
+        let result = split_global_initializers(code);
+        assert_eq!(result.code.trim(), code);
+        assert!(result.initializations.is_empty());
+    }
+
+    #[test]
+    fn split_global_initializers_skips_layout_declarations() {
+        let result = split_global_initializers("layout(location = 0) in vec2 uv;");
+        assert!(result.initializations.is_empty());
     }
 }

@@ -1,5 +1,7 @@
 # ISF Input Name Conflicts
 
+Superseded by [2026-03-07 1-Unnamed UBO for ISF Inputs](2026-03-07%201-Unnamed%20UBO%20for%20ISF%20Inputs.md), which chose option B instead of option C.
+
 ISF input variables like `angle` or `freq` are common names that may also be used as function parameter names in the shader (e.g. `rot2d(float angle)`). The compiler maps ISF inputs to a UBO and needs to make them accessible in the shader code.
 
 ### Alternatives considered

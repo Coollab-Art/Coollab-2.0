@@ -12,8 +12,8 @@ pub trait VariableContent:
     fn glsl_type_in_ubo(&self) -> &'static str {
         self.glsl_type()
     }
-    fn eval_uniform_in_glsl(&self, name: &str) -> String {
-        name.to_string()
+    fn is_bool(&self) -> bool {
+        false
     }
     /// Returns None for types that can't be represented as a single scalar (e.g. Color, Vec2).
     fn as_f64(&self) -> Option<f64>;

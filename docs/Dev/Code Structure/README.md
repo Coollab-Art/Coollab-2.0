@@ -320,6 +320,25 @@ The compiler only adds built-in uniforms that the shader actually uses. It strip
 
 See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
+### ISF Inputs as Unnamed UBO Members
+
+ISF input variables (floats, ints, colors, bools, etc.) and built-in uniforms (TIME, RENDERSIZE, etc.) are declared in unnamed uniform blocks. This means UBO members are directly accessible as global-scope names in GLSL, without needing an instance name prefix or `#define` macros:
+
+```glsl
+layout (set = 0, binding = 0) uniform _coollab_UniformBufferObject {
+    float CELLSIZE;
+};
+// CELLSIZE is now a global name, usable even in global initializers
+```
+
+Both the main UBO (set 0) and the per-pass RENDERSIZE UBO (set 1) are unnamed. Built-in uniforms use their ISF names directly as UBO member names (e.g. `TIME`, `RENDERSIZE`).
+
+**Bool handling**: GLSL UBOs can't reliably store `bool`, so bool ISF inputs are stored as `uint` in the UBO. The compiler applies `replace_keyword()` on user code to replace all uses with `(name != 0u)`. The `is_bool()` trait method on `VariableContent` identifies which inputs need this treatment.
+
+**naga workaround -- `split_global_initializers()`**: naga 27.x has a bug where non-const global initializers that reference uniforms get their assignments dropped during GLSL->WGSL translation. The workaround scans user code at brace depth 0 for variable declarations with initializers (`type name = expr;`), splits them into bare declarations at global scope and initializations injected into the `main()` wrapper. Lines starting with `const`, `layout`, `uniform`, `in`, `out`, `varying`, `struct`, `precision`, `void`, or preprocessor directives are skipped. This also fixes potential issues with matrix varyings in global initializers. Ordering in `main()`: matrix reconstructions first, then global initializations, then `_isf_user_main()`.
+
+See `docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md` for the full design rationale.
+
 ### ISF Image Sampling
 
 ISF image sampling functions (`IMG_NORM_PIXEL`, `IMG_PIXEL`, `IMG_THIS_PIXEL`, `IMG_SIZE`, and direct `texture(imageName, ...)` calls) are expanded in Rust before naga compilation, matching the official ISF implementation (VVISFKit's `ISFDoc.cpp`).
@@ -354,7 +373,7 @@ See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Texture
 2. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
 3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, defines, per-image helper functions, and named buffer texture declarations are identical across passes. A separate `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
+4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, per-image helper functions, and named buffer texture declarations are identical across passes. A separate unnamed `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Bool inputs get text replacement (`name` -> `(name != 0u)`). Global initializers are split out of user code and injected into the `main()` wrapper (naga workaround, see ISF Inputs as Unnamed UBO Members above). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
 6. **Create shared UBO node** (conditional): One `RtnUniformBuffer` for all passes (same layout, same variables). Skipped entirely if no uniforms exist (no built-in uniforms used + no variable inputs).
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
