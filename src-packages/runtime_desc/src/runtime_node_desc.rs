@@ -1,11 +1,6 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
-pub struct RtnTransparentDesc {
-    pub label: Option<String>,
-}
-
-#[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {
     pub label: Option<String>,
     pub size: u32,
@@ -32,7 +27,6 @@ pub enum UniformSourceDesc {
 pub enum RuntimeNodeDesc {
     RenderPass(RtnRenderPassDesc),
     LoadImage(RtnLoadImageDesc),
-    Transparent(RtnTransparentDesc),
     UniformBuffer(RtnUniformBufferDesc),
 }
 
@@ -51,7 +45,6 @@ impl RuntimeNodeDesc {
         match self {
             RuntimeNodeDesc::RenderPass(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
-            RuntimeNodeDesc::Transparent(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
         }
     }
@@ -74,7 +67,7 @@ impl RuntimeNodeDesc {
                 }
                 deps
             }
-            RuntimeNodeDesc::LoadImage(_) | RuntimeNodeDesc::Transparent(_) => vec![],
+            RuntimeNodeDesc::LoadImage(_) => vec![],
         }
     }
 }

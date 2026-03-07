@@ -10,7 +10,7 @@ Coollab-2.0/
     launcher/        # Project & version manager (planned)
     playground/      # Local dev sandbox (not committed)
   src-packages/
-    compiler/        # High-level representations -> RuntimeGraphDesc
+    compiler/        # Converts: high-level representations -> RuntimeGraphDesc
     runtime/         # Executes RuntimeGraph on the GPU (and later CPU)
     runtime_desc/    # GPU-agnostic descriptors (Compiler -> Runtime bridge)
     utils/           # Shared utilities (Error, Result, Id, Rect, etc.)
@@ -208,27 +208,28 @@ The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Te
 - `Image(ImageData)` — a texture (CPU and/or GPU representation)
 - `UniformBuffer(UniformBufferData)` — a GPU uniform buffer (produced by `RtnUniformBuffer`)
 
-```rust
-pub struct ImageData {
-    pub cpu: Option<CpuImage>,
-    pub gpu: Option<PooledTexture>,
-    pub ownership: DataOwnership, // WontChange or MightChange
-}
-```
+`ImageData` holds an optional CPU image, a `ColorSpace` (Srgb or Linear), and a shared GPU cache. The `cpu` field is private — all access goes through the public API. The GPU cache (`Arc<Mutex<Vec<PooledTexture>>>`) stores converted textures per format. Since it's behind an `Arc<Mutex>`, clones of the same `ImageData` share the cache: converting to GPU in one clone makes the result available to all others (interior mutability pattern).
 
-CPU and GPU are two representations of the same image. Constructors: `ImageData::from_cpu(cpu_image, ownership)` and `ImageData::from_gpu(texture, ownership)`. The `as_gpu_texture()` method lazily converts CPU->GPU via the pool and caches the result.
+Constructors: `from_cpu(image, color_space, ownership)` and `from_gpu(texture, color_space, ownership)`. Two GPU conversion methods:
+- `as_gpu_texture()` — format-agnostic, returns any cached texture or converts from CPU using the color space's default format (Srgb -> `Rgba8UnormSrgb`, Linear -> `Rgba8Unorm`)
+- `as_gpu_texture_with_format(format)` — returns a texture in the exact requested format, converting from CPU if needed
+
+Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs use `ColorSpace::Linear` (GPU shaders output linear values).
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
-See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` for the full design rationale and alternatives considered.
+`ref_count()` returns the number of `ImageData` clones sharing the same data, used by `ImageLibrary` for eviction (if only the library holds a reference, the image can be evicted). It counts via the `gpu_cache` Arc since it's always present and all Arcs clone together.
+
+See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` and `docs/Dev/Design Decisions/2026-03-07 2-ImageData ColorSpace and GPU Cache.md` for the full design rationale.
 
 ### ImageLibrary
 
-`ImageLibrary` provides centralized, deduplicated image loading. It lives in `Runtime` and is passed to nodes via `ExecutionContext`, following the same pattern as `TexturePool`.
+`ImageLibrary` provides centralized, deduplicated image loading and flat-color texture creation. It lives in `Runtime` and is passed to nodes via `ExecutionContext`, following the same pattern as `TexturePool`.
 
-- `get(path)` returns a cached `CpuImage` (Arc-shared) or loads from disk on first access. Paths are canonicalized to deduplicate different relative paths to the same file.
-- `maybe_cleanup()` is called every frame but only runs eviction every 1s. Entries unused for 10s with `Arc::strong_count == 1` are evicted.
-- A `version` field on each entry is reserved for future hot-reload support.
+- `get_from_file(path)` returns a cached `ImageData` or loads from disk on first access. Paths are canonicalized to deduplicate different relative paths to the same file. Since `ImageData` clones share the GPU cache via Arc, two nodes loading the same image share GPU textures automatically.
+- `get_flat_color(r, g, b, a)` returns a cached 1x1 flat-color `ImageData`, keyed by RGBA bit patterns (floats can't implement `Hash` in Rust, so `to_bits()` is used). Used as placeholder for not-yet-written transient buffers and first-frame ping-pong reads. The library holding a persistent reference keeps the pool `ref_count >= 2`, preventing the pool from reclaiming these textures.
+- `maybe_cleanup()` is called every frame but only runs eviction every 1s. Both file entries and flat colors unused for 10s with `ref_count() == 1` are evicted.
+- A `version` field on each file entry is reserved for future hot-reload support.
 
 See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design rationale.
 
@@ -383,7 +384,7 @@ See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Texture
 
 Named buffer texture sources evolve during the per-pass compilation loop:
 - **Persistent buffers** -> `PingPongRead { resource_id }` from the start, never changes
-- **Transient buffers** -> start as a placeholder (`RtnTransparent` node), updated to `RuntimeNode { id }` after the pass that writes them
+- **Transient buffers** -> start as a `FlatColor { r: 1, g: 0, b: 1, a: 1 }` placeholder (magenta, to make uninitialized reads obvious), updated to `RuntimeNode { id }` after the pass that writes them
 
 This ensures each pass reads the correct data: transient buffers from earlier passes, persistent buffers from the resource's read side.
 

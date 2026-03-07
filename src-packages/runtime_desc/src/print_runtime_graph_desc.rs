@@ -38,7 +38,12 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
             };
             match resource {
                 ResourceDesc::PingPongTexture(pp) => {
-                    writeln!(out, "  [{short}{label_str}] PingPongTexture (format: {:?})", pp.format).unwrap();
+                    writeln!(
+                        out,
+                        "  [{short}{label_str}] PingPongTexture (format: {:?})",
+                        pp.format
+                    )
+                    .unwrap();
                 }
             }
         }
@@ -57,16 +62,17 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
         };
 
         match node_desc {
-            RuntimeNodeDesc::Transparent(_) => {
-                writeln!(out, "  [{short}{label_str}] Transparent{output_marker}").unwrap();
-            }
             RuntimeNodeDesc::LoadImage(img) => {
                 let filename = img
                     .path
                     .file_name()
                     .map(|f| f.to_string_lossy().to_string())
                     .unwrap_or_else(|| img.path.display().to_string());
-                writeln!(out, "  [{short}{label_str}] LoadImage(\"{filename}\"){output_marker}").unwrap();
+                writeln!(
+                    out,
+                    "  [{short}{label_str}] LoadImage(\"{filename}\"){output_marker}"
+                )
+                .unwrap();
             }
             RuntimeNodeDesc::UniformBuffer(ubo) => {
                 writeln!(
@@ -116,19 +122,25 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                         writeln!(
                             out,
                             "        [{j}] {}",
-                            format_bind_group_entry(entry, &short_ids, &node_labels, &resource_labels)
+                            format_bind_group_entry(
+                                entry,
+                                &short_ids,
+                                &node_labels,
+                                &resource_labels
+                            )
                         )
                         .unwrap();
                     }
                 }
 
                 // Convert naga module to WGSL
-                let wgsl = naga_to_wgsl(&shader.pipeline.fragment_source);
-                writeln!(out, "    --- WGSL ---").unwrap();
-                for line in wgsl.lines() {
-                    writeln!(out, "    | {line}").unwrap();
-                }
-                writeln!(out, "    --- end WGSL ---").unwrap();
+                // TODO option to choose if we show WGSL or not (would also be nice to have the original glsl code)
+                // let wgsl = naga_to_wgsl(&shader.pipeline.fragment_source);
+                // writeln!(out, "    --- WGSL ---").unwrap();
+                // for line in wgsl.lines() {
+                //     writeln!(out, "    | {line}").unwrap();
+                // }
+                // writeln!(out, "    --- end WGSL ---").unwrap();
             }
         }
         writeln!(out).unwrap();
@@ -242,14 +254,26 @@ fn format_bind_group_entry(
 ) -> String {
     match entry {
         BindGroupEntryDesc::UniformBuffer { node_id } => {
-            format!("UniformBuffer(node={})", format_node_ref(node_id, short_ids, node_labels))
+            format!(
+                "UniformBuffer(node={})",
+                format_node_ref(node_id, short_ids, node_labels)
+            )
         }
         BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
             Texture2dSourceDesc::RuntimeNode { id } => {
-                format!("Texture2d(node={})", format_node_ref(id, short_ids, node_labels))
+                format!(
+                    "Texture2d(node={})",
+                    format_node_ref(id, short_ids, node_labels)
+                )
             }
             Texture2dSourceDesc::PingPongRead { resource_id } => {
-                format!("Texture2d(PingPongRead={})", format_resource_ref(resource_id, short_ids, resource_labels))
+                format!(
+                    "Texture2d(PingPongRead={})",
+                    format_resource_ref(resource_id, short_ids, resource_labels)
+                )
+            }
+            Texture2dSourceDesc::FlatColor { r, g, b, a } => {
+                format!("Texture2d(FlatColor({r}, {g}, {b}, {a}))")
             }
         },
     }
@@ -263,7 +287,10 @@ fn format_output_target(
     match target {
         OutputTargetDesc::TransientTexture => "TransientTexture".to_string(),
         OutputTargetDesc::PingPongWrite { resource_id } => {
-            format!("PingPongWrite({})", format_resource_ref(resource_id, short_ids, resource_labels))
+            format!(
+                "PingPongWrite({})",
+                format_resource_ref(resource_id, short_ids, resource_labels)
+            )
         }
     }
 }

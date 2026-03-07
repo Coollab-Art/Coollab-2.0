@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use crate::{
     gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_uniform_buffer::RtnUniformBuffer,
-    rtn_load_image::RtnLoadImage, rtn_transparent::RtnTransparent, runtime_node::RuntimeNode,
+    rtn_load_image::RtnLoadImage, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
 
@@ -29,9 +29,6 @@ impl RuntimeGraph {
                 }
                 RuntimeNodeDesc::LoadImage(load_image_desc) => {
                     Box::new(RtnLoadImage::new(load_image_desc))
-                }
-                RuntimeNodeDesc::Transparent(transparent_desc) => {
-                    Box::new(RtnTransparent::new(transparent_desc))
                 }
                 RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
                     Box::new(RtnUniformBuffer::new(uniform_buffer_desc)?)

@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::*;
 use crate::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -91,7 +90,7 @@ pub fn make_bind_group(
 }
 
 /// Resolve all Texture2d entries to PooledTexture.
-/// This is done first because it may need mutable access to ctx (lazy CPU->GPU conversion).
+/// This is done first because it needs mutable access to ctx.texture_pool for GPU texture acquisition.
 fn resolve_textures(
     ctx: &mut ExecutionContext,
     desc: &BindGroupDesc,
@@ -118,42 +117,34 @@ fn resolve_texture_source(
                 .ok_or_else(|| format!("Node {id:?} not found in id_to_index map"))?;
             let node_output = ctx
                 .node_outputs
-                .get_mut(&node_idx)
+                .get(&node_idx)
                 .ok_or_else(|| format!("Output for node {id:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = &mut node_output.data else {
+            let RuntimeData::Image(image_data) = &node_output.data else {
                 return Err(format!(
                     "Texture2D bind group expects an Image node output, got something else for node {id:?}"
                 )
                 .into());
             };
-            Ok(image_data
-                .as_gpu_texture(ctx.wgpu, ctx.texture_pool)
-                .clone())
+            image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool)
         }
         Texture2dSourceDesc::PingPongRead { resource_id } => {
             let ping_pong = ctx.resource_store.ping_pong(resource_id)?;
-            let format = ping_pong.format();
-            let maybe_texture = ping_pong.read_texture().cloned();
-            // Release borrow on ctx.resource_store before accessing ctx.texture_pool
-            match maybe_texture {
+            match ping_pong.read_texture().cloned() {
                 Some(texture) => Ok(texture),
                 None => {
-                    // First frame: not yet written to. Provide a 1x1 placeholder.
-                    Ok(ctx.texture_pool.acquire(
-                        &ctx.wgpu.device,
-                        &TextureSpec {
-                            size: ImageSize {
-                                width: 1,
-                                height: 1,
-                            },
-                            format,
-                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                                | wgpu::TextureUsages::TEXTURE_BINDING,
-                        },
-                    ))
+                    // First frame: not yet written to. Use a placeholder texture from ImageLibrary.
+                    // Since ImageLibrary holds the original, the shared gpu_cache Arc persists,
+                    // keeping strong_count >= 2 so the pool can't reclaim it.
+                    ctx.image_library
+                        .get_flat_color(1., 0., 1., 1.)
+                        .as_gpu_texture(ctx.wgpu, ctx.texture_pool)
                 }
             }
         }
+        Texture2dSourceDesc::FlatColor { r, g, b, a } => ctx
+            .image_library
+            .get_flat_color(*r, *g, *b, *a)
+            .as_gpu_texture(ctx.wgpu, ctx.texture_pool),
     }
 }
 

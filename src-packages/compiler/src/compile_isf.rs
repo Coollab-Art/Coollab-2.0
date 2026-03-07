@@ -65,10 +65,6 @@ pub fn compile_isf<'a>(
 
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, &mut rtgraph_builder);
-    let placeholder_node_id =
-        rtgraph_builder.add(RuntimeNodeDesc::Transparent(RtnTransparentDesc {
-            label: None,
-        }));
 
     let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
         &isf,
@@ -146,9 +142,8 @@ pub fn compile_isf<'a>(
         ubo_node_id.as_ref(),
         &render_size_ubo_nodes,
         &var_name_in_code_to_var_id,
-        &placeholder_node_id,
         &mut rtgraph_builder,
-    );
+    )?;
 
     let graph = rtgraph_builder.build();
     print_runtime_graph_desc(&graph, &output_node_id); // TODO debug option to choose if we show it or not
@@ -1212,11 +1207,10 @@ fn create_pass_nodes(
     ubo_node_id: Option<&RuntimeNodeId>,
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
     var_name_in_code_to_var_id: &HashMap<String, String>,
-    placeholder_node_id: &RuntimeNodeId,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
-) -> RuntimeNodeId {
+) -> Result<RuntimeNodeId> {
     // Initialize sources: persistent buffers always read from their PingPongRead side.
-    // Transient buffers are not inserted yet — they use the placeholder until the pass that writes them.
+    // Transient buffers are not inserted yet — they use a Dummy color (magenta) until the pass that writes them.
     let mut named_buffer_sources: HashMap<String, Texture2dSourceDesc> = HashMap::new();
     for buffer in named_buffers {
         if let Some(resource_id) = &buffer.persistent_resource_id {
@@ -1229,12 +1223,8 @@ fn create_pass_nodes(
         }
     }
 
-    let placeholder_source = Texture2dSourceDesc::RuntimeNode {
-        id: placeholder_node_id.clone(),
-    };
-
     let is_multi_pass = passes.len() > 1;
-    let mut output_node_id = placeholder_node_id.clone(); // Will be overwritten by the last pass
+    let mut output_node_id: Option<RuntimeNodeId> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
         .zip(compiled_passes.fragment_modules)
@@ -1259,10 +1249,9 @@ fn create_pass_nodes(
         for buffer in named_buffers {
             let source = named_buffer_sources
                 .get(&buffer.name)
-                .unwrap_or(&placeholder_source);
-            per_pass_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-                source: source.clone(),
-            }));
+                .cloned()
+                .unwrap_or(Texture2dSourceDesc::rgba(1., 0., 1., 1.));
+            per_pass_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc { source }));
         }
 
         let bind_groups = vec![
@@ -1345,10 +1334,10 @@ fn create_pass_nodes(
         }
         // else: Persistent buffer: mapping stays as PingPongRead
 
-        output_node_id = node_id;
+        output_node_id = Some(node_id);
     }
 
-    output_node_id
+    output_node_id.ok_or_else(|| "ISF must have at least one pass".into())
 }
 
 // =====================================================================

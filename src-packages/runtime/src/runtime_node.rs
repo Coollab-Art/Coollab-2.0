@@ -17,6 +17,8 @@ pub enum NodeVersion {
     AlwaysChanges, // TODO This will probably never be used, i think most (all?) nodes should pause when the time pauses
 }
 
+// TODO UpdateRate system: nodes declare EveryFrame or FixedInterval(Duration), runtime tracks last_executed_at per node
+
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;

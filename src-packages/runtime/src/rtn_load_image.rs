@@ -37,8 +37,8 @@ impl RuntimeNode for RtnLoadImage {
 
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let image = ctx.image_library.get(&self.path)?;
-        Ok(RuntimeData::Image(ImageData::from_cpu(image, DataOwnership::WontChange)))
+        let image_data = ctx.image_library.get_from_file(&self.path)?;
+        Ok(RuntimeData::Image(image_data))
     }
 
     fn kind(&self) -> NodeKind {

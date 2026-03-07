@@ -117,7 +117,11 @@ impl RuntimeNode for RtnRenderPass {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
         };
-        Ok(RuntimeData::Image(ImageData::from_gpu(texture, ownership)))
+        Ok(RuntimeData::Image(ImageData::from_gpu(
+            texture,
+            ColorSpace::LinearRgb,
+            ownership,
+        )))
     }
 
     fn kind(&self) -> NodeKind {
@@ -146,6 +150,9 @@ impl RuntimeNode for RtnRenderPass {
                         }
                         Texture2dSourceDesc::PingPongRead { resource_id } => {
                             ctx.resource_version(resource_id)?.hash(&mut hasher);
+                        }
+                        Texture2dSourceDesc::FlatColor { .. } => {
+                            // Never changes — no contribution to the hash
                         }
                     },
                 }

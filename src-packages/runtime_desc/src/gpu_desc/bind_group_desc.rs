@@ -21,6 +21,13 @@ pub struct Texture2dDesc {
 pub enum Texture2dSourceDesc {
     RuntimeNode { id: RuntimeNodeId },
     PingPongRead { resource_id: ResourceId },
+    FlatColor { r: f32, g: f32, b: f32, a: f32 },
+}
+
+impl Texture2dSourceDesc {
+    pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self::FlatColor { r, g, b, a }
+    }
 }
 
 impl BindGroupDesc {
@@ -32,7 +39,8 @@ impl BindGroupDesc {
                 }
                 BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
                     Texture2dSourceDesc::RuntimeNode { id } => deps.push(id.clone()),
-                    Texture2dSourceDesc::PingPongRead { .. } => {} // No node dependency
+                    Texture2dSourceDesc::PingPongRead { .. }
+                    | Texture2dSourceDesc::FlatColor { .. } => {}
                 },
             }
         }

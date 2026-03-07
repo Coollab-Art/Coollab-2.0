@@ -1,5 +1,40 @@
 # Coollab 2.0
 
+## Coding Guidelines
+
+### Error handling
+- **Never panic, even on programming errors** — use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths
+- **Prefer `Result` over silent fallbacks** — don't use `unwrap_or(default)` when the fallback hides bugs
+- Project has its own `Error` and `Result` types in `src-packages/utils/src/error.rs` — use those instead of `anyhow`
+
+### Naming and style
+- Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`)
+- Never use unicode arrow `→` — always use ASCII `->`
+- Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
+- Don't put long string on several lines by escaping the line break
+- Avoid intermediate variables like `let x = ctx.field;` — use `ctx.field` directly
+- Use enums instead of bools for classification (e.g. `NodeKind::Cpu`/`NodeKind::Gpu` not `is_gpu() -> bool`)
+- No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
+
+### Code organization
+- Don't delete existing TODO comments when refactoring, nor all the other comments. It's VERY IMPORTANT to preserve them as much as possible. Only remove TODO comments when we are done implementing them.
+- Don't add obvious/redundant comments — trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
+- Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
+- Always use `ImageSize` instead of separate `width`/`height` fields
+- Hardcode constants when values don't need runtime configurability — use `const` at module level
+- Prefer tuples over single-use wrapper structs for function return types
+- Avoid implicit boolean proxies — don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
+- Don't duplicate data across structs — if struct A produces struct B, don't copy fields to B that the caller can read from A directly
+
+### Rust-specific
+- Prefer closures over free functions when the logic is only used in one place and benefits from capturing local state
+- Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
+- Pass by reference when possible — check if the callee accepts `&T` before cloning
+- No unsafe or leaked memory for library workarounds — prefer simpler approaches (e.g. re-parse each frame) over `unsafe impl` or `Box::leak`
+
+### Conventions
+- Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`
+
 ## Project Overview
 
 Coollab is a node-based generative art software. Its goals are to be very easy and intuitive to use, yet very powerful.
@@ -7,7 +42,7 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
 Detailed plans and ideas live in `Obsidian-Vault/Coollab/`. Read it for context, but never edit it.
-The developer documentation is in `docs/Dev/Code Structure`.
+The developer documentation is in `docs/Dev/Code Structure`, and many notes can be found in `docs/Dev/Design Decisions`
 
 ## Architecture
 
@@ -28,12 +63,6 @@ The developer documentation is in `docs/Dev/Code Structure`.
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
 
-### Design Philosophy
-
-- The RuntimeGraph(Desc) should be as simple as possible, so that there is only a small amount of features to implement in the Runtime
-- The Compiler does all the heavy-lifting of converting the high-level representations created by the user and reducing them to simple operations for the Runtime
-- The Runtime should be "close to the metal"
-
 ### Desc Pattern
 
 Many objects have two versions:
@@ -43,6 +72,12 @@ Many objects have two versions:
 
 ## Code Quality
 
-- Code quality is a top priority
-- Happy to take more time to create and refactor code
-- Prioritize quality and future-proofness of the codebase
+- Code quality is a top priority — we are happy to take the time it takes to refactor and make things right
+- Prefer simplicity over abstraction: avoid convoluted systems that new developers would struggle to understand
+
+## Gotchas
+
+- **naga::FastHashMap** — naga uses its own HashMap type, must use `naga::FastHashMap` for naga API params (not `std::HashMap`)
+- **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`)
+- **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
+- **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)

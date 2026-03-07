@@ -17,7 +17,9 @@ pub struct Runtime {
     blackboard: Blackboard,
     internal_variables: Blackboard,
     wgpu: WgpuContext,
-    outputs: Vec<(Box<dyn Output>, RuntimeNodeId)>, // TODO should map to a RuntimeGraph, not a RuntimeNodeId. The main output node id of a graph should be stored in the graph itself.
+    window_output: WindowOutput,
+    output_node_id: Option<RuntimeNodeId>, // TODO The main output node id of a graph should be stored in the graph itself, since we don't reuse a graph between outputs with different main node IDs.
+    // TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     node_caches: HashMap<NodeIndex, NodeOutput>,
@@ -61,25 +63,18 @@ impl Runtime {
         let wgpu = {
             pollster::block_on(WgpuContext::new(window, window_size)) // TODO instead of pollster, reuse the tokio runtime?
         };
-        let output = WindowOutput::new(&wgpu);
+        let window_output = WindowOutput::new(&wgpu);
 
-        let (graph_desc, output_node_id) = {
-            let mut graph_builder = RuntimeGraphDescBuilder::default();
-            let output_node_id =
-                graph_builder.add(RuntimeNodeDesc::Transparent(RtnTransparentDesc {
-                    label: None,
-                }));
-            (graph_builder.build(), output_node_id)
-        };
-
-        let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Initial transparent graph can't fail
+        let graph_desc = RuntimeGraphDescBuilder::default().build();
+        let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Empty graph can't fail
 
         Self {
             graph,
             blackboard: Blackboard::default(),
             internal_variables,
             wgpu,
-            outputs: vec![(Box::new(output), output_node_id)],
+            window_output,
+            output_node_id: None,
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             node_caches: HashMap::new(),
@@ -114,7 +109,7 @@ impl Runtime {
     ) -> Result<()> {
         let graph = RuntimeGraph::new(&self.wgpu, desc)?;
         self.graph = graph;
-        self.outputs[0].1 = output_node_id;
+        self.output_node_id = Some(output_node_id);
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
         self.node_caches.clear();
         self.resource_store = ResourceStore::new(&desc.resources);
@@ -229,24 +224,24 @@ impl Runtime {
             self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
         }
 
-        // Present outputs
-        for (output, node_id) in &mut self.outputs {
+        // Present output
+        if let Some(node_id) = &self.output_node_id {
             let idx = self
                 .graph
                 .index_of(node_id)
                 .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
             let node_output = self
                 .node_caches
-                .get_mut(&idx)
+                .get(&idx)
                 .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = &mut node_output.data else {
+            let RuntimeData::Image(image_data) = &node_output.data else {
                 return Err(format!(
                     "Output node {node_id:?} should produce an Image, not a buffer"
                 )
                 .into());
             };
-            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool);
-            output.present(
+            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool)?;
+            self.window_output.present(
                 &self.wgpu,
                 preview_rect,
                 texture.create_view(&Default::default()),

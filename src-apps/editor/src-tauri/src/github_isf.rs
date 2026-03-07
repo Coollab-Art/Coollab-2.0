@@ -257,6 +257,7 @@ pub async fn fetch_isf_editor_shader_content(
     Ok((fs_content, vs_content))
 }
 
+// TODO Cache fetched shader content to avoid re-fetching on each click
 pub async fn fetch_shader_content(
     entry: &OnlineShaderEntry,
 ) -> Result<(String, Option<String>), String> {
