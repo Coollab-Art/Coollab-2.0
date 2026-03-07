@@ -1,4 +1,3 @@
-- fix Video Snake
 - freeze when compiling SoftBlur
 - don't download .vs if its perfectly equal to 
 void main() {

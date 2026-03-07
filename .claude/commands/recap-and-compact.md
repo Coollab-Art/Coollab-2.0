@@ -1,0 +1,1 @@
+The session is not finished but we are about to need to compact, and we would lose precious details, so run /end-session-recap to write them, then once it is done run /compact.

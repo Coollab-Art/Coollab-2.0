@@ -3,6 +3,9 @@ description: Recap the session, memorize good practices, and generate documentat
 ---
 
 This is the end of this session, let's recap and memorize things.
+
+IMPORTANT: Before writing the design decision document, check if the conversation was compacted (look for a summary message mentioning compaction or a transcript file path). If so, read the full transcript JSONL file (path is in the summary message) using Read and Grep tools (NOT Python/Bash — the file is plain text, one JSON object per line). Use Grep to search for key discussion topics, alternatives, and user quotes (`"role":"human"` lines). Read with offset/limit for context around matches. Compaction loses details that are critical for accurate design docs.
+
 - Take a look at the code review and all the good practices we mentioned in the discussion, and memorize the important guidelines that T taught you, if any (don't bloat your memory). Put them most of the time in CLAUDE.md, and in MEMORY.md if it's something specific to me (e.g. never editing wip.md)
 - Make a design decision document to remember the decisions we took and why we took them. (But only for important decisions, the small details can be left out, we want this document to be as concise as possible):
   - List all the alternatives we considered, their pros and cons, and why we did not choose them. List the pros and cons of the alternative we chose, and why we chose it. Don't be verbose or bullshit, only list the pros and cons that actually truly matter, and if there are none it's okay to not write anything. I want a complete list of all the things we discussed and agreed upon. Don't invent new things after the fact. Also keep quotes of the things I have said on those topics (but only in the rare cases when it was a long thought, and only when it adds something compared to what you already wrote).

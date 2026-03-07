@@ -208,19 +208,19 @@ The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Te
 - `Image(ImageData)` — a texture (CPU and/or GPU representation)
 - `UniformBuffer(UniformBufferData)` — a GPU uniform buffer (produced by `RtnUniformBuffer`)
 
-`ImageData` holds an optional CPU image, a `ColorSpace` (Srgb or Linear), and a shared GPU cache. The `cpu` field is private — all access goes through the public API. The GPU cache (`Arc<Mutex<Vec<PooledTexture>>>`) stores converted textures per format. Since it's behind an `Arc<Mutex>`, clones of the same `ImageData` share the cache: converting to GPU in one clone makes the result available to all others (interior mutability pattern).
+`ImageData` holds an optional CPU image, a `ColorSpace` (Srgb or LinearRgb), and a shared GPU cache. The `cpu` field is private — all access goes through the public API. The GPU cache (`Arc<Mutex<Vec<PooledTexture>>>`) stores converted textures per format. Since it's behind an `Arc<Mutex>`, clones of the same `ImageData` share the cache: converting to GPU in one clone makes the result available to all others (interior mutability pattern).
 
 Constructors: `from_cpu(image, color_space, ownership)` and `from_gpu(texture, color_space, ownership)`. Two GPU conversion methods:
-- `as_gpu_texture()` — format-agnostic, returns any cached texture or converts from CPU using the color space's default format (Srgb -> `Rgba8UnormSrgb`, Linear -> `Rgba8Unorm`)
+- `as_gpu_texture()` — format-agnostic, returns any cached texture or converts from CPU using the color space's default format (Srgb -> `Rgba8UnormSrgb`, LinearRgb -> `Rgba8Unorm`)
 - `as_gpu_texture_with_format(format)` — returns a texture in the exact requested format, converting from CPU if needed
 
-Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs use `ColorSpace::Linear` (GPU shaders output linear values).
+Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs use `ColorSpace::LinearRgb` (GPU shaders output linear values).
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
 `ref_count()` returns the number of `ImageData` clones sharing the same data, used by `ImageLibrary` for eviction (if only the library holds a reference, the image can be evicted). It counts via the `gpu_cache` Arc since it's always present and all Arcs clone together.
 
-See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` and `docs/Dev/Design Decisions/2026-03-07 2-ImageData ColorSpace and GPU Cache.md` for the full design rationale.
+See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` and `docs/Dev/Design Decisions/2026-03-07 2-ImageData and ImageLibrary Refactoring.md` for the full design rationale.
 
 ### ImageLibrary
 
