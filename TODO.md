@@ -1,5 +1,7 @@
 - freeze when compiling SoftBlur
+- weirdWorms still downloads the .vs We should remove all whitespace and then check
 - use 16 bit float textures when we do feedback ? cf weirdWorms, and also Video Snake it might fix the blurriness
+- nodes sample from dummy purple texture on first frame, cf weirdWorms -> can we avoid sampling altogether ? If not, use black texture
 - test more isf shaders from online
 - reintroduce image export
 - tell claude to format using the same tool as my autoformatter in rust

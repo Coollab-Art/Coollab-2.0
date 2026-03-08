@@ -166,6 +166,10 @@ struct NamedBuffer {
 fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     if pass.FLOAT == Some(true) {
         wgpu::TextureFormat::Rgba32Float
+    } else if pass.PERSISTENT == Some(true) {
+        // Persistent buffers accumulate values across frames, so they need higher
+        // precision to avoid rounding errors (e.g. trails that never fully fade).
+        wgpu::TextureFormat::Rgba16Float
     } else {
         wgpu::TextureFormat::Rgba8Unorm
     }
