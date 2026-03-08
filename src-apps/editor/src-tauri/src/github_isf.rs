@@ -258,9 +258,9 @@ pub async fn fetch_isf_editor_shader_content(
 }
 
 fn is_default_vertex_shader(content: &str) -> bool {
-    let trimmed = content.trim();
-    trimmed == "void main() {\n\tvv_vertShaderInit();\n}"
-        || trimmed == "void main() {\n\tisf_vertShaderInit();\n}"
+    let stripped: String = content.chars().filter(|c| !c.is_whitespace()).collect();
+    stripped == "voidmain(){vv_vertShaderInit();}"
+        || stripped == "voidmain(){isf_vertShaderInit();}"
 }
 
 // TODO Cache fetched shader content to avoid re-fetching on each click
