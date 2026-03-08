@@ -102,7 +102,9 @@ pub struct ImportedImage {
 #[derive(Deserialize, PartialEq, Debug, Default)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Meta {
+    #[serde(default, deserialize_with = "deserialize_version_number")]
     pub ISFVSN: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_version_number")]
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     #[serde(default)]
@@ -325,6 +327,20 @@ fn deserialize_imported<'de, D: serde::Deserializer<'de>>(
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
         Some(serde_json::Value::Array(arr)) if arr.is_empty() => Ok(None),
+        other => {
+            serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
+        }
+    }
+}
+
+/// Some ISF shaders incorrectly use a Number instead of a String for version numbers
+/// and since the official implementation supports it, we should too
+fn deserialize_version_number<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        Some(serde_json::Value::Number(number)) => Ok(Some(format!("{number}"))),
         other => {
             serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
         }
@@ -614,6 +630,26 @@ void main()
         assert_eq!(parse_isf_version(&Some("3".to_owned())), IsfVersion::V2);
         assert_eq!(parse_isf_version(&Some("3.0".to_owned())), IsfVersion::V2);
         assert_eq!(parse_isf_version(&Some("abc".to_owned())), IsfVersion::V2);
+    }
+
+    #[test]
+    fn test_parsing_version_from_number_instead_of_string() {
+        assert_eq!(
+            parse_isf_version(&parse_meta(r#"{"ISFVSN": 1.0}"#).unwrap().ISFVSN),
+            IsfVersion::V1
+        );
+        assert_eq!(
+            parse_isf_version(&parse_meta(r#"{"ISFVSN": 1}"#).unwrap().ISFVSN),
+            IsfVersion::V1
+        );
+        assert_eq!(
+            parse_isf_version(&parse_meta(r#"{"ISFVSN": 2.0}"#).unwrap().ISFVSN),
+            IsfVersion::V2
+        );
+        assert_eq!(
+            parse_isf_version(&parse_meta(r#"{"ISFVSN": 2}"#).unwrap().ISFVSN),
+            IsfVersion::V2
+        );
     }
 
     #[test]
