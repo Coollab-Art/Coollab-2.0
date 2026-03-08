@@ -257,18 +257,27 @@ pub async fn fetch_isf_editor_shader_content(
     Ok((fs_content, vs_content))
 }
 
+fn is_default_vertex_shader(content: &str) -> bool {
+    let trimmed = content.trim();
+    trimmed == "void main() {\n\tvv_vertShaderInit();\n}"
+        || trimmed == "void main() {\n\tisf_vertShaderInit();\n}"
+}
+
 // TODO Cache fetched shader content to avoid re-fetching on each click
 pub async fn fetch_shader_content(
     entry: &OnlineShaderEntry,
 ) -> Result<(String, Option<String>), String> {
-    match entry.source {
-        ShaderSource::Official => fetch_github_shader_content(entry).await,
+    let (fs_content, vs_content) = match entry.source {
+        ShaderSource::Official => fetch_github_shader_content(entry).await?,
         ShaderSource::Community => {
             let id = entry
                 .isf_editor_id
                 .as_ref()
                 .ok_or("Community shader missing ID")?;
-            fetch_isf_editor_shader_content(id).await
+            fetch_isf_editor_shader_content(id).await?
         }
-    }
+    };
+    // Skip default vertex shaders — the compiler generates these when no .vs is provided
+    let vs_content = vs_content.filter(|vs| !is_default_vertex_shader(vs));
+    Ok((fs_content, vs_content))
 }
