@@ -23,10 +23,6 @@ pub fn compile_isf<'a>(
     let version = isf.version;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
 
-    // For v1 shaders, convert vv_ prefixes to isf_ so the rest of the compiler can assume v2 naming
-    let fragment_code;
-    let custom_vertex_code;
-
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
     let raw_custom_vertex_code = if let Some(code) = vertex_shader_code {
@@ -47,13 +43,30 @@ pub fn compile_isf<'a>(
         None
     };
 
-    if version == isf::IsfVersion::V1 {
-        fragment_code = isf_v1_to_v2_compat(isf.code);
-        custom_vertex_code = raw_custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
-    } else {
-        fragment_code = isf.code.to_owned();
-        custom_vertex_code = raw_custom_vertex_code;
+    // Strip comments early: comments can contain non-ASCII characters (e.g. en-dash)
+    // that would be corrupted by byte-level text processing functions (replace_keyword,
+    // expand_single_pattern), causing exponential string growth.
+    // See docs/Dev/Design Decisions/2026-03-08 3-Early Comment Stripping.md
+    let fragment_code = strip_glsl_comments(isf.code);
+    let custom_vertex_code = raw_custom_vertex_code.map(|code| strip_glsl_comments(&code));
+
+    // Check for non-ASCII early, right after stripping comments: byte-level text functions
+    // (replace_keyword, expand_single_pattern) would corrupt non-ASCII bytes before we
+    // could report a nice error.
+    check_for_non_ascii(&fragment_code, "fragment")?;
+    if let Some(vertex_code) = &custom_vertex_code {
+        check_for_non_ascii(vertex_code, "vertex")?;
     }
+
+    // For v1 shaders, convert vv_ prefixes to isf_ so the rest of the compiler can assume v2 naming
+    let (fragment_code, custom_vertex_code) = if version == isf::IsfVersion::V1 {
+        (
+            isf_v1_to_v2_compat(&fragment_code),
+            custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code)),
+        )
+    } else {
+        (fragment_code, custom_vertex_code)
+    };
 
     // Detect varyings in fragment code without a corresponding .vs file.
     // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
@@ -68,6 +81,7 @@ pub fn compile_isf<'a>(
 
     let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
         &isf,
+        &fragment_code,
         version,
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
@@ -107,7 +121,6 @@ pub fn compile_isf<'a>(
         &var_name_in_code_to_var_id,
         &mut rtgraph_builder,
     );
-
     // Build bind group layouts:
     // Group 0 (shared): main UBO (if any) + imported/input images
     // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
@@ -218,6 +231,7 @@ fn collect_named_buffers(
 
 fn build_shader_code(
     isf: &isf::Isf,
+    fragment_code: &str,
     version: isf::IsfVersion,
     path_to_folder_containing_node: Option<&Path>,
     custom_vertex_code: Option<&str>,
@@ -238,17 +252,18 @@ fn build_shader_code(
     // Only add built-in uniforms that the shader actually uses.
     // This avoids unnecessary cache invalidation (e.g. TIME changes every frame,
     // so a shader that doesn't use it shouldn't re-render every frame).
-    let stripped_code = {
-        let mut code = strip_glsl_comments(isf.code);
+    // NB: the shader code has already been stripped of all comments, so any keyword we see is actually used
+    let combined_code = {
+        let mut code = fragment_code.to_owned();
         if let Some(vertex_code) = custom_vertex_code {
             code.push('\n');
-            code.push_str(&strip_glsl_comments(vertex_code));
+            code.push_str(vertex_code);
         }
         code
     };
 
     // TIMEDELTA, DATE, and FRAMEINDEX are v2-only builtins. Skip them for v1 shaders to avoid conflicts with user-defined variables that happen to have the same name.
-    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "TIMEDELTA") {
+    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "TIMEDELTA") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -259,7 +274,7 @@ fn build_shader_code(
             },
         );
     }
-    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "FRAMEINDEX") {
+    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "FRAMEINDEX") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -270,7 +285,7 @@ fn build_shader_code(
             },
         );
     }
-    if contains_keyword(&stripped_code, "TIME") {
+    if contains_keyword(&combined_code, "TIME") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -281,7 +296,7 @@ fn build_shader_code(
             },
         );
     }
-    if version == isf::IsfVersion::V2 && contains_keyword(&stripped_code, "DATE") {
+    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "DATE") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -491,6 +506,9 @@ fn contains_keyword(code: &str, keyword: &str) -> bool {
 }
 
 /// Replace all standalone occurrences of `keyword` with `replacement` (word-boundary aware).
+// TODO: `bytes[i] as char` corrupts non-ASCII (doubles each byte per pass). Currently safe
+// because comments are stripped early, but if we reuse this function outside the ISF pipeline
+// we should switch to Vec<u8> as the result buffer to copy raw bytes verbatim.
 fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
     let keyword = keyword.as_bytes();
     let bytes = code.as_bytes();
@@ -769,6 +787,7 @@ Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with 
 }
 
 /// Expand all occurrences of `func_name(image_name, ...)` or `func_name(image_name)` in `code`.
+// TODO: same `bytes[i] as char` issue as replace_keyword — switch to Vec<u8> if reused outside ISF.
 fn expand_single_pattern(
     code: &str,
     func_name: &str,
@@ -850,7 +869,12 @@ fn expand_single_pattern(
 /// (as opposed to just mentioned in a comment).
 fn strip_glsl_comments(code: &str) -> String {
     let bytes = code.as_bytes();
-    let mut result = String::with_capacity(code.len());
+    // Use Vec<u8> instead of String to copy non-ASCII bytes verbatim.
+    // Using `String::push(bytes[i] as char)` would reinterpret each byte as a Unicode
+    // code point, re-encoding it as a longer UTF-8 sequence (e.g. 0xE2 -> U+00E2 -> 2 bytes).
+    // This matters because check_for_non_ascii() runs after this and needs the original bytes
+    // to display the correct character in its error message.
+    let mut result = Vec::with_capacity(code.len());
     let mut i = 0;
     while i < bytes.len() {
         if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
@@ -867,11 +891,13 @@ fn strip_glsl_comments(code: &str) -> String {
             }
             i += 2; // Skip the closing */
         } else {
-            result.push(bytes[i] as char);
+            result.push(bytes[i]);
             i += 1;
         }
     }
-    result
+    // SAFETY: input is valid UTF-8, we only remove complete comment spans (delimited by ASCII
+    // tokens), and copy all other bytes verbatim, so the result is still valid UTF-8.
+    String::from_utf8(result).expect("stripping comments from valid UTF-8 should produce valid UTF-8")
 }
 
 /// Returns `(column_type, column_count)` for GLSL matrix types.
@@ -1505,11 +1531,6 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         custom_vertex_code: Option<&str>,
         version: isf::IsfVersion,
     ) -> Result<BuiltShaderCode> {
-        check_for_non_ascii(&strip_glsl_comments(fragment_code), "fragment")?;
-        if let Some(vertex_code) = custom_vertex_code {
-            check_for_non_ascii(&strip_glsl_comments(vertex_code), "vertex")?;
-        }
-
         let ubo_fields = &self.ubo_fields;
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
@@ -1631,7 +1652,7 @@ void main() {{
         let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
         let fragment_code = format!(
             r"
-{fragment_matrix_globals}
+            {fragment_matrix_globals}
 {fragment_code}
 void main() {{
     {fragment_matrix_reconstructions}

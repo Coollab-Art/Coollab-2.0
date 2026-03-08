@@ -330,7 +330,7 @@ See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for th
 
 ### Built-in Uniform Dependency Analysis
 
-The compiler only adds built-in uniforms that the shader actually uses. It strips GLSL comments from both the fragment and vertex code, then uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
+The compiler only adds built-in uniforms that the shader actually uses. Since GLSL comments are already stripped at the start of the pipeline (see Compilation Flow step 2), it uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage without false positives from commented-out code. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
 
 See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
@@ -363,7 +363,7 @@ For each image, the compiler generates per-image GLSL helper functions with over
 
 Then `expand_isf_image_calls()` does Rust-side text replacement on user code, turning e.g. `IMG_NORM_PIXEL(img, uv)` into `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` into `imgCoollabSize`, and `texture(img, uv)` into `_coollab_img_norm_pixel_img(uv)`. This naturally supports Shadertoy-style shaders that use `texture()` directly on image names.
 
-The expansion runs after `opengl_to_vulkan_compat()` (so `texture2D` -> `texture` happens first) but before `main` -> `_isf_user_main` renaming. It is applied to both fragment and vertex user code.
+The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It handles `texture2D` and `texture2DRect` directly (with longer prefixes matched first to avoid substring collisions). It is applied to both fragment and vertex user code.
 
 See `docs/Dev/Design Decisions/2026-03-06 7-ISF Image Sampling Macro Expansion.md` for the full design rationale.
 
@@ -384,7 +384,8 @@ See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Texture
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`. Determine ISF version from `ISFVSN`. Resolve v1 `PERSISTENT_BUFFERS` into per-pass fields
-2. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
+2. **Strip comments**: Remove all GLSL comments (`//` and `/* */`) from fragment and vertex code immediately after parsing, before any other text processing. This is critical because byte-level text functions (`replace_keyword`, `expand_single_pattern`) corrupt non-ASCII UTF-8 bytes in comments, causing exponential string growth. See `docs/Dev/Design Decisions/2026-03-08 3-Early Comment Stripping.md`
+3. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
 3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
 4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, per-image helper functions, and named buffer texture declarations are identical across passes. A separate unnamed `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Bool inputs get text replacement (`name` -> `(name != 0u)`). Global initializers are split out of user code and injected into the `main()` wrapper (naga workaround, see ISF Inputs as Unnamed UBO Members above). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).

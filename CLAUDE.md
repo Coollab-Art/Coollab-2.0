@@ -83,3 +83,5 @@ Many objects have two versions:
 - **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`)
 - **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)
+- **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `docs/Dev/Design Decisions/2026-03-08 3-Early Comment Stripping.md`)
+- **Mipmap contract** — any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `docs/Dev/Design Decisions/2026-03-08 1-Mipmap Generation and LOD Bias.md`)

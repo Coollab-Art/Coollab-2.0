@@ -12,3 +12,4 @@ IMPORTANT: Before writing the design decision document, check if the conversatio
   - List the notes that we took for later, the things we want to improve, the future expansions of the code, the things we considered and planned but did not implement yet
 - Update the developer documentation with the new architecture of the code and all the changes we made, as well as the new things you have learned about the codebase. Avoid putting code extracts in the documentation, especially type declarations, as we don't want to have to keep them in sync between the code and the documentation. Instead, just mention the type name.
 - In the code, add comments in all the relevant places to link to the design decision document
+- Rename this conversation with `/rename` to a short, meaningful summary of what we worked on (e.g. "ping-pong-texture-fix", "compiler-bind-group-refactor"). Keep it under ~40 chars, lowercase with dashes.
