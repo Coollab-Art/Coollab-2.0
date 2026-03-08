@@ -133,11 +133,9 @@ fn resolve_texture_source(
             match ping_pong.read_texture().cloned() {
                 Some(texture) => Ok(texture),
                 None => {
-                    // First frame: not yet written to. Use a placeholder texture from ImageLibrary.
-                    // Since ImageLibrary holds the original, the shared gpu_cache Arc persists,
-                    // keeping strong_count >= 2 so the pool can't reclaim it.
+                    // First frame: not yet written to. Use a transparent placeholder texture
                     ctx.image_library
-                        .get_flat_color(1., 0., 1., 1.)
+                        .get_flat_color(0., 0., 0., 0.)
                         .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
                 }
             }
