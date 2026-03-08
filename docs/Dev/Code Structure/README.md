@@ -143,6 +143,20 @@ After the loop: flush any remaining GPU work, then present outputs to each regis
 
 See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
 
+### GPU Error Handling
+
+wgpu functions like `create_render_pipeline()` and `create_shader_module()` don't return `Result` — they return potentially "invalid" objects and report errors asynchronously. The default uncaptured error handler in wgpu **panics**.
+
+Three layers of defense prevent GPU errors from crashing the app:
+
+1. **Error scopes** in `make_render_pipeline()` — wraps shader/pipeline creation with `push_error_scope(Validation)` / `pop_error_scope()`. Catches driver-level compilation failures (e.g. NVIDIA NVVM) and turns them into `Result::Err`.
+
+2. **Custom uncaptured error handler** — set in `WgpuContext::new()` via `device.on_uncaptured_error()`. Logs errors via `tracing::error!` instead of panicking. Safety net for any wgpu errors not wrapped in explicit error scopes.
+
+3. **Device lost callback** — set via `device.set_device_lost_callback()`. Flips a shared `AtomicBool` on `WgpuContext`. `Runtime::update()` checks this flag and returns an error once, then silently returns `Ok(())` on subsequent frames to avoid log spam.
+
+See `docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md` for the full design rationale.
+
 ### Command Encoder Batching
 
 Consecutive GPU nodes share a single `wgpu::CommandEncoder`. The encoder is only flushed (submitted to the GPU queue) when:

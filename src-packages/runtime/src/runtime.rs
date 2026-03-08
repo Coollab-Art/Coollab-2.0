@@ -29,6 +29,7 @@ pub struct Runtime {
     // osc_manager
     // midi_manager
     last_render_time: f32,
+    device_lost_reported: bool,
 }
 
 impl Runtime {
@@ -83,6 +84,7 @@ impl Runtime {
             resource_store: ResourceStore::default(),
             mipmap_generator: MipmapGenerator::default(),
             last_render_time: 0.,
+            device_lost_reported: false,
         }
     }
 
@@ -121,6 +123,18 @@ impl Runtime {
 
     #[instrument]
     pub fn update(&mut self, preview_rect: &PreviewRect) -> Result<()> {
+        if self
+            .wgpu
+            .device_is_lost
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            if !self.device_lost_reported {
+                self.device_lost_reported = true;
+                return Err("GPU device has been lost. Please restart the application.".into());
+            }
+            return Ok(());
+        }
+
         // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
         let render_size = ImageSize {
             width: preview_rect.w as u32,

@@ -1,6 +1,8 @@
 use crate::prelude::*;
 // use crate::render_targets_library::RenderTargetsLibrary;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
 #[derive(Debug)]
@@ -10,6 +12,7 @@ pub struct WgpuContext {
     pub queue: wgpu::Queue,
     pub surface: wgpu::Surface<'static>, // TODO do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: wgpu::SurfaceConfiguration,
+    pub device_is_lost: Arc<AtomicBool>,
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
@@ -42,6 +45,20 @@ impl WgpuContext {
             .await
             .unwrap();
 
+        // Replace wgpu's default uncaptured error handler (which panics) with one that logs.
+        // This is a safety net for any wgpu errors not explicitly wrapped in error scopes.
+        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
+            tracing::error!("wgpu uncaptured error: {error}");
+        }));
+
+        // Track device loss so the runtime can stop sending GPU commands
+        let device_is_lost = Arc::new(AtomicBool::new(false));
+        let device_is_lost_clone = device_is_lost.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            tracing::error!("GPU device lost ({reason:?}): {message}");
+            device_is_lost_clone.store(true, Ordering::Release);
+        });
+
         let surface_capabilities = surface.get_capabilities(&adapter);
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -61,6 +78,7 @@ impl WgpuContext {
             queue,
             surface,
             surface_config,
+            device_is_lost,
             // render_targets_library: Default::default(),
         }
     }
