@@ -161,6 +161,17 @@ struct NamedBuffer {
     name: String,
     format: wgpu::TextureFormat,
     persistent_resource_id: Option<ResourceId>, // Will be None for transient buffers
+    has_custom_size: bool,
+}
+
+fn has_custom_size(pass: &isf::Pass) -> bool {
+    pass.WIDTH
+        .as_ref()
+        .is_some_and(|width| width.trim() != "$WIDTH")
+        || pass
+            .HEIGHT
+            .as_ref()
+            .is_some_and(|height| height.trim() != "$HEIGHT")
 }
 
 fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
@@ -198,6 +209,7 @@ fn collect_named_buffers(
                 name: target.clone(),
                 format,
                 persistent_resource_id,
+                has_custom_size: has_custom_size(pass),
             });
         }
     }
@@ -1255,7 +1267,18 @@ fn create_pass_nodes(
                 .get(&buffer.name)
                 .cloned()
                 .unwrap_or(Texture2dSourceDesc::rgba(1., 0., 1., 1.));
-            per_pass_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc { source }));
+            // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
+            // interpolation artifacts (e.g. Video Snake blurriness). Buffers with a custom size
+            // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
+            let filter = if buffer.persistent_resource_id.is_some() && !buffer.has_custom_size {
+                wgpu::FilterMode::Nearest
+            } else {
+                wgpu::FilterMode::Linear
+            };
+            per_pass_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
+                source,
+                filter,
+            }));
         }
 
         let bind_groups = vec![
@@ -1380,6 +1403,7 @@ fn add_image_node(
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
         source: Texture2dSourceDesc::RuntimeNode { id: node_id },
+        filter: wgpu::FilterMode::Linear,
     }));
     code_builder.add_texture_2d(name, group_index, *next_binding);
     *next_binding += 3;
@@ -2373,5 +2397,23 @@ mod tests {
         let result = split_global_initializers("vec3 v = vec3(1.0, 2.0, 3.0);");
         assert_eq!(result.code.trim(), "vec3 v;");
         assert!(result.initializations.contains("v = vec3(1.0, 2.0, 3.0);"));
+    }
+
+    #[test]
+    #[allow(clippy::field_reassign_with_default)]
+    fn test_has_custom_size() {
+        let mut pass = isf::Pass::default();
+        pass.WIDTH = None;
+        pass.HEIGHT = None;
+        assert!(!has_custom_size(&pass));
+        pass.WIDTH = Some("$WIDTH".into());
+        pass.HEIGHT = None;
+        assert!(!has_custom_size(&pass));
+        pass.WIDTH = Some("$HEIGHT".into());
+        pass.HEIGHT = None;
+        assert!(has_custom_size(&pass));
+        pass.WIDTH = Some("$WIDTH*2".into());
+        pass.HEIGHT = None;
+        assert!(has_custom_size(&pass));
     }
 }

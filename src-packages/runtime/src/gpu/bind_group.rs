@@ -18,17 +18,26 @@ pub fn make_bind_group(
     let mut size_buffers: Vec<wgpu::Buffer> = Vec::new();
 
     // Pre-create all texture GPU resources so they're stable in memory
-    for texture in &resolved_textures {
+    let texture_descs: Vec<_> = desc
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            BindGroupEntryDesc::Texture2d(tex_desc) => Some(tex_desc),
+            _ => None,
+        })
+        .collect();
+    for (texture, tex_desc) in resolved_textures.iter().zip(texture_descs.iter()) {
         texture_views.push(texture.create_view(&wgpu::TextureViewDescriptor::default()));
+        let filter = tex_desc.filter;
         samplers.push(ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
             // TODO this should be configurable
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Linear,
-            anisotropy_clamp: 16,
+            mag_filter: filter,
+            min_filter: filter,
+            mipmap_filter: filter,
+            anisotropy_clamp: if filter == wgpu::FilterMode::Nearest { 1 } else { 16 },
             ..Default::default()
         }));
         // TODO we probably shouldn't recreate these buffers all the time

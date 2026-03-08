@@ -14,6 +14,7 @@ pub struct BindGroupDesc {
 #[derive(Debug, Clone)]
 pub struct Texture2dDesc {
     pub source: Texture2dSourceDesc,
+    pub filter: wgpu::FilterMode,
     // TODO flags to tell which info we need to send in a UBO alongside? (width, height, aspect_ratio, inverse_aspect_ratio, color/alpha space??)
 }
 
