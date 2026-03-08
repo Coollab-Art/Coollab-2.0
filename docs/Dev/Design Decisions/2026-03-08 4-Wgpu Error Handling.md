@@ -11,7 +11,7 @@ The crash sequence:
 4. During `update()`, downstream buffer operations hit the invalid device state
 5. Default uncaptured error handler panics
 
-## Solution: Three Layers of Defense
+## Solution: Three Layers of Defense + Auto-Recovery
 
 ### 1. Error scopes around pipeline creation
 
@@ -23,15 +23,28 @@ This is the primary fix — it turns a panic into a `Result::Err` that propagate
 
 Replace wgpu's default panic handler with `tracing::error!`. This is a safety net for any wgpu errors not wrapped in explicit error scopes.
 
-### 3. Device lost callback
+### 3. Device lost callback + auto-recovery
 
-Set `device.set_device_lost_callback()` to flip a shared `AtomicBool`. `Runtime::update()` checks this flag and returns early (error reported once, then silent `Ok(())`). Device recovery (recreating `WgpuContext`) is left as future work.
+`device.set_device_lost_callback()` flips a shared `AtomicBool` on `WgpuContext`. On the next `update()`, the runtime detects this and calls `recover_from_device_loss()`:
+
+1. `WgpuContext::recreate_device()` requests a new device+queue from the existing adapter (adapter and surface survive device loss), sets up error handlers on the new device reusing the same `device_is_lost` Arc, resets the flag, and reconfigures the surface.
+2. All GPU state is cleared: window output, texture pool, node caches, image library, resource store, mipmap generator.
+3. The runtime graph is replaced with an empty graph (`output_node_id = None`).
+4. The runtime idles until the user selects a new shader, which triggers `set_runtime_graph()`.
+
+The error handler setup is extracted into `setup_device_error_handlers()` to avoid duplication between `new()` and `recreate_device()`. Same for `device_descriptor()`.
 
 ## Why not add more naga validation at the compiler level?
 
 We considered adding extra naga checks before creating `RtnRenderPassDesc`. However, `glsl_to_naga_module()` already validates with `ValidationFlags::all()` and `Capabilities::all()`. The shaders that crash are ones that pass naga validation but fail at the GPU driver level (driver bugs, unsupported SPIR-V patterns). Naga can't catch these.
 
+## Alternatives considered for device recovery
+
+### Store RuntimeGraphDesc and auto-rebuild the graph
+- Pro: seamless recovery, user doesn't need to reload
+- Con: Unlikely that the same RuntimeGraphDesc would succeed the second time. This likely indicates a bug somewhere that needs fixing by the devs.
+- Con: `RuntimeGraphDesc` doesn't derive Clone, and cloning naga modules is expensive. Would need to change the API or add Clone derives across many types in `runtime_desc`.
+
 ## Future Work
 
-- Device recovery: recreate `WgpuContext` + `Runtime` after device loss instead of requiring app restart
 - Investigate specific ISF shaders that trip NVVM (e.g., SpaceIsThePlace.fs has a stray `.6;` expression statement that might confuse the NVIDIA compiler)

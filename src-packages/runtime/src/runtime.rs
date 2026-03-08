@@ -29,7 +29,6 @@ pub struct Runtime {
     // osc_manager
     // midi_manager
     last_render_time: f32,
-    device_lost_reported: bool,
 }
 
 impl Runtime {
@@ -84,7 +83,6 @@ impl Runtime {
             resource_store: ResourceStore::default(),
             mipmap_generator: MipmapGenerator::default(),
             last_render_time: 0.,
-            device_lost_reported: false,
         }
     }
 
@@ -121,6 +119,22 @@ impl Runtime {
         Ok(())
     }
 
+    // See docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md
+    fn recover_from_device_loss(&mut self) -> Result<()> {
+        self.wgpu.recreate_device()?;
+        self.window_output = WindowOutput::new(&self.wgpu);
+        self.texture_pool.clear();
+        self.node_caches.clear();
+        self.image_library = ImageLibrary::default();
+        self.resource_store = ResourceStore::default();
+        self.mipmap_generator = MipmapGenerator::default();
+        self.graph =
+            RuntimeGraph::new(&self.wgpu, &RuntimeGraphDescBuilder::default().build()).unwrap(); // Empty graph can't fail
+        self.output_node_id = None;
+        tracing::warn!("GPU device recovered after loss. Please reload your shader.");
+        Ok(())
+    }
+
     #[instrument]
     pub fn update(&mut self, preview_rect: &PreviewRect) -> Result<()> {
         if self
@@ -128,11 +142,8 @@ impl Runtime {
             .device_is_lost
             .load(std::sync::atomic::Ordering::Acquire)
         {
-            if !self.device_lost_reported {
-                self.device_lost_reported = true;
-                return Err("GPU device has been lost. Please restart the application.".into());
-            }
-            return Ok(());
+            self.recover_from_device_loss()?;
+            return Ok(()); // TODO return an error so users know what happened and that they need to re-create a runtime graph
         }
 
         // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
@@ -258,7 +269,11 @@ impl Runtime {
                 )
                 .into());
             };
-            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool, &mut self.mipmap_generator)?;
+            let texture = image_data.as_gpu_texture(
+                &self.wgpu,
+                &mut self.texture_pool,
+                &mut self.mipmap_generator,
+            )?;
             self.window_output.present(
                 &self.wgpu,
                 preview_rect,

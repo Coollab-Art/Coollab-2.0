@@ -1,6 +1,8 @@
 - we still need to make sure SpaceIsThePlace compiles, it works in the reference implementation
+- i guess we should also support parsing numbers from strings (same as boolean)
 - use the same test image as the isf.video site, so we can more easily compare results (re-test LIDAR)
 - cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode
+- support running debug exe outside of the ide (node path problems)
 - test more isf shaders from online
 - reintroduce image export
 - tell claude to format using the same tool as my autoformatter in rust

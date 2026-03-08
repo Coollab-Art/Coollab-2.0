@@ -16,6 +16,34 @@ pub struct WgpuContext {
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
+fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor {
+    wgpu::DeviceDescriptor {
+        label: Some("Device"),
+        experimental_features: ExperimentalFeatures::disabled(),
+        memory_hints: MemoryHints::Performance,
+        required_features: wgpu::Features::FLOAT32_FILTERABLE, /* ISF buffers might want Rgba32f */
+        required_limits: adapter.limits(),
+        trace: Trace::Off,
+    }
+}
+
+/// Set up error handlers on a newly created device.
+/// See docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md
+fn setup_device_error_handlers(device: &wgpu::Device, device_is_lost: &Arc<AtomicBool>) {
+    // Replace wgpu's default uncaptured error handler (which panics) with one that logs.
+    // This is a safety net for any wgpu errors not explicitly wrapped in error scopes.
+    device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
+        tracing::error!("wgpu uncaptured error: {error}"); // TODO surface it in the next Runtime::update() as a Result, so users can see it
+    }));
+
+    // Track device loss so the runtime can stop sending GPU commands and attempt recovery
+    let device_is_lost_for_callback = device_is_lost.clone();
+    device.set_device_lost_callback(move |reason, message| {
+        tracing::error!("GPU device lost ({reason:?}): {message}");
+        device_is_lost_for_callback.store(true, Ordering::Release);
+    });
+}
+
 impl WgpuContext {
     pub async fn new<W>(window: W, window_size: ImageSize) -> Self
     where
@@ -34,30 +62,12 @@ impl WgpuContext {
             .unwrap();
 
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("Device"),
-                experimental_features: ExperimentalFeatures::disabled(),
-                memory_hints: MemoryHints::Performance,
-                required_features: wgpu::Features::FLOAT32_FILTERABLE/* ISF buffers might want Rgba32f */,
-                required_limits: adapter.limits(),
-                trace: Trace::Off,
-            })
+            .request_device(&device_descriptor(&adapter))
             .await
             .unwrap();
 
-        // Replace wgpu's default uncaptured error handler (which panics) with one that logs.
-        // This is a safety net for any wgpu errors not explicitly wrapped in error scopes.
-        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
-            tracing::error!("wgpu uncaptured error: {error}");
-        }));
-
-        // Track device loss so the runtime can stop sending GPU commands
         let device_is_lost = Arc::new(AtomicBool::new(false));
-        let device_is_lost_clone = device_is_lost.clone();
-        device.set_device_lost_callback(move |reason, message| {
-            tracing::error!("GPU device lost ({reason:?}): {message}");
-            device_is_lost_clone.store(true, Ordering::Release);
-        });
+        setup_device_error_handlers(&device, &device_is_lost);
 
         let surface_capabilities = surface.get_capabilities(&adapter);
         let surface_config = wgpu::SurfaceConfiguration {
@@ -81,6 +91,23 @@ impl WgpuContext {
             device_is_lost,
             // render_targets_library: Default::default(),
         }
+    }
+
+    /// Recreate the GPU device after device loss.
+    /// The adapter and surface survive device loss; only device + queue need replacement.
+    pub fn recreate_device(&mut self) -> Result<()> {
+        let (device, queue) = pollster::block_on(
+            self.adapter
+                .request_device(&device_descriptor(&self.adapter)),
+        )
+        .map_err(|e| format!("Failed to recreate GPU device: {e}"))?;
+
+        setup_device_error_handlers(&device, &self.device_is_lost);
+        self.device_is_lost.store(false, Ordering::Release);
+        self.surface.configure(&device, &self.surface_config);
+        self.device = device;
+        self.queue = queue;
+        Ok(())
     }
 
     pub fn resize(&mut self, size: ImageSize) {

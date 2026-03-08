@@ -153,7 +153,9 @@ Three layers of defense prevent GPU errors from crashing the app:
 
 2. **Custom uncaptured error handler** — set in `WgpuContext::new()` via `device.on_uncaptured_error()`. Logs errors via `tracing::error!` instead of panicking. Safety net for any wgpu errors not wrapped in explicit error scopes.
 
-3. **Device lost callback** — set via `device.set_device_lost_callback()`. Flips a shared `AtomicBool` on `WgpuContext`. `Runtime::update()` checks this flag and returns an error once, then silently returns `Ok(())` on subsequent frames to avoid log spam.
+3. **Device lost callback + auto-recovery** — set via `device.set_device_lost_callback()`. Flips a shared `AtomicBool` on `WgpuContext`. On the next `update()`, `Runtime::recover_from_device_loss()` recreates the device+queue from the existing adapter (adapter and surface survive device loss), clears all GPU state, and resets to an empty graph. The user just needs to re-select their shader to resume.
+
+The error handler setup is extracted into `setup_device_error_handlers()` and `device_descriptor()` helpers (shared by `WgpuContext::new()` and `recreate_device()`).
 
 See `docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md` for the full design rationale.
 
