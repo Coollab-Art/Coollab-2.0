@@ -66,6 +66,12 @@ Workaround: `split_global_initializers()` scans user code at brace depth 0 for v
 
 This also fixes potential issues with matrix varyings in global initializers: the initializer is moved into `main()` where the reconstructed matrix is already available. Ordering in `main()`: matrix reconstructions first, then global initializations, then `_isf_user_main()`.
 
+### Comma-separated global declarations (2026-03-08)
+
+GLSL allows multiple variables in one declaration: `float T = TIME * rate, moy = 0.0;`. The original `split_global_initializers()` did a simple `find('=')` on the whole line, treating everything after `=` as one initializer. This produced `float T;` (missing `moy`) and `T = TIME * rate, moy = 0.0;` (comma operator — wrong semantics).
+
+Fix: split by top-level commas first (respecting `()`, `[]`, `{}` depth), extract the type from the first declarator, then process each declarator independently. Two helpers: `split_by_top_level_commas()` and `extract_glsl_type_from_first_declarator()`.
+
 ## Notes for later
 
 - **naga 28 upgrade**: Attempted but blocked by a `windows` crate version conflict (`wgpu-hal` 28.0.1 wants `windows` 0.62, `gpu-allocator` 0.28.0 has 0.61). May fix the global initializer bug. Retry when the ecosystem settles

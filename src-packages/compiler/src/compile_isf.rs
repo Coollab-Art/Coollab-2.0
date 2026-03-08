@@ -1646,6 +1646,43 @@ struct SplitGlobalInitializers {
     initializations: String,
 }
 
+/// Splits a string by commas that are not inside parentheses, square brackets, or curly braces.
+fn split_by_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = (depth - 1).max(0),
+            ',' if depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// Extracts the GLSL type from the first declarator.
+/// E.g. `"float T = TIME * rate"` -> `"float"`, `"vec3 lgt"` -> `"vec3"`.
+fn extract_glsl_type_from_first_declarator(first_declarator: &str) -> &str {
+    // Take the part before any '=' to ignore the initializer
+    let before_eq = match first_declarator.find('=') {
+        Some(pos) => first_declarator[..pos].trim(),
+        None => first_declarator.trim(),
+    };
+    // The type is everything except the last word (variable name)
+    match before_eq.rfind(char::is_whitespace) {
+        Some(pos) => before_eq[..pos].trim(),
+        None => before_eq, // Shouldn't happen for valid declarations, but don't panic
+    }
+}
+
+// See docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md
 fn split_global_initializers(code: &str) -> SplitGlobalInitializers {
     let skip_keywords: &[&str] = &[
         "const",
@@ -1674,16 +1711,34 @@ fn split_global_initializers(code: &str) -> SplitGlobalInitializers {
             && trimmed.ends_with(';')
             && !skip_keywords.iter().any(|kw| trimmed.starts_with(kw))
         {
-            if let Some(eq_pos) = trimmed.find('=') {
-                let before_eq = trimmed[..eq_pos].trim();
-                let after_eq = trimmed[eq_pos + 1..trimmed.len() - 1].trim(); // strip trailing ;
+            let inner = &trimmed[..trimmed.len() - 1]; // strip trailing ;
+            let declarators = split_by_top_level_commas(inner);
+            let has_initializer = declarators.iter().any(|d| d.contains('='));
 
-                // Extract the variable name (last word before '=')
-                if let Some(name) = before_eq.split_whitespace().last() {
-                    result += &format!("{before_eq};\n");
-                    initializations += &format!("{name} = {after_eq};\n");
-                    continue;
+            if has_initializer {
+                let type_name = extract_glsl_type_from_first_declarator(declarators[0].trim());
+
+                for (i, declarator) in declarators.iter().enumerate() {
+                    let declarator = declarator.trim();
+                    // First declarator already contains the type, subsequent ones don't
+                    let full_declarator = if i == 0 {
+                        declarator.to_string()
+                    } else {
+                        format!("{type_name} {declarator}")
+                    };
+
+                    if let Some(eq_pos) = full_declarator.find('=') {
+                        let before_eq = full_declarator[..eq_pos].trim();
+                        let after_eq = full_declarator[eq_pos + 1..].trim();
+                        if let Some(name) = before_eq.split_whitespace().last() {
+                            result += &format!("{before_eq};\n");
+                            initializations += &format!("{name} = {after_eq};\n");
+                        }
+                    } else {
+                        result += &format!("{full_declarator};\n");
+                    }
                 }
+                continue;
             }
         }
 
@@ -2290,5 +2345,29 @@ mod tests {
     fn split_global_initializers_skips_layout_declarations() {
         let result = split_global_initializers("layout(location = 0) in vec2 uv;");
         assert!(result.initializations.is_empty());
+    }
+
+    #[test]
+    fn split_global_initializers_comma_separated() {
+        let result = split_global_initializers("float T = TIME * rate, moy = 0.0;");
+        assert_eq!(result.code.trim(), "float T;\nfloat moy;");
+        assert!(result.initializations.contains("T = TIME * rate;"));
+        assert!(result.initializations.contains("moy = 0.0;"));
+    }
+
+    #[test]
+    fn split_global_initializers_comma_separated_mixed() {
+        let result = split_global_initializers("float a = 1.0, b, c = 3.0;");
+        assert_eq!(result.code.trim(), "float a;\nfloat b;\nfloat c;");
+        assert!(result.initializations.contains("a = 1.0;"));
+        assert!(!result.initializations.contains("b ="));
+        assert!(result.initializations.contains("c = 3.0;"));
+    }
+
+    #[test]
+    fn split_global_initializers_comma_inside_parens() {
+        let result = split_global_initializers("vec3 v = vec3(1.0, 2.0, 3.0);");
+        assert_eq!(result.code.trim(), "vec3 v;");
+        assert!(result.initializations.contains("v = vec3(1.0, 2.0, 3.0);"));
     }
 }
