@@ -123,7 +123,7 @@ pub struct Meta {
 #[derive(Deserialize, PartialEq, Debug, Default, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct PersistentBufferProps {
-    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+    #[serde(default, deserialize_with = "deserialize_bool")]
     pub FLOAT: Option<bool>,
     pub WIDTH: Option<String>,
     pub HEIGHT: Option<String>,
@@ -133,9 +133,9 @@ pub struct PersistentBufferProps {
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Pass {
     pub TARGET: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+    #[serde(default, deserialize_with = "deserialize_bool")]
     pub PERSISTENT: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+    #[serde(default, deserialize_with = "deserialize_bool")]
     pub FLOAT: Option<bool>,
     pub WIDTH: Option<String>,
     pub HEIGHT: Option<String>,
@@ -157,9 +157,9 @@ pub struct VariableBlueprint {
 pub enum Metadata {
     #[serde(rename = "bool")]
     Bool {
-        #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+        #[serde(default, deserialize_with = "deserialize_bool")]
         DEFAULT: Option<bool>,
-        #[serde(default, deserialize_with = "deserialize_from_bool_or_number")]
+        #[serde(default, deserialize_with = "deserialize_bool")]
         IDENTITY: Option<bool>,
     },
     #[serde(rename = "float")]
@@ -272,13 +272,21 @@ fn uppercase_json_keys(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// ISF allows boolean values to be specified as numbers (strictly positive = true, otherwise false).
-fn deserialize_from_bool_or_number<'de, D: serde::Deserializer<'de>>(
+/// ISF allows boolean values to be specified as actual bools, numbers (strictly positive = true,
+/// otherwise false), or strings ("true"/"false", case-insensitive).
+fn deserialize_bool<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<bool>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
         Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v > 0.0))),
+        Some(serde_json::Value::String(s)) => match s.to_lowercase().as_str() {
+            "true" => Ok(Some(true)),
+            "false" => Ok(Some(false)),
+            _ => Err(serde::de::Error::custom(format!(
+                "expected \"true\" or \"false\", got \"{s}\""
+            ))),
+        },
         other => {
             serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
         }
@@ -601,6 +609,42 @@ void main()
             meta.INPUTS[0].metadata,
             Metadata::Bool {
                 DEFAULT: Some(true),
+                IDENTITY: None,
+            }
+        );
+    }
+
+    #[test]
+    fn test_pass_bool_from_strings() {
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": "true", "FLOAT": "FALSE"}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(true));
+        assert_eq!(pass.FLOAT, Some(false));
+
+        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": "True"}"#).unwrap();
+        assert_eq!(pass.PERSISTENT, Some(true));
+    }
+
+    #[test]
+    fn test_bool_input_default_from_string() {
+        let meta = parse_meta(
+            r#"
+{
+  "CATEGORIES": [],
+  "INPUTS": [
+    {
+      "NAME": "toggle",
+      "TYPE": "bool",
+      "DEFAULT": "FALSE"
+    }
+  ]
+}
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            meta.INPUTS[0].metadata,
+            Metadata::Bool {
+                DEFAULT: Some(false),
                 IDENTITY: None,
             }
         );
