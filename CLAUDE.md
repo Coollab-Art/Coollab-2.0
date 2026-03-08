@@ -31,6 +31,8 @@
 - Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
 - Pass by reference when possible — check if the callee accepts `&T` before cloning
 - No unsafe or leaked memory for library workarounds — prefer simpler approaches (e.g. re-parse each frame) over `unsafe impl` or `Box::leak`
+- Don't add redundant `new()` constructors that only call `default()` — just derive/implement `Default` and use `T::default()` directly
+- Don't recreate shared resources in leaf functions — pass them as parameters from the owner (e.g. `&mut MipmapGenerator` threaded from `Runtime`)
 
 ### Conventions
 - Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`

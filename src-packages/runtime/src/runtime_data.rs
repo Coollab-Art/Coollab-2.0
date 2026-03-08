@@ -1,4 +1,5 @@
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec};
+use crate::gpu::mipmap_generator::MipmapGenerator;
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
@@ -133,6 +134,7 @@ impl ImageData {
         &self,
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
+        mipmap_generator: &mut MipmapGenerator,
     ) -> Result<PooledTexture> {
         let mut cache = self.gpu_cache.lock().unwrap();
         if let Some(texture) = cache.first().cloned() {
@@ -140,7 +142,8 @@ impl ImageData {
         }
         if let Some(cpu) = &self.cpu {
             let format = self.color_space.default_texture_format();
-            let texture = convert_cpu_image_to_gpu(wgpu_context, texture_pool, cpu, format);
+            let texture =
+                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format);
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -155,6 +158,7 @@ impl ImageData {
         &self,
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
+        mipmap_generator: &mut MipmapGenerator,
         format: wgpu::TextureFormat,
     ) -> Result<PooledTexture> {
         let mut cache = self.gpu_cache.lock().unwrap();
@@ -162,7 +166,8 @@ impl ImageData {
             return Ok(texture.clone());
         }
         if let Some(cpu) = &self.cpu {
-            let texture = convert_cpu_image_to_gpu(wgpu_context, texture_pool, cpu, format);
+            let texture =
+                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format);
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -178,18 +183,23 @@ impl ImageData {
 fn convert_cpu_image_to_gpu(
     wgpu: &WgpuContext,
     texture_pool: &mut TexturePool,
+    mipmap_generator: &mut MipmapGenerator,
     img: &CpuImage,
     format: wgpu::TextureFormat,
 ) -> PooledTexture {
     let img: &image::DynamicImage = img.0.as_ref();
     let size: ImageSize = img.dimensions().into();
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format);
+    let mip_level_count = max_mip_levels(size);
     let texture = texture_pool.acquire(
         &wgpu.device,
         &TextureSpec {
             size,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
+            mip_level_count,
         },
     );
     wgpu.queue.write_texture(
@@ -211,6 +221,18 @@ fn convert_cpu_image_to_gpu(
             depth_or_array_layers: 1,
         },
     );
+
+    // Generate mipmaps via a one-off command encoder.
+    // This only runs when a CPU image is first uploaded to the GPU (then cached).
+    if mip_level_count > 1 {
+        let mut encoder = wgpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Mipmap generation (CPU upload)"),
+            });
+        mipmap_generator.generate(&wgpu.device, &mut encoder, &texture);
+        wgpu.queue.submit([encoder.finish()]);
+    }
 
     texture
 }

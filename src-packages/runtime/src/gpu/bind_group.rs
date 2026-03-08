@@ -26,8 +26,9 @@ pub fn make_bind_group(
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            anisotropy_clamp: 16,
             ..Default::default()
         }));
         // TODO we probably shouldn't recreate these buffers all the time
@@ -125,7 +126,7 @@ fn resolve_texture_source(
                 )
                 .into());
             };
-            image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool)
+            image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
         }
         Texture2dSourceDesc::PingPongRead { resource_id } => {
             let ping_pong = ctx.resource_store.ping_pong(resource_id)?;
@@ -137,14 +138,14 @@ fn resolve_texture_source(
                     // keeping strong_count >= 2 so the pool can't reclaim it.
                     ctx.image_library
                         .get_flat_color(1., 0., 1., 1.)
-                        .as_gpu_texture(ctx.wgpu, ctx.texture_pool)
+                        .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
                 }
             }
         }
         Texture2dSourceDesc::FlatColor { r, g, b, a } => ctx
             .image_library
             .get_flat_color(*r, *g, *b, *a)
-            .as_gpu_texture(ctx.wgpu, ctx.texture_pool),
+            .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator),
     }
 }
 

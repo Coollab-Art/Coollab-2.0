@@ -1,4 +1,4 @@
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec};
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 
 /// Two textures that alternate between read and write roles across frames.
@@ -79,6 +79,7 @@ impl PingPongTexture {
             size: render_size,
             format: self.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            mip_level_count: max_mip_levels(render_size),
         };
         self.textures[0] = Some(texture_pool.acquire(device, &spec));
         self.textures[1] = Some(texture_pool.acquire(device, &spec));

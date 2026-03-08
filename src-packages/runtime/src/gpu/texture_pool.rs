@@ -1,11 +1,27 @@
 use crate::prelude::*;
 use tracing::debug;
 
+pub fn max_mip_levels(size: ImageSize) -> u32 {
+    let max_dim = size.width.max(size.height);
+    if max_dim == 0 {
+        return 1;
+    }
+    (max_dim as f32).log2().floor() as u32 + 1
+}
+
 /// Description of desired texture properties for pool matching.
+///
+/// **Mipmap contract**: Any texture with `mip_level_count > 1` MUST have its mipmaps regenerated
+/// after every write. Currently this happens in 2 places:
+/// - `RtnRenderPass::render()` (after rendering to a texture)
+/// - `convert_cpu_image_to_gpu()` (after uploading CPU data)
+/// See `docs/Dev/Design Decisions/2026-03-08 1-Mipmap Generation and LOD Bias.md`.
+// TODO Consider a typestate pattern where `TexturePool::acquire()` returns a `DirtyTexture` that must be converted to `PooledTexture` via `generate_mipmaps()`, making it a compile-time error to forget mipmap generation.
 pub struct TextureSpec {
     pub size: ImageSize,
     pub format: wgpu::TextureFormat,
     pub usage: wgpu::TextureUsages,
+    pub mip_level_count: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +51,7 @@ impl TexturePool {
                 && pooled.height() == spec.size.height
                 && pooled.format() == spec.format
                 && pooled.usage().contains(spec.usage)
+                && pooled.mip_level_count() == spec.mip_level_count
             {
                 return pooled.clone();
             }
@@ -53,7 +70,7 @@ impl TexturePool {
                 height: spec.size.height,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: spec.mip_level_count,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: spec.format,

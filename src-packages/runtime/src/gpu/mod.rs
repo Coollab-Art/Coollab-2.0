@@ -1,6 +1,7 @@
 mod bind_group;
 mod bind_group_layout;
 pub mod evaluate_size_expression;
+pub mod mipmap_generator;
 mod render_pipeline;
 pub mod ping_pong_texture;
 pub mod texture_pool;

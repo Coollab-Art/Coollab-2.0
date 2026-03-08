@@ -1449,7 +1449,7 @@ layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name
 layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
 layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
         );
-        // Per-image functions for sampling with Y-flip.
+        // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
         // ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
         // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
         self.image_functions += &format!(
@@ -1457,8 +1457,14 @@ layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}Coollab
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y));
 }}
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias);
+}}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias);
 }}
 "
         );
@@ -2182,6 +2188,35 @@ mod tests {
         assert!(
             err.contains("typo"),
             "Error should mention the unknown name: {err}"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_with_bias_forwards_bias() {
+        // texture2D with a third LOD bias argument — bias is forwarded to the overloaded helper
+        assert_eq!(
+            expand_v2("texture2D(iChannel0, uv, -10.0)", &["iChannel0"]),
+            "_coollab_img_norm_pixel_iChannel0(uv, -10.0)"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_with_bias_complex_coord() {
+        // Complex coordinate expression with nested parens + bias
+        assert_eq!(
+            expand_v2(
+                "texture2D(iChannel0, .5+(vec2(x))/RENDERSIZE.x*SAMPLERADIUS, RENDERSIZE.y)",
+                &["iChannel0"]
+            ),
+            "_coollab_img_norm_pixel_iChannel0(.5+(vec2(x))/RENDERSIZE.x*SAMPLERADIUS, RENDERSIZE.y)"
+        );
+    }
+
+    #[test]
+    fn expand_texture_with_bias_forwards_bias() {
+        assert_eq!(
+            expand_v2("texture(img, uv, 2.0)", &["img"]),
+            "_coollab_img_norm_pixel_img(uv, 2.0)"
         );
     }
 

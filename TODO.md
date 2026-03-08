@@ -10,9 +10,9 @@ void main() {
 - use 16 bit float textures when we do feedback ? cf weirdWorms, and also Video Snake it might fix the blurriness
 - test more isf shaders from online
 - reintroduce image export
-- make a pass over the codebase to try and apply all the guidelines that Claude has learnt so far
 - tell claude to format using the same tool as my autoformatter in rust
 - tell claude to care about the warnings of my linter in vscode
+- make a pass over the codebase to try and apply all the guidelines that Claude has learnt so far
 - tell claude to fix all existing warnings
 - setup regression tests that compares images (maybe do 2-3 images per isf, with random values for the params (always the same values between tests ofc), and also the default value of the params), and random aspect ratio. Create a new app with custom UI / no UI for now, that uses Compiler and Runtime packages. Add tons of isf shaders from online (the whole vidvox repo?) as tests. Need to recreate a runtime every time to ensure time is at the same value all the time (todo to test frame index, delta time etc maybe we want to force the runtime to have a specific value for these ISFs. Are maybe we just randomize them for every shader to ensure it won't be 0 all the time). Then tell Claude to run these non-reg test when it makes changes to the compiler that have a least a little chance of breaking things (but not too often because they take a while to run)
 - compile_isf starts to be a bit of a big file, would be nice to split it a bit, maybe extract a file with some more generic OpenGL code handling (will be reused in the future by a ShaderToy compiler), generic source code handling (e.g. replace_keyword, etc.) Also do the TODO in isf.rs telling to move it next to compile_isf.rs

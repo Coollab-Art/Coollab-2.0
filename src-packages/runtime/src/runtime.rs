@@ -1,3 +1,4 @@
+use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::image_library::ImageLibrary;
 use crate::output::*;
@@ -24,6 +25,7 @@ pub struct Runtime {
     image_library: ImageLibrary,
     node_caches: HashMap<NodeIndex, NodeOutput>,
     resource_store: ResourceStore,
+    mipmap_generator: MipmapGenerator,
     // osc_manager
     // midi_manager
     last_render_time: f32,
@@ -79,6 +81,7 @@ impl Runtime {
             image_library: ImageLibrary::default(),
             node_caches: HashMap::new(),
             resource_store: ResourceStore::default(),
+            mipmap_generator: MipmapGenerator::default(),
             last_render_time: 0.,
         }
     }
@@ -205,6 +208,7 @@ impl Runtime {
                 texture_pool: &mut self.texture_pool,
                 image_library: &mut self.image_library,
                 resource_store: &mut self.resource_store,
+                mipmap_generator: &mut self.mipmap_generator,
             };
 
             let data = node
@@ -240,7 +244,7 @@ impl Runtime {
                 )
                 .into());
             };
-            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool)?;
+            let texture = image_data.as_gpu_texture(&self.wgpu, &mut self.texture_pool, &mut self.mipmap_generator)?;
             self.window_output.present(
                 &self.wgpu,
                 preview_rect,

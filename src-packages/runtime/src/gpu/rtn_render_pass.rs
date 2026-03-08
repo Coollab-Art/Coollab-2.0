@@ -1,5 +1,5 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
-use crate::gpu::texture_pool::TextureSpec;
+use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -61,6 +61,7 @@ impl RtnRenderPass {
                     format: self.output_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING,
+                    mip_level_count: max_mip_levels(pass_size),
                 },
             ),
             OutputTargetDesc::PingPongWrite { resource_id } => ctx
@@ -69,37 +70,46 @@ impl RtnRenderPass {
                 .acquire_for_write_and_swap_textures(&ctx.wgpu.device, ctx.texture_pool, pass_size),
         };
 
-        // 3. Render pass
-        let encoder = ctx.encoder.as_mut().expect(
-            "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
-        );
-        let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(&self.label),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                depth_slice: None,
-                view: &texture.create_view(&Default::default()),
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        // Important to clear, since the texture is coming from a pool and might contain unknown data
-                        r: 0.,
-                        g: 0.,
-                        b: 0.,
-                        a: 0.,
+        // 3. Render pass + mipmap generation
+        {
+            let encoder = ctx.encoder.as_mut().expect(
+                "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
+            );
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(&self.label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
+                    view: &texture.create_view(&wgpu::TextureViewDescriptor {
+                        // Render attachment must target exactly one mip level
+                        base_mip_level: 0,
+                        mip_level_count: Some(1),
+                        ..Default::default()
                     }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            // Important to clear, since the texture is coming from a pool and might contain unknown data
+                            r: 0.,
+                            g: 0.,
+                            b: 0.,
+                            a: 0.,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
 
-        render_pass.set_pipeline(&self.pipeline);
-        for (index, bind_group) in bind_groups.iter().enumerate() {
-            render_pass.set_bind_group(index as u32, bind_group, &[]);
+            render_pass.set_pipeline(&self.pipeline);
+            for (index, bind_group) in bind_groups.iter().enumerate() {
+                render_pass.set_bind_group(index as u32, bind_group, &[]);
+            }
+            render_pass.draw(0..self.vertex_count, 0..1);
         }
-        render_pass.draw(0..self.vertex_count, 0..1);
+        // Generate mipmaps so downstream passes that sample this texture get proper filtering
+        ctx.generate_mipmaps(&texture)?;
 
         Ok(texture)
     }

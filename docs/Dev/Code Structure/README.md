@@ -173,7 +173,7 @@ See `docs/Dev/Design Decisions/2026-02-27 4-Node Output Caching.md` for the full
 
 Two context structs are passed to nodes:
 
-- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library, resource_store.
+- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library, resource_store, mipmap_generator.
 - **`VersionContext`** — passed to `version()`. A read-only subset: blackboard, internal_variables, node_caches, id_to_index, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
 
 Both contexts include a `resource_store` field for accessing persistent cross-frame resources (see Resource System below). `ExecutionContext` has `&mut ResourceStore` (for writing to ping-pong textures), `VersionContext` has `&ResourceStore` (for querying resource versions). `VersionContext` provides a `resource_version(id)` helper alongside the existing `node_version()`, `variable_version()`, and `internal_variable_version()` helpers.
@@ -197,10 +197,23 @@ let texture = ctx.texture_pool.acquire(&ctx.wgpu.device, &TextureSpec {
     size: ctx.render_size,
     format: wgpu::TextureFormat::Rgba8Unorm,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    mip_level_count: max_mip_levels(ctx.render_size),
 });
 ```
 
+`TextureSpec` includes a `mip_level_count` field. The helper `max_mip_levels(size)` computes `floor(log2(max(w, h))) + 1`. Pool matching considers mip level count alongside size, format, and usage.
+
+**Mipmap contract:** Any texture with `mip_level_count > 1` must have mipmaps generated after every write. This currently happens in 2 places: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`.
+
 The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Texture` methods work transparently.
+
+### MipmapGenerator
+
+`MipmapGenerator` (in `runtime/src/gpu/mipmap_generator.rs`) generates mipmaps by progressively downsampling each mip level using bilinear filtering. It reuses the same `blit.wgsl` shader as `TextureBlitter`.
+
+Internally it maintains a `HashMap<TextureFormat, MipmapPipeline>`, lazily creating a render pipeline per texture format on first use. Lives on `Runtime` and is passed through `ExecutionContext`. The `generate_mipmaps()` convenience method on `ExecutionContext` handles the split borrow between `encoder` and `mipmap_generator`.
+
+See `docs/Dev/Design Decisions/2026-03-08 1-Mipmap Generation and LOD Bias.md` for the full design rationale.
 
 ### RuntimeData and ImageData
 
@@ -344,9 +357,9 @@ See `docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md` for t
 
 ISF image sampling functions (`IMG_NORM_PIXEL`, `IMG_PIXEL`, `IMG_THIS_PIXEL`, `IMG_SIZE`, and direct `texture(imageName, ...)` calls) are expanded in Rust before naga compilation, matching the official ISF implementation (VVISFKit's `ISFDoc.cpp`).
 
-For each image, the compiler generates per-image GLSL helper functions:
-- `_coollab_img_norm_pixel_{name}(vec2 coord)` -- samples with normalized coords + Y-flip
-- `_coollab_img_pixel_{name}(vec2 coord)` -- samples with pixel coords + Y-flip + size division
+For each image, the compiler generates per-image GLSL helper functions with overloads for optional LOD bias (matching VVISFKit's `ISFGLMacro2D.txt` / `ISFGLMacro2DBias.txt`):
+- `_coollab_img_norm_pixel_{name}(vec2 coord)` and `(vec2 coord, float bias)` -- samples with normalized coords + Y-flip
+- `_coollab_img_pixel_{name}(vec2 coord)` and `(vec2 coord, float bias)` -- samples with pixel coords + Y-flip + size division
 
 Then `expand_isf_image_calls()` does Rust-side text replacement on user code, turning e.g. `IMG_NORM_PIXEL(img, uv)` into `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` into `imgCoollabSize`, and `texture(img, uv)` into `_coollab_img_norm_pixel_img(uv)`. This naturally supports Shadertoy-style shaders that use `texture()` directly on image names.
 

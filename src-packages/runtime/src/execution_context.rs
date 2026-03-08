@@ -1,3 +1,4 @@
+use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;
 use petgraph::graph::NodeIndex;
@@ -21,4 +22,18 @@ pub struct ExecutionContext<'a> {
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
     pub resource_store: &'a mut ResourceStore,
+    pub mipmap_generator: &'a mut MipmapGenerator,
+}
+
+impl ExecutionContext<'_> {
+    /// Generate mipmaps for the given texture. Convenience method that handles
+    /// the split borrow between encoder and mipmap_generator.
+    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
+        let device = &self.wgpu.device;
+        let encoder = self.encoder.as_mut().ok_or(
+            "generate_mipmaps called without an encoder",
+        )?;
+        self.mipmap_generator.generate(device, encoder, texture);
+        Ok(())
+    }
 }
