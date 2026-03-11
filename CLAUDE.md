@@ -37,6 +37,13 @@
 - Don't add redundant `new()` constructors that only call `default()` — just derive/implement `Default` and use `T::default()` directly
 - Don't recreate shared resources in leaf functions — pass them as parameters from the owner (e.g. `&mut MipmapGenerator` threaded from `Runtime`)
 
+### Error reporting
+- **Compiler and Runtime must report all errors via `Result`** — never use `tracing`, `eprintln!`, or `println!` for error reporting. Errors must be machine-detectable so the test suite can catch them
+
+### Testing
+- **Add ISF non-regression tests** when adding new compiler/runtime features or fixing rendering bugs
+- **Run the test suite** (`cargo run -p coollab-tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+
 ### Conventions
 - Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`
 

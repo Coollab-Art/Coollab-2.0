@@ -450,3 +450,50 @@ See `docs/Dev/Design Decisions/2026-03-02 ISF Render Size Expressions.md` for th
 ### RtnUniformBuffer Internals
 
 `RtnUniformBuffer` stores `Vec<Uniform>` where `Uniform` is a runtime pendant of `UniformDesc`. The `UniformSource` enum mirrors `UniformSourceDesc` but the `RenderSize` variant holds the `RenderSizeEvaluator` directly, avoiding a parallel vec. Each `Uniform` is self-contained with `version()`, `write_bytes()`, and `version_for_caching()` methods.
+
+## Non-Regression Test Infrastructure (`src-apps/tests`)
+
+Automated image comparison tests for ISF shaders. Renders shaders headlessly and compares output against reference PNGs.
+
+See `docs/Dev/Design Decisions/2026-03-11 1-ISF Non-Regression Test Infrastructure.md` for design rationale.
+
+### Structure
+
+```
+src-apps/tests/
+  res/isf/          # ISF test files organized by category (basic/, image/, etc.)
+  res/failing/      # Known-failing tests (skipped by default)
+  reference/        # Flat folder of reference PNGs
+  tmp/              # Generated on run: failed test outputs for comparison
+```
+
+### How it works
+
+1. Discover `.fs` files in `res/`, load optional JSON config per file
+2. Compile each ISF file once, then run each test case (different variable overrides, frames, resolutions)
+3. Compare rendered output against reference images using per-pixel RGBA comparison with a tolerance threshold
+4. Report pass/fail with colored output; optionally print benchmark timings
+
+### Test configuration
+
+Each ISF file can have an accompanying `.json` file (same stem) with an array of test cases. Each test case can override `width`, `height`, `frames`, and `variables`. Default resolution is 128x96, default frame is 0.
+
+### CLI options
+
+- `--folder <PATH>` / `--file <NAME>` — filter which tests to run
+- `--update-references` — overwrite all reference images
+- `--create-missing-references` — generate references only for new tests
+- `--benchmark` — measure render time per frame (excludes compilation/setup)
+- `--verbose` / `-v` — print each test name as it runs
+
+### Runtime reuse
+
+The wgpu context is created once and reused across all tests via `Runtime::reset()`. In benchmark mode, GPU caches (texture pool, image library) are cleared per test for fairness. In normal mode, caches are kept for speed.
+
+### Stale reference detection
+
+In compare mode, before running tests for an ISF file, the runner checks for reference images that don't match any current test case/frame combination. Stale references cause an error directing the user to `--update-references`.
+
+### Runtime::reset()
+
+`Runtime::reset(reset_gpu_caches: bool)` clears all state (blackboard, internal variables, node caches, time) while preserving the wgpu context and the current runtime graph. When `reset_gpu_caches` is true, also clears texture pool, image library, resource store, and mipmap generator.

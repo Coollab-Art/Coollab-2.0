@@ -11,7 +11,7 @@ use wgpu::{
 
 /// Generates mipmaps for a texture by progressively downsampling each mip level
 /// using bilinear filtering. Reuses the same blit shader as TextureBlitter.
-/// See `docs/Dev/Design Decisions/2026-03-08 1-Mipmap Generation and LOD Bias.md`.
+/// See `2026-03-08 1-Mipmap Generation and LOD Bias.md`.
 struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,
@@ -97,12 +97,7 @@ impl MipmapPipeline {
         }
     }
 
-    fn generate(
-        &self,
-        device: &Device,
-        encoder: &mut CommandEncoder,
-        texture: &wgpu::Texture,
-    ) {
+    fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
         let mip_count = texture.mip_level_count();
         if mip_count <= 1 {
             return;
