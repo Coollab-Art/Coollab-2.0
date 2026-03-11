@@ -328,9 +328,9 @@ fn build_shader_code(
                 )
             })?;
             let abs_path = folder
-                .join(Path::new("../testpattern-1.png"))
+                .join(Path::new("../test_image.png"))
                 .canonicalize()
-                .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../testpattern-1.png' relative to '{}': {e}", input.NAME, folder.display()))?;
+                .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../test_image.png' relative to '{}': {e}", input.NAME, folder.display()))?;
             add_image_node(
                 &mut code_builder,
                 &input.NAME,
