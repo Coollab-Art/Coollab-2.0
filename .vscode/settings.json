@@ -1,5 +1,11 @@
 {
   "svelte.enable-ts-plugin": true,
+  "json5.schemas": [
+    {
+      "fileMatch": ["src-apps/tests/res/**/*.json5"],
+      "url": "./src-apps/tests/schema.json5"
+    }
+  ],
   "cSpell.words": [
     "BGRA",
     "bufferless",

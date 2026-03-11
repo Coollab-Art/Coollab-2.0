@@ -1,0 +1,47 @@
+{
+  $schema: "http://json-schema.org/draft-07/schema#",
+  title: "Coollab Test Cases",
+  description: "Array of test cases for non-regression tests",
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      width: {
+        type: "integer",
+        minimum: 1,
+        default: 128,
+        description: "Render width in pixels (default: 128)",
+      },
+      height: {
+        type: "integer",
+        minimum: 1,
+        default: 96,
+        description: "Render height in pixels (default: 96)",
+      },
+      frames: {
+        type: "array",
+        items: { type: "integer", minimum: 0 },
+        default: [0],
+        description: "Which frame(s) to render (default: [0])",
+      },
+      variables: {
+        type: "object",
+        description: "Variable overrides to apply before rendering",
+        additionalProperties: {
+          oneOf: [
+            { type: "number", description: "Float or Enum value" },
+            { type: "boolean", description: "Bool value" },
+            {
+              type: "array",
+              items: { type: "number" },
+              minItems: 2,
+              maxItems: 4,
+              description: "Vec2 [x,y], Vec3 [x,y,z], Vec4/Color [x,y,z,w]",
+            },
+          ],
+        },
+      },
+    },
+  },
+}
