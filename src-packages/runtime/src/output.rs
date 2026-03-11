@@ -31,7 +31,12 @@ pub struct WindowOutput {
 
 impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Self {
-        let swapchain_capabilities = ctx.surface.get_capabilities(&ctx.adapter);
+        // TODO splitting WgpuContext into a base GPU context and a windowed context would avoid this unwrap
+        let surface = ctx
+            .surface
+            .as_ref()
+            .expect("WindowOutput requires a WgpuContext with a surface");
+        let swapchain_capabilities = surface.get_capabilities(&ctx.adapter);
         let swapchain_format = swapchain_capabilities.formats[0];
 
         Self {
@@ -48,7 +53,7 @@ impl Output for WindowOutput {
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
     ) -> Option<()> {
-        let frame = ctx.surface.get_current_texture().ok()?; // Exit as early as possible if no texture is available for rendering
+        let frame = ctx.surface.as_ref()?.get_current_texture().ok()?; // Exit as early as possible if no texture is available for rendering
         let mut encoder = ctx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

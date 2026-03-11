@@ -1,5 +1,6 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
+use crate::image_data::ImageData;
 use crate::image_library::ImageLibrary;
 use crate::output::*;
 use crate::prelude::*;
@@ -18,7 +19,7 @@ pub struct Runtime {
     blackboard: Blackboard,
     internal_variables: Blackboard,
     wgpu: WgpuContext,
-    window_output: WindowOutput,
+    window_output: Option<WindowOutput>,
     output_node_id: Option<RuntimeNodeId>, // TODO The main output node id of a graph should be stored in the graph itself, since we don't reuse a graph between outputs with different main node IDs.
     // TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
     texture_pool: TexturePool,
@@ -37,6 +38,21 @@ impl Runtime {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
         // TODO we shouldn't depend on the window like that
+        let wgpu = {
+            pollster::block_on(WgpuContext::new(window, window_size)) // TODO instead of pollster, reuse the tokio runtime?
+        };
+        let window_output = Some(WindowOutput::new(&wgpu));
+        Self::create(wgpu, window_output)
+    }
+
+    /// Create a headless Runtime without a window surface.
+    /// Used for offline rendering (e.g. non-regression tests, image export).
+    pub fn new_headless() -> Self {
+        let wgpu = pollster::block_on(WgpuContext::new_headless());
+        Self::create(wgpu, None)
+    }
+
+    fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         let mut internal_variables = Blackboard::default();
         internal_variables.set(
             "delta_time".to_owned(),
@@ -61,12 +77,6 @@ impl Runtime {
             },
         );
 
-        // Create wgpu context
-        let wgpu = {
-            pollster::block_on(WgpuContext::new(window, window_size)) // TODO instead of pollster, reuse the tokio runtime?
-        };
-        let window_output = WindowOutput::new(&wgpu);
-
         let graph_desc = RuntimeGraphDescBuilder::default().build();
         let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Empty graph can't fail
 
@@ -83,6 +93,48 @@ impl Runtime {
             resource_store: ResourceStore::default(),
             mipmap_generator: MipmapGenerator::default(),
             last_render_time: 0.,
+        }
+    }
+
+    /// Reset the runtime to a clean state, reusing the existing wgpu context.
+    /// Clears the graph, blackboard, variables, caches, and optionally the texture pool
+    /// and image library (for fair benchmarking).
+    pub fn reset(&mut self, reset_gpu_caches: bool) {
+        let graph_desc = RuntimeGraphDescBuilder::default().build();
+        self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
+        self.blackboard = Blackboard::default();
+        self.internal_variables = Blackboard::default();
+        // TODO this code is duplicated
+        self.internal_variables.set(
+            "delta_time".to_owned(),
+            Variable {
+                name: "Delta Time".to_owned(),
+                content: Box::new(Float {
+                    data: FloatData(0.0),
+                    metadata: FloatMetadata::default(),
+                }),
+                version: 0,
+            },
+        );
+        self.internal_variables.set(
+            "frame_index".to_owned(),
+            Variable {
+                name: "Frame Index".to_owned(),
+                content: Box::new(Int {
+                    data: IntData(0),
+                    metadata: IntMetadata::default(),
+                }),
+                version: 0,
+            },
+        );
+        self.output_node_id = None;
+        self.node_caches.clear();
+        self.last_render_time = 0.;
+        if reset_gpu_caches {
+            self.resource_store = ResourceStore::default();
+            self.mipmap_generator = MipmapGenerator::default();
+            self.texture_pool = TexturePool::default();
+            self.image_library = ImageLibrary::default();
         }
     }
 
@@ -122,7 +174,9 @@ impl Runtime {
     // See docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md
     fn recover_from_device_loss(&mut self) -> Result<()> {
         self.wgpu.recreate_device()?;
-        self.window_output = WindowOutput::new(&self.wgpu);
+        if self.wgpu.surface.is_some() {
+            self.window_output = Some(WindowOutput::new(&self.wgpu));
+        }
         self.texture_pool.clear();
         self.node_caches.clear();
         self.image_library = ImageLibrary::default();
@@ -137,13 +191,9 @@ impl Runtime {
 
     #[instrument]
     pub fn update(&mut self, preview_rect: &PreviewRect) -> Result<()> {
-        if self
-            .wgpu
-            .device_is_lost
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
+        if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
-            return Ok(()); // TODO return an error so users know what happened and that they need to re-create a runtime graph
+            return Err(error.into()); // TODO add a message telling the user that they need to select another effect?
         }
 
         // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
@@ -152,6 +202,90 @@ impl Runtime {
             height: preview_rect.h as u32,
         };
 
+        self.update_date();
+
+        // Render and present output
+        if self.output_node_id.is_some() {
+            let image_data = self.render(render_size)?;
+            if let Some(window_output) = &mut self.window_output {
+                let texture = image_data.as_gpu_texture(
+                    &self.wgpu,
+                    &mut self.texture_pool,
+                    &mut self.mipmap_generator,
+                )?;
+                window_output.present(
+                    &self.wgpu,
+                    preview_rect,
+                    texture.create_view(&Default::default()),
+                );
+            }
+        }
+
+        self.image_library.maybe_cleanup();
+
+        // Must update time after rendering, because on the first frame time and delta time should be 0 (as per the ISF spec)
+        self.advance_one_frame();
+        Ok(())
+    }
+
+    /// Render the current graph and return the output image data.
+    /// Does NOT present to a window or update time — the caller controls time explicitly (e.g. by calling `advance_one_frame()`).
+    pub fn render(&mut self, render_size: ImageSize) -> Result<ImageData> {
+        self.execute_graph(render_size)?;
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+
+        let node_id = self.output_node_id.as_ref().ok_or("No output node set")?;
+        let idx = self
+            .graph
+            .index_of(node_id)
+            .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
+        let node_output = self
+            .node_caches
+            .get(&idx)
+            .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
+        let RuntimeData::Image(image_data) = &node_output.data else {
+            return Err(
+                format!("Output node {node_id:?} should produce an Image, not a buffer").into(),
+            );
+        };
+        Ok(image_data.clone())
+    }
+
+    /// Convert an ImageData to an RGBA8 image, using this runtime's GPU resources.
+    /// Downloads from GPU if the ImageData only has a GPU texture.
+    pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
+        image_data.to_cpu_image_rgba8(
+            &self.wgpu,
+            &mut self.texture_pool,
+            &mut self.mipmap_generator,
+        )
+    }
+
+    /// Set the `/Coollab/time` variable to a specific value.
+    pub fn set_time(&mut self, time: f32) {
+        self.blackboard
+            .get_mut("/Coollab/time")
+            .unwrap()
+            .content
+            .as_any_mut()
+            .downcast_mut::<Float>()
+            .unwrap()
+            .data
+            .0 = time;
+        self.blackboard.bump_version("/Coollab/time");
+        self.last_render_time = time;
+        // TODO should also update delta_time
+    }
+
+    /// Advance time by one fixed timestep (0.016s) and increment frame_index.
+    pub fn advance_one_frame(&mut self) {
+        self.update_time();
+    }
+
+    /// Execute all nodes in the graph without presenting or updating time.
+    fn execute_graph(&mut self, render_size: ImageSize) -> Result<()> {
         // Execute all nodes in topological order, skipping cached ones
         let mut encoder: Option<wgpu::CommandEncoder> = None; // TODO if we want subgraphs to use that same encoder too, we should probably move the creation / flush of the encoder to the nodes themselves. There is a risk that we forget, but its a bit more optimized. Also avoids nodes like LoadImage to even check that since they don't depend on anything
 
@@ -253,38 +387,8 @@ impl Runtime {
             self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
         }
 
-        // Present output
-        if let Some(node_id) = &self.output_node_id {
-            let idx = self
-                .graph
-                .index_of(node_id)
-                .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
-            let node_output = self
-                .node_caches
-                .get(&idx)
-                .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = &node_output.data else {
-                return Err(format!(
-                    "Output node {node_id:?} should produce an Image, not a buffer"
-                )
-                .into());
-            };
-            let texture = image_data.as_gpu_texture(
-                &self.wgpu,
-                &mut self.texture_pool,
-                &mut self.mipmap_generator,
-            )?;
-            self.window_output.present(
-                &self.wgpu,
-                preview_rect,
-                texture.create_view(&Default::default()),
-            );
-        }
-
         self.image_library.maybe_cleanup();
 
-        // Must update time after rendering, because on the first frame time and delta time should be 0 (as per the ISF spec)
-        self.update_time();
         Ok(())
     }
 
@@ -324,6 +428,7 @@ impl Runtime {
                 .0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
             self.internal_variables.bump_version("frame_index");
         }
+
         let new_time = self
             .blackboard
             .get_mut("/Coollab/time")
@@ -348,5 +453,26 @@ impl Runtime {
             self.internal_variables.bump_version("delta_time");
         }
         self.last_render_time = new_time;
+    }
+
+    /// Update the DATE variable from the real wall clock.
+    /// Called before each render so shaders always see the current date/time,
+    /// regardless of whether simulation time is paused.
+    pub fn update_date(&mut self) {
+        if let Some(date_var) = self.blackboard.get_mut("/Coollab/date") {
+            let now = chrono::Local::now();
+            let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
+                + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
+            let vec4 = date_var
+                .content
+                .as_any_mut()
+                .downcast_mut::<Vec4>()
+                .unwrap();
+            vec4.data.0.x = chrono::Datelike::year(&now) as f32;
+            vec4.data.0.y = chrono::Datelike::month(&now) as f32;
+            vec4.data.0.z = chrono::Datelike::day(&now) as f32;
+            vec4.data.0.w = seconds_in_day;
+            self.blackboard.bump_version("/Coollab/date");
+        }
     }
 }

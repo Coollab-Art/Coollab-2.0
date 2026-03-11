@@ -5,4 +5,6 @@ pub use crate::var_enum::*;
 pub use crate::var_float::*;
 pub use crate::var_int::*;
 pub use crate::var_vec2::*;
+pub use crate::var_vec4::*;
 pub use crate::variable::{Variable, VariableContent};
+pub use glam;

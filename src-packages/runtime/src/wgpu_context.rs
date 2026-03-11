@@ -2,17 +2,23 @@ use crate::prelude::*;
 // use crate::render_targets_library::RenderTargetsLibrary;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
+// TODO splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
 #[derive(Debug)]
 pub struct WgpuContext {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pub surface: wgpu::Surface<'static>, // TODO do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
-    pub surface_config: wgpu::SurfaceConfiguration,
-    pub device_is_lost: Arc<AtomicBool>,
+    pub surface: Option<wgpu::Surface<'static>>, // TODO do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
+    pub surface_config: Option<wgpu::SurfaceConfiguration>,
+    /// Stores the device lost error message, if the device has been lost.
+    /// Checked and cleared by `take_device_lost_error()`.
+    device_lost_message: Arc<Mutex<Option<String>>>,
+    /// Stores the most recent uncaptured wgpu error, if any.
+    /// Checked and cleared by `take_uncaptured_error()`.
+    uncaptured_error: Arc<Mutex<Option<String>>>,
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
@@ -29,18 +35,26 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor {
 
 /// Set up error handlers on a newly created device.
 /// See docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md
-fn setup_device_error_handlers(device: &wgpu::Device, device_is_lost: &Arc<AtomicBool>) {
-    // Replace wgpu's default uncaptured error handler (which panics) with one that logs.
-    // This is a safety net for any wgpu errors not explicitly wrapped in error scopes.
-    device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
-        tracing::error!("wgpu uncaptured error: {error}"); // TODO surface it in the next Runtime::update() as a Result, so users can see it
+fn setup_device_error_handlers(
+    device: &wgpu::Device,
+    device_lost_message: &Arc<Mutex<Option<String>>>,
+    uncaptured_error: &Arc<Mutex<Option<String>>>,
+) {
+    // Replace wgpu's default uncaptured error handler (which panics) with one
+    // that stores the error so it can be surfaced as a Result by the runtime.
+    let uncaptured_error_clone = uncaptured_error.clone();
+    device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+        if let Ok(mut slot) = uncaptured_error_clone.lock() {
+            *slot = Some(format!("wgpu uncaptured error: {error}"));
+        }
     }));
 
-    // Track device loss so the runtime can stop sending GPU commands and attempt recovery
-    let device_is_lost_for_callback = device_is_lost.clone();
+    // Store device loss error so the runtime can surface it as a Result and attempt recovery
+    let device_lost_message_clone = device_lost_message.clone();
     device.set_device_lost_callback(move |reason, message| {
-        tracing::error!("GPU device lost ({reason:?}): {message}");
-        device_is_lost_for_callback.store(true, Ordering::Release);
+        if let Ok(mut slot) = device_lost_message_clone.lock() {
+            *slot = Some(format!("GPU device lost ({reason:?}): {message}"));
+        }
     });
 }
 
@@ -51,25 +65,9 @@ impl WgpuContext {
     {
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(window).unwrap();
+        let mut context = Self::create(&instance, Some(&surface)).await;
 
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: Some(&surface), // Request an adapter which can render to our surface
-            })
-            .await
-            .unwrap();
-
-        let (device, queue) = adapter
-            .request_device(&device_descriptor(&adapter))
-            .await
-            .unwrap();
-
-        let device_is_lost = Arc::new(AtomicBool::new(false));
-        setup_device_error_handlers(&device, &device_is_lost);
-
-        let surface_capabilities = surface.get_capabilities(&adapter);
+        let surface_capabilities = surface.get_capabilities(&context.adapter);
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: surface_capabilities.formats[0],
@@ -80,16 +78,47 @@ impl WgpuContext {
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
-        surface.configure(&device, &surface_config);
+        surface.configure(&context.device, &surface_config);
+        context.surface = Some(surface);
+        context.surface_config = Some(surface_config);
+        context
+    }
+
+    /// Create a headless GPU context without a window surface.
+    /// Used for offline rendering (e.g. non-regression tests, image export).
+    pub async fn new_headless() -> Self {
+        let instance = wgpu::Instance::default();
+        Self::create(&instance, None).await
+    }
+
+    /// Request an adapter + device, set up error handlers, and return a base context
+    /// (without surface). The `compatible_surface` hint guides adapter selection.
+    async fn create(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::Surface<'_>>) -> Self {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface,
+            })
+            .await
+            .unwrap();
+        let (device, queue) = adapter
+            .request_device(&device_descriptor(&adapter))
+            .await
+            .unwrap();
+
+        let device_lost_message = Arc::new(Mutex::new(None));
+        let uncaptured_error = Arc::new(Mutex::new(None));
+        setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
 
         WgpuContext {
             adapter,
             device,
             queue,
-            surface,
-            surface_config,
-            device_is_lost,
-            // render_targets_library: Default::default(),
+            surface: None,
+            surface_config: None,
+            device_lost_message,
+            uncaptured_error,
         }
     }
 
@@ -102,17 +131,36 @@ impl WgpuContext {
         )
         .map_err(|e| format!("Failed to recreate GPU device: {e}"))?;
 
-        setup_device_error_handlers(&device, &self.device_is_lost);
-        self.device_is_lost.store(false, Ordering::Release);
-        self.surface.configure(&device, &self.surface_config);
+        setup_device_error_handlers(&device, &self.device_lost_message, &self.uncaptured_error);
+        if let Ok(mut slot) = self.device_lost_message.lock() {
+            *slot = None;
+        }
+        if let (Some(surface), Some(surface_config)) = (&self.surface, &self.surface_config) {
+            surface.configure(&device, surface_config);
+        }
         self.device = device;
         self.queue = queue;
         Ok(())
     }
 
+    /// Returns and clears the device lost error message, if the device has been lost.
+    pub fn take_device_lost_error(&self) -> Option<String> {
+        self.device_lost_message.lock().ok()?.take()
+    }
+
+    /// Returns and clears the most recent uncaptured wgpu error, if any.
+    pub fn take_uncaptured_error(&self) -> Option<String> {
+        self.uncaptured_error.lock().ok()?.take()
+    }
+
     pub fn resize(&mut self, size: ImageSize) {
-        self.surface_config.width = size.width.max(1); // TODO the max(1) shouldn't be needed since ImageSize should already guarantee that
-        self.surface_config.height = size.height.max(1);
-        self.surface.configure(&self.device, &self.surface_config)
+        let Some(surface_config) = &mut self.surface_config else {
+            return;
+        };
+        surface_config.width = size.width.max(1); // TODO the max(1) shouldn't be needed since ImageSize should already guarantee that
+        surface_config.height = size.height.max(1);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.device, surface_config);
+        }
     }
 }

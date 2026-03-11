@@ -1,10 +1,13 @@
+- check all the generated test images and make sure they are correct
 - setup regression tests that compares images
+- no need for OutputNodeId. The last node of the graph in topological order is implicitly the output one
+- reintroduce image export command, finish the thumbnails
 - once we have regression tests we can build the test app with wgpu 28.0 (tauri is the one blocking), and check if it fixes the SpaceIsThePlace bug
 - we still need to make sure SpaceIsThePlace compiles, it works in the reference implementation
 - Créer repro minimale et remonter le bug à naga (le même shader marche sur mon gpu dans d'autres app donc pas la faute du driver)
 - i guess we should also support parsing numbers from strings (same as boolean)
 - use the same test image as the isf.video site, so we can more easily compare results (re-test LIDAR)
-- cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode
+- cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode. Use that crate that allows to progressively add context to error messages (cf that video about error handling)
 - support running debug exe outside of the ide (node path problems)
 - test more isf shaders from online
 - reintroduce image export
@@ -15,6 +18,11 @@
 - compile_isf starts to be a bit of a big file, would be nice to split it a bit, maybe extract a file with some more generic OpenGL code handling (will be reused in the future by a ShaderToy compiler, etc), generic source code handling (e.g. replace_keyword, etc.) Also do the TODO in isf.rs telling to move it next to compile_isf.rs
 - also can we optimize ? I think there are many times where we go over the whole shader code to do text replacements (if it's not a big perf problem then keep it as is the code is simpler)
 - upgrade to wgpu 28.x
+- cleanup ISF download code:
+  - how easy would it be to create the same UI in Dioxus?
+  - button "Add to collection" with a tooltip saying it copies file locally
+  - make isf module private again ? And expose something at the compiler level to load isf?
+  - remove fallback_image_path
 - publish our DATE ISF shader on the online ISF browsing site
 - choose a UI framework:
   - ease of complex layouts

@@ -1,0 +1,165 @@
+mod apply_variables;
+mod image_comparison;
+mod test_config_json;
+mod test_runner;
+
+use colored::Colorize;
+use std::path::PathBuf;
+use std::time::Instant;
+use test_runner::*;
+
+struct Args {
+    folders: Vec<String>,
+    files: Vec<String>,
+    reference_mode: ReferenceMode,
+    verbose: bool,
+    benchmark: bool,
+}
+
+fn print_help() {
+    println!("Options:");
+    #[rustfmt::skip]
+    println!("  --folder <PATH>              Run tests in a specific folder (repeatable)");
+    #[rustfmt::skip]
+    println!("  --file <NAME>                Run a specific test by name, without extension (repeatable)");
+    #[rustfmt::skip]
+    println!("  --update-references          Overwrite all reference images with current output");
+    #[rustfmt::skip]
+    println!("  --create-missing-references  Generate references only for tests that don't have one yet");
+    println!("  --benchmark                  Measure render time for each test");
+    println!("  --verbose, -v                Print each test name as it runs");
+    println!("  --help, -h                   Show this help");
+}
+
+fn parse_args() -> Args {
+    let mut args = Args {
+        folders: Vec::new(),
+        files: Vec::new(),
+        reference_mode: ReferenceMode::Compare,
+        verbose: false,
+        benchmark: false,
+    };
+
+    let mut iter = std::env::args().skip(1);
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--folder" => {
+                if let Some(value) = iter.next() {
+                    args.folders.push(value);
+                } else {
+                    eprintln!("--folder requires a value");
+                    std::process::exit(1);
+                }
+            }
+            "--file" => {
+                if let Some(value) = iter.next() {
+                    args.files.push(value);
+                } else {
+                    eprintln!("--file requires a value");
+                    std::process::exit(1);
+                }
+            }
+            "--update-references" => args.reference_mode = ReferenceMode::UpdateAll,
+            "--create-missing-references" => args.reference_mode = ReferenceMode::CreateMissing,
+            "--benchmark" => args.benchmark = true,
+            "--verbose" | "-v" => args.verbose = true,
+            "--help" | "-h" => {
+                print_help();
+                std::process::exit(0);
+            }
+            other => {
+                eprintln!("Unknown argument: {other}");
+                print_help();
+                std::process::exit(1);
+            }
+        }
+    }
+
+    args
+}
+
+fn main() {
+    let total_start = Instant::now();
+    let args = parse_args();
+
+    // Resolve paths relative to the crate root (where Cargo.toml is)
+    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let res_dir = crate_dir.join("res");
+    let reference_dir = crate_dir.join("reference");
+    let tmp_dir = crate_dir.join("tmp");
+
+    // Clean the tmp directory on start
+    if tmp_dir.exists()
+        && let Err(e) = std::fs::remove_dir_all(&tmp_dir)
+    {
+        eprintln!("Warning: failed to clean tmp directory: {e}");
+    }
+    if let Err(e) = std::fs::create_dir_all(&tmp_dir) {
+        eprintln!("Failed to create tmp directory: {e}");
+        std::process::exit(1);
+    }
+
+    let files = discover_isf_files(&res_dir, &args.folders, &args.files);
+    if files.is_empty() {
+        println!("No test files found.");
+        return;
+    }
+
+    let plural = if files.len() == 1 { "" } else { "s" };
+    println!("Running {} test file{plural}...", files.len());
+    match args.reference_mode {
+        ReferenceMode::UpdateAll => println!("Mode: updating all reference images"),
+        ReferenceMode::CreateMissing => println!("Mode: creating missing reference images"),
+        ReferenceMode::Compare => {}
+    }
+    println!();
+
+    let summary = run_all_tests(
+        &files,
+        &reference_dir,
+        &tmp_dir,
+        args.reference_mode,
+        args.verbose,
+        args.benchmark,
+    );
+
+    // Print summary
+    println!();
+    match args.reference_mode {
+        ReferenceMode::UpdateAll | ReferenceMode::CreateMissing => {
+            let references = format!("{} reference{} created", summary.references_created, if summary.references_created == 1 { "" } else { "s" })
+                .green()
+                .to_string();
+            let errors = if summary.errors > 0 {
+                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" }).red().to_string()
+            } else {
+                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" })
+            };
+            println!("Results: {references}, {errors}");
+        }
+        ReferenceMode::Compare => {
+            let passed = if summary.passed > 0 {
+                format!("{} passed", summary.passed).green().to_string()
+            } else {
+                format!("{} passed", summary.passed)
+            };
+            let failed = if summary.failed > 0 {
+                format!("{} failed", summary.failed).red().to_string()
+            } else {
+                format!("{} failed", summary.failed)
+            };
+            let errors = if summary.errors > 0 {
+                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" }).red().to_string()
+            } else {
+                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" })
+            };
+            println!("Results: {passed}, {failed}, {errors}");
+        }
+    }
+
+    println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
+
+    if summary.failed > 0 || summary.errors > 0 {
+        std::process::exit(1);
+    }
+}

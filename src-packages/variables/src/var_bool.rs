@@ -50,7 +50,7 @@ impl Default for BoolMetadata {
 #[typetag::serde]
 impl VariableContent for Bool {
     fn as_bytes(&self) -> &[u8] {
-        bytemuck::bytes_of(&self.data.0)
+        bytemuck::bytes_of(&self.data.0) // TODO should store bool and only convert to u32 here. We can reuse the scratch buffer approach to inject the right bytes into the given buffer instead of returning a reference
     }
 
     fn glsl_type(&self) -> &'static str {

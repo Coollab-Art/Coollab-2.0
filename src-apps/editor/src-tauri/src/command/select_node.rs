@@ -1,4 +1,3 @@
-use crate::command::select_online_node::resolve_fallback_image_path;
 use crate::event;
 use crate::event::EmitableEvent;
 use ::runtime::*;
@@ -14,7 +13,6 @@ pub fn select_node(
     node_path: String,
     node_name: String,
 ) {
-    let fallback_image_path = resolve_fallback_image_path(&app);
     let nodes_base = if cfg!(debug_assertions) {
         Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("res/Nodes")
     } else {
@@ -28,7 +26,6 @@ pub fn select_node(
         &node_content,
         &node_name,
         None,
-        &fallback_image_path,
         |id, variable| {
             event::SetVariable { id, variable }.emit(app.clone());
         },

@@ -1,7 +1,8 @@
 [workspace]
 members = [
   # Apps
-  "src-apps/editor/src-tauri", #   "src-apps/editor-dioxus",  
+  "src-apps/editor/src-tauri", #   "src-apps/editor-dioxus",
+  "src-apps/tests",
   # Packages
   "src-packages/compiler",
   "src-packages/runtime",

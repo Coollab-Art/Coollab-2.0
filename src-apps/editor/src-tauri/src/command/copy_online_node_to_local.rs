@@ -26,15 +26,17 @@ pub async fn copy_online_node_to_local(
     // Fetch content
     let (fs_content, vs_content) = github_isf::fetch_shader_content(&entry).await?;
 
-    // Determine the local destination
-    let nodes_base = if cfg!(debug_assertions) {
-        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("res/Nodes")
+    // Save to the test runner's failing/ folder so we can investigate and fix later
+    let dest_dir = if cfg!(debug_assertions) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../tests/res/failing")
     } else {
         app.path()
             .resolve("res/Nodes", BaseDirectory::Resource)
             .unwrap()
+            .join("2D")
+            .join("Test ISF")
     };
-    let dest_dir = nodes_base.join("2D").join("Test ISF");
     std::fs::create_dir_all(&dest_dir)
         .map_err(|e| format!("Failed to create destination directory: {e}"))?;
 

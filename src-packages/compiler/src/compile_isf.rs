@@ -16,7 +16,6 @@ pub fn compile_isf<'a>(
     node_content: &'a str,
     isf_name: &str,
     vertex_shader_code: Option<&str>,
-    fallback_image_path: &Path,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
@@ -86,10 +85,9 @@ pub fn compile_isf<'a>(
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
         &named_buffers,
-        fallback_image_path,
         &mut rtgraph_builder,
         &set_variable,
-    );
+    )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version)?;
     println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
@@ -236,15 +234,14 @@ fn build_shader_code(
     path_to_folder_containing_node: Option<&Path>,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
-    fallback_image_path: &Path,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
     set_variable: &impl Fn(String, Variable),
-) -> (
+) -> Result<(
     ShaderCodeBuilder,
     Vec<UniformDesc>,
     Vec<BindGroupEntryDesc>,
     bool, /* has_ubo */
-) {
+)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
@@ -302,7 +299,9 @@ fn build_shader_code(
             &mut uniforms,
             "vec4",
             "DATE",
-            UniformSourceDesc::Date,
+            UniformSourceDesc::BlackboardVariable {
+                id: "/Coollab/date".to_owned(),
+            },
         );
     }
 
@@ -320,15 +319,18 @@ fn build_shader_code(
     // ISF image inputs
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
+            // TODO should be adding a texture 2D from a RuntimeNode instead of loading a placeholder image
             // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = if let Some(folder) = path_to_folder_containing_node {
-                folder
-                    .join(Path::new("../testpattern-1.png")) // TODO should be adding a texture 2D from a RuntimeNode instead
-                    .canonicalize()
-                    .unwrap() // Will return an error if the file does not exist
-            } else {
-                fallback_image_path.to_owned()
-            };
+            let folder = path_to_folder_containing_node.ok_or_else(|| {
+                format!(
+                    "INPUT image '{}' requires a folder path to resolve the placeholder image",
+                    input.NAME
+                )
+            })?;
+            let abs_path = folder
+                .join(Path::new("../testpattern-1.png"))
+                .canonicalize()
+                .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../testpattern-1.png' relative to '{}': {e}", input.NAME, folder.display()))?;
             add_image_node(
                 &mut code_builder,
                 &input.NAME,
@@ -346,11 +348,23 @@ fn build_shader_code(
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
             // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = if let Some(folder) = path_to_folder_containing_node {
-                folder.join(Path::new(&kv.1.PATH)).canonicalize().unwrap() // Will return an error if the file does not exist
-            } else {
-                fallback_image_path.to_owned()
-            };
+            let folder = path_to_folder_containing_node.ok_or_else(|| {
+                format!(
+                    "IMPORTED image '{}' requires a folder path to resolve '{}'", // TODO this error will be unclear to the user, we need to return a proper error enum, catch it when calling this with no folder path (e.g. loading ISF from the Internet, and give an error message with more context)
+                    kv.0, kv.1.PATH
+                )
+            })?;
+            let abs_path = folder
+                .join(Path::new(&kv.1.PATH))
+                .canonicalize()
+                .map_err(|e| {
+                    format!(
+                        "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
+                        kv.0,
+                        kv.1.PATH,
+                        folder.display()
+                    )
+                })?;
             add_image_node(
                 &mut code_builder,
                 kv.0,
@@ -371,7 +385,7 @@ fn build_shader_code(
         per_pass_next_binding += 3;
     }
 
-    (code_builder, uniforms, shared_image_entries, has_ubo)
+    Ok((code_builder, uniforms, shared_image_entries, has_ubo))
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -897,7 +911,8 @@ fn strip_glsl_comments(code: &str) -> String {
     }
     // SAFETY: input is valid UTF-8, we only remove complete comment spans (delimited by ASCII
     // tokens), and copy all other bytes verbatim, so the result is still valid UTF-8.
-    String::from_utf8(result).expect("stripping comments from valid UTF-8 should produce valid UTF-8")
+    String::from_utf8(result)
+        .expect("stripping comments from valid UTF-8 should produce valid UTF-8")
 }
 
 /// Returns `(column_type, column_count)` for GLSL matrix types.

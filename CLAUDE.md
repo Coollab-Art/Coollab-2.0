@@ -17,6 +17,7 @@
 - No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
 
 ### Code organization
+- Define helper functions below the functions that call them, not above — read top-down from high-level to low-level
 - Don't delete existing TODO comments when refactoring, nor all the other comments. It's VERY IMPORTANT to preserve them as much as possible. Only remove TODO comments when we are done implementing them.
 - Don't add obvious/redundant comments — trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
 - Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
@@ -25,10 +26,12 @@
 - Prefer tuples over single-use wrapper structs for function return types
 - Avoid implicit boolean proxies — don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
 - Don't duplicate data across structs — if struct A produces struct B, don't copy fields to B that the caller can read from A directly
+- Split into helper functions as soon as a given function becomes too big
 
 ### Rust-specific
 - Prefer closures over free functions when the logic is only used in one place and benefits from capturing local state
 - Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
+- Always use `TexturePool::acquire()` to get textures — never call `device.create_texture()` directly
 - Pass by reference when possible — check if the callee accepts `&T` before cloning
 - No unsafe or leaked memory for library workarounds — prefer simpler approaches (e.g. re-parse each frame) over `unsafe impl` or `Box::leak`
 - Don't add redundant `new()` constructors that only call `default()` — just derive/implement `Default` and use `T::default()` directly
@@ -74,7 +77,7 @@ Many objects have two versions:
 
 ## Code Quality
 
-- Code quality is a top priority — we are happy to take the time it takes to refactor and make things right
+- Code quality is a top priority. Feel free to modify all the existing code if it allows you to do what you need to do in a nicer way. Don't feel forced to work around existing code.
 - Prefer simplicity over abstraction: avoid convoluted systems that new developers would struggle to understand
 
 ## Gotchas

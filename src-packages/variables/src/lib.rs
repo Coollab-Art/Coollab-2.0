@@ -6,4 +6,5 @@ mod var_enum;
 mod var_float;
 mod var_int;
 mod var_vec2;
+mod var_vec4;
 mod variable;

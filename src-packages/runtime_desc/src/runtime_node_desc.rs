@@ -20,7 +20,6 @@ pub enum UniformSourceDesc {
     RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
     RuntimeNode { id: RuntimeNodeId },
     RenderSize(RenderSizeDesc),
-    Date,
 }
 
 #[derive(Debug, Clone)]

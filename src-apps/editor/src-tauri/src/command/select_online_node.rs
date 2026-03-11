@@ -4,10 +4,8 @@ use crate::github_isf::{self, OnlineShaderIndex, ShaderSource};
 use ::runtime::*;
 use compiler::compile_isf::compile_isf;
 use compiler::isf;
-use std::path::Path;
 use std::sync::Mutex;
 use tauri::Manager;
-use tauri::path::BaseDirectory;
 
 #[tauri::command]
 pub async fn select_online_node(
@@ -52,15 +50,12 @@ async fn select_online_node_impl(
         None
     };
 
-    let fallback_image_path = resolve_fallback_image_path(app);
-
     let app_clone = app.clone();
     match compile_isf(
         folder_path.as_deref(),
         &fs_content,
         shader_name,
         vs_content.as_deref(),
-        &fallback_image_path,
         |id, variable| {
             event::SetVariable { id, variable }.emit(app_clone.clone());
         },
@@ -132,13 +127,3 @@ fn normalize_path(path: &str) -> String {
     parts.join("/")
 }
 
-pub fn resolve_fallback_image_path(app: &tauri::AppHandle) -> std::path::PathBuf {
-    if cfg!(debug_assertions) {
-        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
-            .join("res/Nodes/2D/testpattern-1.png")
-    } else {
-        app.path()
-            .resolve("res/Nodes/2D/testpattern-1.png", BaseDirectory::Resource)
-            .unwrap()
-    }
-}
