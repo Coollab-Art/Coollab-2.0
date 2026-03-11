@@ -13,5 +13,6 @@ variables = {path = "../../src-packages/variables"}
 colored = "3"
 image = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
+json5 = "0.4"
 serde_json = {workspace = true}
 walkdir = {workspace = true}

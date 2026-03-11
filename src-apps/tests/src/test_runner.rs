@@ -278,7 +278,7 @@ fn run_isf_tests(
     };
 
     // Load test config
-    let config_path = isf_folder.join(format!("{isf_stem}.json"));
+    let config_path = isf_folder.join(format!("{isf_stem}.json5"));
     let test_cases = match load_test_cases(&config_path) {
         Ok(c) => c,
         Err(e) => {

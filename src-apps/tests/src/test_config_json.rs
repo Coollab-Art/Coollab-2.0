@@ -48,7 +48,7 @@ pub fn load_test_cases(json_path: &Path) -> Result<Vec<TestCase>> {
     }
     let content = std::fs::read_to_string(json_path)
         .map_err(|e| format!("Failed to read test config '{}': {e}", json_path.display()))?;
-    let cases: Vec<TestCase> = serde_json::from_str(&content)
+    let cases: Vec<TestCase> = json5::from_str(&content)
         .map_err(|e| format!("Failed to parse test config '{}': {e}", json_path.display()))?;
     if cases.is_empty() {
         return Ok(vec![TestCase::default()]);
