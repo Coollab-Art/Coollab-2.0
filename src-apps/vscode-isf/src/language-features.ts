@@ -2,14 +2,12 @@
 import * as vscode from 'vscode'
 import { IsfRegions } from './isf-parser'
 import { IsfJsonFeatures } from './json-features'
-import { IsfBuiltin, buildHover } from './isf-builtins'
 import { ShadowFileManager } from './glsl-shadow-file'
 
 export class IsfCompletionProvider implements vscode.CompletionItemProvider {
     constructor(
         private readonly jsonFeatures: IsfJsonFeatures,
         private readonly regionCache: Map<string, IsfRegions>,
-        private readonly builtinCompletions: vscode.CompletionItem[],
         private readonly shadowManager: ShadowFileManager,
     ) {}
 
@@ -27,7 +25,6 @@ export class IsfCompletionProvider implements vscode.CompletionItemProvider {
 
         // GLSL body region -- forward to shadow file for full completions
         if (regions.glsl && position.line >= regions.glsl.startLine) {
-            // Open the shadow document lazily so the GLSL extension can analyze it
             const shadowDoc = await this.shadowManager.openShadowDocument(document.uri)
             if (shadowDoc) {
                 const headerLineCount = this.shadowManager.getHeaderLineCount(document.uri)
@@ -47,9 +44,6 @@ export class IsfCompletionProvider implements vscode.CompletionItemProvider {
                     return completions.items
                 }
             }
-
-            // Fallback to static builtins if the GLSL extension returned nothing
-            return this.builtinCompletions
         }
 
         return null
@@ -60,7 +54,6 @@ export class IsfHoverProvider implements vscode.HoverProvider {
     constructor(
         private readonly jsonFeatures: IsfJsonFeatures,
         private readonly regionCache: Map<string, IsfRegions>,
-        private readonly builtinMap: Map<string, IsfBuiltin>,
         private readonly shadowManager: ShadowFileManager,
     ) {}
 
@@ -98,14 +91,6 @@ export class IsfHoverProvider implements vscode.HoverProvider {
                     return hover
                 }
             }
-
-            // Fallback to static builtin hover
-            const wordRange = document.getWordRangeAtPosition(position)
-            if (!wordRange) return null
-            const word = document.getText(wordRange)
-            const builtin = this.builtinMap.get(word)
-            if (!builtin) return null
-            return buildHover(builtin)
         }
 
         return null

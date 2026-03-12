@@ -34,11 +34,13 @@ const TYPE_TO_GLSL: Record<string, string> = {
 export class ShadowFileManager {
     private readonly shadowDirPath: string
     private readonly preambleLines: string[]
+    private readonly v1OnlyLines: string[]
+    private readonly v2OnlyLines: string[]
     // Map from real document URI string -> shadow info
     private readonly shadows = new Map<string, { shadowUri: vscode.Uri, headerLineCount: number, content: string, doc: vscode.TextDocument | undefined }>()
     private readonly disposables: vscode.Disposable[] = []
 
-    constructor(private readonly preambleText: string) {
+    constructor(preambleText: string, v1OnlyText: string, v2OnlyText: string) {
         // Use the first workspace folder as the root for shadow files
         const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
         if (!workspaceRoot) {
@@ -47,6 +49,8 @@ export class ShadowFileManager {
         this.shadowDirPath = path.join(workspaceRoot, SHADOW_DIR_NAME)
         fs.mkdirSync(this.shadowDirPath, { recursive: true })
         this.preambleLines = preambleText.trimEnd().split('\n')
+        this.v1OnlyLines = v1OnlyText.trimEnd().split('\n')
+        this.v2OnlyLines = v2OnlyText.trimEnd().split('\n')
 
         // Hide the shadow directory from the file explorer
         this.hideFromExplorer()
@@ -71,8 +75,15 @@ export class ShadowFileManager {
         const key = realDoc.uri.toString()
         const shadowUri = this.makeShadowUri(realDoc.uri)
 
+        const isV2 = parseIsfVersion(regions) === 2
         const declarations = generateDeclarations(regions)
-        const headerParts: string[] = [...this.preambleLines, '']
+        const headerParts: string[] = [...this.preambleLines]
+        if (isV2) {
+            headerParts.push(...this.v2OnlyLines)
+        } else {
+            headerParts.push(...this.v1OnlyLines)
+        }
+        headerParts.push('')
         if (declarations.length > 0) {
             headerParts.push('// -- Per-file ISF declarations --')
             headerParts.push(...declarations)
@@ -188,6 +199,23 @@ function simpleHash(str: string): string {
     return Math.abs(hash).toString(36)
 }
 
+// Parse the ISF version from the JSON header. Returns 1 or 2.
+// Missing ISFVSN defaults to v1, matching the ISF spec and our compiler (see isf.rs).
+export function parseIsfVersion(regions: IsfRegions): number {
+    if (!regions.json) return 1
+    let header: Record<string, unknown>
+    try {
+        header = JSON.parse(regions.json.content)
+    } catch {
+        return 1
+    }
+    const version = header.ISFVSN
+    if (version === undefined || version === null) return 1
+    const str = String(version)
+    if (str.startsWith('1')) return 1
+    return 2
+}
+
 // Generate GLSL uniform/sampler declarations from the ISF JSON header.
 function generateDeclarations(regions: IsfRegions): string[] {
     if (!regions.json) return []
@@ -211,6 +239,10 @@ function generateDeclarations(regions: IsfRegions): string[] {
             if (typeof name !== 'string' || typeof type !== 'string') continue
             const glslType = TYPE_TO_GLSL[type]
             if (!glslType) continue
+            const label = (input as Record<string, unknown>).LABEL
+            if (typeof label === 'string') {
+                lines.push(`/// ${label}`)
+            }
             lines.push(`uniform ${glslType} ${name};`)
         }
     }

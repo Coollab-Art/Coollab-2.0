@@ -5,28 +5,27 @@ import { parseIsf, IsfRegions } from './isf-parser'
 import { IsfCompletionProvider, IsfHoverProvider } from './language-features'
 import { IsfFormattingProvider } from './formatter'
 import { IsfJsonFeatures } from './json-features'
-import { parseBuiltins, buildBuiltinMap, buildCompletionItems } from './isf-builtins'
-import { ShadowFileManager } from './glsl-shadow-file'
+import { ShadowFileManager, parseIsfVersion } from './glsl-shadow-file'
 
 const LANGUAGE_ID = 'isf'
 
 export function activate(context: vscode.ExtensionContext): void {
     const jsonFeatures = new IsfJsonFeatures(context.asAbsolutePath('schemas/isf-header.schema.json'))
 
-    // Parse ISF builtins from the preamble file (cached for the lifetime of the extension)
+    // Read preamble files for the shadow file manager
     const preamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-preamble.glsl'), 'utf8')
-    const builtins = parseBuiltins(preamble)
-    const builtinCompletions = buildCompletionItems(builtins)
-    const builtinMap = buildBuiltinMap(builtins)
+    const v1Only = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-only.glsl'), 'utf8')
+    const v2Only = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-only.glsl'), 'utf8')
 
     // Shadow file manager: maintains a real .glsl file per ISF document
     // so that any GLSL extension can provide full completions, hover, and diagnostics.
-    const shadowManager = new ShadowFileManager(preamble)
+    const shadowManager = new ShadowFileManager(preamble, v1Only, v2Only)
     context.subscriptions.push({ dispose: () => shadowManager.dispose() })
 
     const regionCache = new Map<string, IsfRegions>()
     const jsonDiagnostics = vscode.languages.createDiagnosticCollection('isf-json')
     const glslDiagnostics = vscode.languages.createDiagnosticCollection('isf-glsl')
+    const versionDiagnostics = vscode.languages.createDiagnosticCollection('isf-version')
 
     // Debounce timers per document to avoid re-parsing mid-edit states
     const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -50,6 +49,9 @@ export function activate(context: vscode.ExtensionContext): void {
         } else {
             jsonDiagnostics.set(doc.uri, [])
         }
+
+        // Warn about v2-only identifiers used in v1 shaders
+        versionDiagnostics.set(doc.uri, checkVersionMismatch(regions))
     }
 
     function scheduleHandleDocument(doc: vscode.TextDocument): void {
@@ -66,14 +68,15 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         jsonDiagnostics,
         glslDiagnostics,
+        versionDiagnostics,
         vscode.languages.registerCompletionItemProvider(
             LANGUAGE_ID,
-            new IsfCompletionProvider(jsonFeatures, regionCache, builtinCompletions, shadowManager),
+            new IsfCompletionProvider(jsonFeatures, regionCache, shadowManager),
             '"', ':'
         ),
         vscode.languages.registerHoverProvider(
             LANGUAGE_ID,
-            new IsfHoverProvider(jsonFeatures, regionCache, builtinMap, shadowManager),
+            new IsfHoverProvider(jsonFeatures, regionCache, shadowManager),
         ),
         vscode.languages.registerDocumentFormattingEditProvider(
             LANGUAGE_ID,
@@ -90,6 +93,7 @@ export function activate(context: vscode.ExtensionContext): void {
             shadowManager.remove(key)
             jsonDiagnostics.delete(doc.uri)
             glslDiagnostics.delete(doc.uri)
+            versionDiagnostics.delete(doc.uri)
         }),
         // Forward GLSL diagnostics from shadow files to real ISF files
         vscode.languages.onDidChangeDiagnostics(e => {
@@ -130,3 +134,59 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {}
+
+// Identifiers that only exist in one ISF version, with guidance toward the correct alternative.
+const V2_ONLY: { pattern: string, v1Alternative?: string }[] = [
+    { pattern: 'TIMEDELTA' },
+    { pattern: 'FRAMEINDEX' },
+    { pattern: 'DATE' },
+    { pattern: 'IMG_SIZE' },
+    { pattern: 'isf_FragNormCoord', v1Alternative: 'vv_FragNormCoord' },
+]
+const V1_ONLY: { pattern: string, v2Alternative?: string }[] = [
+    { pattern: 'vv_FragNormCoord', v2Alternative: 'isf_FragNormCoord' },
+]
+const V2_ONLY_PATTERN = new RegExp(`\\b(${V2_ONLY.map(i => i.pattern).join('|')})\\b`, 'g')
+const V1_ONLY_PATTERN = new RegExp(`\\b(${V1_ONLY.map(i => i.pattern).join('|')})\\b`, 'g')
+
+// Scan the GLSL body for version-mismatched identifiers and return warning diagnostics.
+function checkVersionMismatch(regions: IsfRegions): vscode.Diagnostic[] {
+    if (!regions.glsl) return []
+
+    const version = parseIsfVersion(regions)
+    const diagnostics: vscode.Diagnostic[] = []
+    const lines = regions.glsl.content.split('\n')
+
+    for (let i = 0; i < lines.length; i++) {
+        const realLine = regions.glsl.startLine + i
+
+        if (version === 1) {
+            for (const match of lines[i].matchAll(V2_ONLY_PATTERN)) {
+                const info = V2_ONLY.find(id => id.pattern === match[1])!
+                let message = `'${match[1]}' is only available in ISF v2. Add "ISFVSN": "2.0" to your JSON header to use it.`
+                if (info.v1Alternative) {
+                    message += ` Or use '${info.v1Alternative}' if you want to stay in v1.`
+                }
+                diagnostics.push(new vscode.Diagnostic(
+                    new vscode.Range(realLine, match.index!, realLine, match.index! + match[1].length),
+                    message,
+                    vscode.DiagnosticSeverity.Warning,
+                ))
+            }
+        } else {
+            for (const match of lines[i].matchAll(V1_ONLY_PATTERN)) {
+                const info = V1_ONLY.find(id => id.pattern === match[1])!
+                let message = `'${match[1]}' is an ISF v1 identifier.`
+                if (info.v2Alternative) {
+                    message += ` Use '${info.v2Alternative}' instead.`
+                }
+                diagnostics.push(new vscode.Diagnostic(
+                    new vscode.Range(realLine, match.index!, realLine, match.index! + match[1].length),
+                    message,
+                    vscode.DiagnosticSeverity.Warning,
+                ))
+            }
+        }
+    }
+    return diagnostics
+}
