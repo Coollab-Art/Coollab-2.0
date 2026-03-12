@@ -1,38 +1,50 @@
+// See `2026-03-11 2-ISF VSCode Extension.md` for format-on-save race condition mitigation.
 import * as vscode from 'vscode'
-import { IsfRegions, JsonRegion, GlslRegion } from './isf-parser'
-import { IsfVirtualDocumentProvider } from './virtual-document-provider'
+import { parseIsf, IsfRegions, JsonRegion } from './isf-parser'
+import { ShadowFileManager } from './glsl-shadow-file'
 
 export class IsfFormattingProvider implements vscode.DocumentFormattingEditProvider {
     constructor(
-        private readonly glslProvider: IsfVirtualDocumentProvider,
-        private readonly preambleLineCount: number,
-        private readonly regionCache: Map<string, IsfRegions>
+        private readonly regionCache: Map<string, IsfRegions>,
+        private readonly formattingInFlight: Set<string>,
+        private readonly shadowManager: ShadowFileManager,
     ) {}
 
     async provideDocumentFormattingEdits(
         document: vscode.TextDocument,
         options: vscode.FormattingOptions,
     ): Promise<vscode.TextEdit[]> {
-        const regions = this.regionCache.get(document.uri.toString())
-        if (!regions) return []
+        const key = document.uri.toString()
+
+        // Skip if another format is still being applied (prevents rapid-fire corruption)
+        if (this.formattingInFlight.has(key)) return []
+
+        // Parse fresh from the current document text to avoid stale cache issues
+        const regions = parseIsf(document.getText())
+        if (!regions.json) return []
+
+        // Update the cache and shadow file so they reflect the latest content
+        // (the debounced handleDocument may not have run yet if the user saved quickly)
+        this.regionCache.set(key, regions)
+        this.shadowManager.update(document, regions)
+
+        // Mark this document as formatting-in-flight so handleDocument skips re-parsing
+        // while VS Code applies our edits
+        this.formattingInFlight.add(key)
+        setTimeout(() => this.formattingInFlight.delete(key), 500)
 
         const edits: vscode.TextEdit[] = []
 
-        if (regions.json) {
-            const jsonEdit = this.formatJsonRegion(document, regions.json, options)
-            if (jsonEdit) edits.push(jsonEdit)
-        }
+        const jsonEdit = this.formatJsonRegion(document, regions.json, options)
+        if (jsonEdit) edits.push(jsonEdit)
 
-        if (regions.glsl) {
-            const glslEdits = await this.formatGlslRegion(document, regions.glsl, options)
-            edits.push(...glslEdits)
-        }
+        const glslEdit = await this.formatGlslRegion(document, regions, options)
+        if (glslEdit) edits.push(glslEdit)
 
         return edits
     }
 
     // Format the /*{...}*/ JSON header using JSON.parse + JSON.stringify.
-    // This works independently of any language server.
     private formatJsonRegion(
         document: vscode.TextDocument,
         region: JsonRegion,
@@ -48,50 +60,103 @@ export class IsfFormattingProvider implements vscode.DocumentFormattingEditProvi
         const indent = options.insertSpaces ? options.tabSize : '\t'
         const body = collapseShortNumericArrays(JSON.stringify(parsed, null, indent))
 
-        // Replace from the /* comment opener to the end of the }*/ line (including its line break),
-        // then add an extra blank line so the GLSL body is separated from the header.
+        // Replace from the /* comment opener through any blank lines after */,
+        // then add exactly one blank line so the GLSL body is separated from the header.
+        let rangeEndLine = region.commentEndLine
+        const lineCount = document.lineCount
+        while (rangeEndLine + 1 < lineCount && document.lineAt(rangeEndLine + 1).isEmptyOrWhitespace) {
+            rangeEndLine++
+        }
         const realRange = new vscode.Range(
             new vscode.Position(region.commentLine, 0),
-            document.lineAt(region.commentEndLine).rangeIncludingLineBreak.end
+            document.lineAt(rangeEndLine).rangeIncludingLineBreak.end
         )
         return vscode.TextEdit.replace(realRange, '/*' + body + '*/\n\n')
     }
 
-    // Format the GLSL body by delegating to the user's configured GLSL formatter
-    // via the virtual GLSL document.
+    // Format the GLSL body: write current shadow content to a fresh temp file,
+    // let the GLSL extension format it, apply edits in memory, copy GLSL body back.
+    // Uses a unique temp file each time so openTextDocument always gets fresh content.
     private async formatGlslRegion(
         document: vscode.TextDocument,
-        region: GlslRegion,
+        regions: IsfRegions,
         options: vscode.FormattingOptions,
-    ): Promise<vscode.TextEdit[]> {
-        const virtualUri = this.glslProvider.toVirtualUri(document.uri)
+    ): Promise<vscode.TextEdit | undefined> {
+        if (!regions.glsl) return undefined
 
-        const virtualEdits = await vscode.commands.executeCommand<vscode.TextEdit[]>(
-            'vscode.executeFormatDocumentProvider',
-            virtualUri,
-            options
-        )
-        if (!virtualEdits || virtualEdits.length === 0) return []
+        const content = this.shadowManager.getContent(document.uri)
+        if (!content) return undefined
 
-        const result: vscode.TextEdit[] = []
-        for (const edit of virtualEdits) {
-            // Skip edits entirely within the injected preamble — they don't correspond to real content.
-            if (edit.range.end.line < this.preambleLineCount) continue
-            // Skip edits that span the preamble/body boundary — too complex to handle safely.
-            if (edit.range.start.line < this.preambleLineCount) continue
+        const result = await this.shadowManager.openFreshShadowDocument(document.uri)
+        if (!result) return undefined
 
-            const realStartLine = region.startLine + edit.range.start.line - this.preambleLineCount
-            const realEndLine = region.startLine + edit.range.end.line - this.preambleLineCount
-            result.push(vscode.TextEdit.replace(
-                new vscode.Range(
-                    new vscode.Position(realStartLine, edit.range.start.character),
-                    new vscode.Position(realEndLine, edit.range.end.character)
-                ),
-                edit.newText
-            ))
+        const headerLineCount = this.shadowManager.getHeaderLineCount(document.uri)
+
+        let shadowEdits: vscode.TextEdit[] | undefined
+        try {
+            shadowEdits = await vscode.commands.executeCommand<vscode.TextEdit[]>(
+                'vscode.executeFormatDocumentProvider',
+                result.document.uri,
+                options,
+            )
+        } finally {
+            this.shadowManager.cleanupTempFile(result.tempPath)
         }
-        return result
+
+        if (!shadowEdits?.length) return undefined
+
+        // Only keep edits that fall entirely within the GLSL body (after the preamble).
+        // Otherwise the formatter reshuffles the preamble, changing its line count,
+        // and our headerLineCount-based slicing extracts the wrong lines.
+        const bodyEdits = shadowEdits.filter(e => e.range.start.line >= headerLineCount)
+        if (!bodyEdits.length) return undefined
+
+        // Apply the format edits to the known-fresh content
+        const formattedShadow = applyTextEdits(content, bodyEdits)
+
+        // Extract just the GLSL body (everything after the preamble + declarations header)
+        const formattedLines = formattedShadow.split('\n')
+        const formattedGlsl = formattedLines.slice(headerLineCount).join('\n')
+
+        // Replace the entire GLSL region in the ISF file
+        const lastLine = document.lineCount - 1
+        const glslRange = new vscode.Range(
+            new vscode.Position(regions.glsl.startLine, 0),
+            new vscode.Position(lastLine, document.lineAt(lastLine).text.length),
+        )
+
+        // Only emit an edit if the content actually changed
+        const currentGlsl = document.getText(glslRange)
+        if (currentGlsl === formattedGlsl) return undefined
+
+        return vscode.TextEdit.replace(glslRange, formattedGlsl)
     }
+}
+
+// Apply TextEdits to a string in memory, returning the result.
+function applyTextEdits(content: string, edits: vscode.TextEdit[]): string {
+    // Sort edits bottom-to-top, right-to-left so earlier offsets stay valid
+    const sorted = [...edits].sort((a, b) => {
+        if (b.range.start.line !== a.range.start.line) return b.range.start.line - a.range.start.line
+        return b.range.start.character - a.range.start.character
+    })
+
+    const lines = content.split('\n')
+
+    for (const edit of sorted) {
+        const startLine = edit.range.start.line
+        const startChar = edit.range.start.character
+        const endLine = edit.range.end.line
+        const endChar = edit.range.end.character
+
+        const before = lines[startLine].substring(0, startChar)
+        const after = (lines[endLine] ?? '').substring(endChar)
+        const newLines = (before + edit.newText + after).split('\n')
+
+        lines.splice(startLine, endLine - startLine + 1, ...newLines)
+    }
+
+    return lines.join('\n')
 }
 
 // Collapse 2- and 4-element all-numeric arrays onto a single line after JSON.stringify.

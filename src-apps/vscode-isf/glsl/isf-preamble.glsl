@@ -35,7 +35,11 @@ out vec4 gl_FragColor;
 
 /** Sample `tex` at the current fragment's normalized coordinate. */
 #define IMG_THIS_PIXEL(tex) texture(tex, isf_FragNormCoord)
+
+/** Sample `tex` at the current fragment's normalized coordinate (alias for IMG_THIS_PIXEL). */
 #define IMG_THIS_NORM_PIXEL(tex) texture(tex, isf_FragNormCoord)
+
+/** Sample `tex` at the current fragment's normalized coordinate (alias for IMG_THIS_PIXEL). */
 #define IMG_NORM_THIS_PIXEL(tex) texture(tex, isf_FragNormCoord)
 
 /** Sample `tex` at a pixel coordinate `pos` (in pixels, not normalized). */

@@ -1,106 +1,143 @@
 # ISF VSCode Extension
 
-**Date:** 2026-03-11
+**Date:** 2026-03-11 (updated 2026-03-12)
 
 ## Context
 
-ISF shaders (`.fs`/`.vs`) embed a JSON metadata block inside a `/*{...}*/` comment, followed by GLSL code. Without a dedicated extension, VSCode:
-- Applies wrong formatters that corrupt the JSON header
-- Reports false "undeclared variable" errors for ISF builtins (`RENDERSIZE`, `TIME`, etc.)
-- Provides no autocomplete or schema validation for the JSON header
+ISF shaders (`.fs`/`.vs`) embed a JSON metadata block inside a `/*{...}*/` comment, followed by GLSL code. Without a dedicated extension, VS Code provides no autocomplete or schema validation for the JSON header, and ISF builtins like `RENDERSIZE` and `TIME` are unknown to GLSL extensions.
 
-The extension lives at `src-apps/vscode-isf/` for now and will move to its own repo when ready to publish.
+The extension lives at `src-apps/vscode-isf/`.
+
+---
+
+## Architecture Evolution
+
+The extension went through four architectures:
+
+### Arch 1: Virtual documents with custom URI schemes (rejected)
+
+Registered a custom `isf` language ID. Created virtual documents (`isf-json://`, `isf-glsl://`) via `TextDocumentContentProvider` to route embedded language regions to JSON and GLSL language servers.
+
+**Why rejected:** VS Code's built-in JSON LS only handles `file://` and `untitled://` schemes — custom-scheme documents got nothing. Some GLSL extensions similarly ignored custom schemes.
+
+> User: "it does not work. We already tried the TextDocumentContentProvider approach and realized that some glsl extensions do not support it right?"
+
+### Arch 2: Register as `glsl` language, no shadow files (rejected)
+
+Since `/*{...}*/` is a valid GLSL comment, the whole file was treated as GLSL natively. Extension registered for `glsl` language and only provided JSON features + static ISF builtin completions/hover.
+
+**Pros:** Very simple. No shadow files, no range remapping.
+
+**Why rejected:** No JSON syntax highlighting in the header. GLSL extensions still report "undeclared identifier" for per-file INPUT/IMPORTED/PASSES variables (the static preamble only covers ISF builtins, not user-declared inputs).
+
+> User: "the preamble should also include the declaration of all the INPUT and IMPORTED variables, so it should be dynamic and per-file"
+
+### Arch 3: Shadow files in extension storage (rejected)
+
+Registered a custom `isf` language with TextMate grammar (embedded JSON + GLSL highlighting). Created real `.glsl` shadow files in `globalStorageUri/shadows/` containing: static preamble + per-file declarations + GLSL body. Used `applyEdit()` to keep the in-memory document in sync.
+
+**Why rejected:** Fragile sync between disk and in-memory model:
+- `applyEdit()` made the document dirty → "unsaved" prompts on close
+- Adding `save()` after `applyEdit()` caused "content is newer" race with `writeFileSync`
+- Even after fixing the race (skip `writeFileSync` when doc is open), `save()` sent a second signal to the GLSL extension → diagnostic flickering and errors on wrong lines
+- `globalStorageUri` is outside the workspace → VS Code's file watcher doesn't cover it, so disk-only writes didn't trigger GLSL re-analysis
+
+### Arch 4: Shadow files in workspace (current)
+
+Inspired by hediet-power-tools' markdown code block projections. Shadow files live in `.isf-shadows/` at the workspace root. Written to disk via `vscode.workspace.fs.writeFile`. The document is opened once with `openTextDocument` (no visible tab). Subsequent disk writes are auto-refreshed by VS Code's file watcher because the files are inside the workspace.
+
+**Key insight:** VS Code's file watcher monitors files inside the workspace. When an open, clean document's underlying file changes on disk, VS Code silently refreshes the in-memory model — triggering a single `didChange` signal to the GLSL extension. No `applyEdit`, no `save()`, no dirty state.
+
+**Pros:**
+- Single signal to GLSL extension per edit → no flickering
+- Document is always clean → no "unsaved" prompts
+- Works with any GLSL extension (delegates all analysis)
+
+**Cons:**
+- Creates a hidden directory in the workspace (mitigated by `files.exclude` + `.gitignore`)
 
 ---
 
 ## Key Decisions
 
-### Language definition with no automatic file associations
+### `vscode-json-languageservice` for JSON features
 
-The extension defines an `isf` language but registers **no file extension mappings**. The workspace `.vscode/settings.json` adds:
-```json
-"files.associations": { "*.fs": "isf", "*.vs": "isf" }
-```
+The built-in VS Code JSON LS refuses custom URI schemes. We embed `vscode-json-languageservice` (the same underlying library) directly.
 
-**Alternative considered:** hardcode `.fs` → `isf` in the extension's `package.json`.
-Rejected because `.fs` is ambiguous (could be F# or plain GLSL in other projects). Keeping the association in the workspace makes it a per-project opt-in.
+**Alternative considered:** write JSON to a real temp `.json` file — same shadow-file problems.
 
 ---
 
-### Virtual document pattern — reuse existing language servers
+### Custom `isf` language with TextMate grammar
 
-The extension creates in-memory virtual documents for each embedded language region and routes them to the existing language servers:
-
-```
-foo.fs (isf language)
-  ├── /*{ ... }*/  → isf-json://path.isf.json  → JSON language server (+ ISF schema)
-  └── GLSL body    → isf-glsl://path.isf.glsl  → GLSL language server (+ ISF preamble)
-```
-
-Diagnostics from virtual docs are remapped back to the real file positions. Completions and hover requests on the real file are forwarded to the appropriate virtual doc and results mapped back.
-
-**Alternatives considered:**
-- Write a full custom language server — much more work, and duplicates what JSON/GLSL LSPs already do well.
-- Use only TextMate grammar (syntax highlighting only) — doesn't get you JSON schema validation or GLSL diagnostics.
-
-**Note for future:** the same virtual-document infrastructure can replace `hediet.hediet-power-tools` for other multi-language files in this project.
+The extension registers `isf` as a custom language (not `glsl`), with a TextMate grammar that provides embedded JSON highlighting in the `/*{...}*/` header and GLSL highlighting for the body. This gives JSON syntax coloring that Arch 2 lacked.
 
 ---
 
-### URI suffix trick for automatic language ID assignment
+### Shadow file location: workspace root
 
-Virtual URIs use a file extension suffix: `isf-json://path/to/file.fs.isf.json` and `isf-glsl://path/to/file.fs.isf.glsl`.
+Shadow files go in `.isf-shadows/` at the workspace root, hidden from the explorer via `files.exclude` (set programmatically by the extension) and ignored by git via `.gitignore`. This is the only location where VS Code's file watcher reliably picks up changes to auto-refresh open documents.
 
-The `.json` / `.glsl` suffix causes VSCode to assign the correct `languageId` automatically, so the JSON and GLSL language servers pick up the virtual documents without extra configuration.
-
-**Alternative considered:** call `vscode.languages.setTextDocumentLanguage(doc, 'json')` after opening the virtual document — works but introduces a race condition and is less clean.
+**Alternative considered:** `globalStorageUri` (extension-private storage) — file watcher doesn't cover it, so disk writes don't trigger GLSL re-analysis.
 
 ---
 
-### Column-preserving JSON extraction trick
+### Write to disk only, no `applyEdit`
 
-When extracting the JSON header for the virtual document, `/*` on the first line is replaced with two spaces (same width) rather than being stripped. This means virtual column C on any line always maps to real column C — no column offset arithmetic needed.
+All shadow file updates go through `vscode.workspace.fs.writeFile` (VS Code's async file API). The document is opened once with `openTextDocument` and never modified via `applyEdit`. VS Code's file watcher keeps the model in sync.
 
-```
-Real line:    /*{  "ISFVSN": "2",
-Virtual line:   {  "ISFVSN": "2",   ← /* replaced with spaces, columns identical
-```
-
----
-
-### `$schema` injection on line 0 (no line shift)
-
-The ISF JSON schema is applied by injecting `"$schema": "..."` into the first line of the virtual JSON document (appended to `{` on line 0). Since the `/*{` line never has user content on it, no column offsets or line number shifts result.
-
-**Alternative considered:** inject `$schema` as a new line 1 — requires tracking a ±1 line offset in all position mappings.
-
-**Alternative considered:** use `contributes.jsonValidation` in `package.json` with a custom scheme pattern — uncertain if VSCode supports custom URI schemes in `jsonValidation.fileMatch`.
+**Alternatives tried:**
+- `applyEdit` only (no save): works but document stays dirty → "unsaved" prompts
+- `applyEdit` + `save()`: double signal → flickering diagnostics, errors on wrong lines
+- `fs.writeFileSync` (Node's direct I/O): bypasses VS Code's file layer, model not updated
 
 ---
 
-### Test case JSON schema uses `json5.schemas` (not `json.schemas`)
+### Re-open shadow documents on close
 
-Test case files (`src-apps/tests/res/**/*.json5`) are JSON5 format, handled by the `BlueGlassBlock.better-json5` extension. The schema is wired up via `json5.schemas` in `.vscode/settings.json`, not `json.schemas` (which is only processed by the built-in JSON language server and ignores `.json5` files).
+If VS Code closes a shadow document (garbage collection), the extension re-opens it via `onDidCloseTextDocument`. This keeps the GLSL extension active on the shadow file.
 
 ---
 
-## Implementation Status
+### Column-preserving JSON extraction
 
-**Phase 1 (done):** extension scaffold, TextMate grammar, formatter disabled for `isf` language, workspace settings, F5 launch config.
+When `/*` and `{` are on the same line, `/*` is replaced with two spaces (same width). Virtual column C always maps to real column C — no column offset needed.
 
-**Phases 2–4 (infrastructure written, wiring pending):**
-- `src/isf-parser.ts` — parses ISF files into `IsfRegions` (JSON + GLSL), bidirectional position mapping
-- `src/virtual-document-provider.ts` — `IsfVirtualDocumentProvider` for both schemes
-- `src/diagnostics-remapper.ts` — `DiagnosticsRemapper` listens to `onDidChangeDiagnostics`, remaps virtual → real
-- `src/language-features.ts` — `IsfCompletionProvider` + `IsfHoverProvider` delegate to JSON virtual doc
-- `src/extension.ts` — still has Phase 1 stub; needs to be updated to wire up all the above
+---
+
+### ISF builtins from preamble file
+
+`glsl/isf-preamble.glsl` declares all ISF builtins with `/** */` doc comments. Parsed at activation to provide completions and hover as a fallback when the GLSL extension returns nothing.
+
+> User: "we should not rely on the behaviour of one specific glsl extension, we want to work with all of them"
+
+---
+
+### Per-file INPUT/IMPORTED/PASSES declarations
+
+The shadow file header includes `uniform` declarations generated from the ISF JSON header. Type mapping: `float→float`, `bool→bool`, `long→int`, `point2D→vec2`, `color→vec4`, `image/audio/audioFFT→sampler2D`, `event→bool`.
+
+---
+
+### Format-on-save race condition mitigation
+
+The formatter parses fresh from `document.getText()` (not the region cache) and sets a `formattingInFlight` flag. `onDidChangeTextDocument` is debounced (50ms) and skipped while the flag is active (500ms).
+
+GLSL formatting uses a unique temp file each time (`openFreshShadowDocument`) so `openTextDocument` always reads fresh content. Format edits are filtered to body-only (`range.start.line >= headerLineCount`) to prevent preamble content from leaking into the GLSL body.
+
+---
+
+### JSON schema with custom validation
+
+`schemas/isf-header.schema.json` provides standard JSON Schema validation. Additional per-input validation in `json-features.ts`:
+- Properties incompatible with the input's TYPE are flagged
+- Wrong value types are caught
+- LABELS and VALUES arrays must have matching lengths
 
 ---
 
 ## Notes for Later
 
-- **Completions/hover for GLSL region** — `language-features.ts` currently only delegates JSON completions. A GLSL completion delegator (Phase 4 GLSL) could be added later.
-- **GLSL diagnostics** — only work if the user has a GLSL extension installed that registers a language server for `languageId === 'glsl'`. The extension degrades gracefully if none is present.
-- **Publish to Marketplace** — move to separate repo, add `LICENSE`, `README`, icon, publisher ID.
-- **`hediet.hediet-power-tools` replacement** — the virtual document infrastructure here is the general pattern needed. When ready, extract into a reusable "embedded language" helper and build additional language definitions on top.
-- **ISF v1 `vv_FragNormCoord`** — already handled in the GLSL preamble via `#define vv_FragNormCoord isf_FragNormCoord`.
+- **Publish to Marketplace** — move to separate repo, add `LICENSE`, `README`, icon, publisher ID
+- **Formatter conflict** — our `DocumentFormattingEditProvider` for `isf` delegates GLSL formatting to whatever GLSL extension is installed. If no GLSL formatter is installed, only JSON formatting runs
+- **Extension-specific GLSL configuration** — `glsl-extension-config.ts` detects installed GLSL extensions and offers to configure them (e.g., webgl-glsl-editor's `codeInjectionSource`). Currently unused since shadow files handle the preamble injection

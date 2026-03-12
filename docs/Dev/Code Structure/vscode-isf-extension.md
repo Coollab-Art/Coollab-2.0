@@ -25,54 +25,80 @@ The `/*{...}*/` block is a JSON metadata header. Everything after is GLSL.
 
 ```
 src-apps/vscode-isf/
-├── package.json                  Language definition (isf), grammar, formatter config
+├── package.json                  Language definition (isf), grammar, activation events
 ├── language-configuration.json   Bracket pairs, comment config
 ├── syntaxes/
-│   └── isf.tmLanguage.json       TextMate grammar — marks JSON header and GLSL body
+│   └── isf.tmLanguage.json       TextMate grammar — JSON header + GLSL body highlighting
 ├── schemas/
 │   └── isf-header.schema.json    JSON Schema for the ISF /*{...}*/ header
 ├── glsl/
-│   └── isf-preamble.glsl         ISF builtin declarations injected before GLSL body
+│   └── isf-preamble.glsl         ISF builtin declarations (also used as shadow file preamble)
 └── src/
-    ├── extension.ts              Entry point
-    ├── isf-parser.ts             Region extraction + bidirectional position mapping
-    ├── virtual-document-provider.ts  TextDocumentContentProvider for both schemes
-    ├── diagnostics-remapper.ts   Remaps virtual doc diagnostics to the real ISF file
-    └── language-features.ts      CompletionItemProvider + HoverProvider (JSON region)
+    ├── extension.ts              Entry point — wires everything together
+    ├── isf-parser.ts             Region extraction (JSON + GLSL boundaries)
+    ├── glsl-shadow-file.ts       Shadow file manager (one .glsl file per ISF document)
+    ├── language-features.ts      Completion + hover (forwards to shadow GLSL file, falls back to builtins)
+    ├── formatter.ts              JSON + GLSL formatting (delegates GLSL to installed extension)
+    ├── json-features.ts          JSON completions, hover, diagnostics via vscode-json-languageservice
+    ├── isf-builtins.ts           Parses preamble.glsl into completion items + hover docs
+    └── glsl-extension-config.ts  Auto-configuration for known GLSL extensions
 ```
 
 ## How it works
 
-The extension creates two virtual documents per open ISF file and routes them to existing language servers:
+### Shadow file approach
 
-- `isf-json://path/to/file.fs.isf.json` → JSON language server, with `$schema` injected pointing at `isf-header.schema.json`
-- `isf-glsl://path/to/file.fs.isf.glsl` → GLSL language server, with `isf-preamble.glsl` prepended
+For each open ISF file, the extension maintains a real `.glsl` shadow file in `.isf-shadows/` at the workspace root. The shadow file contains:
 
-Diagnostics fired by the language servers on virtual URIs are intercepted via `vscode.languages.onDidChangeDiagnostics` and remapped to the real file using `DiagnosticsRemapper`. Completions and hover in the JSON region are forwarded to the virtual JSON document via `vscode.commands.executeCommand`.
+1. **Static preamble** — all ISF builtin declarations from `glsl/isf-preamble.glsl`
+2. **Per-file declarations** — `uniform` declarations generated from the ISF JSON header (INPUTS, IMPORTED, PASSES)
+3. **GLSL body** — the actual shader code from the ISF file
 
-### Position mapping
+The shadow file is written to disk via `vscode.workspace.fs.writeFile`. Since it's inside the workspace, VS Code's file watcher auto-refreshes the in-memory document, triggering the GLSL extension to re-analyze. The document is opened once with `openTextDocument` (no visible tab, no `applyEdit`, no dirty state).
 
-`isf-parser.ts` handles bidirectional position mapping between real and virtual coordinates:
+### Completions and hover
 
-- **JSON region:** `/*` is replaced with two spaces in the virtual content, preserving column positions exactly. Virtual (line V, col C) → real (headerStart + V, col C) with no column adjustment needed.
-- **GLSL region:** the preamble is prepended. Virtual line V → real line (glslStart + V − preambleLineCount) if V ≥ preambleLineCount, else null (preamble has no real counterpart).
+`IsfCompletionProvider` and `IsfHoverProvider` (in `language-features.ts`) detect which region the cursor is in:
 
-### ISF builtins (`glsl/isf-preamble.glsl`)
+- **JSON header** → delegate to `IsfJsonFeatures` (embedded `vscode-json-languageservice`)
+- **GLSL body** → forward to the shadow file via `vscode.commands.executeCommand('vscode.executeCompletionItemProvider', ...)`, remap positions back to the ISF file. Falls back to static builtin completions if the GLSL extension returns nothing.
 
-The preamble declares all ISF implicit uniforms so the GLSL language server doesn't report false "undeclared variable" errors:
-- `RENDERSIZE` (vec2), `TIME` (float), `TIMEDELTA` (float), `FRAMEINDEX` (int), `DATE` (vec4)
-- `PASSINDEX` (#define), `isf_FragNormCoord` (vec2), `gl_FragColor` (out vec4)
-- `IMG_THIS_PIXEL`, `IMG_PIXEL`, `IMG_NORM_PIXEL`, `IMG_THIS_NORM_PIXEL`, `IMG_SIZE` (#define stubs)
+### Diagnostics
+
+GLSL diagnostics from the shadow file are intercepted via `onDidChangeDiagnostics`, filtered to body-only (lines after the preamble), and remapped to ISF file coordinates.
+
+JSON diagnostics come from `vscode-json-languageservice` (schema validation + custom rules in `json-features.ts`).
+
+### Formatting
+
+`IsfFormattingProvider` handles both regions:
+
+- **JSON** — `JSON.parse` + `JSON.stringify` with short numeric array collapsing (keeps `[x, y]` and `[r, g, b, a]` on one line)
+- **GLSL** — writes shadow content to a unique temp file, runs `vscode.executeFormatDocumentProvider`, filters edits to body-only (skips preamble), applies edits in memory, copies formatted body back to the ISF file
+
+### TextMate grammar
+
+`isf.tmLanguage.json` provides syntax highlighting with embedded language scopes:
+- `meta.embedded.block.json` for the `/*{...}*/` header (gets JSON coloring)
+- `meta.embedded.block.glsl` for the GLSL body
 
 ## Workspace integration
 
-`.vscode/settings.json` wires file associations and suppresses the old `EdwardTaylor.isf-support` extension:
+`.vscode/settings.json` maps file associations:
 ```json
 "files.associations": { "*.fs": "isf", "*.vs": "isf" }
 ```
 
+The `.isf-shadows/` directory is:
+- Hidden from the file explorer via `files.exclude` (set programmatically by the extension)
+- Ignored by git via `.gitignore`
+
 Press **F5** from the Coollab workspace to launch the Extension Development Host for testing.
 
-## Current status
+## Installing the extension
 
-Phase 1 (syntax highlighting, formatter disabled) is complete and working. The infrastructure for Phases 2–4 (virtual document providers, diagnostics remapper, completion/hover providers) is written but `extension.ts` still has the Phase 1 stub — wiring is the remaining step.
+```bash
+cd src-apps/vscode-isf
+npx vsce package --allow-missing-repository
+code --install-extension vscode-isf-0.0.1.vsix
+```

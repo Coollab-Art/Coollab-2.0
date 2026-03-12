@@ -4,7 +4,8 @@
   "scopeName": "source.isf",
   "patterns": [
     { "include": "#isf-header" },
-    { "include": "#glsl-body" }
+    { "include": "#glsl-body" },
+    { "include": "source.glsl" }
   ],
   "repository": {
     "isf-header": {

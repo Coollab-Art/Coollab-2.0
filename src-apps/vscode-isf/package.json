@@ -2,7 +2,7 @@
   "name": "vscode-isf",
   "publisher": "coollab",
   "displayName": "ISF (Interactive Shader Format)",
-  "description": "Language support for ISF shaders: syntax highlighting, JSON header schema validation, and GLSL builtin awareness",
+  "description": "JSON header support for ISF shaders: schema validation, autocompletion, hover, and formatting",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.85.0"
@@ -10,7 +10,9 @@
   "categories": [
     "Programming Languages"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:isf"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "languages": [
@@ -20,6 +22,9 @@
           "ISF",
           "Interactive Shader Format"
         ],
+        "extensions": [
+          ".fs"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -27,7 +32,11 @@
       {
         "language": "isf",
         "scopeName": "source.isf",
-        "path": "./syntaxes/isf.tmLanguage.json"
+        "path": "./syntaxes/isf.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.json": "json",
+          "meta.embedded.block.glsl": "glsl"
+        }
       }
     ]
   },
