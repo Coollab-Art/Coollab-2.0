@@ -6,9 +6,10 @@
   "additionalProperties": false,
   "properties": {
     "ISFVSN": {
-      "description": "ISF version: '1.0', '2.0', etc. Defaults to '1.0' if absent.",
+      "description": "ISF version. Defaults to '1.0' if absent.",
       "type": ["string", "number"],
-      "default": "2.0"
+      "default": "2.0",
+      "defaultSnippets": [{ "body": "${1:2.0}" }]
     },
     "VSN": {
       "description": "Version of this ISF shader, you can use it to track changes in this file",
@@ -29,7 +30,7 @@
       "description": "Category tags for organizing shaders",
       "type": "array",
       "items": { "type": "string" },
-      "default": [""]
+      "defaultSnippets": [{ "body": ["$1"] }]
     },
     "INPUTS": {
       "description": "Input variable definitions exposed as shader parameters",

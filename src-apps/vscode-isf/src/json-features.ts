@@ -37,6 +37,7 @@ const INPUT_PROPS_BY_TYPE: Record<string, Set<string>> = {
 
 // Cursor-positioned snippets for top-level array properties (value only, after the colon).
 const FIELD_VALUE_SNIPPETS: Record<string, string> = {
+    ISFVSN: '"${1:2.0}"',
     PASSES: '[{$0}]',
     INPUTS: '[{$0}]',
     TYPE: '"$0"',
@@ -231,7 +232,7 @@ export class IsfJsonFeatures {
                 : vscode.DiagnosticSeverity.Warning
             return new vscode.Diagnostic(range, err.message, severity)
         })
-        return [...mapped, ...validateInputs(region, doc, parsed.root)]
+        return [...mapped, ...validateInputs(region, doc, parsed.root), ...validateIsfVsn(region, doc, parsed.root)]
     }
 }
 
@@ -314,6 +315,22 @@ function validateInputs(region: JsonRegion, doc: JSONTextDocument, root: ASTNode
         }
     }
     return diags
+}
+
+// Warn if ISFVSN is set to a non-standard value (not "1.0" / "1" family or "2.0" / "2" family).
+function validateIsfVsn(region: JsonRegion, doc: JSONTextDocument, root: ASTNode | undefined): vscode.Diagnostic[] {
+    if (!root || root.type !== 'object') return []
+    const prop = (root as ObjectASTNode).properties.find(p => (p.keyNode as StringASTNode).value === 'ISFVSN')
+    if (!prop?.valueNode) return []
+    const raw = prop.valueNode.type === 'string'
+        ? (prop.valueNode as StringASTNode).value
+        : String((prop.valueNode as { value: unknown }).value)
+    const num = Number(raw)
+    if (!isNaN(num) && (num === 1 || num === 2)) return []
+    return [makeDiag(doc, region, prop.valueNode,
+        `Non-standard ISF version "${raw}". Only "1.0" and "2.0" exist.`,
+        vscode.DiagnosticSeverity.Warning,
+    )]
 }
 
 function checkValueType(inputType: string, propName: string, valueNode: ASTNode): string | undefined {

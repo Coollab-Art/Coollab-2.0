@@ -75,7 +75,7 @@ export class ShadowFileManager {
         const key = realDoc.uri.toString()
         const shadowUri = this.makeShadowUri(realDoc.uri)
 
-        const isV2 = parseIsfVersion(regions) === 2
+        const isV2 = parseIsfVersion(regions) === IsfVersion.V2
         const declarations = generateDeclarations(regions)
         const headerParts: string[] = [...this.preambleLines]
         if (isV2) {
@@ -199,21 +199,24 @@ function simpleHash(str: string): string {
     return Math.abs(hash).toString(36)
 }
 
-// Parse the ISF version from the JSON header. Returns 1 or 2.
+export enum IsfVersion { V1 = 'v1', V2 = 'v2' }
+
+// Parse the ISF version from the JSON header.
 // Missing ISFVSN defaults to v1, matching the ISF spec and our compiler (see isf.rs).
-export function parseIsfVersion(regions: IsfRegions): number {
-    if (!regions.json) return 1
+// Version numbers >= 2.0 are treated as v2, everything else (invalid strings, v1.x) as v1.
+export function parseIsfVersion(regions: IsfRegions): IsfVersion {
+    if (!regions.json) return IsfVersion.V1
     let header: Record<string, unknown>
     try {
         header = JSON.parse(regions.json.content)
     } catch {
-        return 1
+        return IsfVersion.V1
     }
     const version = header.ISFVSN
-    if (version === undefined || version === null) return 1
-    const str = String(version)
-    if (str.startsWith('1')) return 1
-    return 2
+    if (version === undefined || version === null) return IsfVersion.V1
+    const num = Number(version)
+    if (isNaN(num) || num < 2) return IsfVersion.V1
+    return IsfVersion.V2
 }
 
 // Generate GLSL uniform/sampler declarations from the ISF JSON header.

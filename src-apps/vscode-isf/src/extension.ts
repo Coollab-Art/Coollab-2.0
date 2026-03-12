@@ -5,7 +5,7 @@ import { parseIsf, IsfRegions } from './isf-parser'
 import { IsfCompletionProvider, IsfHoverProvider } from './language-features'
 import { IsfFormattingProvider } from './formatter'
 import { IsfJsonFeatures } from './json-features'
-import { ShadowFileManager, parseIsfVersion } from './glsl-shadow-file'
+import { ShadowFileManager, parseIsfVersion, IsfVersion } from './glsl-shadow-file'
 
 const LANGUAGE_ID = 'isf'
 
@@ -160,7 +160,7 @@ function checkVersionMismatch(regions: IsfRegions): vscode.Diagnostic[] {
     for (let i = 0; i < lines.length; i++) {
         const realLine = regions.glsl.startLine + i
 
-        if (version === 1) {
+        if (version === IsfVersion.V1) {
             for (const match of lines[i].matchAll(V2_ONLY_PATTERN)) {
                 const info = V2_ONLY.find(id => id.pattern === match[1])!
                 let message = `'${match[1]}' is only available in ISF v2. Add "ISFVSN": "2.0" to your JSON header to use it.`
