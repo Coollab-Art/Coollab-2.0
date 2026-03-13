@@ -4,13 +4,12 @@
 //
 // Shadow files live in a `.isf-shadows/` directory at the workspace root so that
 // VS Code's file watcher picks up changes and auto-refreshes the in-memory document.
-// The directory is hidden from the explorer via `files.exclude` and ignored by git.
+// The directory is hidden from the explorer via `files.exclude` and should be ignored in git.
 // We write to disk with workspace.fs.writeFile and open the document once with
 // openTextDocument (no visible tab). Subsequent writes are auto-refreshed by the
 // file watcher, keeping the document always clean (never dirty).
 //
-// Pattern inspired by hediet-power-tools' markdown code block projections.
-// See `2026-03-11 2-ISF VSCode Extension.md` for architecture rationale.
+// Pattern inspired by 'hediet-power-tools' markdown code block projections.
 import * as vscode from 'vscode'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -35,6 +34,7 @@ export class ShadowFileManager {
     private readonly shadowDirPath: string
     private readonly preambleLines: string[]
     private readonly v1OnlyLines: string[]
+    private readonly v2SharedLines: string[]
     private readonly v2OnlyLines: string[]
     private readonly fsPreambleLines: string[]
     private readonly v1VsPreambleLines: string[]
@@ -43,7 +43,7 @@ export class ShadowFileManager {
     private readonly shadows = new Map<string, { shadowUri: vscode.Uri, headerLineCount: number, content: string, doc: vscode.TextDocument | undefined }>()
     private readonly disposables: vscode.Disposable[] = []
 
-    constructor(preambleText: string, v1OnlyText: string, v2OnlyText: string, fsPreambleText: string, v1VsPreambleText: string, v2VsPreambleText: string) {
+    constructor(preambleText: string, v1OnlyText: string, v2SharedText: string, v2OnlyText: string, fsPreambleText: string, v1VsPreambleText: string, v2VsPreambleText: string) {
         // Use the first workspace folder as the root for shadow files
         const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
         if (!workspaceRoot) {
@@ -53,6 +53,7 @@ export class ShadowFileManager {
         fs.mkdirSync(this.shadowDirPath, { recursive: true })
         this.preambleLines = preambleText.trimEnd().split('\n')
         this.v1OnlyLines = v1OnlyText.trimEnd().split('\n')
+        this.v2SharedLines = v2SharedText.trimEnd().split('\n')
         this.v2OnlyLines = v2OnlyText.trimEnd().split('\n')
         this.fsPreambleLines = fsPreambleText.trimEnd().split('\n')
         this.v1VsPreambleLines = v1VsPreambleText.trimEnd().split('\n')
@@ -89,6 +90,7 @@ export class ShadowFileManager {
         const declarations = generateDeclarations(headerRegions)
         const headerParts: string[] = [...this.preambleLines]
         if (isV2) {
+            headerParts.push(...this.v2SharedLines)
             headerParts.push(...this.v2OnlyLines)
         } else {
             headerParts.push(...this.v1OnlyLines)

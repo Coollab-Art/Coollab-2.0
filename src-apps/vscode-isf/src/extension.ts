@@ -1,4 +1,3 @@
-// See `2026-03-11 2-ISF VSCode Extension.md` for architecture rationale.
 import * as vscode from 'vscode'
 import * as fs from 'fs'
 import { parseIsf, IsfRegions } from './isf-parser'
@@ -14,15 +13,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
     // Read preamble files for the shadow file manager
     const preamble     = fs.readFileSync(context.asAbsolutePath('glsl/isf-preamble.glsl'), 'utf8')
-    const v1Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-only.glsl'), 'utf8')
-    const v2Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-only.glsl'), 'utf8')
+    const v1Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-fs-v1-preamble.glsl'), 'utf8')
+    const v2Shared     = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-preamble.glsl'), 'utf8')
+    const v2Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-fs-v2-preamble.glsl'), 'utf8')
     const fsPreamble   = fs.readFileSync(context.asAbsolutePath('glsl/isf-fs-preamble.glsl'), 'utf8')
-    const v1VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-vs-preamble.glsl'), 'utf8')
-    const v2VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-vs-preamble.glsl'), 'utf8')
+    const v1VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-vs-v1-preamble.glsl'), 'utf8')
+    const v2VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-vs-v2-preamble.glsl'), 'utf8')
 
     // Shadow file manager: maintains a real .glsl file per ISF document
     // so that any GLSL extension can provide full completions, hover, and diagnostics.
-    const shadowManager = new ShadowFileManager(preamble, v1Only, v2Only, fsPreamble, v1VsPreamble, v2VsPreamble)
+    const shadowManager = new ShadowFileManager(preamble, v1Only, v2Shared, v2Only, fsPreamble, v1VsPreamble, v2VsPreamble)
     context.subscriptions.push({ dispose: () => shadowManager.dispose() })
 
     const regionCache = new Map<string, IsfRegions>()

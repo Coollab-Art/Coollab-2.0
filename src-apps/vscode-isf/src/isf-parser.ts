@@ -1,4 +1,3 @@
-// See `2026-03-11 2-ISF VSCode Extension.md` for the column-preserving extraction technique.
 import * as vscode from 'vscode'
 
 export interface JsonRegion {

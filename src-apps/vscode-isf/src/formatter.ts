@@ -1,4 +1,3 @@
-// See `2026-03-11 2-ISF VSCode Extension.md` for format-on-save race condition mitigation.
 import * as vscode from 'vscode'
 import { parseIsf, IsfRegions, JsonRegion } from './isf-parser'
 import { ShadowFileManager } from './glsl-shadow-file'

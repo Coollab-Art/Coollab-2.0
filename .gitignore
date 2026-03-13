@@ -13,6 +13,4 @@ target
 .claude/settings.local.json
 wip.md
 src-apps/editor/dist
-src-apps/vscode-isf/out
-src-apps/vscode-isf/vscode-isf-0.0.1.vsix
 .isf-shadows

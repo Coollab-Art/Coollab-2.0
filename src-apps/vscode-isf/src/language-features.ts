@@ -1,4 +1,3 @@
-// See `2026-03-11 2-ISF VSCode Extension.md` for shadow file architecture.
 import * as vscode from 'vscode'
 import { IsfRegions } from './isf-parser'
 import { IsfJsonFeatures } from './json-features'

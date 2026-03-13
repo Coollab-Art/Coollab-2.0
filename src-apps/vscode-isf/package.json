@@ -1,14 +1,23 @@
 {
   "name": "vscode-isf",
-  "publisher": "coollab",
+  "publisher": "Coollab",
   "displayName": "ISF (Interactive Shader Format)",
-  "description": "JSON header support for ISF shaders: schema validation, autocompletion, hover, and formatting",
-  "version": "0.0.1",
+  "description": "Full IDE support for ISF shaders: JSON header validation, autocompletion, hover, GLSL diagnostics, and formatting.",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "ISF",
+    "GLSL",
+    "shader",
+    "fragment shader",
+    "Interactive Shader Format"
   ],
   "activationEvents": [],
   "main": "./out/extension.js",
