@@ -13,13 +13,16 @@ export function activate(context: vscode.ExtensionContext): void {
     const jsonFeatures = new IsfJsonFeatures(context.asAbsolutePath('schemas/isf-header.schema.json'))
 
     // Read preamble files for the shadow file manager
-    const preamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-preamble.glsl'), 'utf8')
-    const v1Only = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-only.glsl'), 'utf8')
-    const v2Only = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-only.glsl'), 'utf8')
+    const preamble     = fs.readFileSync(context.asAbsolutePath('glsl/isf-preamble.glsl'), 'utf8')
+    const v1Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-only.glsl'), 'utf8')
+    const v2Only       = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-only.glsl'), 'utf8')
+    const fsPreamble   = fs.readFileSync(context.asAbsolutePath('glsl/isf-fs-preamble.glsl'), 'utf8')
+    const v1VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-v1-vs-preamble.glsl'), 'utf8')
+    const v2VsPreamble = fs.readFileSync(context.asAbsolutePath('glsl/isf-v2-vs-preamble.glsl'), 'utf8')
 
     // Shadow file manager: maintains a real .glsl file per ISF document
     // so that any GLSL extension can provide full completions, hover, and diagnostics.
-    const shadowManager = new ShadowFileManager(preamble, v1Only, v2Only)
+    const shadowManager = new ShadowFileManager(preamble, v1Only, v2Only, fsPreamble, v1VsPreamble, v2VsPreamble)
     context.subscriptions.push({ dispose: () => shadowManager.dispose() })
 
     const regionCache = new Map<string, IsfRegions>()
@@ -37,10 +40,25 @@ export function activate(context: vscode.ExtensionContext): void {
         const regions = parseIsf(doc.getText())
         regionCache.set(doc.uri.toString(), regions)
 
+        // For .vs files, find and parse the sibling .fs to get JSON header (INPUTS, ISFVSN, etc.)
+        let siblingRegions: IsfRegions | undefined
+        if (doc.uri.fsPath.endsWith('.vs')) {
+            const siblingPath = doc.uri.fsPath.slice(0, -3) + '.fs'
+            const siblingUri = vscode.Uri.file(siblingPath)
+            const siblingDoc = vscode.workspace.textDocuments.find(d => d.uri.toString() === siblingUri.toString())
+            if (siblingDoc) {
+                siblingRegions = parseIsf(siblingDoc.getText())
+            } else {
+                try {
+                    siblingRegions = parseIsf(fs.readFileSync(siblingPath, 'utf8'))
+                } catch { /* no sibling .fs */ }
+            }
+        }
+
         // Update the shadow file with preamble + per-file declarations + GLSL body.
         // Uses vscode.workspace.fs.writeFile which notifies the document model,
         // and ensures the shadow doc is open so the GLSL extension watches it.
-        shadowManager.update(doc, regions)
+        shadowManager.update(doc, regions, siblingRegions)
 
         if (regions.json) {
             jsonFeatures.getDiagnostics(regions.json).then(diags => {
@@ -50,8 +68,12 @@ export function activate(context: vscode.ExtensionContext): void {
             jsonDiagnostics.set(doc.uri, [])
         }
 
-        // Warn about v2-only identifiers used in v1 shaders
-        versionDiagnostics.set(doc.uri, checkVersionMismatch(regions))
+        const isVertexShader = doc.uri.fsPath.endsWith('.vs')
+        // For .vs files: use the .fs sibling's JSON (for version detection) but the .vs GLSL body (for scanning).
+        const regionsForVersionCheck: IsfRegions = siblingRegions
+            ? { json: siblingRegions.json, glsl: regions.glsl }
+            : regions
+        versionDiagnostics.set(doc.uri, checkVersionMismatch(regionsForVersionCheck, isVertexShader))
     }
 
     function scheduleHandleDocument(doc: vscode.TextDocument): void {
@@ -136,22 +158,27 @@ export function activate(context: vscode.ExtensionContext): void {
 export function deactivate(): void {}
 
 // Identifiers that only exist in one ISF version, with guidance toward the correct alternative.
-const V2_ONLY: { pattern: string, v1Alternative?: string }[] = [
+const V2_ONLY: { pattern: string, v1Alternative?: string, vertexOnly?: boolean }[] = [
     { pattern: 'TIMEDELTA' },
     { pattern: 'FRAMEINDEX' },
     { pattern: 'DATE' },
     { pattern: 'IMG_SIZE' },
-    { pattern: 'isf_FragNormCoord', v1Alternative: 'vv_FragNormCoord' },
+    { pattern: 'isf_FragNormCoord',    v1Alternative: 'vv_FragNormCoord' },
+    { pattern: 'isf_vertShaderInit',   v1Alternative: 'vv_vertShaderInit', vertexOnly: true },
 ]
-const V1_ONLY: { pattern: string, v2Alternative?: string }[] = [
-    { pattern: 'vv_FragNormCoord', v2Alternative: 'isf_FragNormCoord' },
+const V1_ONLY: { pattern: string, v2Alternative?: string, vertexOnly?: boolean }[] = [
+    { pattern: 'vv_FragNormCoord',   v2Alternative: 'isf_FragNormCoord' },
+    { pattern: 'vv_vertShaderInit',  v2Alternative: 'isf_vertShaderInit', vertexOnly: true },
 ]
-const V2_ONLY_PATTERN = new RegExp(`\\b(${V2_ONLY.map(i => i.pattern).join('|')})\\b`, 'g')
-const V1_ONLY_PATTERN = new RegExp(`\\b(${V1_ONLY.map(i => i.pattern).join('|')})\\b`, 'g')
 
 // Scan the GLSL body for version-mismatched identifiers and return warning diagnostics.
-function checkVersionMismatch(regions: IsfRegions): vscode.Diagnostic[] {
+function checkVersionMismatch(regions: IsfRegions, isVertexShader: boolean): vscode.Diagnostic[] {
     if (!regions.glsl) return []
+
+    const v2OnlyFiltered = V2_ONLY.filter(i => !i.vertexOnly || isVertexShader)
+    const v1OnlyFiltered = V1_ONLY.filter(i => !i.vertexOnly || isVertexShader)
+    const v2Pattern = new RegExp(`\\b(${v2OnlyFiltered.map(i => i.pattern).join('|')})\\b`, 'g')
+    const v1Pattern = new RegExp(`\\b(${v1OnlyFiltered.map(i => i.pattern).join('|')})\\b`, 'g')
 
     const version = parseIsfVersion(regions)
     const diagnostics: vscode.Diagnostic[] = []
@@ -161,8 +188,8 @@ function checkVersionMismatch(regions: IsfRegions): vscode.Diagnostic[] {
         const realLine = regions.glsl.startLine + i
 
         if (version === IsfVersion.V1) {
-            for (const match of lines[i].matchAll(V2_ONLY_PATTERN)) {
-                const info = V2_ONLY.find(id => id.pattern === match[1])!
+            for (const match of lines[i].matchAll(v2Pattern)) {
+                const info = v2OnlyFiltered.find(id => id.pattern === match[1])!
                 let message = `'${match[1]}' is only available in ISF v2. Add "ISFVSN": "2.0" to your JSON header to use it.`
                 if (info.v1Alternative) {
                     message += ` Or use '${info.v1Alternative}' if you want to stay in v1.`
@@ -174,8 +201,8 @@ function checkVersionMismatch(regions: IsfRegions): vscode.Diagnostic[] {
                 ))
             }
         } else {
-            for (const match of lines[i].matchAll(V1_ONLY_PATTERN)) {
-                const info = V1_ONLY.find(id => id.pattern === match[1])!
+            for (const match of lines[i].matchAll(v1Pattern)) {
+                const info = v1OnlyFiltered.find(id => id.pattern === match[1])!
                 let message = `'${match[1]}' is an ISF v1 identifier.`
                 if (info.v2Alternative) {
                     message += ` Use '${info.v2Alternative}' instead.`

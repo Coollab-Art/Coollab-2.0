@@ -1,5 +1,5 @@
 // ── ISF built-in uniforms ────────────────────────────────────────────────────
-// These are automatically injected into every ISF shader.
+// These are automatically injected into every ISF shader (fragment and vertex).
 
 /** Output render size in pixels.*/
 uniform vec2 RENDERSIZE;
@@ -9,9 +9,6 @@ uniform float TIME;
 
 /** Per-pass index */
 uniform int PASSINDEX;
-
-/** Fragment color output. Write your final color to this variable. */
-out vec4 gl_FragColor;
 
 // ── ISF image sampling functions ─────────────────────────────────────────────
 

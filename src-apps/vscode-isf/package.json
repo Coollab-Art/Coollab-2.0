@@ -10,9 +10,7 @@
   "categories": [
     "Programming Languages"
   ],
-  "activationEvents": [
-    "onLanguage:isf"
-  ],
+  "activationEvents": [],
   "main": "./out/extension.js",
   "contributes": {
     "languages": [
@@ -23,7 +21,8 @@
           "Interactive Shader Format"
         ],
         "extensions": [
-          ".fs"
+          ".fs",
+          ".vs"
         ],
         "configuration": "./language-configuration.json"
       }

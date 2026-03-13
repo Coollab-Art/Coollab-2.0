@@ -36,11 +36,14 @@ export class ShadowFileManager {
     private readonly preambleLines: string[]
     private readonly v1OnlyLines: string[]
     private readonly v2OnlyLines: string[]
+    private readonly fsPreambleLines: string[]
+    private readonly v1VsPreambleLines: string[]
+    private readonly v2VsPreambleLines: string[]
     // Map from real document URI string -> shadow info
     private readonly shadows = new Map<string, { shadowUri: vscode.Uri, headerLineCount: number, content: string, doc: vscode.TextDocument | undefined }>()
     private readonly disposables: vscode.Disposable[] = []
 
-    constructor(preambleText: string, v1OnlyText: string, v2OnlyText: string) {
+    constructor(preambleText: string, v1OnlyText: string, v2OnlyText: string, fsPreambleText: string, v1VsPreambleText: string, v2VsPreambleText: string) {
         // Use the first workspace folder as the root for shadow files
         const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
         if (!workspaceRoot) {
@@ -51,6 +54,9 @@ export class ShadowFileManager {
         this.preambleLines = preambleText.trimEnd().split('\n')
         this.v1OnlyLines = v1OnlyText.trimEnd().split('\n')
         this.v2OnlyLines = v2OnlyText.trimEnd().split('\n')
+        this.fsPreambleLines = fsPreambleText.trimEnd().split('\n')
+        this.v1VsPreambleLines = v1VsPreambleText.trimEnd().split('\n')
+        this.v2VsPreambleLines = v2VsPreambleText.trimEnd().split('\n')
 
         // Hide the shadow directory from the file explorer
         this.hideFromExplorer()
@@ -71,17 +77,26 @@ export class ShadowFileManager {
     // Writes to disk via workspace.fs.writeFile. Since the file is in the workspace,
     // VS Code's file watcher auto-refreshes the in-memory document, triggering
     // GLSL re-analysis with a single signal.
-    async update(realDoc: vscode.TextDocument, regions: IsfRegions): Promise<void> {
+    // siblingRegions: for .vs files, the parsed regions of the sibling .fs (for JSON header + declarations).
+    async update(realDoc: vscode.TextDocument, regions: IsfRegions, siblingRegions?: IsfRegions): Promise<void> {
         const key = realDoc.uri.toString()
         const shadowUri = this.makeShadowUri(realDoc.uri)
+        const isVertexShader = realDoc.uri.fsPath.endsWith('.vs')
 
-        const isV2 = parseIsfVersion(regions) === IsfVersion.V2
-        const declarations = generateDeclarations(regions)
+        // For .vs files, use sibling .fs regions for version + declarations; fall back to own regions.
+        const headerRegions = siblingRegions ?? regions
+        const isV2 = parseIsfVersion(headerRegions) === IsfVersion.V2
+        const declarations = generateDeclarations(headerRegions)
         const headerParts: string[] = [...this.preambleLines]
         if (isV2) {
             headerParts.push(...this.v2OnlyLines)
         } else {
             headerParts.push(...this.v1OnlyLines)
+        }
+        if (isVertexShader) {
+            headerParts.push(...(isV2 ? this.v2VsPreambleLines : this.v1VsPreambleLines))
+        } else {
+            headerParts.push(...this.fsPreambleLines)
         }
         headerParts.push('')
         if (declarations.length > 0) {
