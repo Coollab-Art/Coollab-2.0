@@ -9,6 +9,9 @@
         }
     }
 }*/
+
 void main() {
-    gl_FragColor = (IMG_NORM_THIS_PIXEL(importedImage) + IMG_NORM_THIS_PIXEL(importedImage2)) / 2.0;
+  gl_FragColor = (IMG_NORM_THIS_PIXEL(importedImage) +
+                  IMG_NORM_THIS_PIXEL(importedImage2)) /
+                 2.0;
 }

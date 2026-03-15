@@ -6,6 +6,5 @@
         }
     }
 }*/
-void main() {
-    gl_FragColor = IMG_NORM_THIS_PIXEL(importedImage);
-}
+
+void main() { gl_FragColor = IMG_NORM_THIS_PIXEL(importedImage); }

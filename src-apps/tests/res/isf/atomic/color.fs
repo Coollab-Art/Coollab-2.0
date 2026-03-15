@@ -10,6 +10,5 @@
         }
     ]
 }*/
-void main() {
-    gl_FragColor = some_color;
-}
+
+void main() { gl_FragColor = some_color; }
