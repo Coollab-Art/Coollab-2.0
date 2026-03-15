@@ -106,6 +106,19 @@ fn create_global_coollab_variables(app: tauri::AppHandle) {
         },
     }
     .emit(app.clone());
+
+    event::SetVariable {
+        id: "/Coollab/date".to_owned(),
+        variable: Variable {
+            name: "Date".to_owned(),
+            content: Box::new(Vec4 {
+                data: Vec4Data::new(0.0, 0.0, 0.0, 0.0),
+                metadata: Vec4Metadata::default(),
+            }),
+            version: 0,
+        },
+    }
+    .emit(app.clone());
 }
 
 // TODO recompile when node content changes
