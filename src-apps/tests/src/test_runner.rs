@@ -80,6 +80,25 @@ pub fn discover_isf_files(
         .map(|entry| entry.into_path())
         .collect();
 
+    // Warn about file names that are not snake_case
+    let non_snake_case_files: Vec<&Path> = all_files
+        .iter()
+        .filter(|path| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|stem| !is_snake_case(stem))
+        })
+        .map(|p| p.as_path())
+        .collect();
+    if !non_snake_case_files.is_empty() {
+        eprintln!("{}: Test file names must be snake_case. Just for the sake of consistency.", "ERROR".red());
+        eprintln!("The following files need to be renamed:");
+        for path in &non_snake_case_files {
+            eprintln!("  {}", path.display());
+        }
+        std::process::exit(1);
+    }
+
     // Warn about duplicate stems across all files (before filtering)
     let mut stems: std::collections::HashMap<String, Vec<&Path>> = std::collections::HashMap::new();
     for file in &all_files {
@@ -157,6 +176,20 @@ pub fn discover_isf_files(
 
     files.sort();
     files
+}
+
+fn is_snake_case(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    if s.starts_with('_') || s.ends_with('_') {
+        return false;
+    }
+    if s.contains("__") {
+        return false;
+    }
+    s.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 pub fn run_all_tests(
