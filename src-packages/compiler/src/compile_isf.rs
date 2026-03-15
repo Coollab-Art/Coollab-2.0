@@ -498,7 +498,7 @@ fn has_varying_declarations(code: &str) -> bool {
 }
 
 /// Check if `keyword` appears as a standalone identifier (not part of a larger word).
-fn contains_keyword(code: &str, keyword: &str) -> bool {
+pub(crate) fn contains_keyword(code: &str, keyword: &str) -> bool {
     let keyword = keyword.as_bytes();
     let bytes = code.as_bytes();
     let mut i = 0;
@@ -541,13 +541,13 @@ fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
     result
 }
 
-fn is_word_char(b: u8) -> bool {
+pub(crate) fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
 /// Find the position of the closing `)` that matches the opening `(` at `open_paren`.
 /// Returns `None` if no matching paren is found (malformed code).
-fn find_matching_paren(bytes: &[u8], open_paren: usize) -> Option<usize> {
+pub(crate) fn find_matching_paren(bytes: &[u8], open_paren: usize) -> Option<usize> {
     debug_assert_eq!(bytes[open_paren], b'(');
     let mut depth = 1;
     let mut i = open_paren + 1;
@@ -583,7 +583,7 @@ fn first_top_level_arg(args: &str) -> &str {
     args.trim()
 }
 
-fn skip_whitespace(bytes: &[u8], mut i: usize) -> usize {
+pub(crate) fn skip_whitespace(bytes: &[u8], mut i: usize) -> usize {
     while i < bytes.len() && bytes[i].is_ascii_whitespace() {
         i += 1;
     }
@@ -1639,6 +1639,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names, version)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
+                let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
 
                 // Split global variable initializers so naga doesn't drop them
                 let split = split_global_initializers(&vertex_code);
@@ -1690,6 +1691,7 @@ void main() {{
         let fragment_code = self.apply_bool_replacements(fragment_code);
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names, version)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
+        let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
 
         // Split global variable initializers so naga doesn't drop them
         let split = split_global_initializers(&fragment_code);

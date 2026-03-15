@@ -42,7 +42,7 @@
 
 ### Testing
 - **Add ISF non-regression tests** when adding new compiler/runtime features or fixing rendering bugs
-- **Run the test suite** (`cargo run -p coollab-tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Run the test suite** (`cargo run -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
 
 ### Conventions
 - Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`
@@ -91,7 +91,7 @@ Many objects have two versions:
 ## Gotchas
 
 - **naga::FastHashMap** — naga uses its own HashMap type, must use `naga::FastHashMap` for naga API params (not `std::HashMap`)
-- **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`)
+- **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`). Also doesn't support forward declarations — functions must be defined before use (see `reorder_functions()` and `Function Reordering for Forward Declarations.md`)
 - **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)
 - **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `Early Comment Stripping.md`)
