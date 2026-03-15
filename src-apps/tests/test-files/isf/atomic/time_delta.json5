@@ -1,0 +1,5 @@
+[
+  {
+    frames: [0, 1], // delta time should be 0 on frame 0 (as per the ISF spec), and then should be constant at 1/60 since the tests run in FixedDeltaTime mode
+  },
+]
