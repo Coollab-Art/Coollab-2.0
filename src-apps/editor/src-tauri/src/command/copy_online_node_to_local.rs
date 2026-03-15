@@ -17,19 +17,17 @@ pub async fn copy_online_node_to_local(
         let index = index.as_ref().ok_or("Online shader index not loaded")?;
         index
             .find(&shader_name, source)
-            .ok_or(format!(
-                "Shader '{shader_name}' not found in online index"
-            ))?
+            .ok_or(format!("Shader '{shader_name}' not found in online index"))?
             .clone()
     };
 
     // Fetch content
     let (fs_content, vs_content) = github_isf::fetch_shader_content(&entry).await?;
 
-    // Save to the test runner's failing/ folder so we can investigate and fix later
+    // Save to the test runner's `failing` folder so we can investigate and fix later
     let dest_dir = if cfg!(debug_assertions) {
         Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
-            .join("../../tests/res/failing")
+            .join("../../tests/test-files/failing")
     } else {
         app.path()
             .resolve("res/Nodes", BaseDirectory::Resource)
@@ -67,8 +65,9 @@ pub async fn copy_online_node_to_local(
                 let image_bytes = github_isf::fetch_raw_file_bytes(&repo_image_path).await?;
                 let local_path = dest_dir.join(&img.PATH);
                 if let Some(parent) = local_path.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("Failed to create directory for imported image: {e}"))?;
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!("Failed to create directory for imported image: {e}")
+                    })?;
                 }
                 std::fs::write(&local_path, &image_bytes)
                     .map_err(|e| format!("Failed to write imported image: {e}"))?;
