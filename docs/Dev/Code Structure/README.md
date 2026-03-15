@@ -490,8 +490,8 @@ Each ISF file can have an accompanying `.json` file (same stem) with an array of
 ### CLI options
 
 - `--folder <PATH>` / `--file <NAME>` — filter which tests to run
-- `--update-references` — overwrite all reference images
-- `--create-missing-references` — generate references only for new tests
+- `--update-refs` — overwrite all reference images
+- `--create-refs` — generate references only for new tests
 - `--benchmark` — measure render time per frame (excludes compilation/setup)
 - `--verbose` / `-v` — print each test name as it runs
 
@@ -501,7 +501,7 @@ The wgpu context is created once and reused across all tests via `Runtime::reset
 
 ### Stale reference detection
 
-In compare mode, before running tests for an ISF file, the runner checks for reference images that don't match any current test case/frame combination. Stale references cause an error directing the user to `--update-references`.
+In compare mode, before running tests for an ISF file, the runner checks for reference images that don't match any current test case/frame combination. Stale references cause an error directing the user to `--update-refs`.
 
 ### Runtime::reset()
 

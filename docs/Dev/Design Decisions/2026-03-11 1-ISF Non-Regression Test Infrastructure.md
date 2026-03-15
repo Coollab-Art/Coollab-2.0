@@ -10,7 +10,7 @@ We need automated non-regression tests that render ISF shaders and compare outpu
 
 **Alternatives:**
 - **Nested folders** (reference images next to their ISF files in `test-files/`): harder to tell which folders are tests vs references; browsing all references at once is inconvenient
-- **Flat `reference/` folder** (chosen): all reference PNGs in one place with naming convention `{isf_stem}_test_{idx}_frame_{frame}.png` (Problem: when testing one specific file, it's a been annoying to have to look for the reference images that are far away)
+- **Flat `refs/` folder** (chosen): all reference PNGs in one place with naming convention `{isf_stem}_test_{idx}_frame_{frame}.png` (Problem: when testing one specific file, it's a been annoying to have to look for the reference images that are far away)
 
 ### Default test resolution: 128x96
 

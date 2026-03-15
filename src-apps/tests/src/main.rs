@@ -19,16 +19,16 @@ struct Args {
 fn print_help() {
     println!("Options:");
     #[rustfmt::skip]
-    println!("  --folder <PATTERN>   Run tests in a specific folder (repeatable, supports * wildcards)");
+    println!("  --folder <PATTERN> Run tests in a specific folder (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --file <PATTERN>     Run a specific test by name, without extension (repeatable, supports * wildcards)");
+    println!("  --file <PATTERN>   Run a specific test by name, without extension (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --update-references  Overwrite all reference images with current output");
+    println!("  --update-refs      Overwrite all reference images with current output");
     #[rustfmt::skip]
-    println!("  --create-references  Generate references only for tests that don't have one yet");
-    println!("  --benchmark          Measure render time for each test");
-    println!("  --verbose, -v        Print each test name as it runs");
-    println!("  --help, -h           Show this help");
+    println!("  --create-refs      Generate references only for tests that don't have one yet");
+    println!("  --benchmark        Measure render time for each test");
+    println!("  --verbose, -v      Print each test name as it runs");
+    println!("  --help, -h         Show this help");
 }
 
 fn parse_args() -> Args {
@@ -59,8 +59,8 @@ fn parse_args() -> Args {
                     std::process::exit(1);
                 }
             }
-            "--update-references" => args.reference_mode = ReferenceMode::UpdateAll,
-            "--create-references" => args.reference_mode = ReferenceMode::CreateMissing,
+            "--update-refs" => args.reference_mode = ReferenceMode::UpdateAll,
+            "--create-refs" => args.reference_mode = ReferenceMode::CreateMissing,
             "--benchmark" => args.benchmark = true,
             "--verbose" | "-v" => args.verbose = true,
             "--help" | "-h" => {
@@ -85,7 +85,7 @@ fn main() {
     // Resolve paths relative to the crate root (where Cargo.toml is)
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let res_dir = crate_dir.join("test-files");
-    let reference_dir = crate_dir.join("reference");
+    let reference_dir = crate_dir.join("refs");
     let tmp_dir = crate_dir.join("tmp");
 
     // Clean the tmp directory on start

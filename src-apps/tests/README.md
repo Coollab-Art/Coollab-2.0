@@ -11,10 +11,10 @@ See [Design Decisions](../../docs/Dev/Design%20Decisions/2026-03-11%201-ISF%20No
 cargo run -p tests
 
 # Update all reference images (after intentional visual changes)
-cargo run -p tests -- --update-references
+cargo run -p tests -- --update-refs
 
 # Create references only for new tests that don't have one yet
-cargo run -p tests -- --create-references
+cargo run -p tests -- --create-refs
 
 # Run a specific test file (you can specify several files by using the --file flag several times)
 cargo run -p tests -- --file "Soft Gradient"
@@ -38,14 +38,14 @@ src-apps/tests/
       generative/
       ...
     failing/        Known-failing tests (skipped by default)
-  reference/        Reference PNG images (flat folder)
+  refs/             Reference PNG images (flat folder)
   tmp/              Actual vs reference images for failed tests (auto-cleaned)
 ```
 
 ## Adding a Test
 
 1. Place your `.fs` file in `test-files/isf/` (or a subfolder).
-2. Run `cargo run -p tests -- --create-references` to generate its reference image.
+2. Run `cargo run -p tests -- --create-refs` to generate its reference image.
 3. Commit the `.fs` file and the new reference PNG(s).
 
 ### Custom Test Configuration
@@ -104,7 +104,7 @@ Periodically run `--folder failing` to check if any previously-failing tests now
 
 Reference images use the convention: `{isf_stem}_test_{case_index}_frame_{frame}.png`
 
-All references live in a flat `reference/` folder. The test runner detects stale references (images that no longer match any test case) and reports them as errors.
+All references live in a flat `refs/` folder. The test runner detects stale references (images that no longer match any test case) and reports them as errors.
 
 ## Benchmark Mode
 

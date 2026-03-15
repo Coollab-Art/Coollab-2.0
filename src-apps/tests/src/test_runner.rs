@@ -460,7 +460,7 @@ fn run_isf_tests(
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
                 outcome: TestOutcome::AnErrorOccurred(format!(
-                    "Stale reference images found (test cases may have changed). Run with --update-references to fix. Stale files: {}",
+                    "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
                     stale.join(", ")
                 )),
                 ..Default::default()
@@ -726,7 +726,7 @@ fn compare_with_reference(
         Ok(img) => img,
         Err(e) => {
             return TestOutcome::AnErrorOccurred(format!(
-                "Failed to load reference image '{}': {e}. Run with --update-references to generate it.",
+                "Failed to load reference image '{}': {e}. Run with --update-refs to generate it.",
                 reference_path.display()
             ));
         }
