@@ -80,25 +80,6 @@ pub fn discover_isf_files(
         .map(|entry| entry.into_path())
         .collect();
 
-    // Warn about file names that are not snake_case
-    let non_snake_case_files: Vec<&Path> = all_files
-        .iter()
-        .filter(|path| {
-            path.file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(|stem| !is_snake_case(stem))
-        })
-        .map(|p| p.as_path())
-        .collect();
-    if !non_snake_case_files.is_empty() {
-        eprintln!("{}: Test file names must be snake_case. Just for the sake of consistency.", "ERROR".red());
-        eprintln!("The following files need to be renamed:");
-        for path in &non_snake_case_files {
-            eprintln!("  {}", path.display());
-        }
-        std::process::exit(1);
-    }
-
     // Warn about duplicate stems across all files (before filtering)
     let mut stems: std::collections::HashMap<String, Vec<&Path>> = std::collections::HashMap::new();
     for file in &all_files {
@@ -196,6 +177,29 @@ pub fn discover_isf_files(
         .collect();
 
     files.sort();
+
+    // Warn about file names that are not snake_case (applied only on filtered files, so that it's not too annoying when you have added a bunch of files you have not formatted yet, but just once to run one specific file for now)
+    let non_snake_case_files: Vec<&Path> = files
+        .iter()
+        .filter(|path| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|stem| !is_snake_case(stem))
+        })
+        .map(|p| p.as_path())
+        .collect();
+    if !non_snake_case_files.is_empty() {
+        eprintln!(
+            "{}: Test file names must be snake_case. Just for the sake of consistency.",
+            "ERROR".red()
+        );
+        eprintln!("The following files need to be renamed:");
+        for path in &non_snake_case_files {
+            eprintln!("  {}", path.display());
+        }
+        std::process::exit(1);
+    }
+
     files
 }
 
@@ -593,8 +597,7 @@ fn run_single_test_case(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let reference_image_name =
-            format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
+        let reference_image_name = format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
         let reference_path = reference_dir.join(&reference_image_name);
 
         // In CreateMissing mode, skip frames that already have a reference image
@@ -775,9 +778,10 @@ fn find_stale_references(
         .iter()
         .enumerate()
         .flat_map(|(case_index, test_case)| {
-            test_case.frames.iter().map(move |&frame| {
-                format!("{isf_stem}_t{case_index}_f{frame}.png")
-            })
+            test_case
+                .frames
+                .iter()
+                .map(move |&frame| format!("{isf_stem}_t{case_index}_f{frame}.png"))
         })
         .collect();
 
