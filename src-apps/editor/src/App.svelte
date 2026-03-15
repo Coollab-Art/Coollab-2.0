@@ -94,7 +94,7 @@
 
             <!-- Middle pane -->
             <Resizable.Pane defaultSize={40}>
-               <div class="overflow-auto4 bg-background flex h-full flex-col">
+               <div class="overflow-auto bg-background flex h-full flex-col">
                   <Blackboard {variables} {setVariable} />
                </div>
             </Resizable.Pane>
