@@ -16,6 +16,7 @@ pub fn compile_isf<'a>(
     node_content: &'a str,
     isf_name: &str,
     vertex_shader_code: Option<&str>,
+    fallback_image_path: &Path,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
@@ -83,6 +84,7 @@ pub fn compile_isf<'a>(
         &fragment_code,
         version,
         path_to_folder_containing_node,
+        fallback_image_path,
         custom_vertex_code.as_deref(),
         &named_buffers,
         &mut rtgraph_builder,
@@ -232,6 +234,7 @@ fn build_shader_code(
     fragment_code: &str,
     version: isf::IsfVersion,
     path_to_folder_containing_node: Option<&Path>,
+    fallback_image_path: &Path,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
@@ -321,16 +324,13 @@ fn build_shader_code(
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
             // TODO should be adding a texture 2D from a RuntimeNode instead of loading a placeholder image
             // TODO display error to isf dev if "path" is an absolute path
-            let folder = path_to_folder_containing_node.ok_or_else(|| {
-                format!(
-                    "INPUT image '{}' requires a folder path to resolve the placeholder image",
-                    input.NAME
-                )
-            })?;
-            let abs_path = folder
-                .join(Path::new("../test_image.png"))
-                .canonicalize()
-                .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../test_image.png' relative to '{}': {e}", input.NAME, folder.display()))?;
+            let abs_path = match path_to_folder_containing_node {
+                Some(folder) => folder
+                    .join(Path::new("../test_image.png"))
+                    .canonicalize()
+                    .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../test_image.png' relative to '{}': {e}", input.NAME, folder.display()))?,
+                None => fallback_image_path.to_path_buf(),
+            };
             add_image_node(
                 &mut code_builder,
                 &input.NAME,
@@ -348,23 +348,20 @@ fn build_shader_code(
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
             // TODO display error to isf dev if "path" is an absolute path
-            let folder = path_to_folder_containing_node.ok_or_else(|| {
-                format!(
-                    "IMPORTED image '{}' requires a folder path to resolve '{}'", // TODO this error will be unclear to the user, we need to return a proper error enum, catch it when calling this with no folder path (e.g. loading ISF from the Internet, and give an error message with more context)
-                    kv.0, kv.1.PATH
-                )
-            })?;
-            let abs_path = folder
-                .join(Path::new(&kv.1.PATH))
-                .canonicalize()
-                .map_err(|e| {
-                    format!(
-                        "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
-                        kv.0,
-                        kv.1.PATH,
-                        folder.display()
-                    )
-                })?;
+            let abs_path = match path_to_folder_containing_node {
+                Some(folder) => folder
+                    .join(Path::new(&kv.1.PATH))
+                    .canonicalize()
+                    .map_err(|e| {
+                        format!(
+                            "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
+                            kv.0,
+                            kv.1.PATH,
+                            folder.display()
+                        )
+                    })?,
+                None => fallback_image_path.to_path_buf(),
+            };
             add_image_node(
                 &mut code_builder,
                 kv.0,

@@ -404,11 +404,16 @@ fn run_isf_tests(
     // Collect variables during compilation.
     // RefCell needed because compile_isf takes Fn (not FnMut).
     let collected_variables = std::cell::RefCell::new(Vec::<(String, Variable)>::new());
+    let fallback_image = isf_folder
+        .join("../test_image.png")
+        .canonicalize()
+        .expect("test_image.png should exist in test-files/isf/");
     let compilation_result = compile_isf(
         Some(isf_folder),
         &isf_content,
         &format!("{isf_stem}.fs"),
         None, /* =vertex_shader_code, will be loaded automatically by compile_isf */
+        &fallback_image,
         |id, variable| {
             collected_variables.borrow_mut().push((id, variable));
         },

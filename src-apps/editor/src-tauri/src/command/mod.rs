@@ -15,6 +15,20 @@ pub use select_node::*;
 pub mod select_online_node;
 pub use select_online_node::*;
 
+use std::path::{Path, PathBuf};
+use tauri::path::BaseDirectory;
+use tauri::Manager;
+
+pub fn fallback_image_path(app: &tauri::AppHandle) -> PathBuf {
+    if cfg!(debug_assertions) {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("res/test_image.png")
+    } else {
+        app.path()
+            .resolve("res/test_image.png", BaseDirectory::Resource)
+            .unwrap()
+    }
+}
+
 #[macro_export]
 macro_rules! generate_handler {
     () => {

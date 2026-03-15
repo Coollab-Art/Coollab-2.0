@@ -50,12 +50,14 @@ async fn select_online_node_impl(
         None
     };
 
+    let fallback_image = super::fallback_image_path(app);
     let app_clone = app.clone();
     match compile_isf(
         folder_path.as_deref(),
         &fs_content,
         shader_name,
         vs_content.as_deref(),
+        &fallback_image,
         |id, variable| {
             event::SetVariable { id, variable }.emit(app_clone.clone());
         },
