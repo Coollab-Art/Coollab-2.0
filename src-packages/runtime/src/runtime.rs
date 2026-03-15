@@ -191,11 +191,6 @@ impl Runtime {
 
     #[instrument]
     pub fn update(&mut self, preview_rect: &PreviewRect) -> Result<()> {
-        if let Some(error) = self.wgpu.take_device_lost_error() {
-            self.recover_from_device_loss()?;
-            return Err(error.into()); // TODO add a message telling the user that they need to select another effect?
-        }
-
         // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
         let render_size = ImageSize {
             width: preview_rect.w as u32,
@@ -230,8 +225,22 @@ impl Runtime {
 
     /// Render the current graph and return the output image data.
     /// Does NOT present to a window or update time — the caller controls time explicitly (e.g. by calling `advance_one_frame()`).
+    /// See `2026-03-15 2-Device Loss Check in render().md`.
     pub fn render(&mut self, render_size: ImageSize) -> Result<ImageData> {
+        if let Some(error) = self.wgpu.take_device_lost_error() {
+            self.recover_from_device_loss()?;
+            return Err(error.into());
+        }
+        // Catch errors left over from a previous frame (e.g. async validation errors
+        // produced after the previous render() returned).
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+
+        // Actual execution
         self.execute_graph(render_size)?;
+
+        // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return Err(error.into());
         }

@@ -242,11 +242,9 @@ fn download_gpu_texture(
     ctx.queue.submit([encoder.finish()]);
 
     let buffer_slice = buffer.slice(..);
-    buffer_slice.map_async(wgpu::MapMode::Read, |_result| {
-        // TODO print potential error in `result`
-
-        // In this case we know exactly when the mapping will be finished,
-        // so we don't need to do anything in the callback.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
     });
 
     // TODO Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
@@ -255,7 +253,11 @@ fn download_gpu_texture(
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("GPU poll failed while downloading texture: {e}"))?;
 
-    // We can now read the data from the buffer.
+    receiver
+        .recv()
+        .map_err(|e| format!("Failed to receive map_async result: {e}"))?
+        .map_err(|e| format!("Buffer mapping failed: {e}"))?;
+
     let data = buffer_slice.get_mapped_range();
     // Remove padding
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
