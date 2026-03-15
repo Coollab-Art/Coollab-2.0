@@ -125,7 +125,9 @@ pub struct Meta {
 pub struct PersistentBufferProps {
     #[serde(default, deserialize_with = "deserialize_bool")]
     pub FLOAT: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub WIDTH: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub HEIGHT: Option<String>,
 }
 
@@ -137,7 +139,9 @@ pub struct Pass {
     pub PERSISTENT: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_bool")]
     pub FLOAT: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub WIDTH: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub HEIGHT: Option<String>,
     pub DESCRIPTION: Option<String>,
 }
@@ -335,6 +339,21 @@ fn deserialize_imported<'de, D: serde::Deserializer<'de>>(
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
         Some(serde_json::Value::Array(arr)) if arr.is_empty() => Ok(None),
+        other => {
+            serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
+        }
+    }
+}
+
+/// ISF allows WIDTH/HEIGHT to be specified as strings (e.g. "$WIDTH/2") or as
+/// numbers (e.g. 1, 2.5). Convert numbers to strings so the expression evaluator
+/// can handle them uniformly.
+fn deserialize_string_or_number<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        Some(serde_json::Value::Number(number)) => Ok(Some(format!("{number}"))),
         other => {
             serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
         }
@@ -781,5 +800,36 @@ void main() {}"#,
         let passes = isf.meta.PASSES.unwrap();
         assert_eq!(passes[0].PERSISTENT, Some(true));
         assert_eq!(passes[0].FLOAT, Some(true));
+    }
+
+    #[test]
+    fn test_pass_width_height_from_integers() {
+        let pass: Pass =
+            serde_json::from_str(r#"{"TARGET": "buf", "WIDTH": 1, "HEIGHT": 1}"#).unwrap();
+        assert_eq!(pass.WIDTH.as_deref(), Some("1"));
+        assert_eq!(pass.HEIGHT.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn test_pass_width_height_from_floats() {
+        let pass: Pass =
+            serde_json::from_str(r#"{"TARGET": "buf", "WIDTH": 1.5, "HEIGHT": 2.0}"#).unwrap();
+        assert_eq!(pass.WIDTH.as_deref(), Some("1.5"));
+        assert_eq!(pass.HEIGHT.as_deref(), Some("2.0"));
+    }
+
+    #[test]
+    fn test_pass_width_height_from_strings() {
+        let pass: Pass =
+            serde_json::from_str(r#"{"WIDTH": "$WIDTH/2", "HEIGHT": "$HEIGHT/2"}"#).unwrap();
+        assert_eq!(pass.WIDTH.as_deref(), Some("$WIDTH/2"));
+        assert_eq!(pass.HEIGHT.as_deref(), Some("$HEIGHT/2"));
+    }
+
+    #[test]
+    fn test_pass_width_height_absent_is_none() {
+        let pass: Pass = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(pass.WIDTH, None);
+        assert_eq!(pass.HEIGHT, None);
     }
 }
