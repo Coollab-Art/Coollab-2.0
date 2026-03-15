@@ -50,14 +50,14 @@ void main() {
   vec4 out_color = this_pixel;
 
   //	only do this if our scale is greater than 0.0 (otherwise we'd get a
-  //divide by 0)
+  // divide by 0)
   if (cursor_scale > 0.0) {
     //	get the image size and multiply it by our scale
     vec2 img_size = IMG_SIZE(cursorImage) * cursor_scale;
     //	get the pixel location of this pixel
     vec2 loc = gl_FragCoord.xy;
     //	make a vec4 that describes the rectangle that we need to do our extra
-    //drawing in
+    // drawing in
     vec2 cursor_origin = (RENDERSIZE.xy - img_size) * cursor_position.xy;
     vec4 cursor_bounds;
     cursor_bounds.xy = cursor_origin;
