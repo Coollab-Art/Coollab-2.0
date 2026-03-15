@@ -19,9 +19,9 @@ struct Args {
 fn print_help() {
     println!("Options:");
     #[rustfmt::skip]
-    println!("  --folder <PATH>      Run tests in a specific folder (repeatable)");
+    println!("  --folder <PATTERN>   Run tests in a specific folder (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --file <NAME>        Run a specific test by name, without extension (repeatable)");
+    println!("  --file <PATTERN>     Run a specific test by name, without extension (repeatable, supports * wildcards)");
     #[rustfmt::skip]
     println!("  --update-references  Overwrite all reference images with current output");
     #[rustfmt::skip]

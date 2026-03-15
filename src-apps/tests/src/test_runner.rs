@@ -116,19 +116,35 @@ pub fn discover_isf_files(
         }
     }
 
-    // Validate that requested folders and files exist
+    // Collect all relative directory paths (from res_dir) that contain test files
+    let all_relative_dirs: Vec<String> = all_files
+        .iter()
+        .filter_map(|path| {
+            path.parent()?
+                .strip_prefix(res_dir)
+                .ok()?
+                .to_str()
+                .map(|s| s.replace('\\', "/"))
+        })
+        .collect();
+
+    // Validate that requested folders and files match at least one entry
     let mut has_errors = false;
     for folder in folder_filters {
-        if !res_dir.join(folder).is_dir() {
+        let normalized = folder.replace('\\', "/");
+        if !all_relative_dirs
+            .iter()
+            .any(|dir| folder_matches(&normalized, dir))
+        {
             eprintln!(
-                "ERROR: Requested folder '{folder}' does not exist in {}",
+                "ERROR: Requested folder '{folder}' does not match any folder in {}",
                 res_dir.display()
             );
             has_errors = true;
         }
     }
     for file in file_filters {
-        if !stems.contains_key(file.as_str()) {
+        if !stems.keys().any(|stem| matches_wildcard(file, stem)) {
             eprintln!(
                 "ERROR: Requested file '{file}' does not match any test file in {}",
                 res_dir.display()
@@ -146,9 +162,14 @@ pub fn discover_isf_files(
         .filter(|path| {
             // Apply folder filter
             if !folder_filters.is_empty()
-                && !folder_filters
-                    .iter()
-                    .any(|folder| path.starts_with(res_dir.join(folder)))
+                && !folder_filters.iter().any(|folder| {
+                    let normalized = folder.replace('\\', "/");
+                    path.parent()
+                        .and_then(|parent| parent.strip_prefix(res_dir).ok())
+                        .and_then(|relative| relative.to_str())
+                        .map(|dir| dir.replace('\\', "/"))
+                        .is_some_and(|dir| folder_matches(&normalized, &dir))
+                })
             {
                 return false;
             }
@@ -158,7 +179,7 @@ pub fn discover_isf_files(
                 && !file_filters.iter().any(|filter| {
                     path.file_stem()
                         .and_then(|s| s.to_str())
-                        .is_some_and(|stem| stem == filter)
+                        .is_some_and(|stem| matches_wildcard(filter, stem))
                 })
             {
                 return false;
@@ -176,6 +197,60 @@ pub fn discover_isf_files(
 
     files.sort();
     files
+}
+
+/// Checks if a file's relative directory starts with the given folder filter.
+/// Both the filter and dir should use `/` as separator.
+/// The filter supports `*` wildcards on each path component.
+/// E.g. filter `isf/atom*` matches dir `isf/atomic` and `isf/atomic/sub`.
+fn folder_matches(filter: &str, dir: &str) -> bool {
+    let filter_parts: Vec<&str> = filter.split('/').collect();
+    let dir_parts: Vec<&str> = dir.split('/').collect();
+    if filter_parts.len() > dir_parts.len() {
+        return false;
+    }
+    filter_parts
+        .iter()
+        .zip(dir_parts.iter())
+        .all(|(pattern, actual)| matches_wildcard(pattern, actual))
+}
+
+/// Matches `text` against a `pattern` that may contain `*` wildcards.
+/// Each `*` matches any sequence of characters (including empty).
+fn matches_wildcard(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return text == pattern; // No wildcard, exact match
+    }
+
+    let mut remaining = text;
+
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            // First segment must match at the start
+            if !remaining.starts_with(part) {
+                return false;
+            }
+            remaining = &remaining[part.len()..];
+        } else if i == parts.len() - 1 {
+            // Last segment must match at the end
+            if !remaining.ends_with(part) {
+                return false;
+            }
+            remaining = &remaining[..remaining.len() - part.len()];
+        } else {
+            // Middle segments must appear in order
+            match remaining.find(part) {
+                Some(pos) => remaining = &remaining[pos + part.len()..],
+                None => return false,
+            }
+        }
+    }
+
+    true
 }
 
 fn is_snake_case(s: &str) -> bool {
