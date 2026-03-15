@@ -1408,15 +1408,16 @@ fn create_pass_nodes(
     let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
     let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
     if has_custom_output_size {
-        let resize_node_id =
-            rtgraph_builder.add(RuntimeNodeDesc::ResizeToRenderSize(RtnResizeToRenderSizeDesc {
+        let resize_node_id = rtgraph_builder.add(RuntimeNodeDesc::ResizeToRenderSize(
+            RtnResizeToRenderSizeDesc {
                 label: Some(format!("'{isf_name}' Resize to render size")),
                 input_node: output_node_id,
                 behaviour: ResizeBehaviour {
                     placement: ResizePlacement::Fit,
                     filter: ResizeFilter::Linear,
                 },
-            }));
+            },
+        ));
         return Ok(resize_node_id);
     }
 
@@ -1515,11 +1516,30 @@ impl ShaderCodeBuilder {
         self.ubo_fields += line;
     }
 
-    fn apply_bool_replacements(&self, mut code: String) -> String {
-        for name in &self.bool_replacements {
-            code = replace_keyword(&code, name, &format!("({name} != 0u)"));
+    /// Replace bool INPUT names with `(NAME != 0u)` so that GLSL gets a proper
+    /// bool expression instead of a raw `uint`.
+    /// Preprocessor lines (`#ifdef`, `#define`, etc.) are left untouched: a bool
+    /// INPUT may share its name with a `#define` in the original shader, and
+    /// rewriting `#ifdef MOTIONBLUR` to `#ifdef (MOTIONBLUR != 0u)` would be
+    /// invalid GLSL. See `Bool Input Ifdef Conflict.md`.
+    fn apply_bool_replacements(&self, code: String) -> String {
+        if self.bool_replacements.is_empty() {
+            return code;
         }
-        code
+        code.lines()
+            .map(|line| {
+                if line.trim_start().starts_with('#') {
+                    line.to_owned()
+                } else {
+                    let mut line = line.to_owned();
+                    for name in &self.bool_replacements {
+                        line = replace_keyword(&line, name, &format!("({name} != 0u)"));
+                    }
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
@@ -2466,5 +2486,27 @@ mod tests {
         pass.WIDTH = Some("$WIDTH*2".into());
         pass.HEIGHT = None;
         assert!(has_custom_size(&pass));
+    }
+
+    #[test]
+    fn apply_bool_replacements_skips_preprocessor_lines() {
+        let builder = ShaderCodeBuilder {
+            bool_replacements: vec!["MOTIONBLUR".to_owned()],
+            ..Default::default()
+        };
+        let code = "\
+#ifdef MOTIONBLUR
+    bool t = MOTIONBLUR;
+#endif
+if (MOTIONBLUR) { foo(); }";
+        let result = builder.apply_bool_replacements(code.to_owned());
+        assert_eq!(
+            result,
+            "\
+#ifdef MOTIONBLUR
+    bool t = (MOTIONBLUR != 0u);
+#endif
+if ((MOTIONBLUR != 0u)) { foo(); }"
+        );
     }
 }
