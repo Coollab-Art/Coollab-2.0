@@ -39,14 +39,14 @@ pub async fn copy_online_node_to_local(
         .map_err(|e| format!("Failed to create destination directory: {e}"))?;
 
     // Write .fs file
-    let fs_dest = dest_dir.join(&shader_name);
+    let fs_dest = dest_dir.join(to_snake_case_filename(&shader_name));
     std::fs::write(&fs_dest, &fs_content)
         .map_err(|e| format!("Failed to write shader file: {e}"))?;
 
     // Write .vs file if present
     if let Some(vs_content) = &vs_content {
         let base = shader_name.strip_suffix(".fs").unwrap_or(&shader_name);
-        let vs_dest = dest_dir.join(format!("{base}.vs"));
+        let vs_dest = dest_dir.join(to_snake_case_filename(&format!("{base}.vs")));
         std::fs::write(&vs_dest, vs_content)
             .map_err(|e| format!("Failed to write vertex shader file: {e}"))?;
     }
@@ -76,6 +76,34 @@ pub async fn copy_online_node_to_local(
     }
 
     Ok(())
+}
+
+/// Converts a shader filename to snake_case, keeping only ASCII letters, digits, and underscores.
+/// Preserves the file extension. E.g. "GLOBAL VECTOR ENGINE: 20 Scenes.fs" -> "global_vector_engine_20_scenes.fs"
+/// Its both because we like snake_case, but also this removes characters that would be invalid in file names (eg `:`)
+fn to_snake_case_filename(name: &str) -> String {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let snake: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    // Collapse multiple underscores and trim leading/trailing underscores
+    let snake: String = snake
+        .split('_')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    if extension.is_empty() {
+        snake
+    } else {
+        format!("{snake}.{extension}")
+    }
 }
 
 fn normalize_path(path: &str) -> String {
