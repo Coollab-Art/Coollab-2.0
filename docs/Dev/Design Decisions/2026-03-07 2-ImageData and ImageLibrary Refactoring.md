@@ -2,7 +2,7 @@
 
 ## Context
 
-The trigger was a ping-pong texture bug with the "Video Snake" ISF shader: `RtnTransparent` created a dummy 1x1 texture on the fly for unallocated PingPongRead sources, but nothing kept the `PooledTexture` handle alive. After `make_bind_group` returned, `Arc::strong_count` dropped to 1 (only the pool held it), so the pool immediately reused it as a ping-pong write target — causing the same GPU texture to be used as both `RESOURCE` and `COLOR_TARGET` in the same pass (wgpu validation error).
+The trigger was a ping-pong texture bug with the `video_snake.fs` ISF shader: `RtnTransparent` created a dummy 1x1 texture on the fly for unallocated PingPongRead sources, but nothing kept the `PooledTexture` handle alive. After `make_bind_group` returned, `Arc::strong_count` dropped to 1 (only the pool held it), so the pool immediately reused it as a ping-pong write target — causing the same GPU texture to be used as both `RESOURCE` and `COLOR_TARGET` in the same pass (wgpu validation error).
 
 The initial idea was to return `Vec<PooledTexture>` from `make_bind_group` to keep handles alive. This was rejected in favor of a broader refactor: store persistent placeholder textures in `ImageLibrary` (which holds a reference, keeping `strong_count >= 2`).
 

@@ -2,7 +2,7 @@
 
 ## Context
 
-ISF shaders like LIDAR.fs use `texture2D(imageName, coord, bias)` with a third LOD bias parameter, which broke compilation because our generated GLSL helpers only accepted `(vec2 coord)`. Additionally, mipmaps improve sampling quality for any pass that minifies textures (e.g. 3D Rotate ISF).
+ISF shaders like `lidar.fs` use `texture2D(imageName, coord, bias)` with a third LOD bias parameter, which broke compilation because our generated GLSL helpers only accepted `(vec2 coord)`. Additionally, mipmaps improve sampling quality for any pass that minifies textures (e.g. `3d_rotate.fs`).
 
 ## Decisions
 
@@ -12,7 +12,7 @@ ISF shaders like LIDAR.fs use `texture2D(imageName, coord, bias)` with a third L
 - Only generate mipmaps when a LOD bias parameter is detected in the shader
 - Always generate mipmaps for all textures with mip levels
 
-**Chosen: Always generate mipmaps.** The cost is small (~33% more VRAM, negligible GPU time (microseconds)), and mipmaps improve quality even without explicit bias (e.g. 3D Rotate was already identified as needing mipmaps). Detecting bias usage would add complexity for marginal savings.
+**Chosen: Always generate mipmaps.** The cost is small (~33% more VRAM, negligible GPU time (microseconds)), and mipmaps improve quality even without explicit bias (e.g. `3d_rotate.fs` was already identified as needing mipmaps). Detecting bias usage would add complexity for marginal savings.
 
 ### GLSL function overloads for bias (matching VVISFKit)
 

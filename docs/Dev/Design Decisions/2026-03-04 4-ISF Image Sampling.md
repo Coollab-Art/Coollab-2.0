@@ -31,7 +31,7 @@ We originally used RENDERSIZE as the divisor, which appeared correct because tes
 `IMG_THIS_PIXEL(name)`, `IMG_NORM_THIS_PIXEL(name)`, and `IMG_THIS_NORM_PIXEL(name)` are all equivalent: they expand to `IMG_NORM_PIXEL(name, isf_FragNormCoord)`.
 
 They use the `isf_FragNormCoord` varying (not `gl_FragCoord`) because:
-- `gl_FragCoord` is screen-space and doesn't follow vertex transformations (breaks 3D Rotate, Vertex Manipulator)
+- `gl_FragCoord` is screen-space and doesn't follow vertex transformations (breaks `3d_rotate.fs`, `vertex_manipulator.fs`)
 - The varying is more efficient (computed per-vertex, interpolated, instead of per-fragment division)
 
 **IMPORTANT: `IMG_THIS_PIXEL(name)` is NOT equivalent to `IMG_PIXEL(name, gl_FragCoord.xy)` for imported images.** Since `IMG_PIXEL` divides by the image's own size, `IMG_PIXEL(cursorImage, gl_FragCoord.xy)` on a 64x64 image with a 1920x1080 canvas gives UV = (30.0, 16.9) -- way out of bounds. They're only equivalent for render pass buffers where imageSize == RENDERSIZE. This matches the ISF reference implementation: in OpenGL, `IMG_THIS_PIXEL` used `texture2DRect` (pixel coords) for render buffers but `texture2D` with normalized coords (`isf_FragNormCoord`) for imported images. Our `IMG_THIS_PIXEL` -> `IMG_NORM_PIXEL(name, isf_FragNormCoord)` correctly handles both cases since normalized screen coords work for all texture types.

@@ -42,8 +42,8 @@ Nodes propagate errors via `?` instead of `.unwrap()` / `.expect()`. The runtime
 
 ### 8. ISF name formatting in labels
 
-- **FullscreenShader**: ISF name first, in single quotes: `'game_of_life.isf' Pass 0 (lastData)`
-- **Other nodes** (UBO, resources, images): ISF name last, in parentheses: `Uniforms (game_of_life.isf)`, `lastData (game_of_life.isf)`
+- **FullscreenShader**: ISF name first, in single quotes: `'game_of_life.fs' Pass 0 (lastData)`
+- **Other nodes** (UBO, resources, images): ISF name last, in parentheses: `Uniforms (game_of_life.fs)`, `lastData (game_of_life.fs)`
 
 Single quotes for the ISF name in shader labels because it can contain spaces and is the primary identifier. Parentheses for secondary context elsewhere.
 

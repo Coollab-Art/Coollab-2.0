@@ -32,9 +32,9 @@ PingPongTexture tracks `version: u64`, bumped on each swap. `VersionContext::res
 
 > Previous design doc (2026-02-28) noted: "I think this part is not necessary." It turns out it is.
 
-**Why**: Consider `feedback_mosh.isf` where pass 0 writes to `maskBuffer` and pass 2 reads from it. Without hashing the resource version, pass 2 wouldn't detect that `maskBuffer` was updated by pass 0 earlier in the same frame.
+**Why**: Consider `feedback_mosh.fs` where pass 0 writes to `maskBuffer` and pass 2 reads from it. Without hashing the resource version, pass 2 wouldn't detect that `maskBuffer` was updated by pass 0 earlier in the same frame.
 
-**Correctness trace** (game_of_life, self-referencing):
+**Correctness trace** (`game_of_life.fs`, self-referencing):
 - Frame N-1: execute -> swap -> PP version=5. Cached hash = H(UBO=10, PP=5)
 - Frame N, TIME paused: version() sees UBO=10, PP=5 -> hash matches -> skip
 - Frame N, TIME running: version() sees UBO=11, PP=5 -> hash differs -> execute -> swap -> PP=6
@@ -77,5 +77,5 @@ During per-pass compilation, named buffer texture sources evolve:
 
 - **NoCaching optimization**: Transient intermediate pass outputs don't need cross-frame caching since all passes in a chain depend on the same UBO (they skip/execute together). Compiler could mark them to free textures earlier. Deferred — correctness-neutral, memory optimization only.
 - **Content-preserving resize**: When PingPongTextures resize, state is lost. Could optionally upscale/downscale to preserve content.
-- **UpdateRate integration**: Game of Life needs `UpdateRate::FixedInterval` to limit execution to e.g. 1 update/sec. Planned in the previous design doc, not yet implemented.
+- **UpdateRate integration**: `game_of_life.fs` needs `UpdateRate::FixedInterval` to limit execution to e.g. 1 update/sec. Planned in the previous design doc, not yet implemented.
 - **First-frame initialization**: On first use, the PingPongTexture read side is GPU-uninitialized. ISF shaders typically handle this via `if (FRAMEINDEX == 0)` guards. We may want to clear to transparent on allocation.

@@ -61,9 +61,9 @@ fn update_rate(&self) -> UpdateRate { UpdateRate::EveryFrame }
 - `Runtime` maintains `node_tick_counts: HashMap<NodeIndex, u64>`, bumped each time a `FixedInterval` node's interval elapses
 - `VersionContext` provides `node_tick_count(id)` so nodes can hash their tick in `version()`
 
-### Use case: Game of Life (1 update/sec)
+### Use case: `game_of_life.fs` (1 update/sec)
 
-- The Game of Life shader has `UpdateRate::FixedInterval(Duration::from_secs(1))`
+- The `game_of_life.fs` shader has `UpdateRate::FixedInterval(Duration::from_secs(1))`
 - Its `version()` hashes the tick count (provided by the Runtime)
 - Between ticks: runtime skips the node entirely, returns cached output
 - When tick fires: runtime bumps tick count -> `version()` hash changes -> `execute()` runs -> node reads from ping-pong read side, writes to write side -> cached output updated
@@ -166,7 +166,7 @@ pub struct RtnFullscreenShaderDesc {
 
 The shader is generic. It just renders into whatever texture the descriptor points to.
 
-### Game of Life end-to-end
+### `game_of_life.fs` end-to-end
 
 1. Compiler generates: one `PingPongTexture` resource + one `RtnFullscreenShader` with `output_target: PingPongWrite(id)` and one bind group with `RuntimeNode(id)` + `UpdateRate::FixedInterval(1sec)`
 2. Frame 1 (execute): shader reads texture A (read side), writes texture B (write side). `acquire_for_write()` swaps -> now read=B, write=A. Returns texture B. Runtime caches it

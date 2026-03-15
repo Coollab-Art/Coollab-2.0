@@ -2,7 +2,7 @@
 
 ## Problem
 
-Compiling "Soft Blur.isf" caused the application to freeze. The ISF file contained an en-dash (`–`, 3 UTF-8 bytes) in a GLSL comment.
+Compiling `soft_blur.fs` caused the application to freeze. The ISF file contained an en-dash (`–`, 3 UTF-8 bytes) in a GLSL comment.
 
 The byte-level text processing functions (`expand_single_pattern`, `replace_keyword`) use `result.push(bytes[i] as char)` to copy non-matching bytes. This reinterprets each raw byte as an individual Unicode code point, which re-encodes as a longer UTF-8 sequence (e.g. `0xE2` -> U+00E2 `â` -> 2 UTF-8 bytes `0xC3 0xA2`). Every non-ASCII byte doubles in size per pass.
 

@@ -1309,7 +1309,7 @@ fn create_pass_nodes(
                 .cloned()
                 .unwrap_or(Texture2dSourceDesc::rgba(1., 0., 1., 1.));
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
-            // interpolation artifacts (e.g. Video Snake blurriness). Buffers with a custom size
+            // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
             // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
             let filter = if buffer.persistent_resource_id.is_some() && !buffer.has_custom_size {
                 wgpu::FilterMode::Nearest

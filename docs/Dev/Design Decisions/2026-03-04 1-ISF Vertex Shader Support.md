@@ -2,7 +2,7 @@
 
 ## Context
 
-ISF supports optional custom vertex shaders (`.vs` files) that compute varyings for the fragment shader. ~37 vertex shaders exist in the official VDVX collection. Most compute texture coordinate offsets (for blur, edge detection), 2 modify vertex positions (3D Rotation, Vertex Manipulator). Before this change, the runtime hardcoded a WGSL fullscreen triangle vertex shader and the compiler only produced fragment shaders.
+ISF supports optional custom vertex shaders (`.vs` files) that compute varyings for the fragment shader. ~37 vertex shaders exist in the official VDVX collection. Most compute texture coordinate offsets (for blur, edge detection), 2 modify vertex positions (`3d_rotate.fs`, `vertex_manipulator.fs`). Before this change, the runtime hardcoded a WGSL fullscreen triangle vertex shader and the compiler only produced fragment shaders.
 
 ## Key Decisions
 
@@ -63,7 +63,7 @@ wgpu panics on validation errors (e.g. exceeding `max_bind_groups`). We added up
 
 ### `gl_Position` is write-only in Vulkan/WGSL
 
-ISF vertex shaders (e.g. 3D Rotate, Vertex Manipulator) read `gl_Position` after `isf_vertShaderInit()` sets it. This works in OpenGL but not in Vulkan/WGSL where `gl_Position` is write-only.
+ISF vertex shaders (e.g. `3d_rotate.fs`, `vertex_manipulator.fs`) read `gl_Position` after `isf_vertShaderInit()` sets it. This works in OpenGL but not in Vulkan/WGSL where `gl_Position` is write-only.
 
 **Fix**: The compiler redirects all `gl_Position` usage in user code to a readable intermediary:
 1. `CUSTOM_VERTEX_HEADER` declares `vec4 _isf_gl_Position;` and `isf_vertShaderInit()` writes to it instead of `gl_Position`
@@ -80,5 +80,5 @@ Moved to its own document: [2026-03-04 4-ISF Image Sampling.md](2026-03-04%204-I
 ## Notes for Later
 
 - **Hot-reload for `.vs` files**: Currently only `.fs` files are watched. When a `.vs` changes, the user must also touch the `.fs` to trigger recompilation
-- **Vertex shader testing**: 3D Rotate and Vertex Manipulator added as test nodes. Bloom.vs, Edges.vs, Sharpen Luminance.vs, Soft Blur.vs, Multi Pass Gaussian Blur.vs downloaded from VDVX ISF-Files repo. All compile successfully. `gl_Position` workaround applied but visual testing of position-modifying shaders not yet confirmed
+- **Vertex shader testing**: `3d_rotate.fs` and `vertex_manipulator.fs` added as test nodes. bloom.vs, edges.vs, sharpen_luminance.vs, soft_blur.vs, multi_pass_gaussian_blur.vs downloaded from VDVX ISF-Files repo. All compile successfully. `gl_Position` workaround applied but visual testing of position-modifying shaders not yet confirmed
 - **Y-flip consistency**: `isf_FragNormCoord` currently has Vulkan Y convention (y=0 at top). `IMG_THIS_PIXEL` now uses the varying instead of `gl_FragCoord`, so the Y-flip hack is no longer involved in texture sampling. The remaining `gl_FragCoord` Y-flip hack is only used for standalone `gl_FragCoord` references in user code
