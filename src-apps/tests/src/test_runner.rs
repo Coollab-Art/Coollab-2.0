@@ -322,7 +322,7 @@ fn run_isf_tests(
     // In UpdateAll mode, delete old references for this test so stale images from
     // removed test cases don't linger.
     if reference_mode == ReferenceMode::UpdateAll && reference_dir.exists() {
-        let prefix = format!("{isf_stem}_test_");
+        let prefix = format!("{isf_stem}_t");
         if let Ok(entries) = std::fs::read_dir(reference_dir) {
             for entry in entries.flatten() {
                 if entry
@@ -481,7 +481,7 @@ fn run_single_test_case(
 
     for &target_frame in &sorted_frames {
         let reference_image_name =
-            format!("{isf_stem}_test_{test_case_index}_frame_{target_frame}.png");
+            format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
         let reference_path = reference_dir.join(&reference_image_name);
 
         // In CreateMissing mode, skip frames that already have a reference image
@@ -626,7 +626,7 @@ fn compare_with_reference(
         TestOutcome::Passed
     } else {
         // Save failed image and copy reference for easy comparison
-        let prefix = format!("{isf_stem}_test_{test_case_index}_frame_{target_frame}");
+        let prefix = format!("{isf_stem}_t{test_case_index}_f{target_frame}");
         let new_path = tmp_dir.join(format!("{prefix}_new.png"));
         let reference_copy_path = tmp_dir.join(format!("{prefix}_reference.png"));
 
@@ -663,12 +663,12 @@ fn find_stale_references(
         .enumerate()
         .flat_map(|(case_index, test_case)| {
             test_case.frames.iter().map(move |&frame| {
-                format!("{isf_stem}_test_{case_index}_frame_{frame}.png")
+                format!("{isf_stem}_t{case_index}_f{frame}.png")
             })
         })
         .collect();
 
-    let prefix = format!("{isf_stem}_test_");
+    let prefix = format!("{isf_stem}_t");
     let entries = std::fs::read_dir(reference_dir).ok()?;
     let stale: Vec<String> = entries
         .flatten()
