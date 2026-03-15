@@ -6,7 +6,7 @@
   },
   "json5.schemas": [
     {
-      "fileMatch": ["src-apps/tests/res/**/*.json5"],
+      "fileMatch": ["src-apps/tests/test-files/**/*.json5"],
       "url": "./src-apps/tests/schema.json5"
     }
   ],

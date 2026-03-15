@@ -84,7 +84,7 @@ fn main() {
 
     // Resolve paths relative to the crate root (where Cargo.toml is)
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let res_dir = crate_dir.join("res");
+    let res_dir = crate_dir.join("test-files");
     let reference_dir = crate_dir.join("reference");
     let tmp_dir = crate_dir.join("tmp");
 

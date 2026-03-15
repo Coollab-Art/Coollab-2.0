@@ -470,15 +470,15 @@ See `ISF Non-Regression Test Infrastructure.md` for design rationale.
 
 ```
 src-apps/tests/
-  res/isf/          # ISF test files organized by category (basic/, image/, etc.)
-  res/failing/      # Known-failing tests (skipped by default)
-  reference/        # Flat folder of reference PNGs
-  tmp/              # Generated on run: failed test outputs for comparison
+  test-files/isf/      # ISF test files organized by category (basic/, image/, etc.)
+  test-files/failing/  # Known-failing tests (skipped by default)
+  reference/           # Flat folder of reference PNGs
+  tmp/                 # Generated on run: failed test outputs for comparison
 ```
 
 ### How it works
 
-1. Discover `.fs` files in `res/`, load optional JSON config per file
+1. Discover `.fs` files in `test-files/`, load optional JSON config per file
 2. Compile each ISF file once, then run each test case (different variable overrides, frames, resolutions)
 3. Compare rendered output against reference images using per-pixel RGBA comparison with a tolerance threshold
 4. Report pass/fail with colored output; optionally print benchmark timings

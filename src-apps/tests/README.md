@@ -33,7 +33,7 @@ cargo run -p tests -- --verbose
 
 ```
 src-apps/tests/
-  res/              ISF test files (.fs), organized in subfolders
+  test-files/       ISF test files (.fs), organized in subfolders
     isf/            Main ISF shaders
       generative/
       ...
@@ -44,7 +44,7 @@ src-apps/tests/
 
 ## Adding a Test
 
-1. Place your `.fs` file in `res/isf/` (or a subfolder).
+1. Place your `.fs` file in `test-files/isf/` (or a subfolder).
 2. Run `cargo run -p tests -- --create-references` to generate its reference image.
 3. Commit the `.fs` file and the new reference PNG(s).
 
@@ -53,8 +53,8 @@ src-apps/tests/
 To test a shader at specific resolutions, frames, or variable values, create a JSON file next to the `.fs` file with the same stem name:
 
 ```
-res/isf/generative/MyShader.fs
-res/isf/generative/MyShader.json
+test-files/isf/generative/MyShader.fs
+test-files/isf/generative/MyShader.json
 ```
 
 The JSON file contains an array of test cases:
@@ -86,7 +86,7 @@ Each test case produces separate reference images named `{stem}_test_{index}_fra
 
 ## The `failing/` Folder
 
-Place tests that **do not pass yet** in `res/failing/`.
+Place tests that **do not pass yet** in `test-files/failing/`.
 
 Failing tests are **skipped by default**. They are only included when explicitly targeted:
 
