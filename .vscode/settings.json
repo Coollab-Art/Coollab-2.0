@@ -1,5 +1,9 @@
 {
   "svelte.enable-ts-plugin": true,
+  "files.associations": {
+    "*.fs": "isf",
+    "*.vs": "isf"
+  },
   "json5.schemas": [
     {
       "fileMatch": ["src-apps/tests/res/**/*.json5"],
@@ -26,6 +30,16 @@
     "shadcn",
     "tailwindcss",
     "typetag",
-    "walkdir"
-  ]
+    "walkdir",
+    "zoidberg"
+  ],
+  "files.exclude": {
+    "**/.git": true,
+    "**/.svn": true,
+    "**/.hg": true,
+    "**/.DS_Store": true,
+    "**/Thumbs.db": true,
+    ".tmp-projections/": true,
+    ".isf-shadows/": true
+}
 }

@@ -146,7 +146,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
         writeln!(out).unwrap();
     }
 
-    println!("{out}");
+    // println!("{out}");
 }
 
 fn naga_to_wgsl(source: &wgpu::ShaderSource<'static>) -> String {

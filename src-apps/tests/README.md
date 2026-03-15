@@ -14,7 +14,7 @@ cargo run -p tests
 cargo run -p tests -- --update-references
 
 # Create references only for new tests that don't have one yet
-cargo run -p tests -- --create-missing-references
+cargo run -p tests -- --create-references
 
 # Run a specific test file (you can specify several files by using the --file flag several times)
 cargo run -p tests -- --file "Soft Gradient"
@@ -45,7 +45,7 @@ src-apps/tests/
 ## Adding a Test
 
 1. Place your `.fs` file in `res/isf/` (or a subfolder).
-2. Run `cargo run -p tests -- --create-missing-references` to generate its reference image.
+2. Run `cargo run -p tests -- --create-references` to generate its reference image.
 3. Commit the `.fs` file and the new reference PNG(s).
 
 ### Custom Test Configuration

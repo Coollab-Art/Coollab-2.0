@@ -90,7 +90,7 @@ pub fn compile_isf<'a>(
     )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version)?;
-    println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
+    // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     // Build mapping from ISF expression name (NAME) to blackboard variable ID.
     // Currently these are the same, but may diverge in the future.

@@ -19,16 +19,16 @@ struct Args {
 fn print_help() {
     println!("Options:");
     #[rustfmt::skip]
-    println!("  --folder <PATH>              Run tests in a specific folder (repeatable)");
+    println!("  --folder <PATH>      Run tests in a specific folder (repeatable)");
     #[rustfmt::skip]
-    println!("  --file <NAME>                Run a specific test by name, without extension (repeatable)");
+    println!("  --file <NAME>        Run a specific test by name, without extension (repeatable)");
     #[rustfmt::skip]
-    println!("  --update-references          Overwrite all reference images with current output");
+    println!("  --update-references  Overwrite all reference images with current output");
     #[rustfmt::skip]
-    println!("  --create-missing-references  Generate references only for tests that don't have one yet");
-    println!("  --benchmark                  Measure render time for each test");
-    println!("  --verbose, -v                Print each test name as it runs");
-    println!("  --help, -h                   Show this help");
+    println!("  --create-references  Generate references only for tests that don't have one yet");
+    println!("  --benchmark          Measure render time for each test");
+    println!("  --verbose, -v        Print each test name as it runs");
+    println!("  --help, -h           Show this help");
 }
 
 fn parse_args() -> Args {
@@ -60,7 +60,7 @@ fn parse_args() -> Args {
                 }
             }
             "--update-references" => args.reference_mode = ReferenceMode::UpdateAll,
-            "--create-missing-references" => args.reference_mode = ReferenceMode::CreateMissing,
+            "--create-references" => args.reference_mode = ReferenceMode::CreateMissing,
             "--benchmark" => args.benchmark = true,
             "--verbose" | "-v" => args.verbose = true,
             "--help" | "-h" => {
@@ -127,13 +127,31 @@ fn main() {
     println!();
     match args.reference_mode {
         ReferenceMode::UpdateAll | ReferenceMode::CreateMissing => {
-            let references = format!("{} reference{} created", summary.references_created, if summary.references_created == 1 { "" } else { "s" })
-                .green()
-                .to_string();
+            let references = format!(
+                "{} reference{} created",
+                summary.references_created,
+                if summary.references_created == 1 {
+                    ""
+                } else {
+                    "s"
+                }
+            )
+            .green()
+            .to_string();
             let errors = if summary.errors > 0 {
-                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" }).red().to_string()
+                format!(
+                    "{} error{}",
+                    summary.errors,
+                    if summary.errors == 1 { "" } else { "s" }
+                )
+                .red()
+                .to_string()
             } else {
-                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" })
+                format!(
+                    "{} error{}",
+                    summary.errors,
+                    if summary.errors == 1 { "" } else { "s" }
+                )
             };
             println!("Results: {references}, {errors}");
         }
@@ -149,9 +167,19 @@ fn main() {
                 format!("{} failed", summary.failed)
             };
             let errors = if summary.errors > 0 {
-                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" }).red().to_string()
+                format!(
+                    "{} error{}",
+                    summary.errors,
+                    if summary.errors == 1 { "" } else { "s" }
+                )
+                .red()
+                .to_string()
             } else {
-                format!("{} error{}", summary.errors, if summary.errors == 1 { "" } else { "s" })
+                format!(
+                    "{} error{}",
+                    summary.errors,
+                    if summary.errors == 1 { "" } else { "s" }
+                )
             };
             println!("Results: {passed}, {failed}, {errors}");
         }

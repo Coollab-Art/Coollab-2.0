@@ -1,0 +1,13 @@
+[
+  {
+    "variables": {
+      "/Coollab/date": [1997, 9, 15, 34320],
+    },
+    "frames": [0, 1], // Make sure the date doesn't get reset by the Runtime after the first frame
+  },
+  {
+    "variables": {
+      "/Coollab/date": [2026, 3, 10, 31778],
+    },
+  },
+]
