@@ -80,20 +80,11 @@ pub fn discover_isf_files(
         .map(|entry| entry.into_path())
         .collect();
 
-    // Warn about duplicate stems across all files (before filtering)
-    let mut stems: std::collections::HashMap<String, Vec<&Path>> = std::collections::HashMap::new();
+    let mut stems: std::collections::HashMap<String, Vec<PathBuf>> =
+        std::collections::HashMap::new();
     for file in &all_files {
         if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
-            stems.entry(stem.to_owned()).or_default().push(file);
-        }
-    }
-    for (stem, paths) in &stems {
-        if paths.len() > 1 {
-            eprintln!("ERROR: Multiple test files with stem '{stem}', please rename them:");
-            for path in paths {
-                eprintln!("  {}", path.display());
-            }
-            std::process::exit(1);
+            stems.entry(stem.to_owned()).or_default().push(file.clone());
         }
     }
 
@@ -177,6 +168,23 @@ pub fn discover_isf_files(
         .collect();
 
     files.sort();
+
+    // Warn about duplicate stems: check filtered files against *all* files
+    for file in &files {
+        if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
+            if let Some(paths) = stems.get(stem) {
+                if paths.len() > 1 {
+                    eprintln!(
+                        "ERROR: Multiple test files with stem '{stem}', please rename them:"
+                    );
+                    for path in paths {
+                        eprintln!("  {}", path.display());
+                    }
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
 
     // Warn about file names that are not snake_case (applied only on filtered files, so that it's not too annoying when you have added a bunch of files you have not formatted yet, but just once to run one specific file for now)
     let non_snake_case_files: Vec<&Path> = files
