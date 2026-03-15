@@ -84,7 +84,7 @@ Three Tauri commands support this:
 
 The `compile_isf` function accepts `Option<&Path>` for the node folder, `Option<&str>` for vertex shader code, and a `&Path` fallback image. This allows remote shaders to compile without a local disk path -- vertex shader code is passed directly, and image inputs fall back to the test pattern.
 
-See `docs/Dev/Design Decisions/2026-03-06 5-Online ISF Shader Browser.md` for the full design rationale.
+See `Online ISF Shader Browser.md` for the full design rationale.
 
 ### Every frame
 
@@ -141,7 +141,7 @@ The execution order is cloned before the loop to release the immutable borrow on
 
 After the loop: flush any remaining GPU work, then present outputs to each registered output.
 
-See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
+See `Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
 
 ### GPU Error Handling
 
@@ -157,7 +157,7 @@ Three layers of defense prevent GPU errors from crashing the app:
 
 The error handler setup is extracted into `setup_device_error_handlers()` and `device_descriptor()` helpers (shared by `WgpuContext::new()` and `recreate_device()`).
 
-See `docs/Dev/Design Decisions/2026-03-08 4-Wgpu Error Handling.md` for the full design rationale.
+See `Wgpu Error Handling.md` for the full design rationale.
 
 ### Command Encoder Batching
 
@@ -183,7 +183,7 @@ Each node is responsible for hashing ALL its inputs in `version()`, including de
 
 Versioning is per-variable: `Variable` has a `version: u64` field. `Blackboard::set()` auto-bumps, `bump_version()` handles in-place mutations (e.g. time advancing).
 
-See `docs/Dev/Design Decisions/2026-02-27 4-Node Output Caching.md` for the full design rationale.
+See `Node Output Caching.md` for the full design rationale.
 
 ### ExecutionContext and VersionContext
 
@@ -229,7 +229,7 @@ The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Te
 
 Internally it maintains a `HashMap<TextureFormat, MipmapPipeline>`, lazily creating a render pipeline per texture format on first use. Lives on `Runtime` and is passed through `ExecutionContext`. The `generate_mipmaps()` convenience method on `ExecutionContext` handles the split borrow between `encoder` and `mipmap_generator`.
 
-See `docs/Dev/Design Decisions/2026-03-08 1-Mipmap Generation and LOD Bias.md` for the full design rationale.
+See `Mipmap Generation and LOD Bias.md` for the full design rationale.
 
 ### RuntimeData and ImageData
 
@@ -249,7 +249,7 @@ Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSp
 
 `ref_count()` returns the number of `ImageData` clones sharing the same data, used by `ImageLibrary` for eviction (if only the library holds a reference, the image can be evicted). It counts via the `gpu_cache` Arc since it's always present and all Arcs clone together.
 
-See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` and `docs/Dev/Design Decisions/2026-03-07 2-ImageData and ImageLibrary Refactoring.md` for the full design rationale.
+See `TexturePool.md` and `ImageData and ImageLibrary Refactoring.md` for the full design rationale.
 
 ### ImageLibrary
 
@@ -260,7 +260,7 @@ See `docs/Dev/Design Decisions/2026-02-27 TexturePool.md` and `docs/Dev/Design D
 - `maybe_cleanup()` is called every frame but only runs eviction every 1s. Both file entries and flat colors unused for 10s with `ref_count() == 1` are evicted.
 - A `version` field on each file entry is reserved for future hot-reload support.
 
-See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design rationale.
+See `ImageLibrary.md` for the full design rationale.
 
 ### RtnUniformBuffer
 
@@ -273,7 +273,7 @@ See `docs/Dev/Design Decisions/2026-02-27 ImageLibrary.md` for the full design r
 
 The compiler creates this node and passes its `RuntimeNodeId` to the shader's `BindGroupDesc::UniformBuffer { node_id }`. The shader node then looks up the buffer from the uniform buffer node's output when creating bind groups.
 
-See `docs/Dev/Design Decisions/2026-02-28 Uniform Buffer as RuntimeNode.md` for the full design rationale.
+See `Uniform Buffer as RuntimeNode.md` for the full design rationale.
 
 ### Resource System
 
@@ -325,7 +325,7 @@ For v1 shaders, the compiler applies automatic conversion before any other proce
 - v2-only builtins (`TIMEDELTA`, `DATE`, `FRAMEINDEX`) and the `IMG_SIZE` function are not generated, to prevent name conflicts with user-defined variables/functions
 - The v1 `PERSISTENT_BUFFERS` JSON field (array or dict syntax) is resolved into per-pass `PERSISTENT`/`FLOAT`/`WIDTH`/`HEIGHT` fields at parse time, so the compiler always sees v2-style passes
 
-See `docs/Dev/Design Decisions/2026-03-06 6-ISF Version Support.md` for the full design rationale.
+See `ISF Version Support.md` for the full design rationale.
 
 ### Vertex Shader Support
 
@@ -342,13 +342,13 @@ Several GLSL compatibility transformations are applied:
 - Fragment shaders that declare varyings without a corresponding `.vs` file get a clear error message.
 - `gl_Position` is write-only in Vulkan/WGSL, but ISF vertex shaders read it back after `isf_vertShaderInit()`. The compiler works around this by replacing `gl_Position` with a readable `_isf_gl_Position` intermediary in user code, renaming user's `main` to `_isf_user_main`, and appending a wrapper `main()` that copies to `gl_Position`.
 
-See `docs/Dev/Design Decisions/2026-03-04 1-ISF Vertex Shader Support.md` for the full design rationale.
+See `ISF Vertex Shader Support.md` for the full design rationale.
 
 ### Built-in Uniform Dependency Analysis
 
 The compiler only adds built-in uniforms that the shader actually uses. Since GLSL comments are already stripped at the start of the pipeline (see Compilation Flow step 2), it uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage without false positives from commented-out code. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
 
-See `docs/Dev/Design Decisions/2026-03-06 1-Built-in Uniform Dependency Analysis.md` for the full design rationale.
+See `Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
 ### ISF Inputs as Unnamed UBO Members
 
@@ -367,7 +367,7 @@ Both the main UBO (set 0) and the per-pass RENDERSIZE UBO (set 1) are unnamed. B
 
 **naga workaround -- `split_global_initializers()`**: naga 27.x has a bug where non-const global initializers that reference uniforms get their assignments dropped during GLSL->WGSL translation. The workaround scans user code at brace depth 0 for variable declarations with initializers (`type name = expr;`), splits them into bare declarations at global scope and initializations injected into the `main()` wrapper. Lines starting with `const`, `layout`, `uniform`, `in`, `out`, `varying`, `struct`, `precision`, `void`, or preprocessor directives are skipped. Comma-separated declarations (e.g. `float T = TIME * rate, moy = 0.0;`) are split by top-level commas (respecting `()`, `[]`, `{}` nesting depth) and each declarator is processed independently. This also fixes potential issues with matrix varyings in global initializers. Ordering in `main()`: matrix reconstructions first, then global initializations, then `_isf_user_main()`.
 
-See `docs/Dev/Design Decisions/2026-03-07 1-Unnamed UBO for ISF Inputs.md` for the full design rationale.
+See `Unnamed UBO for ISF Inputs.md` for the full design rationale.
 
 ### ISF Image Sampling
 
@@ -381,7 +381,7 @@ Then `expand_isf_image_calls()` does Rust-side text replacement on user code, tu
 
 The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It handles `texture2D` and `texture2DRect` directly (with longer prefixes matched first to avoid substring collisions). It is applied to both fragment and vertex user code.
 
-See `docs/Dev/Design Decisions/2026-03-06 7-ISF Image Sampling Macro Expansion.md` for the full design rationale.
+See `ISF Image Sampling Macro Expansion.md` for the full design rationale.
 
 ### Y-Coordinate Convention
 
@@ -395,12 +395,12 @@ ISF shaders expect OpenGL conventions (Y=0 at bottom), but wgpu textures have Y=
 
 This design ensures ping-pong texture feedback reads sample correctly: the shader computes in OpenGL coords, sampling flips to wgpu UV, and the rendered texture has wgpu convention. Next frame's read applies the same flip, preventing accumulating Y-flip artifacts.
 
-See `docs/Dev/Design Decisions/2026-03-06 4-ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
+See `ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
 
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`. Determine ISF version from `ISFVSN`. Resolve v1 `PERSISTENT_BUFFERS` into per-pass fields
-2. **Strip comments**: Remove all GLSL comments (`//` and `/* */`) from fragment and vertex code immediately after parsing, before any other text processing. This is critical because byte-level text functions (`replace_keyword`, `expand_single_pattern`) corrupt non-ASCII UTF-8 bytes in comments, causing exponential string growth. See `docs/Dev/Design Decisions/2026-03-08 3-Early Comment Stripping.md`
+2. **Strip comments**: Remove all GLSL comments (`//` and `/* */`) from fragment and vertex code immediately after parsing, before any other text processing. This is critical because byte-level text functions (`replace_keyword`, `expand_single_pattern`) corrupt non-ASCII UTF-8 bytes in comments, causing exponential string growth. See `Early Comment Stripping.md`
 3. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
 3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
@@ -429,7 +429,7 @@ Each texture occupies 3 consecutive bindings (texture view, sampler, size unifor
 
 At runtime, `make_bind_group` uses a two-phase approach: first resolve all texture sources to `PooledTexture` (needs mutable access for lazy CPU->GPU upload), then build the `wgpu::BindGroupEntry` array (immutable access).
 
-See `docs/Dev/Design Decisions/2026-03-01 Multipass ISF and Resource System.md` and `docs/Dev/Design Decisions/2026-03-04 2-Bind Group Packing.md` for the full design rationale.
+See `Multipass ISF and Resource System.md` and `Bind Group Packing.md` for the full design rationale.
 
 ### Per-Pass Render Size
 
@@ -441,7 +441,7 @@ ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDT
 
 **Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
 
-See `docs/Dev/Design Decisions/2026-03-02 ISF Render Size Expressions.md` for the full design rationale.
+See `ISF Render Size Expressions.md` for the full design rationale.
 
 ### Debug Print
 
@@ -455,7 +455,7 @@ See `docs/Dev/Design Decisions/2026-03-02 ISF Render Size Expressions.md` for th
 
 Automated image comparison tests for ISF shaders. Renders shaders headlessly and compares output against reference PNGs.
 
-See `docs/Dev/Design Decisions/2026-03-11 1-ISF Non-Regression Test Infrastructure.md` for design rationale.
+See `ISF Non-Regression Test Infrastructure.md` for design rationale.
 
 ### Structure
 

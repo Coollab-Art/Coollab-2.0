@@ -71,7 +71,7 @@ During per-pass compilation, named buffer texture sources evolve:
 - All persistent buffers start as `PingPongRead { resource_id }` (so a pass reading its own buffer gets previous frame's data)
 - After compiling each pass, if it writes to a buffer (persistent or transient), subsequent passes' source for that buffer is updated to `RuntimeNode { id }`
 
-**Why**: The `RuntimeNode` source creates a dependency edge in the runtime graph, ensuring correct topological execution order. Without it, a later pass reading a persistent buffer written by an earlier pass had no ordering guarantee, causing transparent first frames. See `2026-03-15 1-Persistent Buffer Multipass Ordering.md`.
+**Why**: The `RuntimeNode` source creates a dependency edge in the runtime graph, ensuring correct topological execution order. Without it, a later pass reading a persistent buffer written by an earlier pass had no ordering guarantee, causing transparent first frames. See `Persistent Buffer Multipass Ordering.md`.
 
 ## Notes for Later
 

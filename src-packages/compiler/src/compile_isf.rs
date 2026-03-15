@@ -45,7 +45,7 @@ pub fn compile_isf<'a>(
     // Strip comments early: comments can contain non-ASCII characters (e.g. en-dash)
     // that would be corrupted by byte-level text processing functions (replace_keyword,
     // expand_single_pattern), causing exponential string growth.
-    // See `2026-03-08 3-Early Comment Stripping.md`
+    // See `Early Comment Stripping.md`
     let fragment_code = strip_glsl_comments(isf.code);
     let custom_vertex_code = raw_custom_vertex_code.map(|code| strip_glsl_comments(&code));
 
@@ -1390,7 +1390,7 @@ fn create_pass_nodes(
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers use RuntimeNode here to create
         // a dependency edge ensuring correct execution order.
-        // See `2026-03-15 1-Persistent Buffer Multipass Ordering.md`
+        // See `Persistent Buffer Multipass Ordering.md`
         if let Some(target) = &pass.TARGET {
             named_buffer_sources.insert(
                 target.clone(),
@@ -1408,7 +1408,7 @@ fn create_pass_nodes(
 
 // =====================================================================
 // ShaderCodeBuilder
-// See `2026-03-07 1-Unnamed UBO for ISF Inputs.md`
+// See `Unnamed UBO for ISF Inputs.md`
 // =====================================================================
 
 fn add_builtin_uniform(
@@ -1695,7 +1695,7 @@ out vec4 gl_FragColor;
 
 // =====================================================================
 // Global initializer splitting
-// See `2026-03-07 1-Unnamed UBO for ISF Inputs.md`
+// See `Unnamed UBO for ISF Inputs.md`
 // =====================================================================
 
 /// naga doesn't correctly translate non-const GLSL global variable initializers
@@ -1744,7 +1744,7 @@ fn extract_glsl_type_from_first_declarator(first_declarator: &str) -> &str {
     }
 }
 
-// See `2026-03-07 1-Unnamed UBO for ISF Inputs.md`
+// See `Unnamed UBO for ISF Inputs.md`
 fn split_global_initializers(code: &str) -> SplitGlobalInitializers {
     let skip_keywords: &[&str] = &[
         "const",

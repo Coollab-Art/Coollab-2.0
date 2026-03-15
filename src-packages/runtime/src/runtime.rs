@@ -99,7 +99,7 @@ impl Runtime {
     /// Reset the runtime to a clean state, reusing the existing wgpu context.
     /// Clears the graph, blackboard, variables, caches, and optionally the texture pool
     /// and image library (for fair benchmarking).
-    /// See `2026-03-11 1-ISF Non-Regression Test Infrastructure.md`.
+    /// See `ISF Non-Regression Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         let graph_desc = RuntimeGraphDescBuilder::default().build();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
@@ -172,7 +172,7 @@ impl Runtime {
         Ok(())
     }
 
-    // See `2026-03-08 4-Wgpu Error Handling.md`
+    // See `Wgpu Error Handling.md`
     fn recover_from_device_loss(&mut self) -> Result<()> {
         self.wgpu.recreate_device()?;
         if self.wgpu.surface.is_some() {
@@ -225,7 +225,7 @@ impl Runtime {
 
     /// Render the current graph and return the output image data.
     /// Does NOT present to a window or update time — the caller controls time explicitly (e.g. by calling `advance_one_frame()`).
-    /// See `2026-03-15 2-Device Loss Check in render().md`.
+    /// See `Device Loss Check in render().md`.
     pub fn render(&mut self, render_size: ImageSize) -> Result<ImageData> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;

@@ -15,7 +15,7 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
 /// after every write. Currently this happens in 2 places:
 /// - `RtnRenderPass::render()` (after rendering to a texture)
 /// - `convert_cpu_image_to_gpu()` (after uploading CPU data)
-/// See `2026-03-08 1-Mipmap Generation and LOD Bias.md`.
+/// See `Mipmap Generation and LOD Bias.md`.
 // TODO Consider a typestate pattern where `TexturePool::acquire()` returns a `DirtyTexture` that must be converted to `PooledTexture` via `generate_mipmaps()`, making it a compile-time error to forget mipmap generation.
 pub struct TextureSpec {
     pub size: ImageSize,

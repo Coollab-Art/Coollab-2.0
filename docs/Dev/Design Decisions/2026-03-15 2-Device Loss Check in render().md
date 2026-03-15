@@ -1,6 +1,6 @@
 # Device Loss Check in render()
 
-Extends `2026-03-08 4-Wgpu Error Handling.md`.
+Extends `Wgpu Error Handling.md`.
 
 ## Problem
 

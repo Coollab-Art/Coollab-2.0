@@ -25,7 +25,7 @@ Replace wgpu's default panic handler with `tracing::error!`. This is a safety ne
 
 ### 3. Device lost callback + auto-recovery
 
-`device.set_device_lost_callback()` stores the error message on `WgpuContext`. On the next `render()`, the runtime detects this and calls `recover_from_device_loss()` (see `2026-03-15 2-Device Loss Check in render().md`):
+`device.set_device_lost_callback()` stores the error message on `WgpuContext`. On the next `render()`, the runtime detects this and calls `recover_from_device_loss()` (see `Device Loss Check in render().md`):
 
 1. `WgpuContext::recreate_device()` requests a new device+queue from the existing adapter (adapter and surface survive device loss), sets up error handlers on the new device reusing the same `device_is_lost` Arc, resets the flag, and reconfigures the surface.
 2. All GPU state is cleared: window output, texture pool, node caches, image library, resource store, mipmap generator.

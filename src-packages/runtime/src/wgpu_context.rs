@@ -34,7 +34,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor {
 }
 
 /// Set up error handlers on a newly created device.
-/// See `2026-03-08 4-Wgpu Error Handling.md`
+/// See `Wgpu Error Handling.md`
 fn setup_device_error_handlers(
     device: &wgpu::Device,
     device_lost_message: &Arc<Mutex<Option<String>>>,
