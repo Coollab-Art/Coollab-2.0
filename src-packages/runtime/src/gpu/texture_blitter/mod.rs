@@ -34,6 +34,11 @@ impl<'a> TextureBlitterBuilder<'a> {
         }
     }
 
+    pub fn sample_type(mut self, sample_type: FilterMode) -> Self {
+        self.sample_type = sample_type;
+        self
+    }
+
     /// Returns a new [`TextureBlitter`] with given settings.
     pub fn build(self) -> TextureBlitter {
         let sampler = self.device.create_sampler(&SamplerDescriptor {

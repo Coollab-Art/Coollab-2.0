@@ -142,6 +142,16 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                 // }
                 // writeln!(out, "    --- end WGSL ---").unwrap();
             }
+            RuntimeNodeDesc::ResizeToRenderSize(desc) => {
+                writeln!(
+                    out,
+                    "  [{short}{label_str}] ResizeToRenderSize(input={}, placement={:?}, filter={:?}){output_marker}",
+                    format_node_ref(&desc.input_node, &short_ids, &node_labels),
+                    desc.behaviour.placement,
+                    desc.behaviour.filter,
+                )
+                .unwrap();
+            }
         }
         writeln!(out).unwrap();
     }

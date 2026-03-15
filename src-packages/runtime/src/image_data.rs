@@ -1,5 +1,5 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_blitter::TextureBlitter;
+use crate::gpu::texture_blitter::{TextureBlitter, TextureBlitterBuilder};
 use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
@@ -90,6 +90,190 @@ impl ImageData {
         // We count via the gpu_cache Arc since it's always present (non-optional), and all Arcs in ImageData are cloned together so their counts stay in sync.
         Arc::strong_count(&self.gpu_cache)
     }
+
+    pub fn size(&self) -> Result<ImageSize> {
+        if let Some(texture) = self.gpu_cache.lock().unwrap().first() {
+            return Ok(ImageSize {
+                width: texture.width(),
+                height: texture.height(),
+            });
+        }
+        if let Some(cpu) = &self.cpu {
+            let (width, height) = cpu.0.dimensions();
+            return Ok(ImageSize { width, height });
+        }
+        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+    }
+
+    pub fn resized(
+        &self,
+        target_size: ImageSize,
+        settings: ResizeBehaviour,
+        wgpu_context: &WgpuContext,
+        texture_pool: &mut TexturePool,
+        mipmap_generator: &mut MipmapGenerator,
+    ) -> Result<ImageData> {
+        let source_size = self.size()?;
+        if source_size == target_size {
+            return Ok(self.clone());
+        }
+
+        let dst_rect = compute_destination_rect(source_size, target_size, settings.placement);
+
+        // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO we should instead be told how the data is about to be used, and try to generate it in the right format
+        if !self.gpu_cache.lock().unwrap().is_empty() {
+            return self.resized_gpu(
+                target_size,
+                dst_rect,
+                settings.filter,
+                wgpu_context,
+                texture_pool,
+                mipmap_generator,
+            );
+        }
+        if self.cpu.is_some() {
+            return self.resized_cpu(target_size, dst_rect, settings.filter);
+        }
+        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+    }
+
+    fn resized_gpu(
+        &self,
+        target_size: ImageSize,
+        dst_rect: Rect<f32>,
+        filter: ResizeFilter,
+        wgpu_context: &WgpuContext,
+        texture_pool: &mut TexturePool,
+        mipmap_generator: &mut MipmapGenerator,
+    ) -> Result<ImageData> {
+        let source = self
+            .gpu_cache
+            .lock()
+            .unwrap()
+            .first()
+            .cloned()
+            .ok_or("resized_gpu called but no GPU texture available")?;
+
+        let destination = texture_pool.acquire(
+            &wgpu_context.device,
+            &TextureSpec {
+                size: target_size,
+                format: source.format(),
+                usage: source.usage()
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                mip_level_count: max_mip_levels(target_size),
+            },
+        );
+
+        let filter_mode = match filter {
+            ResizeFilter::Nearest => wgpu::FilterMode::Nearest,
+            ResizeFilter::Linear => wgpu::FilterMode::Linear,
+        };
+        let blitter = TextureBlitterBuilder::new(&wgpu_context.device, source.format())
+            .sample_type(filter_mode)
+            .build();
+
+        let mut encoder =
+            wgpu_context
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ImageData::resized_gpu()"),
+                });
+
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ImageData::resized_gpu()"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &destination.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: 0,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                }),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.,
+                        g: 0.,
+                        b: 0.,
+                        a: 0.,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+
+        // Blit source into the computed destination rect
+        let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+        blitter.blit(
+            &wgpu_context.device,
+            &mut encoder,
+            &source.create_view(&Default::default()),
+            &dst_view,
+            Some(dst_rect),
+        );
+
+        // Generate mipmaps
+        mipmap_generator.generate(&wgpu_context.device, &mut encoder, &destination);
+        wgpu_context.queue.submit([encoder.finish()]);
+
+        Ok(ImageData::from_gpu(
+            destination,
+            self.color_space,
+            DataOwnership::WontChange,
+        ))
+    }
+
+    fn resized_cpu(
+        &self,
+        target_size: ImageSize,
+        dst_rect: Rect<f32>,
+        filter: ResizeFilter,
+    ) -> Result<ImageData> {
+        let cpu = self
+            .cpu
+            .as_ref()
+            .ok_or("resized_cpu called but no CPU image available")?;
+
+        let filter_type = match filter {
+            ResizeFilter::Nearest => image::imageops::FilterType::Nearest,
+            ResizeFilter::Linear => image::imageops::FilterType::Triangle,
+            // TODO we could expose the nice filters that the image crate has
+            // But they wouldn't be available on the GPU path, so we would have to go through CPU always which is costly, but some users might accept that tradeoff.
+        };
+
+        // Resize source to fit the destination rect dimensions
+        let dst_w = dst_rect.w.round() as u32;
+        let dst_h = dst_rect.h.round() as u32;
+        let resized_source = cpu.0.resize_exact(dst_w.max(1), dst_h.max(1), filter_type);
+
+        // Create transparent target and paste resized source at the correct position
+        let mut target = image::DynamicImage::new_rgba8(target_size.width, target_size.height);
+        let dst_x = dst_rect.x.round() as i64;
+        let dst_y = dst_rect.y.round() as i64;
+        image::imageops::overlay(
+            target
+                .as_mut_rgba8()
+                .ok_or("Failed to create RGBA8 target image")?,
+            &resized_source.to_rgba8(),
+            dst_x,
+            dst_y,
+        );
+
+        Ok(ImageData::from_cpu(
+            CpuImage(Arc::new(target)),
+            self.color_space,
+            DataOwnership::WontChange,
+        ))
+    }
+
     // TODO should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
     /// Returns a GPU texture, converting from CPU if necessary.
     /// If a GPU texture is already cached (in any format), returns it directly.
@@ -345,5 +529,58 @@ fn convert_image_to_format(
             (bytes, 16)
         }
         _ => panic!("Unsupported texture format for CPU->GPU conversion: {format:?}"),
+    }
+}
+
+fn compute_destination_rect(
+    source_size: ImageSize,
+    target_size: ImageSize,
+    placement: ResizePlacement,
+) -> Rect<f32> {
+    let source_w = source_size.width as f32;
+    let source_h = source_size.height as f32;
+    let target_w = target_size.width as f32;
+    let target_h = target_size.height as f32;
+
+    match placement {
+        ResizePlacement::Fit => {
+            let scale_x = target_w / source_w;
+            let scale_y = target_h / source_h;
+            let scale = scale_x.min(scale_y);
+            let scaled_w = source_w * scale;
+            let scaled_h = source_h * scale;
+            Rect {
+                x: (target_w - scaled_w) / 2.,
+                y: (target_h - scaled_h) / 2.,
+                w: scaled_w,
+                h: scaled_h,
+            }
+        }
+        ResizePlacement::FitX => {
+            let scale = target_w / source_w;
+            let scaled_h = source_h * scale;
+            Rect {
+                x: 0.,
+                y: (target_h - scaled_h) / 2.,
+                w: target_w,
+                h: scaled_h,
+            }
+        }
+        ResizePlacement::FitY => {
+            let scale = target_h / source_h;
+            let scaled_w = source_w * scale;
+            Rect {
+                x: (target_w - scaled_w) / 2.,
+                y: 0.,
+                w: scaled_w,
+                h: target_h,
+            }
+        }
+        ResizePlacement::Stretch => Rect {
+            x: 0.,
+            y: 0.,
+            w: target_w,
+            h: target_h,
+        },
     }
 }

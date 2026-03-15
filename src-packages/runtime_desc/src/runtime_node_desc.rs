@@ -22,11 +22,20 @@ pub enum UniformSourceDesc {
     RenderSize(RenderSizeDesc),
 }
 
+/// See `Resize Node in RuntimeGraph.md`
+#[derive(Debug, Clone)]
+pub struct RtnResizeToRenderSizeDesc {
+    pub label: Option<String>,
+    pub input_node: RuntimeNodeId,
+    pub behaviour: ResizeBehaviour,
+}
+
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
     RenderPass(RtnRenderPassDesc),
     LoadImage(RtnLoadImageDesc),
     UniformBuffer(RtnUniformBufferDesc),
+    ResizeToRenderSize(RtnResizeToRenderSizeDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +54,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::RenderPass(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::ResizeToRenderSize(desc) => desc.label.as_deref(),
         }
     }
 
@@ -67,6 +77,7 @@ impl RuntimeNodeDesc {
                 deps
             }
             RuntimeNodeDesc::LoadImage(_) => vec![],
+            RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node.clone()],
         }
     }
 }

@@ -1,7 +1,8 @@
 use crate::prelude::*;
 use crate::{
-    gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_uniform_buffer::RtnUniformBuffer,
-    rtn_load_image::RtnLoadImage, runtime_node::RuntimeNode,
+    gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeToRenderSize,
+    gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
+    runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
 
@@ -32,6 +33,9 @@ impl RuntimeGraph {
                 }
                 RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
                     Box::new(RtnUniformBuffer::new(uniform_buffer_desc)?)
+                }
+                RuntimeNodeDesc::ResizeToRenderSize(resize_desc) => {
+                    Box::new(RtnResizeToRenderSize::new(resize_desc))
                 }
             };
             let idx = graph.add_node(node);

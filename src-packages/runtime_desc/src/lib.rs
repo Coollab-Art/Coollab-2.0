@@ -1,6 +1,7 @@
 mod gpu_desc;
 pub mod prelude;
 pub mod print_runtime_graph_desc;
+mod resize;
 mod resource_desc;
 mod resource_id;
 mod runtime_graph_desc;

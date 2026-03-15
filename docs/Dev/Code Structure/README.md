@@ -114,7 +114,7 @@ pub trait RuntimeNode {
 ### Graph Construction
 
 When `set_runtime_graph()` is called:
-1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`)
+1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`, `RtnResize`)
 2. `RuntimeNodeDesc::nodes_we_depend_on()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
@@ -275,6 +275,14 @@ The compiler creates this node and passes its `RuntimeNodeId` to the shader's `B
 
 See `Uniform Buffer as RuntimeNode.md` for the full design rationale.
 
+### RtnResize
+
+`RtnResize` is a RuntimeNode that resizes its input image to the global render size. The compiler injects it automatically after the output pass when that pass has a custom render size (e.g. ISF `WIDTH`/`HEIGHT` expressions). This guarantees the graph always outputs an image at the requested render size.
+
+It is a CPU-kind node that delegates to `ImageData::resized()`, which picks the optimal path (GPU resize if data is on GPU, CPU resize if only CPU data). The descriptor stores placement (`ResizePlacementDesc`) and filter (`ResizeFilterDesc`) for future user configurability; the compiler currently defaults to `Fit + Linear`.
+
+See `Resize Node in RuntimeGraph.md` for the full design rationale.
+
 ### Resource System
 
 Resources are persistent cross-frame data owned by the Runtime, referenced by nodes via `ResourceId`. Unlike node outputs (which are cached versions of computed data), resources persist across frames by design and have their own version tracking.
@@ -409,6 +417,7 @@ See `ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
 6. **Create shared UBO node** (conditional): One `RtnUniformBuffer` for all passes (same layout, same variables). Skipped entirely if no uniforms exist (no built-in uniforms used + no variable inputs).
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
 8. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnRenderPass` node, then update transient buffer sources for subsequent passes
+9. **Resize node injection** (conditional): If the output pass has a custom size (`WIDTH` or `HEIGHT` set), append a `RtnResize` node that depends on the output pass. This becomes the new output node, guaranteeing the graph outputs at the requested render size. See `Resize Node in RuntimeGraph.md`
 
 ### Named Buffer Source Evolution
 

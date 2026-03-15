@@ -1403,7 +1403,27 @@ fn create_pass_nodes(
         output_node_id = Some(node_id);
     }
 
-    output_node_id.ok_or_else(|| "ISF must have at least one pass".into())
+    let output_node_id = output_node_id.ok_or("ISF must have at least one pass")?;
+
+    // If the output pass has a custom render size, inject a Resize node to guarantee
+    // the graph outputs an image at the requested render_size.
+    // See `Resize Node in RuntimeGraph.md`
+    let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
+    let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
+    if has_custom_output_size {
+        let resize_node_id =
+            rtgraph_builder.add(RuntimeNodeDesc::ResizeToRenderSize(RtnResizeToRenderSizeDesc {
+                label: Some(format!("'{isf_name}' Resize to render size")),
+                input_node: output_node_id,
+                behaviour: ResizeBehaviour {
+                    placement: ResizePlacement::Fit,
+                    filter: ResizeFilter::Linear,
+                },
+            }));
+        return Ok(resize_node_id);
+    }
+
+    Ok(output_node_id)
 }
 
 // =====================================================================
