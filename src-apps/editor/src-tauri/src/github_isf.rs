@@ -31,6 +31,8 @@ pub struct OnlineShaderEntry {
 pub struct OnlineShaderIndex {
     pub shaders: Vec<OnlineShaderEntry>,
     pub fetched_at: Instant,
+    pub community_skip: usize,
+    pub community_has_more: bool,
 }
 
 impl OnlineShaderIndex {

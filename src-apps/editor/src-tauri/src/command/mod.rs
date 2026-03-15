@@ -40,6 +40,7 @@ macro_rules! generate_handler {
             command::export_image,
             command::export_all_nodes_thumbnails,
             command::fetch_online_shaders,
+            command::fetch_more_online_shaders,
             command::copy_online_node_to_local,
         ]
     };

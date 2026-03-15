@@ -21,7 +21,9 @@ impl Event for OnlineShadersBatch {
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
-pub struct OnlineShadersDone;
+pub struct OnlineShadersDone {
+    pub has_more: bool,
+}
 
 impl Event for OnlineShadersDone {
     fn event_id() -> &'static str {

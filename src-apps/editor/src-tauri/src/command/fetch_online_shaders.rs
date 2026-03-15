@@ -10,17 +10,19 @@ use tauri::Manager;
 #[tauri::command]
 pub async fn fetch_online_shaders(app: tauri::AppHandle) {
     // Check if we have a cached index that's still fresh
-    let cached_shaders = {
+    let cached = {
         let index_state = app.state::<Mutex<Option<OnlineShaderIndex>>>();
         let index = index_state.lock().unwrap();
         match index.as_ref() {
-            Some(index) if !index.is_expired() => Some(index.shaders.clone()),
+            Some(index) if !index.is_expired() => {
+                Some((index.shaders.clone(), index.community_has_more))
+            }
             _ => None,
         }
     };
-    if let Some(shaders) = cached_shaders {
+    if let Some((shaders, has_more)) = cached {
         emit_batch(&app, &shaders);
-        event::OnlineShadersDone.emit(app);
+        event::OnlineShadersDone { has_more }.emit(app);
         return;
     }
 
@@ -30,6 +32,8 @@ pub async fn fetch_online_shaders(app: tauri::AppHandle) {
         *index_state.lock().unwrap() = Some(OnlineShaderIndex {
             shaders: Vec::new(),
             fetched_at: Instant::now(),
+            community_skip: 0,
+            community_has_more: true,
         });
     }
 
@@ -45,27 +49,64 @@ pub async fn fetch_online_shaders(app: tauri::AppHandle) {
         }
     }
 
-    // ISF editor (community) — paginated, emit each page as a batch
-    let mut skip = 0;
-    loop {
-        match github_isf::fetch_isf_editor_shaders_page(skip).await {
-            Ok((shaders, has_more)) => {
-                emit_batch(&app, &shaders);
-                let count = shaders.len();
-                append_to_cache(&app, shaders);
-                if !has_more {
-                    break;
-                }
-                skip += count;
-            }
-            Err(e) => {
-                tracing::warn!("Failed to fetch ISF editor shaders (skip={skip}): {e}");
-                break;
-            }
+    // ISF editor (community) — fetch only the first page, more loaded on demand
+    let community_has_more = match github_isf::fetch_isf_editor_shaders_page(0).await {
+        Ok((shaders, has_more)) => {
+            let count = shaders.len();
+            emit_batch(&app, &shaders);
+            append_to_cache(&app, shaders);
+            update_pagination_state(&app, count, has_more);
+            has_more
         }
+        Err(e) => {
+            tracing::warn!("Failed to fetch ISF editor shaders: {e}");
+            update_pagination_state(&app, 0, false);
+            false
+        }
+    };
+
+    event::OnlineShadersDone {
+        has_more: community_has_more,
+    }
+    .emit(app);
+}
+
+/// Fetches the next page of community shaders. Called when the user scrolls near the bottom.
+#[tauri::command]
+pub async fn fetch_more_online_shaders(app: tauri::AppHandle) {
+    let (skip, has_more) = {
+        let index_state = app.state::<Mutex<Option<OnlineShaderIndex>>>();
+        let index = index_state.lock().unwrap();
+        match index.as_ref() {
+            Some(index) => (index.community_skip, index.community_has_more),
+            None => return,
+        }
+    };
+    if !has_more {
+        return;
     }
 
-    event::OnlineShadersDone.emit(app);
+    match github_isf::fetch_isf_editor_shaders_page(skip).await {
+        Ok((shaders, more)) => {
+            let count = shaders.len();
+            emit_batch(&app, &shaders);
+            append_to_cache(&app, shaders);
+            update_pagination_state(&app, count, more);
+            event::OnlineShadersDone { has_more: more }.emit(app);
+        }
+        Err(e) => {
+            tracing::warn!("Failed to fetch more shaders (skip={skip}): {e}");
+            event::OnlineShadersDone { has_more: false }.emit(app);
+        }
+    }
+}
+
+fn update_pagination_state(app: &tauri::AppHandle, fetched_count: usize, has_more: bool) {
+    let index_state = app.state::<Mutex<Option<OnlineShaderIndex>>>();
+    if let Some(index) = index_state.lock().unwrap().as_mut() {
+        index.community_skip += fetched_count;
+        index.community_has_more = has_more;
+    }
 }
 
 fn append_to_cache(app: &tauri::AppHandle, shaders: Vec<OnlineShaderEntry>) {

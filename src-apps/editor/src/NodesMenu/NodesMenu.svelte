@@ -14,6 +14,7 @@
    let onlineLoading = $state(false)
    let onlineFetched = $state(false)
    let searchQuery = $state('')
+   let onlineHasMore = $state(false)
 
    let tabCount = $derived(libState.library ? libState.library.tabs.length : 0)
    let isOnlineTab = $derived(selectedTabIndex === tabCount)
@@ -27,8 +28,9 @@
    const unlistenBatch = listen('online_shaders_batch', (event) => {
       onlineShaders = [...onlineShaders, ...event.payload.shaders]
    })
-   const unlistenDone = listen('online_shaders_done', () => {
+   const unlistenDone = listen('online_shaders_done', (event) => {
       onlineLoading = false
+      onlineHasMore = event.payload.has_more
    })
 
    onDestroy(async () => {
@@ -41,6 +43,22 @@
       onlineFetched = true
       onlineLoading = true
       invoke('fetch_online_shaders')
+   }
+
+   function loadMoreShaders() {
+      if (onlineLoading || !onlineHasMore) return
+      onlineLoading = true
+      invoke('fetch_more_online_shaders')
+   }
+
+   function onCategoriesScroll(event) {
+      if (!isOnlineTab) return
+      const element = event.target
+      const nearBottom =
+         element.scrollHeight - element.scrollTop - element.clientHeight < 200
+      if (nearBottom) {
+         loadMoreShaders()
+      }
    }
 
    function selectTab(index) {
@@ -71,7 +89,7 @@
             Online
          </div>
       </div>
-      <div id="categories">
+      <div id="categories" onscroll={onCategoriesScroll}>
          {#if isOnlineTab}
             <div id="online-content">
                <input
@@ -91,6 +109,11 @@
                   <div class="status-message">No shaders found.</div>
                {:else if filteredShaders.length === 0}
                   <div class="status-message">No shaders match your search.</div>
+               {/if}
+               {#if !onlineLoading && onlineHasMore}
+                  <button class="load-more-button" onclick={loadMoreShaders}>
+                     Load more shaders
+                  </button>
                {/if}
             </div>
          {:else}
@@ -200,5 +223,20 @@
    .status-message.error {
       color: red;
       opacity: 1;
+   }
+
+   .load-more-button {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background-color: var(--color-card);
+      color: var(--foreground);
+      cursor: pointer;
+      font-size: 14px;
+   }
+
+   .load-more-button:hover {
+      background-color: var(--color-sidebar-accent);
    }
 </style>
