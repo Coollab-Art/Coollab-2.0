@@ -1,4 +1,5 @@
 /*{
+    "DESCRIPTION": "Uses texture2D(imageName, coord, bias), needed to support the bias parameter. cf `Mipmap Generation and LOD Bias Support.md`",
     "INPUTS": [
         {
             "NAME": "iChannel0",

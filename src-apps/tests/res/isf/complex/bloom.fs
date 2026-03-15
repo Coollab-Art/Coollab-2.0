@@ -1,4 +1,5 @@
 /*{
+    "DESCRIPTION": "Many images needed. Doing 1 texture = 1 bind group caused us to overflow the 8 bind group limit. cf `Bind Group Packing.md`",
     "CATEGORIES": [
         "Blur",
         "Film"

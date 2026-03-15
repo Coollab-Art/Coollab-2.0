@@ -1,6 +1,6 @@
 /*{
     "CREDIT": "by mojovideotech",
-    "DESCRIPTION": "",
+    "DESCRIPTION": "Naga fails to compile this glsl for some weird reason",
     "CATEGORIES": [
         "generator",
         "space"

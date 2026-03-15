@@ -3,7 +3,7 @@
         "Utility"
     ],
     "CREDIT": "VIDVOX",
-    "DESCRIPTION": "Draws a cursor.",
+    "DESCRIPTION": "IMG_NORM functions should be normalized relative to the texture size, not the render size //Draws a cursor.",
     "INPUTS": [
         {
             "NAME": "cursor_scale",
