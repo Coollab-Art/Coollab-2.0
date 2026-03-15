@@ -108,4 +108,4 @@ All references live in a flat `reference/` folder. The test runner detects stale
 
 ## Benchmark Mode
 
-`--benchmark` measures the time spent in `runtime.render()` for each test frame and prints results sorted slowest-first. Note: for shaders that import images, the first render includes image loading time from disk which biases the results and needs to be fixed in the future (see `2026-03-11 1-ISF Non-Regression Test Infrastructure.md` for details).
+`--benchmark` measures the time spent in `runtime.render()` for each test frame and prints results sorted slowest-first. Note: for shaders that import images, the first render includes image loading time from disk which biases the results and needs to be fixed in the future (see `Non-Regression Test Infrastructure.md` for details).

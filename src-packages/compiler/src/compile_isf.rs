@@ -1387,12 +1387,11 @@ fn create_pass_nodes(
             output_size,
         }));
 
-        // Update named buffer sources for subsequent passes
-        if let Some(target) = &pass.TARGET
-            && let Some(buffer) = named_buffers.iter().find(|b| b.name == *target)
-            && buffer.persistent_resource_id.is_none()
-        {
-            // Transient buffer: subsequent passes read from this node's output
+        // Update named buffer sources for subsequent passes.
+        // Both persistent and transient buffers use RuntimeNode here to create
+        // a dependency edge ensuring correct execution order.
+        // See `2026-03-15 1-Persistent Buffer Multipass Ordering.md`
+        if let Some(target) = &pass.TARGET {
             named_buffer_sources.insert(
                 target.clone(),
                 Texture2dSourceDesc::RuntimeNode {
@@ -1400,7 +1399,6 @@ fn create_pass_nodes(
                 },
             );
         }
-        // else: Persistent buffer: mapping stays as PingPongRead
 
         output_node_id = Some(node_id);
     }
