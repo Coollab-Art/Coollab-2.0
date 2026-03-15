@@ -1,6 +1,6 @@
 /*{
     "CREDIT": "by mojovideotech",
-    "DESCRIPTION": "isf_FragNormCoord in v1 ISF. // from http://glslsandbox.com/e#35553.0",
+    "DESCRIPTION": "isf_FragNormCoord and DATE in v1 ISF. // from http://glslsandbox.com/e#35553.0",
     "CATEGORIES": [
         "fluid",
         "liquid"
@@ -105,7 +105,7 @@ void main() {
               sin(ii * pi * p.y + T * nudge + cos((TT / (5.0 * ii)) * ii));
     newp.y += depthY / ii *
               cos(ii * pi * p.x + TT + nudge + sin((T / (5.0 * ii)) * ii));
-    p = newp + log(TIME) / loopcycle;
+    p = newp + log(DATE.w) / loopcycle;
   }
   vec3 col = vec3(
       cos(p.x + p.y + 3.0 * color1) * 0.5 + 0.5,

@@ -82,7 +82,6 @@ pub fn compile_isf<'a>(
     let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
         &isf,
         &fragment_code,
-        version,
         path_to_folder_containing_node,
         fallback_image_path,
         custom_vertex_code.as_deref(),
@@ -91,7 +90,7 @@ pub fn compile_isf<'a>(
         &set_variable,
     )?;
 
-    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref(), version)?;
+    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
     // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     // Build mapping from ISF expression name (NAME) to blackboard variable ID.
@@ -232,7 +231,6 @@ fn collect_named_buffers(
 fn build_shader_code(
     isf: &isf::Isf,
     fragment_code: &str,
-    version: isf::IsfVersion,
     path_to_folder_containing_node: Option<&Path>,
     fallback_image_path: &Path,
     custom_vertex_code: Option<&str>,
@@ -262,8 +260,9 @@ fn build_shader_code(
         code
     };
 
-    // TIMEDELTA, DATE, and FRAMEINDEX are v2-only builtins. Skip them for v1 shaders to avoid conflicts with user-defined variables that happen to have the same name.
-    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "TIMEDELTA") {
+    // TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
+    // implementation (VVISFKit) defines them for v1 too, so we do the same. See `ISF Version Support.md`
+    if contains_keyword(&combined_code, "TIMEDELTA") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -274,7 +273,7 @@ fn build_shader_code(
             },
         );
     }
-    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "FRAMEINDEX") {
+    if contains_keyword(&combined_code, "FRAMEINDEX") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -296,7 +295,7 @@ fn build_shader_code(
             },
         );
     }
-    if version == isf::IsfVersion::V2 && contains_keyword(&combined_code, "DATE") {
+    if contains_keyword(&combined_code, "DATE") {
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
@@ -629,17 +628,13 @@ struct Pattern {
 /// Expand ISF image-related calls in user code to per-image function calls.
 ///
 /// Handles: IMG_NORM_PIXEL, IMG_PIXEL, IMG_THIS_PIXEL, IMG_NORM_THIS_PIXEL, IMG_THIS_NORM_PIXEL,
-/// IMG_SIZE (v2 only), and direct `texture(imageName, ...)` calls.
+/// IMG_SIZE, and direct `texture(imageName, ...)` calls.
 ///
 /// This matches the official ISF implementation (VVISFKit) which uses host-side string replacement
 /// rather than int-based runtime dispatch.
 ///
 /// Returns an error if an ISF image function is called with an image name that doesn't exist.
-fn expand_isf_image_calls(
-    code: &str,
-    image_names: &[String],
-    version: super::isf::IsfVersion,
-) -> Result<String> {
+fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> {
     if image_names.is_empty() {
         return Ok(code.to_owned());
     }
@@ -709,9 +704,6 @@ fn expand_isf_image_calls(
 
     let mut result = code.to_owned();
     for pattern in patterns {
-        if pattern.func_name == "IMG_SIZE" && version != super::isf::IsfVersion::V2 {
-            continue;
-        }
         for image_name in image_names {
             result =
                 expand_single_pattern(&result, pattern.func_name, image_name, &pattern.expansion);
@@ -719,7 +711,7 @@ fn expand_isf_image_calls(
     }
 
     // Check for unexpanded ISF image calls — these indicate a reference to a nonexistent image
-    check_unexpanded_image_calls(&result, image_names, version)?;
+    check_unexpanded_image_calls(&result, image_names)?;
 
     Ok(result)
 }
@@ -748,11 +740,7 @@ fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
 ///
 /// This check runs on user code before the preamble is added, so our generated
 /// `_coollab_img_*` helper functions won't trigger false positives.
-fn check_unexpanded_image_calls(
-    code: &str,
-    image_names: &[String],
-    version: super::isf::IsfVersion,
-) -> Result<()> {
+fn check_unexpanded_image_calls(code: &str, image_names: &[String]) -> Result<()> {
     let bytes = code.as_bytes();
 
     let list_available_image_names = || {
@@ -765,7 +753,6 @@ fn check_unexpanded_image_calls(
 
     let function_names: Vec<&str> = ISF_IMAGE_FUNCTIONS
         .iter()
-        .filter(|&&name| name != "IMG_SIZE" || version == super::isf::IsfVersion::V2) // IMG_SIZE is v2-only: v1 shaders may define their own IMG_SIZE function
         .copied()
         .chain(TEXTURE_FUNCTIONS.iter().copied())
         .collect();
@@ -1579,7 +1566,6 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         self,
         fragment_code: &str,
         custom_vertex_code: Option<&str>,
-        version: isf::IsfVersion,
     ) -> Result<BuiltShaderCode> {
         let ubo_fields = &self.ubo_fields;
         let texture_declarations = &self.texture_declarations;
@@ -1636,7 +1622,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_result = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = vertex_result.code;
                 let vertex_code = self.apply_bool_replacements(vertex_code);
-                let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names, version)?;
+                let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
                 let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
@@ -1689,7 +1675,7 @@ void main() {{
             ),
         };
         let fragment_code = self.apply_bool_replacements(fragment_code);
-        let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names, version)?;
+        let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
 

@@ -7,8 +7,8 @@ ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shad
 ## v1 -> v2 Differences
 
 1. **Prefix rename**: `vv_FragNormCoord` -> `isf_FragNormCoord`, `vv_vertShaderInit()` -> `isf_vertShaderInit()`
-2. **New uniforms in v2**: `TIMEDELTA`, `DATE`, `FRAMEINDEX`
-3. **New function in v2**: `IMG_SIZE(image)`
+2. **New uniforms introduced in v2 spec**: `TIMEDELTA`, `DATE`, `FRAMEINDEX` (but available in both v1 and v2 in practice — see decisions below)
+3. **New function introduced in v2 spec**: `IMG_SIZE(image)` (also available in both v1 and v2 in practice)
 4. **`PERSISTENT_BUFFERS` removed in v2**: v1 uses a top-level field (array or dict), v2 uses per-pass `PERSISTENT`/`FLOAT` fields
 5. **New input types in v2**: `audio`, `audioFFT`
 6. **New fields in v2**: `ISFVSN`, `VSN`
@@ -24,9 +24,9 @@ ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shad
 
 **Chosen**: Text replacement via existing `replace_keyword()`, applied to both fragment and vertex code before any other processing.
 
-### v2-only builtins gated behind version check
+### All builtins available in both v1 and v2
 
-For v1 shaders, skip adding `TIMEDELTA`, `DATE`, `FRAMEINDEX` builtins entirely, and skip generating the `IMG_SIZE` function. This prevents name conflicts: a v1 shader could define an INPUT variable or function with the same name as a v2 builtin, and the `#define` for builtins would redirect that name everywhere (including in UBO field references), breaking the shader.
+`TIMEDELTA`, `DATE`, `FRAMEINDEX`, and `IMG_SIZE` are available in both v1 and v2 shaders. This matches the official ISF implementation (VVISFKit), which defines all builtins regardless of version. We initially gated them to v2-only to prevent name conflicts with user-defined variables, but real-world v1 shaders (e.g. `color_diffusion_flow.fs`) use these builtins, so we match the reference implementation.
 
 ### PERSISTENT_BUFFERS resolved at parse time
 
