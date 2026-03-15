@@ -279,7 +279,7 @@ fn deserialize_bool<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<bool>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v > 0.0))),
+        Some(serde_json::Value::Number(n)) => Ok(Some(n.as_f64().is_some_and(|v| v != 0.0))),
         Some(serde_json::Value::String(s)) => match s.to_lowercase().as_str() {
             "true" => Ok(Some(true)),
             "false" => Ok(Some(false)),
@@ -616,7 +616,8 @@ void main()
 
     #[test]
     fn test_pass_bool_from_strings() {
-        let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": "true", "FLOAT": "FALSE"}"#).unwrap();
+        let pass: Pass =
+            serde_json::from_str(r#"{"PERSISTENT": "true", "FLOAT": "FALSE"}"#).unwrap();
         assert_eq!(pass.PERSISTENT, Some(true));
         assert_eq!(pass.FLOAT, Some(false));
 
