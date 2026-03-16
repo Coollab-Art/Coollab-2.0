@@ -1,5 +1,6 @@
 use crate::error::Result;
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 
 // TODO rename the file as parse_isf, and put it in the same folder as compile_isf
@@ -191,13 +192,33 @@ pub enum Metadata {
     },
     #[serde(rename = "color")]
     Color {
+        #[serde(default, deserialize_with = "deserialize_option_color_array")]
         DEFAULT: Option<[f32; 4]>,
+        #[serde(default, deserialize_with = "deserialize_option_color_array")]
         IDENTITY: Option<[f32; 4]>,
     },
     #[serde(rename = "image")]
     Image {},
     #[serde(rename = "event")]
     Event {},
+}
+
+/// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)
+/// or 4 elements [r, g, b, a]. Some real-world ISF shaders omit the alpha component.
+fn deserialize_option_color_array<'de, D>(deserializer: D) -> std::result::Result<Option<[f32; 4]>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(values) = Option::<Vec<f32>>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    match values.len() {
+        3 => Ok(Some([values[0], values[1], values[2], 1.0])),
+        4 => Ok(Some([values[0], values[1], values[2], values[3]])),
+        n => Err(D::Error::custom(format!(
+            "expected 3 or 4 elements for color array, got {n}"
+        ))),
+    }
 }
 
 fn parse_meta(json: &str) -> Result<Meta> {
