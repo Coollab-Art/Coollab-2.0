@@ -37,3 +37,12 @@ Generate per-image GLSL functions (`_coollab_img_norm_pixel_img(vec2 coord)`, `_
 
 - Pro: Single evaluation of coordinate expression; no switch overhead; matches official implementation's approach; naturally supports `texture(imageName, uv)` calls; cleaner generated GLSL
 - Con: Ternary image selection no longer works (but it never worked in the official implementation either)
+
+## `_imageName_imgRect` Support
+
+The ISF spec provides `_imageName_imgRect` as a `vec4` where `.xy` is the image origin (always `0, 0`) and `.zw` is the image size. Some community shaders use this directly instead of `IMG_SIZE()`, e.g. `radial_replicate.fs`.
+
+### Alternatives Considered
+
+1. **Generate a GLSL variable declaration** (`vec4 _img_imgRect = vec4(0.0, 0.0, imgCoollabSize);`) — would require new `ShaderCodeBuilder` fields, changes to `add_texture_2d`, `shared_preamble`, and wrapper `main()`.
+2. **Text replacement via `replace_keyword`** (chosen) — `_img_imgRect` is replaced with `vec4(0.0, 0.0, imgCoollabSize)`. Works for all swizzle patterns (`.zw`, `.z`, `.w`, `.xy`, bare). ~5 lines of code, no new struct fields.

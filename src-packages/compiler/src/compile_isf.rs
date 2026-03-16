@@ -717,6 +717,17 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
         }
     }
 
+    // ISF provides `_imageName_imgRect` (vec4: origin at .xy, size at .zw).
+    // Origin is always (0,0), size comes from the CoollabSize uniform.
+    // See `ISF Image Sampling Macro Expansion.md`.
+    for image_name in image_names {
+        result = replace_keyword(
+            &result,
+            &format!("_{image_name}_imgRect"),
+            &format!("vec4(0.0, 0.0, {image_name}CoollabSize)"),
+        );
+    }
+
     // Check for unexpanded ISF image calls — these indicate a reference to a nonexistent image
     check_unexpanded_image_calls(&result, image_names)?;
 
@@ -2972,6 +2983,33 @@ mod tests {
         assert_eq!(
             expand_v2("vec2 s = IMG_SIZE(img) / vec2(1000, 562);", &["img"]),
             "vec2 s = imgCoollabSize / vec2(1000, 562);"
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_swizzle_zw() {
+        assert_eq!(
+            expand_v2("_inputImage_imgRect.zw * uv", &["inputImage"]),
+            "vec4(0.0, 0.0, inputImageCoollabSize).zw * uv"
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_single_component() {
+        assert_eq!(
+            expand_v2("_img_imgRect.z / 2.0", &["img"]),
+            "vec4(0.0, 0.0, imgCoollabSize).z / 2.0"
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_multiple_images() {
+        assert_eq!(
+            expand_v2(
+                "_inputImage_imgRect.zw + _maskImage_imgRect.zw",
+                &["inputImage", "maskImage"]
+            ),
+            "vec4(0.0, 0.0, inputImageCoollabSize).zw + vec4(0.0, 0.0, maskImageCoollabSize).zw"
         );
     }
 
