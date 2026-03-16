@@ -35,6 +35,6 @@ Both are detected by checking if the line starts with a control-flow keyword, or
 
 **Minimum depth tracking for `} else if` lines:** A line like `} else if (i == 1) {` first closes a scope (depth drops) then opens a new one (depth rises back). Using only the final depth would miss that we left the dead scope. Tracking the minimum depth reached during brace processing on each line solves this.
 
-## Limitations
+## If/else chain enhancement
 
-This is a conservative heuristic. It only strips dead code after *unconditional* `return`/`discard`. It does NOT detect cases where all branches of an if/else return (making code after the chain dead).
+The original version only stripped dead code after unconditional `return`/`discard`. It was later enhanced to also detect complete if/else chains where all branches return. Per-depth `ChainInfo` tracking determines when all branches of a chain have guaranteed returns AND a bare `else` covers the remaining path (only bare `else` counts, not `else if`). See `Default Returns for naga.md` for the full context.

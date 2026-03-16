@@ -1659,6 +1659,8 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
                 let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
                 let vertex_code = strip_dead_code_after_return(&vertex_code);
+                let vertex_code = add_default_returns(&vertex_code); // Must be before strip_dead_code_after_return() because we are inserting dead return code because it's simpler and we know they will be stripped anyways
+                let vertex_code = strip_dead_code_after_return(&vertex_code);
 
                 // Split global variable initializers so naga doesn't drop them
                 let split = split_global_initializers(&vertex_code);
@@ -1712,6 +1714,8 @@ void main() {{
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
         let fragment_code = strip_dead_code_after_return(&fragment_code);
+        let fragment_code = add_default_returns(&fragment_code); // Must be before strip_dead_code_after_return() because we are inserting dead return code because it's simpler and we know they will be stripped anyways
+        let fragment_code = strip_dead_code_after_return(&fragment_code);
 
         // Split global variable initializers so naga doesn't drop them
         let split = split_global_initializers(&fragment_code);
@@ -1758,8 +1762,25 @@ out vec4 gl_FragColor;
 // See `Dead Code Stripping for naga.md`
 // =====================================================================
 
+/// State for tracking if/else chains at a given brace depth.
+/// Used to detect when all branches of an if/else chain return,
+/// making subsequent code dead.
+#[derive(Clone, Default)]
+struct ChainInfo {
+    /// Whether we're currently tracking an if/else chain at this depth.
+    active: bool,
+    /// True while all branches seen so far in the chain have guaranteed a return.
+    all_return: bool,
+    /// True if the chain includes an `else` (without else, the chain can't cover all paths).
+    has_else: bool,
+    /// True after a branch completes (scope closes or braceless body processed),
+    /// waiting to see if the next line is `else` to continue the chain.
+    awaiting_else: bool,
+}
+
 /// Strips statements that appear after an unconditional `return` or `discard` within
-/// the same brace-delimited scope.
+/// the same brace-delimited scope. Also detects complete if/else chains where all
+/// branches return, and strips dead code after them.
 fn strip_dead_code_after_return(code: &str) -> String {
     let mut result = String::with_capacity(code.len());
     let mut brace_depth: i32 = 0;
@@ -1768,6 +1789,8 @@ fn strip_dead_code_after_return(code: &str) -> String {
     // True when the previous line was a braceless control-flow header (e.g. `if (...)`)
     // meaning the next statement is conditional even without braces
     let mut next_line_is_conditional_body = false;
+    // Per-depth if/else chain tracking
+    let mut chains: Vec<ChainInfo> = vec![ChainInfo::default(); 16];
 
     for line in code.lines() {
         let trimmed = line.trim();
@@ -1787,6 +1810,27 @@ fn strip_dead_code_after_return(code: &str) -> String {
             }
         }
 
+        // When scopes close, finalize any pending if/else chains at the closing depths.
+        // This must happen BEFORE scope_returned detection so that chain finalization
+        // can set dead_since_depth, which then makes the parent scope see it as "returned".
+        if min_depth < depth_before {
+            for d in ((min_depth + 1) as usize..=(depth_before as usize)).rev() {
+                if d < chains.len() && chains[d].active && chains[d].awaiting_else {
+                    if chains[d].all_return && chains[d].has_else {
+                        dead_since_depth = Some(d as i32);
+                    }
+                    chains[d] = ChainInfo::default();
+                }
+            }
+        }
+
+        // Check if a closing scope had a guaranteed return (dead_since_depth covers it)
+        let scope_returned = if min_depth < depth_before {
+            dead_since_depth.is_some_and(|d| d >= min_depth + 1)
+        } else {
+            false
+        };
+
         // If at any point on this line the depth dropped below the dead level,
         // we've left that scope and are no longer in dead code
         if let Some(dead_depth) = dead_since_depth
@@ -1795,10 +1839,70 @@ fn strip_dead_code_after_return(code: &str) -> String {
             dead_since_depth = None;
         }
 
+        // If we were awaiting else at the effective depth, check if this line continues
+        // the chain or finalizes it
+        let effective_depth = min_depth as usize;
+        ensure_chain_depth(&mut chains, effective_depth);
+        if chains[effective_depth].awaiting_else {
+            let else_part = extract_else_keyword(trimmed);
+            if else_part.is_some() {
+                // `else if` continues the chain; bare `else` also covers the remaining path
+                if let Some(after_else) = else_part
+                    && !trimmed_starts_with_keyword(after_else, "if")
+                {
+                    chains[effective_depth].has_else = true;
+                }
+                chains[effective_depth].awaiting_else = false;
+            } else if !trimmed.is_empty() && trimmed != "}" {
+                // Chain ended without else — finalize
+                if chains[effective_depth].all_return && chains[effective_depth].has_else {
+                    dead_since_depth = Some(effective_depth as i32);
+                }
+                chains[effective_depth] = ChainInfo::default();
+            }
+        }
+
         // Skip dead code (but always keep lines that close a scope)
         let is_dead = dead_since_depth.is_some() && trimmed != "}";
         if is_dead {
             continue;
+        }
+
+        // Update chain state when a braced scope closes
+        if min_depth < depth_before {
+            ensure_chain_depth(&mut chains, effective_depth);
+            if chains[effective_depth].active {
+                if !scope_returned {
+                    chains[effective_depth].all_return = false;
+                }
+                // Check if the line continues with `else` after `}`
+                let else_after_brace = if trimmed.starts_with('}') {
+                    extract_else_keyword(trimmed[1..].trim_start())
+                } else {
+                    None
+                };
+                if let Some(after_else) = else_after_brace {
+                    // `} else` or `} else if` — chain continues
+                    // Only bare `else` (not `else if`) covers the remaining path
+                    if !trimmed_starts_with_keyword(after_else, "if") {
+                        chains[effective_depth].has_else = true;
+                    }
+                } else {
+                    chains[effective_depth].awaiting_else = true;
+                }
+            }
+        }
+
+        // Start a new if/else chain on standalone `if`
+        // (`else if` starts with `else` or `}`, not `if`, so this only matches standalone `if`)
+        if trimmed_starts_with_keyword(trimmed, "if") {
+            ensure_chain_depth(&mut chains, effective_depth);
+            chains[effective_depth] = ChainInfo {
+                active: true,
+                all_return: true,
+                has_else: false,
+                awaiting_else: false,
+            };
         }
 
         // Check if this line contains a return/discard
@@ -1814,6 +1918,46 @@ fn strip_dead_code_after_return(code: &str) -> String {
                     next_line_is_conditional_body || line_starts_with_control_flow(trimmed);
                 if !is_conditional {
                     dead_since_depth = Some(depth_before);
+                } else if chains.get(depth_before as usize).is_some_and(|c| c.active) {
+                    // Conditional return in a braceless body — track that this branch returned
+                    chains[depth_before as usize].awaiting_else = true;
+                }
+            }
+        }
+
+        // Handle braceless bodies that are NOT returns — the branch didn't return
+        if next_line_is_conditional_body
+            && !trimmed.is_empty()
+            && chains.get(depth_before as usize).is_some_and(|c| c.active)
+        {
+            let is_return = trimmed_starts_with_keyword(trimmed, "return");
+            let is_discard = trimmed == "discard;";
+            if !(is_return || is_discard) {
+                chains[depth_before as usize].all_return = false;
+                chains[depth_before as usize].awaiting_else = true;
+            }
+        }
+
+        // Handle same-line control-flow bodies (e.g., `if (x) return 1.0;`, `else x = 5;`,
+        // or `} else if (x) return 3.0;`). These are bodies on the SAME line as the
+        // control-flow keyword, not braceless bodies on the NEXT line (handled above).
+        if has_terminator {
+            let control_part = if trimmed.starts_with('}') {
+                trimmed[1..].trim_start()
+            } else {
+                trimmed
+            };
+            if trimmed_starts_with_keyword(control_part, "if")
+                || trimmed_starts_with_keyword(control_part, "else")
+            {
+                ensure_chain_depth(&mut chains, effective_depth);
+                if chains[effective_depth].active {
+                    let has_return =
+                        contains_keyword(trimmed, "return") || trimmed.ends_with("discard;");
+                    if !has_return {
+                        chains[effective_depth].all_return = false;
+                    }
+                    chains[effective_depth].awaiting_else = true;
                 }
             }
         }
@@ -1828,6 +1972,27 @@ fn strip_dead_code_after_return(code: &str) -> String {
     }
 
     result
+}
+
+/// If the line starts with `else` (possibly after `}`), returns the text after `else` (trimmed).
+/// Returns `None` if the line doesn't contain an `else` continuation.
+fn extract_else_keyword(trimmed: &str) -> Option<&str> {
+    let s = if trimmed.starts_with('}') {
+        trimmed[1..].trim_start()
+    } else {
+        trimmed
+    };
+    if trimmed_starts_with_keyword(s, "else") {
+        Some(s["else".len()..].trim_start())
+    } else {
+        None
+    }
+}
+
+fn ensure_chain_depth(chains: &mut Vec<ChainInfo>, depth: usize) {
+    if chains.len() <= depth {
+        chains.resize(depth + 1, ChainInfo::default());
+    }
 }
 
 /// Returns true if `trimmed` starts with `keyword` as a whole word.
@@ -1855,6 +2020,183 @@ fn is_braceless_control_flow_header(trimmed: &str) -> bool {
         return false;
     }
     line_starts_with_control_flow(trimmed)
+}
+
+// =====================================================================
+// Default return insertion
+// naga rejects non-void functions that don't return on all code paths
+// See `Default Returns for naga.md`
+// =====================================================================
+
+/// Returns the GLSL zero-value literal for common types, or `None` for unknown types.
+fn glsl_zero_value(type_name: &str) -> Option<&'static str> {
+    match type_name {
+        "float" => Some("0.0"),
+        "int" => Some("0"),
+        "uint" => Some("0u"),
+        "bool" => Some("false"),
+        "vec2" => Some("vec2(0.0)"),
+        "vec3" => Some("vec3(0.0)"),
+        "vec4" => Some("vec4(0.0)"),
+        "ivec2" => Some("ivec2(0)"),
+        "ivec3" => Some("ivec3(0)"),
+        "ivec4" => Some("ivec4(0)"),
+        "uvec2" => Some("uvec2(0u)"),
+        "uvec3" => Some("uvec3(0u)"),
+        "uvec4" => Some("uvec4(0u)"),
+        "bvec2" => Some("bvec2(false)"),
+        "bvec3" => Some("bvec3(false)"),
+        "bvec4" => Some("bvec4(false)"),
+        "mat2" => Some("mat2(0.0)"),
+        "mat3" => Some("mat3(0.0)"),
+        "mat4" => Some("mat4(0.0)"),
+        _ => None,
+    }
+}
+
+/// Extract the function name and return type from a function signature,
+/// given the position of the opening `(` of the parameter list.
+/// Returns `(return_type, function_name)` or `None` if the pattern doesn't match.
+fn extract_function_return_type(bytes: &[u8], open_paren: usize) -> Option<(&str, &str)> {
+    // Skip whitespace before `(`
+    if open_paren == 0 {
+        return None;
+    }
+    let mut i = open_paren - 1;
+    while i > 0 && bytes[i].is_ascii_whitespace() {
+        i -= 1;
+    }
+
+    // Read the function name (identifier going backwards)
+    if !is_word_char(bytes[i]) {
+        return None;
+    }
+    let name_end = i + 1;
+    while i > 0 && is_word_char(bytes[i - 1]) {
+        i -= 1;
+    }
+    let name_start = i;
+    let name = std::str::from_utf8(&bytes[name_start..name_end]).ok()?;
+
+    // Reject GLSL keywords that precede parens in non-function contexts
+    if matches!(
+        name,
+        "if" | "for" | "while" | "switch" | "return" | "layout"
+    ) {
+        return None;
+    }
+
+    // Read the return type token (going backwards past whitespace)
+    if i == 0 {
+        return None;
+    }
+    i -= 1;
+    while i > 0 && bytes[i].is_ascii_whitespace() {
+        i -= 1;
+    }
+    if !is_word_char(bytes[i]) {
+        return None;
+    }
+    let type_end = i + 1;
+    while i > 0 && is_word_char(bytes[i - 1]) {
+        i -= 1;
+    }
+    let return_type = std::str::from_utf8(&bytes[i..type_end]).ok()?;
+
+    Some((return_type, name))
+}
+
+/// Adds a default `return <zero_value>;` before the closing `}` of every non-void function
+/// whose return type has a known zero value. Dead returns (where all code paths already return)
+/// are cleaned up by running `strip_dead_code_after_return` afterwards.
+fn add_default_returns(code: &str) -> String {
+    let bytes = code.as_bytes();
+    // Collect (byte_position_of_closing_brace, zero_value) pairs
+    let mut insertions: Vec<(usize, &str)> = Vec::new();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        // Skip preprocessor lines
+        if bytes[i] == b'#' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                if bytes[i] == b'\\' {
+                    i += 1; // skip escaped newlines
+                }
+                i += 1;
+            }
+            continue;
+        }
+
+        // Look for `(` at global scope (brace depth 0)
+        if bytes[i] == b'(' {
+            if let Some(close_paren) = find_matching_paren(bytes, i) {
+                let after = skip_whitespace(bytes, close_paren + 1);
+                if after < bytes.len() && bytes[after] == b'{' {
+                    // Looks like a function definition — extract return type
+                    if let Some((return_type, _name)) = extract_function_return_type(bytes, i) {
+                        if return_type != "void" {
+                            if let Some(zero) = glsl_zero_value(return_type) {
+                                // Find the matching closing `}`
+                                let close_brace = find_matching_brace_position(bytes, after);
+                                if let Some(close_pos) = close_brace {
+                                    insertions.push((close_pos, zero));
+                                }
+                                i = close_brace.unwrap_or(after + 1);
+                                continue;
+                            }
+                        }
+                        // Void function or unknown type — skip past the body
+                        if let Some(close_pos) = find_matching_brace_position(bytes, after) {
+                            i = close_pos + 1;
+                            continue;
+                        }
+                    }
+                }
+                i = close_paren + 1;
+                continue;
+            }
+        }
+
+        i += 1;
+    }
+
+    if insertions.is_empty() {
+        return code.to_owned();
+    }
+
+    // Build output, splicing in default returns before each closing `}`
+    let mut result = String::with_capacity(code.len() + insertions.len() * 20);
+    let mut last = 0;
+    for (close_pos, zero) in &insertions {
+        result.push_str(&code[last..*close_pos]);
+        result.push_str("return ");
+        result.push_str(zero);
+        result.push_str(";\n");
+        last = *close_pos;
+    }
+    result.push_str(&code[last..]);
+    result
+}
+
+/// Find the position of the closing `}` that matches the opening `{` at `open_brace`.
+fn find_matching_brace_position(bytes: &[u8], open_brace: usize) -> Option<usize> {
+    debug_assert_eq!(bytes[open_brace], b'{');
+    let mut depth = 1;
+    let mut i = open_brace + 1;
+    while i < bytes.len() && depth > 0 {
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 // =====================================================================
@@ -2705,14 +3047,12 @@ mod tests {
 
     #[test]
     fn strip_dead_code_else_return() {
-        // `else return ...;` — conditional
+        // `if (...) return; else return;` — both branches return, code after is dead
         let code = "float foo(int x) {\n    if (x == 0) return 1.0;\n    else return 2.0;\n    int dead = 3;\n}";
         let result = strip_dead_code_after_return(code);
         assert!(result.contains("return 1.0;"));
         assert!(result.contains("return 2.0;"));
-        // Code after else-return is tricky — both branches return, so it's dead,
-        // but our simple heuristic keeps it since each return is conditional
-        assert!(result.contains("int dead = 3;"));
+        assert!(!result.contains("int dead = 3;"));
     }
 
     #[test]
@@ -2753,5 +3093,213 @@ if (MOTIONBLUR) { foo(); }";
 #endif
 if ((MOTIONBLUR != 0u)) { foo(); }"
         );
+    }
+
+    // =====================================================
+    // strip_dead_code_after_return: if/else chain tests
+    // =====================================================
+
+    #[test]
+    fn strip_dead_code_braced_if_else_all_return() {
+        let code = "\
+float foo(int x) {
+    if (x == 0) {
+        return 1.0;
+    } else {
+        return 2.0;
+    }
+    int dead = 3;
+}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+        assert!(!result.contains("int dead = 3;"));
+    }
+
+    #[test]
+    fn strip_dead_code_braceless_if_else_all_return() {
+        let code = "\
+float foo(int x) {
+    if (x == 0)
+        return 1.0;
+    else
+        return 2.0;
+    int dead = 3;
+}";
+        let result = strip_dead_code_after_return(code);
+        assert!(!result.contains("int dead = 3;"));
+    }
+
+    #[test]
+    fn strip_dead_code_if_else_if_else_all_return() {
+        let code = "\
+float foo(int x) {
+    if (x == 0) {
+        return 1.0;
+    } else if (x == 1) {
+        return 2.0;
+    } else {
+        return 3.0;
+    }
+    int dead = 4;
+}";
+        let result = strip_dead_code_after_return(code);
+        assert!(!result.contains("int dead = 4;"));
+    }
+
+    #[test]
+    fn strip_dead_code_if_without_else_preserved() {
+        // Without else, the chain doesn't cover all paths — code after is NOT dead
+        let code = "\
+float foo(int x) {
+    if (x == 0)
+        return 1.0;
+    if (x == 1)
+        return 2.0;
+    return 3.0;
+}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 3.0;"));
+    }
+
+    #[test]
+    fn strip_dead_code_if_else_not_all_return() {
+        // else branch doesn't return — code after is NOT dead
+        let code = "\
+float foo(int x) {
+    if (x == 0) {
+        return 1.0;
+    } else {
+        int y = 2;
+    }
+    return 3.0;
+}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 3.0;"));
+    }
+
+    // =====================================================
+    // add_default_returns tests
+    // =====================================================
+
+    #[test]
+    fn add_default_returns_non_void_function() {
+        let code = "\
+float foo(float x) {
+    if (x < 1.0) return 1.0;
+}";
+        let result = add_default_returns(code);
+        assert!(result.contains("return 0.0;\n}"));
+    }
+
+    #[test]
+    fn add_default_returns_void_function_unchanged() {
+        let code = "\
+void foo() {
+    if (true) return;
+}";
+        let result = add_default_returns(code);
+        assert!(!result.contains("return 0.0;"));
+    }
+
+    #[test]
+    fn add_default_returns_vec3() {
+        let code = "\
+vec3 bar(float x) {
+    if (x < 1.0) return vec3(1.0);
+}";
+        let result = add_default_returns(code);
+        assert!(result.contains("return vec3(0.0);\n}"));
+    }
+
+    #[test]
+    fn add_default_returns_multiple_functions() {
+        let code = "\
+float foo() {
+    return 1.0;
+}
+vec4 bar(int x) {
+    if (x == 0) return vec4(1.0);
+}
+void baz() {
+}";
+        let result = add_default_returns(code);
+        // foo gets a return (even though it already has one — stripped later)
+        assert!(result.contains("return 0.0;\n}"));
+        // bar gets a vec4 return
+        assert!(result.contains("return vec4(0.0);\n}"));
+        // baz is void, no return added
+        assert_eq!(
+            result.matches("return").count(),
+            code.matches("return").count() + 2
+        );
+    }
+
+    #[test]
+    fn add_default_returns_unknown_type_skipped() {
+        let code = "\
+MyStruct foo() {
+    if (true) return x;
+}";
+        let result = add_default_returns(code);
+        // Unknown type — no return added
+        assert_eq!(result, code);
+    }
+
+    #[test]
+    fn add_default_returns_with_parameter_qualifiers() {
+        let code = "\
+float eval(in float x, in vec3 p) {
+    if (x < 1.0) return 1.0;
+}";
+        let result = add_default_returns(code);
+        assert!(result.contains("return 0.0;\n}"));
+    }
+
+    // =====================================================
+    // Combined: add_default_returns + strip_dead_code
+    // =====================================================
+
+    #[test]
+    fn add_default_returns_then_strip_dead_if_else_all_return() {
+        // Function where all paths return — the added return should be stripped
+        let code = "\
+float foo(int x) {
+    if (x == 0) {
+        return 1.0;
+    } else {
+        return 2.0;
+    }
+}";
+        let result = add_default_returns(code);
+        // Default return was added
+        assert!(result.contains("return 0.0;"));
+        // After stripping dead code, it should be removed
+        let result = strip_dead_code_after_return(&result);
+        assert!(!result.contains("return 0.0;"));
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+    }
+
+    #[test]
+    fn add_default_returns_then_strip_dead_if_chain_no_else() {
+        // The flythrough.fs pattern: if-chain without else
+        let code = "\
+float eval(in float x, in vec3 p) {
+    if (x < 1.0)
+        return 1.0;
+    if (x < 2.0)
+        return 2.0;
+    if (x < 3.0)
+        return 3.0;
+}";
+        let result = add_default_returns(code);
+        let result = strip_dead_code_after_return(&result);
+        // The default return should survive (needed because no else)
+        assert!(result.contains("return 0.0;"));
+        // All original returns preserved
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+        assert!(result.contains("return 3.0;"));
     }
 }
