@@ -1626,6 +1626,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
                 let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
+                let vertex_code = strip_dead_code_after_return(&vertex_code);
 
                 // Split global variable initializers so naga doesn't drop them
                 let split = split_global_initializers(&vertex_code);
@@ -1678,6 +1679,7 @@ void main() {{
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
+        let fragment_code = strip_dead_code_after_return(&fragment_code);
 
         // Split global variable initializers so naga doesn't drop them
         let split = split_global_initializers(&fragment_code);
@@ -1716,6 +1718,111 @@ out vec4 gl_FragColor;
             has_custom_vertex_shader: custom_vertex_code.is_some(),
         })
     }
+}
+
+// =====================================================================
+// Dead code stripping
+// naga rejects unreachable statements after `return` or `discard`
+// See `Dead Code Stripping for naga.md`
+// =====================================================================
+
+/// Strips statements that appear after an unconditional `return` or `discard` within
+/// the same brace-delimited scope.
+fn strip_dead_code_after_return(code: &str) -> String {
+    let mut result = String::with_capacity(code.len());
+    let mut brace_depth: i32 = 0;
+    // The brace depth at which we saw a return/discard, or None if not in dead code
+    let mut dead_since_depth: Option<i32> = None;
+    // True when the previous line was a braceless control-flow header (e.g. `if (...)`)
+    // meaning the next statement is conditional even without braces
+    let mut next_line_is_conditional_body = false;
+
+    for line in code.lines() {
+        let trimmed = line.trim();
+
+        // Count braces to track scope changes, and record the minimum depth reached
+        // (needed because `} else if (...) {` dips below the dead depth then rises back)
+        let depth_before = brace_depth;
+        let mut min_depth = brace_depth;
+        for ch in trimmed.chars() {
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => {
+                    brace_depth = (brace_depth - 1).max(0);
+                    min_depth = min_depth.min(brace_depth);
+                }
+                _ => {}
+            }
+        }
+
+        // If at any point on this line the depth dropped below the dead level,
+        // we've left that scope and are no longer in dead code
+        if let Some(dead_depth) = dead_since_depth
+            && min_depth < dead_depth
+        {
+            dead_since_depth = None;
+        }
+
+        // Skip dead code (but always keep lines that close a scope)
+        let is_dead = dead_since_depth.is_some() && trimmed != "}";
+        if is_dead {
+            continue;
+        }
+
+        // Check if this line contains a return/discard
+        let has_terminator = trimmed.ends_with(';');
+        if has_terminator {
+            let is_return = trimmed_starts_with_keyword(trimmed, "return");
+            let is_discard = trimmed == "discard;";
+
+            if is_return || is_discard {
+                // A return/discard is unconditional only if it's not inside a
+                // braceless control-flow body (same line or continuation from previous line)
+                let is_conditional =
+                    next_line_is_conditional_body || line_starts_with_control_flow(trimmed);
+                if !is_conditional {
+                    dead_since_depth = Some(depth_before);
+                }
+            }
+        }
+
+        // Detect braceless control-flow headers: `if (...)`, `else if (...)`, `else`,
+        // `for (...)`, `while (...)` — lines that end without `{` or `;`, meaning the
+        // next line is the body
+        next_line_is_conditional_body = is_braceless_control_flow_header(trimmed);
+
+        result.push_str(line);
+        result.push('\n');
+    }
+
+    result
+}
+
+/// Returns true if `trimmed` starts with `keyword` as a whole word.
+fn trimmed_starts_with_keyword(trimmed: &str, keyword: &str) -> bool {
+    trimmed.starts_with(keyword)
+        && trimmed
+            .as_bytes()
+            .get(keyword.len())
+            .is_none_or(|&b| !is_word_char(b))
+}
+
+/// Returns true if the line starts with a control-flow keyword (`if`, `else`, `for`, `while`).
+/// This means any return/discard on this same line is conditional.
+fn line_starts_with_control_flow(trimmed: &str) -> bool {
+    trimmed_starts_with_keyword(trimmed, "if")
+        || trimmed_starts_with_keyword(trimmed, "else")
+        || trimmed_starts_with_keyword(trimmed, "for")
+        || trimmed_starts_with_keyword(trimmed, "while")
+}
+
+/// Returns true if the line is a control-flow header without braces, meaning the
+/// next line is a braceless body. E.g. `if (x > 0)` or `else`.
+fn is_braceless_control_flow_header(trimmed: &str) -> bool {
+    if trimmed.is_empty() || trimmed.ends_with('{') || trimmed.ends_with(';') {
+        return false;
+    }
+    line_starts_with_control_flow(trimmed)
 }
 
 // =====================================================================
@@ -2456,6 +2563,90 @@ mod tests {
         let result = split_global_initializers("vec3 v = vec3(1.0, 2.0, 3.0);");
         assert_eq!(result.code.trim(), "vec3 v;");
         assert!(result.initializations.contains("v = vec3(1.0, 2.0, 3.0);"));
+    }
+
+    // =====================================================
+    // strip_dead_code_after_return tests
+    // =====================================================
+
+    #[test]
+    fn strip_dead_code_basic() {
+        let code = "void foo() {\n    return;\n    int x = 5;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return;"));
+        assert!(!result.contains("int x = 5;"));
+    }
+
+    #[test]
+    fn strip_dead_code_return_with_value() {
+        let code = "float foo() {\n    return 1.0;\n    return 2.0;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 1.0;"));
+        assert!(!result.contains("return 2.0;"));
+    }
+
+    #[test]
+    fn strip_dead_code_nested_scope() {
+        let code = "void foo() {\n    if (true) {\n        return;\n    }\n    int x = 5;\n}";
+        let result = strip_dead_code_after_return(code);
+        // Code after the if block should be preserved — the return is in an inner scope
+        assert!(result.contains("int x = 5;"));
+    }
+
+    #[test]
+    fn strip_dead_code_multiple_functions() {
+        let code =
+            "void foo() {\n    return;\n    int dead = 1;\n}\nvoid bar() {\n    int alive = 2;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(!result.contains("int dead = 1;"));
+        assert!(result.contains("int alive = 2;"));
+    }
+
+    #[test]
+    fn strip_dead_code_discard() {
+        let code = "void foo() {\n    discard;\n    int x = 5;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("discard;"));
+        assert!(!result.contains("int x = 5;"));
+    }
+
+    #[test]
+    fn strip_dead_code_preserves_closing_brace() {
+        let code = "void foo() {\n    return;\n    int x = 5;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("}"));
+    }
+
+    #[test]
+    fn strip_dead_code_single_line_if_return() {
+        // `if (...) return ...;` on one line — the return is conditional
+        let code = "float foo(float i) {\n    if (i < 0.5) return 1.0;\n    if (i < 1.5) return 2.0;\n    return 3.0;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+        assert!(result.contains("return 3.0;"));
+    }
+
+    #[test]
+    fn strip_dead_code_multiline_braceless_if_return() {
+        // `if (...)\n  return ...;` — return on next line is still conditional
+        let code =
+            "float foo(float i) {\n    if (i < 0.5)\n        return 1.0;\n    return 2.0;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+    }
+
+    #[test]
+    fn strip_dead_code_else_return() {
+        // `else return ...;` — conditional
+        let code = "float foo(int x) {\n    if (x == 0) return 1.0;\n    else return 2.0;\n    int dead = 3;\n}";
+        let result = strip_dead_code_after_return(code);
+        assert!(result.contains("return 1.0;"));
+        assert!(result.contains("return 2.0;"));
+        // Code after else-return is tricky — both branches return, so it's dead,
+        // but our simple heuristic keeps it since each return is conditional
+        assert!(result.contains("int dead = 3;"));
     }
 
     #[test]

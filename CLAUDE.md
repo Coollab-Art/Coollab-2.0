@@ -91,7 +91,7 @@ Many objects have two versions:
 ## Gotchas
 
 - **naga::FastHashMap** — naga uses its own HashMap type, must use `naga::FastHashMap` for naga API params (not `std::HashMap`)
-- **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`). Also doesn't support forward declarations — functions must be defined before use (see `reorder_functions()` and `Function Reordering for Forward Declarations.md`)
+- **naga workarounds** — naga can't handle GLSL built-in tokens as `#define` replacements (use Rust-side text replacement). Also drops non-const global initializer assignments referencing uniforms (see `split_global_initializers()`). Also doesn't support forward declarations — functions must be defined before use (see `reorder_functions()` and `Function Reordering for Forward Declarations.md`). Also rejects unreachable code after `return`/`discard` (see `strip_dead_code_after_return()` and `Dead Code Stripping for naga.md`)
 - **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)
 - **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `Early Comment Stripping.md`)
