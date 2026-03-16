@@ -1588,18 +1588,23 @@ fn add_blackboard_variable(
         version: 0,
     };
 
+    // See `Bool Input Global Variable.md`
+    let ubo_field_name = if variable.content.is_bool() {
+        let prefixed = format!("_coollab_bool_{}", input.NAME);
+        code_builder.bool_declarations += &format!("bool {};\n", input.NAME);
+        code_builder.bool_initializations +=
+            &format!("{name} = ({prefixed} != 0u);\n", name = input.NAME);
+        prefixed
+    } else {
+        input.NAME.clone()
+    };
     code_builder.add_ubo_fields(
         format!(
-            "{glsl_type} {name};\n",
+            "{glsl_type} {ubo_field_name};\n",
             glsl_type = variable.content.glsl_type_in_ubo(),
-            name = input.NAME
         )
         .as_str(),
     );
-
-    if variable.content.is_bool() {
-        code_builder.bool_replacements.push(input.NAME.clone());
-    }
 
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
@@ -1617,38 +1622,13 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    bool_replacements: Vec<String>,
+    bool_declarations: String,      // See `Bool Input Global Variable.md`
+    bool_initializations: String,   // See `Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
     fn add_ubo_fields(&mut self, line: &str) {
         self.ubo_fields += line;
-    }
-
-    /// Replace bool INPUT names with `(NAME != 0u)` so that GLSL gets a proper
-    /// bool expression instead of a raw `uint`.
-    /// Preprocessor lines (`#ifdef`, `#define`, etc.) are left untouched: a bool
-    /// INPUT may share its name with a `#define` in the original shader, and
-    /// rewriting `#ifdef MOTIONBLUR` to `#ifdef (MOTIONBLUR != 0u)` would be
-    /// invalid GLSL. See `Bool Input Ifdef Conflict.md`.
-    fn apply_bool_replacements(&self, code: String) -> String {
-        if self.bool_replacements.is_empty() {
-            return code;
-        }
-        code.lines()
-            .map(|line| {
-                if line.trim_start().starts_with('#') {
-                    line.to_owned()
-                } else {
-                    let mut line = line.to_owned();
-                    for name in &self.bool_replacements {
-                        line = replace_keyword(&line, name, &format!("({name} != 0u)"));
-                    }
-                    line
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
@@ -1707,6 +1687,7 @@ layout (set = 0, binding = 0) uniform {UBO_NAME} {{
 }};"
             )
         };
+        let bool_declarations = &self.bool_declarations;
         let shared_preamble = format!(
             r"
 {ubo_declaration}
@@ -1715,6 +1696,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 }};
 {texture_declarations}
 {image_functions}
+{bool_declarations}
 "
         );
 
@@ -1743,7 +1725,6 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = replace_keyword(vertex_code, "varying", "out");
                 let vertex_result = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = vertex_result.code;
-                let vertex_code = self.apply_bool_replacements(vertex_code);
                 let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
@@ -1769,6 +1750,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 // to a readable variable, then copy to gl_Position via a wrapper main().
                 let vertex_code = replace_keyword(&vertex_code, "gl_Position", "_isf_gl_Position");
                 let vertex_code = replace_keyword(&vertex_code, "main", "_isf_user_main");
+                let bool_initializations = &self.bool_initializations;
                 (
                     fragment_code,
                     fragment_matrix_globals,
@@ -1780,6 +1762,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 {vertex_matrix_globals}
 {vertex_code}
 void main() {{
+    {bool_initializations}
     {vertex_global_initializations}
     _isf_user_main();
     {vertex_matrix_decompositions}
@@ -1798,7 +1781,6 @@ void main() {{
                 3,
             ),
         };
-        let fragment_code = self.apply_bool_replacements(fragment_code);
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
@@ -1814,12 +1796,14 @@ void main() {{
         // - Initializes global variables that had non-const initializers (naga workaround)
         // - Reconstructs matrix varyings from their decomposed column vectors
         let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
+        let bool_initializations = &self.bool_initializations;
         let fragment_code = format!(
             r"
             {fragment_matrix_globals}
 {fragment_code}
 void main() {{
     {fragment_matrix_reconstructions}
+    {bool_initializations}
     {fragment_global_initializations}
     _isf_user_main();
 }}"
@@ -3214,28 +3198,6 @@ mod tests {
         pass.WIDTH = Some("$WIDTH*2".into());
         pass.HEIGHT = None;
         assert!(has_custom_size(&pass));
-    }
-
-    #[test]
-    fn apply_bool_replacements_skips_preprocessor_lines() {
-        let builder = ShaderCodeBuilder {
-            bool_replacements: vec!["MOTIONBLUR".to_owned()],
-            ..Default::default()
-        };
-        let code = "\
-#ifdef MOTIONBLUR
-    bool t = MOTIONBLUR;
-#endif
-if (MOTIONBLUR) { foo(); }";
-        let result = builder.apply_bool_replacements(code.to_owned());
-        assert_eq!(
-            result,
-            "\
-#ifdef MOTIONBLUR
-    bool t = (MOTIONBLUR != 0u);
-#endif
-if ((MOTIONBLUR != 0u)) { foo(); }"
-        );
     }
 
     // =====================================================

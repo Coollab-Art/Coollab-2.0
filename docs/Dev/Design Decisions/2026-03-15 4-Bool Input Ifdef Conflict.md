@@ -1,10 +1,12 @@
 # Bool Input #ifdef Conflict
 
-## Problem
+## Problem (historical)
 
-When an ISF shader has a bool INPUT named e.g. `MOTIONBLUR`, and the shader code also contains `#ifdef MOTIONBLUR` (because the original Shadertoy shader used `#define` to toggle features), `apply_bool_replacements()` turns it into `#ifdef (MOTIONBLUR != 0u)` which is invalid GLSL.
+When an ISF shader has a bool INPUT named e.g. `MOTIONBLUR`, and the shader code also contains `#ifdef MOTIONBLUR`, the old text-replacement approach (`apply_bool_replacements()`) would turn it into `#ifdef (MOTIONBLUR != 0u)` which is invalid GLSL.
 
-## Alternatives Considered
+This problem no longer exists: bool inputs are now handled via global variable declarations initialized in the wrapper `main()`, so no text replacement is needed. See `Unnamed UBO for ISF Inputs.md` for the current approach.
+
+## Previous Alternatives Considered
 
 ### 1. Convert `#ifdef` to runtime `if` blocks (rejected)
 
@@ -14,8 +16,8 @@ Would convert `#ifdef MOTIONBLUR` into `if (MOTIONBLUR) {` before the bool repla
 - Con: more complex (nesting stack, `#else`/`#endif` tracking, edge cases with global-scope `#ifdef`)
 - Con: `#ifdef` for bool inputs is not part of the official ISF spec, so we shouldn't have to support it
 
-### 2. Skip bool replacement on preprocessor lines (chosen)
+### 2. Skip bool replacement on preprocessor lines (previously chosen, now obsolete)
 
-`apply_bool_replacements()` processes code line-by-line and skips lines starting with `#`.
+`apply_bool_replacements()` processed code line-by-line and skipped lines starting with `#`.
 
 - Pro: minimal change, trivial to understand

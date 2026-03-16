@@ -24,7 +24,7 @@ Scope-blind: replaces ALL occurrences including function parameter declarations 
 UBO members become global names directly, GLSL scoping handles shadowing naturally.
 - Pro: Fixes the global initializer problem (uniforms are always available at global scope)
 - Pro: Zero overhead, no `#define` or global variable copies
-- Con: bools need to be handled carefully as they are declared as uint in the UBO but the code expects them to be bool so we have to find-and-replace in the code with `(my_bool != 0u)`
+- Con: bools are stored as `uint` in the UBO, so they need a global `bool` variable initialized from the UBO field in the wrapper `main()`
 
 ### C. Global variables initialized in a `main()` wrapper (previous choice, reverted)
 
@@ -54,7 +54,9 @@ Built-in uniforms (`TIME`, `TIMEDELTA`, `FRAMEINDEX`, `DATE`) use their ISF name
 
 ### Bool handling
 
-Bool ISF inputs are stored as `uint` in the UBO (GLSL UBOs can't reliably store `bool`). Rust-side `replace_keyword()` replaces all uses in user code: `warp` -> `(warp != 0u)`.
+Bool ISF inputs are stored as `uint` in the UBO (GLSL UBOs can't reliably store `bool`). The UBO field is named `_coollab_bool_{name}` (prefixed to avoid collision with user code). A global `bool {name};` is declared in the shared preamble, and initialized in the wrapper `main()`: `{name} = (_coollab_bool_{name} != 0u);`. This runs before `split_global_initializers`'s initializations, so global initializers that reference bool inputs see the correct value.
+
+Previously, text replacement (`replace_keyword`) was used instead (`warp` -> `(warp != 0u)`), but this broke when a bool name like `r` collided with struct field access like `srcPixel.r` (the `.` wasn't treated as a word boundary). The global variable approach eliminates text replacement entirely for bools.
 
 We considered keeping `eval_uniform_in_glsl()` as a generic trait method vs adding `is_bool()` and hardcoding the replacement in the compiler. Chose `is_bool()` because only bools need special handling among ISF types (float, int, vec2, color, bool, image). If future types need similar treatment, we add methods then.
 
@@ -76,4 +78,4 @@ Fix: split by top-level commas first (respecting `()`, `[]`, `{}` depth), extrac
 
 - **naga 28 upgrade**: Attempted but blocked by a `windows` crate version conflict (`wgpu-hal` 28.0.1 wants `windows` 0.62, `gpu-allocator` 0.28.0 has 0.61). May fix the global initializer bug. Retry when the ecosystem settles
 - **`split_global_initializers` is a workaround**: Remove it if a future naga version fixes the global initializer bug
-- **Bool edge case**: `replace_keyword` replaces all word-boundary matches. ISF inputs are read-only so lvalue usage (`warp = true`) shouldn't occur, but if it does the replacement would produce invalid code. Not a realistic concern for ISF shaders
+- **Bool edge case (resolved)**: The old text-replacement approach had issues with word-boundary collisions (e.g. `srcPixel.r` when a bool was named `r`). Now resolved by using global variable declarations instead of text replacement
