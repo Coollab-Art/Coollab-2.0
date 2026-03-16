@@ -11,14 +11,6 @@ use petgraph::graph::DiGraph;
 pub fn reorder_functions(code: &str) -> Result<String> {
     let segments = parse_segments(code);
 
-    let function_names: Vec<&str> = segments
-        .iter()
-        .filter_map(|segment| match segment {
-            Segment::Function(function) => Some(function.name.as_str()),
-            _ => None,
-        })
-        .collect();
-
     let functions: Vec<&FunctionDef> = segments
         .iter()
         .filter_map(|segment| match segment {
@@ -27,29 +19,54 @@ pub fn reorder_functions(code: &str) -> Result<String> {
         })
         .collect();
 
-    // Build call graph: edge from callee to caller (so toposort puts callees first)
-    let mut graph = DiGraph::<usize, ()>::new();
-    let node_indices: Vec<_> = (0..functions.len()).map(|i| graph.add_node(i)).collect();
+    // Group overloads: functions with the same name form a single group,
+    // preserving their original relative order within the group.
+    // See `Function Reordering for Forward Declarations.md`
+    let mut group_names: Vec<String> = Vec::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut name_to_group: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
 
-    for (caller_idx, function) in functions.iter().enumerate() {
-        for (callee_idx, &name) in function_names.iter().enumerate() {
-            if callee_idx != caller_idx && contains_function_call(&function.body, name) {
-                graph.add_edge(node_indices[callee_idx], node_indices[caller_idx], ());
+    for (index, function) in functions.iter().enumerate() {
+        if let Some(&group_index) = name_to_group.get(function.name.as_str()) {
+            groups[group_index].push(index);
+        } else {
+            let group_index = groups.len();
+            name_to_group.insert(&function.name, group_index);
+            group_names.push(function.name.clone());
+            groups.push(vec![index]);
+        }
+    }
+
+    // Build call graph between groups: edge from callee group to caller group
+    let mut graph = DiGraph::<usize, ()>::new();
+    let node_indices: Vec<_> = (0..groups.len()).map(|i| graph.add_node(i)).collect();
+
+    for (caller_group_index, group) in groups.iter().enumerate() {
+        for &function_index in group {
+            for (callee_group_index, callee_name) in group_names.iter().enumerate() {
+                if callee_group_index != caller_group_index
+                    && contains_function_call(&functions[function_index].body, callee_name)
+                {
+                    graph.add_edge(
+                        node_indices[callee_group_index],
+                        node_indices[caller_group_index],
+                        (),
+                    );
+                }
             }
         }
     }
 
-    let sorted_node_indices = petgraph::algo::toposort(&graph, None).map_err(|cycle| {
-        let cycle_fn = graph[cycle.node_id()];
+    let sorted_group_indices = petgraph::algo::toposort(&graph, None).map_err(|cycle| {
+        let cycle_group = graph[cycle.node_id()];
         format!(
             "Circular dependency involving function '{}'. \
              Mutually recursive functions are not supported",
-            function_names[cycle_fn]
+            group_names[cycle_group]
         )
     })?;
-    let sorted_indices: Vec<usize> = sorted_node_indices.iter().map(|&ni| graph[ni]).collect();
 
-    // Reassemble: all global segments first, then sorted functions
+    // Reassemble: all global segments first, then sorted function groups
     let mut result = String::with_capacity(code.len());
 
     for segment in &segments {
@@ -58,10 +75,13 @@ pub fn reorder_functions(code: &str) -> Result<String> {
         }
     }
 
-    for &index in &sorted_indices {
-        result.push_str(&functions[index].full_text);
-        if !result.ends_with('\n') {
-            result.push('\n');
+    for &node_index in &sorted_group_indices {
+        let group_index = graph[node_index];
+        for &function_index in &groups[group_index] {
+            result.push_str(&functions[function_index].full_text);
+            if !result.ends_with('\n') {
+                result.push('\n');
+            }
         }
     }
 
@@ -441,6 +461,43 @@ void b() {
         // If `float b` were falsely detected as a call to b, we'd have a cycle: a->b->a.
         // Since it's not, only b->a exists, so this should succeed.
         assert!(reorder_functions(code).is_ok());
+    }
+
+    #[test]
+    fn overloads_calling_each_other_do_not_create_cycle() {
+        let code = r"
+float dither(vec2 pos, float brightness) {
+    return brightness;
+}
+
+vec3 dither(vec2 pos, vec3 color) {
+    return color * dither(pos, 0.5);
+}
+
+vec4 dither(vec2 pos, vec4 color) {
+    return vec4(color.rgb * dither(pos, 0.5), 1.0);
+}
+
+void main() {
+    vec4 c = dither(vec2(0), vec4(1));
+}
+";
+        let result = reorder_functions(code).unwrap();
+        // All three overloads should appear before main
+        let pos_first_dither = result.find("float dither").unwrap();
+        let pos_main = result.find("void main()").unwrap();
+        assert!(
+            pos_first_dither < pos_main,
+            "dither overloads should come before main:\n{result}"
+        );
+        // Original order of overloads should be preserved
+        let pos_float = result.find("float dither").unwrap();
+        let pos_vec3 = result.find("vec3 dither").unwrap();
+        let pos_vec4 = result.find("vec4 dither").unwrap();
+        assert!(
+            pos_float < pos_vec3 && pos_vec3 < pos_vec4,
+            "Overload order should be preserved:\n{result}"
+        );
     }
 
     #[test]

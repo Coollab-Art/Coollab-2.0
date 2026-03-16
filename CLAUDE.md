@@ -43,6 +43,13 @@
 ### Testing
 - **Add ISF non-regression tests** when adding new compiler/runtime features or fixing rendering bugs
 - **Run the test suite** (`cargo run -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` — just check that an error occurred, don't over-specify the message
+
+### Package names
+Cargo package names match directory names — no `coollab-` prefix:
+- `compiler` (not `coollab-compiler`)
+- `runtime` (not `coollab-runtime`)
+- `runtime_desc`, `utils`, `variables`, `tests`
 
 ### Conventions
 - Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`
