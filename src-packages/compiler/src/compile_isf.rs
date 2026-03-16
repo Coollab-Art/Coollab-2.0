@@ -943,29 +943,77 @@ fn strip_glsl_comments(code: &str) -> String {
 /// naga rejects bare uniforms without `layout(binding=X)`. ISF shaders sometimes declare them
 /// but the official implementation never passes data to them, so they always stay at zero.
 /// Does NOT strip uniform blocks (`uniform Name { ... };`).
+/// Handles declarations split across multiple lines (e.g. `uniform vec4\n    MOUSE;`).
+/// See `Bare Uniform Stripping.md`
 fn strip_bare_uniforms(code: &str) -> String {
     let mut result = String::with_capacity(code.len());
+    // When a `uniform` line doesn't end with `;`, we accumulate the original lines
+    // and a joined version to decide later whether it's a bare uniform or a block.
+    let mut pending_original_lines: Vec<&str> = Vec::new();
+    let mut pending_joined = String::new();
+    let mut pending_leading_whitespace = "";
     for (i, line) in code.lines().enumerate() {
-        if i > 0 {
+        if i > 0 && pending_original_lines.is_empty() {
             result.push('\n');
         }
         let trimmed = line.trim();
+
+        // If we're accumulating a multi-line uniform declaration, append this line
+        if !pending_original_lines.is_empty() {
+            pending_original_lines.push(line);
+            pending_joined.push(' ');
+            pending_joined.push_str(trimmed);
+            if trimmed.contains('{') || trimmed.contains(';') {
+                let is_block = pending_joined.contains('{');
+                if is_block {
+                    // It's a uniform block — emit original lines unchanged
+                    for (j, original_line) in pending_original_lines.iter().enumerate() {
+                        if j > 0 {
+                            result.push('\n');
+                        }
+                        result.push_str(original_line);
+                    }
+                } else {
+                    // Bare uniform complete — emit joined without the `uniform` keyword
+                    let without_uniform = pending_joined.strip_prefix("uniform").unwrap_or(&pending_joined);
+                    result.push_str(pending_leading_whitespace);
+                    result.push_str(without_uniform.trim_start());
+                }
+                pending_original_lines.clear();
+                pending_joined.clear();
+            }
+            continue;
+        }
+
         if let Some(rest) = trimmed.strip_prefix("uniform") {
             // Check word boundary: next char must not be alphanumeric/underscore
             let is_word_boundary = rest
                 .chars()
                 .next()
                 .map_or(false, |c| !c.is_alphanumeric() && c != '_');
-            // Must end with `;` and must NOT contain `{` (that would be a uniform block)
-            if is_word_boundary && trimmed.ends_with(';') && !rest.contains('{') {
-                // Preserve leading whitespace from original line
-                let leading_whitespace = &line[..line.len() - line.trim_start().len()];
-                result.push_str(leading_whitespace);
-                result.push_str(rest.trim_start());
+            if is_word_boundary && !rest.contains('{') {
+                if trimmed.ends_with(';') {
+                    // Single-line bare uniform — strip the keyword, preserve leading whitespace
+                    let leading_whitespace = &line[..line.len() - line.trim_start().len()];
+                    result.push_str(leading_whitespace);
+                    result.push_str(rest.trim_start());
+                    continue;
+                }
+                // Starts with `uniform` but no `;` yet — start accumulating
+                pending_leading_whitespace = &line[..line.len() - line.trim_start().len()];
+                pending_original_lines.push(line);
+                pending_joined = trimmed.to_string();
                 continue;
             }
         }
         result.push_str(line);
+    }
+    // If we still have a pending uniform at EOF (no `;` found), emit it unchanged
+    for (j, original_line) in pending_original_lines.iter().enumerate() {
+        if j > 0 {
+            result.push('\n');
+        }
+        result.push_str(original_line);
     }
     if code.ends_with('\n') {
         result.push('\n');
@@ -2607,6 +2655,19 @@ mod tests {
         let code = "float x = 1.0;\nuniform vec4 MOUSE;\nvoid main() {}";
         let expected = "float x = 1.0;\nvec4 MOUSE;\nvoid main() {}";
         assert_eq!(strip_bare_uniforms(code), expected);
+    }
+
+    #[test]
+    fn strip_bare_uniforms_multiline() {
+        let code = "uniform vec4\n    MOUSE;";
+        let expected = "vec4 MOUSE;";
+        assert_eq!(strip_bare_uniforms(code), expected);
+    }
+
+    #[test]
+    fn strip_bare_uniforms_multiline_block_unchanged() {
+        let code = "uniform MyBlock\n{ vec4 x; };";
+        assert_eq!(strip_bare_uniforms(code), code);
     }
 
     #[test]
