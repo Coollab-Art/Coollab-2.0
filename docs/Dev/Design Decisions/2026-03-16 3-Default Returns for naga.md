@@ -20,8 +20,6 @@ Insert `return <zero>;` before the closing `}` of ALL non-void functions, then l
 
 - Pro: Insertion logic is trivial (no analysis needed)
 - Pro: The stripper enhancement is independently useful
-- Con: Requires running the stripper twice (before and after insertion)
-
 Chosen because the user preferred separating concerns: insertion is simple, cleanup is the stripper's job.
 
 ## Implementation
@@ -41,10 +39,11 @@ Key distinction: only a bare `else` counts as covering all remaining paths. `els
 ### Pipeline order
 
 ```
-strip_dead_code_after_return()  // handles existing dead code + if/else-all-return chains
 add_default_returns()           // blindly adds returns to all non-void functions
-strip_dead_code_after_return()  // cleans up dead returns that were added unnecessarily
+strip_dead_code_after_return()  // cleans up both existing dead code and dead returns added by add_default_returns()
 ```
+
+A single strip pass after `add_default_returns` is sufficient — it handles both original dead code and unnecessary default returns in one go.
 
 ## Future Work
 

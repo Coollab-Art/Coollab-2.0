@@ -1700,7 +1700,6 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
                 let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
-                let vertex_code = strip_dead_code_after_return(&vertex_code);
                 let vertex_code = add_default_returns(&vertex_code); // Must be before strip_dead_code_after_return() because we are inserting dead return code because it's simpler and we know they will be stripped anyways
                 let vertex_code = strip_dead_code_after_return(&vertex_code);
 
@@ -1755,7 +1754,6 @@ void main() {{
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
-        let fragment_code = strip_dead_code_after_return(&fragment_code);
         let fragment_code = add_default_returns(&fragment_code); // Must be before strip_dead_code_after_return() because we are inserting dead return code because it's simpler and we know they will be stripped anyways
         let fragment_code = strip_dead_code_after_return(&fragment_code);
 
