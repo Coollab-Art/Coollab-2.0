@@ -9,7 +9,7 @@ utils = {path = "../utils"}
 variables = {path = "../variables"}
 # External
 glam = {workspace = true}
-naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out"]}# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
+naga = {git = "https://github.com/Coollab-Art/wgpu", features = ["wgsl-in", "glsl-in", "wgsl-out", "termcolor"]}# TODO switch back to workspace naga once our fixes are merged upstream # TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
 petgraph = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}

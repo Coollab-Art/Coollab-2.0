@@ -32,3 +32,18 @@ pub fn glsl_to_naga_module(
 
     Ok(module)
 }
+
+pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
+    // We validate again because Writer::write() requires ModuleInfo.
+    // TODO avoid double validation by returning ModuleInfo from glsl_to_naga_module()
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(module)
+        .map_err(|e| format!("{e}"))?;
+
+    let mut wgsl = String::new();
+    naga::back::wgsl::Writer::new(&mut wgsl, naga::back::wgsl::WriterFlags::empty())
+        .write(module, &info)
+        .map_err(|e| format!("{e}"))?;
+
+    Ok(wgsl)
+}

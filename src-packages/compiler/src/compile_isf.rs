@@ -1,6 +1,6 @@
 use super::isf;
 use crate::error::*;
-use crate::glsl_to_naga_module::glsl_to_naga_module;
+use crate::glsl_to_naga_module::{glsl_to_naga_module, naga_module_to_wgsl};
 use runtime_desc::prelude::*;
 use runtime_desc::print_runtime_graph_desc::print_runtime_graph_desc;
 use runtime_desc::wgpu;
@@ -1548,10 +1548,12 @@ fn create_pass_nodes(
         let node_id = rtgraph_builder.add(RuntimeNodeDesc::RenderPass(RtnRenderPassDesc {
             label: Some(label),
             pipeline: RenderPipelineDesc {
-                vertex_source: ShaderSource::Naga(Cow::Owned(vertex_module)),
+                vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(&vertex_module)?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
                 vertex_entry_point: Some("main"),
                 vertex_count,
-                fragment_source: ShaderSource::Naga(Cow::Owned(fragment_module)), // TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                    &fragment_module,
+                )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
                 fragment_entry_point: Some("main"),
                 bind_group_layouts: bind_group_layouts.to_vec(),
             },
