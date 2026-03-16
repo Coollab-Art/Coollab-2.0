@@ -68,6 +68,13 @@ pub fn compile_isf<'a>(
         (fragment_code, custom_vertex_code)
     };
 
+    // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
+    // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes
+    // declare them but nothing is ever passed to them, so we replace with plain globals.
+    // See `Bare Uniform Stripping.md`
+    let fragment_code = strip_bare_uniforms(&fragment_code);
+    let custom_vertex_code = custom_vertex_code.map(|code| strip_bare_uniforms(&code));
+
     // Detect varyings in fragment code without a corresponding .vs file.
     // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
     if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
@@ -929,6 +936,41 @@ fn strip_glsl_comments(code: &str) -> String {
     // tokens), and copy all other bytes verbatim, so the result is still valid UTF-8.
     String::from_utf8(result)
         .expect("stripping comments from valid UTF-8 should produce valid UTF-8")
+}
+
+/// Strip bare `uniform` variable declarations (e.g. `uniform vec4 MOUSE;`) by removing
+/// the `uniform` keyword, turning them into plain global variables (zero-initialized by default in GLSL).
+/// naga rejects bare uniforms without `layout(binding=X)`. ISF shaders sometimes declare them
+/// but the official implementation never passes data to them, so they always stay at zero.
+/// Does NOT strip uniform blocks (`uniform Name { ... };`).
+fn strip_bare_uniforms(code: &str) -> String {
+    let mut result = String::with_capacity(code.len());
+    for (i, line) in code.lines().enumerate() {
+        if i > 0 {
+            result.push('\n');
+        }
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("uniform") {
+            // Check word boundary: next char must not be alphanumeric/underscore
+            let is_word_boundary = rest
+                .chars()
+                .next()
+                .map_or(false, |c| !c.is_alphanumeric() && c != '_');
+            // Must end with `;` and must NOT contain `{` (that would be a uniform block)
+            if is_word_boundary && trimmed.ends_with(';') && !rest.contains('{') {
+                // Preserve leading whitespace from original line
+                let leading_whitespace = &line[..line.len() - line.trim_start().len()];
+                result.push_str(leading_whitespace);
+                result.push_str(rest.trim_start());
+                continue;
+            }
+        }
+        result.push_str(line);
+    }
+    if code.ends_with('\n') {
+        result.push('\n');
+    }
+    result
 }
 
 /// Returns `(column_type, column_count)` for GLSL matrix types.
@@ -2525,6 +2567,48 @@ mod tests {
             strip_glsl_comments("float x = TIME + 1.0;"),
             "float x = TIME + 1.0;"
         );
+    }
+
+    // strip_bare_uniforms tests
+
+    #[test]
+    fn strip_bare_uniforms_basic() {
+        assert_eq!(strip_bare_uniforms("uniform vec4 MOUSE;"), "vec4 MOUSE;");
+    }
+
+    #[test]
+    fn strip_bare_uniforms_with_precision() {
+        assert_eq!(
+            strip_bare_uniforms("uniform highp float x;"),
+            "highp float x;"
+        );
+    }
+
+    #[test]
+    fn strip_bare_uniforms_ignores_blocks() {
+        let code = "uniform MyBlock { vec4 x; };";
+        assert_eq!(strip_bare_uniforms(code), code);
+    }
+
+    #[test]
+    fn strip_bare_uniforms_preserves_non_uniform_lines() {
+        let code = "vec4 col = vec4(1.0);";
+        assert_eq!(strip_bare_uniforms(code), code);
+    }
+
+    #[test]
+    fn strip_bare_uniforms_preserves_indentation() {
+        assert_eq!(
+            strip_bare_uniforms("    uniform int count;"),
+            "    int count;"
+        );
+    }
+
+    #[test]
+    fn strip_bare_uniforms_mixed_code() {
+        let code = "float x = 1.0;\nuniform vec4 MOUSE;\nvoid main() {}";
+        let expected = "float x = 1.0;\nvec4 MOUSE;\nvoid main() {}";
+        assert_eq!(strip_bare_uniforms(code), expected);
     }
 
     #[test]
