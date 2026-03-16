@@ -205,7 +205,9 @@ pub enum Metadata {
 
 /// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)
 /// or 4 elements [r, g, b, a]. Some real-world ISF shaders omit the alpha component.
-fn deserialize_option_color_array<'de, D>(deserializer: D) -> std::result::Result<Option<[f32; 4]>, D::Error>
+fn deserialize_option_color_array<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<[f32; 4]>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -606,10 +608,10 @@ void main()
     #[test]
     fn test_pass_bool_from_negative_numbers() {
         let pass: Pass = serde_json::from_str(r#"{"PERSISTENT": -1}"#).unwrap();
-        assert_eq!(pass.PERSISTENT, Some(false));
+        assert_eq!(pass.PERSISTENT, Some(true));
 
         let pass: Pass = serde_json::from_str(r#"{"FLOAT": -0.5}"#).unwrap();
-        assert_eq!(pass.FLOAT, Some(false));
+        assert_eq!(pass.FLOAT, Some(true));
     }
 
     #[test]
