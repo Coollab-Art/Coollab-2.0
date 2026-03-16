@@ -22,7 +22,7 @@ ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shad
 
 ### `vv_` -> `isf_` prefix conversion
 
-**Chosen**: Text replacement via existing `replace_keyword()`, applied to both fragment and vertex code before any other processing.
+**Chosen**: Text replacement via existing `replace_keyword()`, applied unconditionally to both fragment and vertex code before any other processing — even for v2 shaders. Some real-world v2 ISFs (e.g. `rotate.vs` from VIDVOX) still use v1 identifiers like `vv_FragNormCoord`. Since the replacement is harmless on code that doesn't contain `vv_` identifiers, we always run it rather than gating on version.
 
 ### All builtins available in both v1 and v2
 

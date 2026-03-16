@@ -20,7 +20,6 @@ pub fn compile_isf<'a>(
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
-    let version = isf.version;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
 
     // Check for a custom vertex shader (.vs file with the same base name)
@@ -58,15 +57,10 @@ pub fn compile_isf<'a>(
         check_for_non_ascii(vertex_code, "vertex")?;
     }
 
-    // For v1 shaders, convert vv_ prefixes to isf_ so the rest of the compiler can assume v2 naming
-    let (fragment_code, custom_vertex_code) = if version == isf::IsfVersion::V1 {
-        (
-            isf_v1_to_v2_compat(&fragment_code),
-            custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code)),
-        )
-    } else {
-        (fragment_code, custom_vertex_code)
-    };
+    // Convert vv_ prefixes to isf_ — some v2 shaders in the wild still use v1 naming.
+    // See `ISF Version Support.md`
+    let fragment_code = isf_v1_to_v2_compat(&fragment_code);
+    let custom_vertex_code = custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
 
     // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
     // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes
