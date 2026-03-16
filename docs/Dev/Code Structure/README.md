@@ -389,6 +389,8 @@ Then `expand_isf_image_calls()` does Rust-side text replacement on user code, tu
 
 The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It handles `texture2D` and `texture2DRect` directly (with longer prefixes matched first to avoid substring collisions). It is applied to both fragment and vertex user code.
 
+After expansion, `check_unexpanded_image_calls()` flags any remaining `texture()`/`texture2D()`/`texture2DRect()` calls as errors (unknown image references). However, some shaders define their own function named `texture()` (e.g. a convenience wrapper). These are detected by `has_user_defined_function()` (checks for a return type identifier before the function name) and excluded from the check. See `User-Defined Texture Functions.md`.
+
 See `ISF Image Sampling Macro Expansion.md` for the full design rationale.
 
 ### Y-Coordinate Convention

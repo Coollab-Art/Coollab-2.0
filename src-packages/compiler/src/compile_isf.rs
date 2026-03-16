@@ -732,11 +732,37 @@ fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
     Ok(())
 }
 
+/// Check if the code contains a user-defined function definition with the given name.
+/// Detects patterns like `vec4 texture(` — a GLSL type identifier before the function name.
+/// See `User-Defined Texture Functions.md`
+fn has_user_defined_function(bytes: &[u8], func_name: &[u8]) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        if there_is_keyword_at(bytes, i, func_name) {
+            let after_func = skip_whitespace(bytes, i + func_name.len());
+            if after_func < bytes.len() && bytes[after_func] == b'(' && i > 0 {
+                let mut j = i - 1;
+                while j > 0 && (bytes[j] == b' ' || bytes[j] == b'\t') {
+                    j -= 1;
+                }
+                if is_word_char(bytes[j]) {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 /// After expansion, any remaining ISF image function calls or texture sampling calls
 /// indicate a problem. ISF shaders can't declare their own sampler uniforms, so any
 /// remaining `texture(...)` / `texture2D(...)` / `texture2DRect(...)` after expansion is
 /// either referencing an undefined image or manually accessing internal bindings (which
 /// would bypass our Y-flip correction).
+///
+/// Exception: if the user defines their own function with a texture function name
+/// (e.g. `vec4 texture(vec2 p)`), those calls are legitimate and should not be flagged.
 ///
 /// This check runs on user code before the preamble is added, so our generated
 /// `_coollab_img_*` helper functions won't trigger false positives.
@@ -751,10 +777,16 @@ fn check_unexpanded_image_calls(code: &str, image_names: &[String]) -> Result<()
         }
     };
 
+    // Skip texture function names that the user has redefined — those are legitimate user code.
     let function_names: Vec<&str> = ISF_IMAGE_FUNCTIONS
         .iter()
         .copied()
-        .chain(TEXTURE_FUNCTIONS.iter().copied())
+        .chain(
+            TEXTURE_FUNCTIONS
+                .iter()
+                .copied()
+                .filter(|name| !has_user_defined_function(bytes, name.as_bytes())),
+        )
         .collect();
 
     for func_name in &function_names {
@@ -2200,12 +2232,7 @@ mod tests {
 
     fn expand_v2(code: &str, image_names: &[&str]) -> String {
         let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
-        expand_isf_image_calls(code, &names, isf::IsfVersion::V2).unwrap()
-    }
-
-    fn expand_v1(code: &str, image_names: &[&str]) -> String {
-        let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
-        expand_isf_image_calls(code, &names, isf::IsfVersion::V1).unwrap()
+        expand_isf_image_calls(code, &names).unwrap()
     }
 
     #[test]
@@ -2251,11 +2278,6 @@ mod tests {
     #[test]
     fn expand_img_size_v2() {
         assert_eq!(expand_v2("IMG_SIZE(img)", &["img"]), "imgCoollabSize");
-    }
-
-    #[test]
-    fn expand_img_size_not_expanded_for_v1() {
-        assert_eq!(expand_v1("IMG_SIZE(img)", &["img"]), "IMG_SIZE(img)");
     }
 
     #[test]
@@ -2318,7 +2340,7 @@ mod tests {
 
     fn expand_v2_raw(code: &str, image_names: &[&str]) -> Result<String> {
         let names: Vec<String> = image_names.iter().map(|s| s.to_string()).collect();
-        expand_isf_image_calls(code, &names, isf::IsfVersion::V2)
+        expand_isf_image_calls(code, &names)
     }
 
     #[test]
@@ -2482,6 +2504,50 @@ mod tests {
             expand_v2("vec2 s = IMG_SIZE(img) / vec2(1000, 562);", &["img"]),
             "vec2 s = imgCoollabSize / vec2(1000, 562);"
         );
+    }
+
+    // =====================================================
+    // User-defined texture function tests
+    // =====================================================
+
+    #[test]
+    fn expand_user_defined_texture_function_not_flagged() {
+        // User defines their own texture() and calls it — should not error
+        let code = "vec4 texture(vec2 p) { return vec4(p, 0., 1.); }\nvec4 c = texture(uv);";
+        let result = expand_v2_raw(code, &["startImage"]);
+        assert!(
+            result.is_ok(),
+            "User-defined texture() should not be flagged: {}",
+            result.unwrap_err()
+        );
+    }
+
+    #[test]
+    fn expand_user_defined_texture_still_expands_image_calls() {
+        // User defines texture() but also uses IMG_NORM_PIXEL — both should work
+        let code = "vec4 texture(vec2 p) { return IMG_NORM_PIXEL(img, p); }\nvec4 c = texture(uv);";
+        let result = expand_v2_raw(code, &["img"]);
+        assert!(result.is_ok(), "{}", result.unwrap_err());
+        let expanded = result.unwrap();
+        assert!(expanded.contains("_coollab_img_norm_pixel_img(p)"));
+    }
+
+    #[test]
+    fn expand_isf_image_functions_still_flagged_with_user_defined_texture() {
+        // IMG_NORM_PIXEL with unknown image should still error even if user defines texture()
+        let code = "vec4 texture(vec2 p) { return vec4(0.); }\nIMG_NORM_PIXEL(unknown, uv)";
+        let result = expand_v2_raw(code, &["img"]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn expand_user_defined_texture_with_image_expansion() {
+        // texture(imageName, coord) should still expand even when user also defines texture(vec2)
+        let code = "vec4 texture(vec2 p) { return vec4(p, 0., 1.); }\nvec4 c = texture(img, uv);";
+        let result = expand_v2_raw(code, &["img"]);
+        assert!(result.is_ok(), "{}", result.unwrap_err());
+        let expanded = result.unwrap();
+        assert!(expanded.contains("_coollab_img_norm_pixel_img(uv)"));
     }
 
     // =====================================================
