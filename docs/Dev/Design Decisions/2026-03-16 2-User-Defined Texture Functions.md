@@ -10,9 +10,9 @@ The user's `texture(vec2)` and GLSL's built-in `texture(sampler2D, vec2)` coexis
 
 ## Solution
 
-Detect user-defined function definitions for `TEXTURE_FUNCTIONS` names (`texture`, `texture2D`, `texture2DRect`) and skip those from the unexpanded-call check. Detection uses a simple heuristic: a function definition has a return type identifier before the function name (e.g. `vec4 texture(`), while a function call does not.
+**Original approach (now superseded):** Detect user-defined function definitions for texture function names and skip those from the unexpanded-call check via `has_user_defined_function()`.
 
-Only `TEXTURE_FUNCTIONS` can be user-defined. `ISF_IMAGE_FUNCTIONS` (IMG_NORM_PIXEL, etc.) are always checked — users can't legitimately define those.
+**Current approach:** `check_unexpanded_image_calls()` no longer checks `texture`/`texture2D` at all -- only ISF-specific functions (`IMG_NORM_PIXEL`, etc.) and `texture2DRect`. Direct texture calls are handled by sampler aliases + inline Y-flip (see `Sampler Alias and Inline Y-Flip.md`), which naturally allows user-defined texture functions since the validation doesn't flag them.
 
 ## Alternatives considered
 
@@ -21,4 +21,4 @@ Would avoid the conflict entirely by renaming both definition and call sites (e.
 
 ## Notes
 
-- The `#define texture(...)` case is also handled correctly by the heuristic (preceded by `define` which ends with a word char), which is desirable since macro-redefined `texture` calls are also legitimate user code.
+- The `#define texture(...)` case is also handled correctly -- since we no longer validate `texture` calls at all, macro-redefined `texture` calls pass through without issue.

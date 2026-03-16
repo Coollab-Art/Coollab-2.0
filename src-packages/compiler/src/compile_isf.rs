@@ -609,11 +609,6 @@ const ISF_IMAGE_FUNCTIONS: &[&str] = &[
     "IMG_PIXEL",
 ];
 
-/// Direct texture sampling functions. After expansion, any remaining calls are errors:
-/// ISF shaders can't declare their own samplers, so these necessarily reference undefined
-/// images or bypass our Y-flip correction.
-const TEXTURE_FUNCTIONS: &[&str] = &["texture2DRect", "texture2D", "texture"];
-
 enum Expansion {
     /// func_name(imageName) — no coordinate argument
     OneArg(fn(&str) -> String),
@@ -688,19 +683,9 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
                 format!("_coollab_img_pixel_{name}({coord})")
             }),
         },
-        Pattern {
-            func_name: "texture2D",
-            expansion: Expansion::TwoArg(|name, coord| {
-                format!("_coollab_img_norm_pixel_{name}({coord})")
-            }),
-        },
-        // Catch-all for plain `texture()` (e.g. already-modern GLSL or after manual compat)
-        Pattern {
-            func_name: "texture",
-            expansion: Expansion::TwoArg(|name, coord| {
-                format!("_coollab_img_norm_pixel_{name}({coord})")
-            }),
-        },
+        // texture2D and texture are NOT expanded here — they are handled by
+        // sampler aliases + inline Y-flip (steps below), which also supports
+        // indirect sampler2D usage through function parameters.
     ];
 
     let mut result = code.to_owned();
@@ -720,6 +705,26 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
             &format!("_{image_name}_imgRect"),
             &format!("vec4(0.0, 0.0, {image_name}CoollabSize)"),
         );
+    }
+
+    // Replace remaining standalone image name references with combined sampler constructors,
+    // so that the image name can be passed as a sampler2D value to user-defined functions
+    // (e.g. `tex3D(iChannel0, ...)` where tex3D takes a `sampler2D` parameter).
+    // See `Sampler Alias and Inline Y-Flip.md`.
+    for image_name in image_names {
+        result = replace_keyword(
+            &result,
+            image_name,
+            &format!("sampler2D({image_name}CoollabTexture, {image_name}CoollabSampler)"),
+        );
+    }
+
+    // Flip Y coordinate on all texture2D/texture calls for correct OpenGL -> Vulkan Y convention.
+    // This runs after sampler aliases so both direct calls (texture2D(sampler2D(...), coord))
+    // and indirect calls through function parameters (texture2D(tex, coord)) get the flip.
+    // See `Sampler Alias and Inline Y-Flip.md`.
+    for func_name in &["texture2D", "texture"] {
+        result = flip_y_in_texture_calls(&result, func_name);
     }
 
     // Check for unexpanded ISF image calls — these indicate a reference to a nonexistent image
@@ -744,37 +749,14 @@ fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
     Ok(())
 }
 
-/// Check if the code contains a user-defined function definition with the given name.
-/// Detects patterns like `vec4 texture(` — a GLSL type identifier before the function name.
-/// See `User-Defined Texture Functions.md`
-fn has_user_defined_function(bytes: &[u8], func_name: &[u8]) -> bool {
-    let mut i = 0;
-    while i < bytes.len() {
-        if there_is_keyword_at(bytes, i, func_name) {
-            let after_func = skip_whitespace(bytes, i + func_name.len());
-            if after_func < bytes.len() && bytes[after_func] == b'(' && i > 0 {
-                let mut j = i - 1;
-                while j > 0 && (bytes[j] == b' ' || bytes[j] == b'\t') {
-                    j -= 1;
-                }
-                if is_word_char(bytes[j]) {
-                    return true;
-                }
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
-/// After expansion, any remaining ISF image function calls or texture sampling calls
-/// indicate a problem. ISF shaders can't declare their own sampler uniforms, so any
-/// remaining `texture(...)` / `texture2D(...)` / `texture2DRect(...)` after expansion is
-/// either referencing an undefined image or manually accessing internal bindings (which
-/// would bypass our Y-flip correction).
+/// After expansion, any remaining ISF image function calls indicate a problem —
+/// the image name wasn't found in the ISF INPUTS/IMPORTED metadata.
 ///
-/// Exception: if the user defines their own function with a texture function name
-/// (e.g. `vec4 texture(vec2 p)`), those calls are legitimate and should not be flagged.
+/// Checks ISF-specific functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) and texture2DRect
+/// (which is still expanded per-image because it needs the image size for pixel->normalized
+/// coordinate conversion).
+/// Direct texture sampling calls (texture2D, texture) are handled by sampler aliases
+/// + inline Y-flip, which also supports indirect sampler2D usage through function parameters.
 ///
 /// This check runs on user code before the preamble is added, so our generated
 /// `_coollab_img_*` helper functions won't trigger false positives.
@@ -789,19 +771,10 @@ fn check_unexpanded_image_calls(code: &str, image_names: &[String]) -> Result<()
         }
     };
 
-    // Skip texture function names that the user has redefined — those are legitimate user code.
-    let function_names: Vec<&str> = ISF_IMAGE_FUNCTIONS
-        .iter()
-        .copied()
-        .chain(
-            TEXTURE_FUNCTIONS
-                .iter()
-                .copied()
-                .filter(|name| !has_user_defined_function(bytes, name.as_bytes())),
-        )
-        .collect();
-
-    for func_name in &function_names {
+    // texture2DRect is still expanded per-image (needs image size for pixel coords),
+    // so remaining calls indicate an unknown image — same as ISF image functions.
+    let checked_functions = ISF_IMAGE_FUNCTIONS.iter().copied().chain(["texture2DRect"]);
+    for func_name in checked_functions {
         let func_bytes = func_name.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
@@ -906,6 +879,94 @@ fn expand_single_pattern(
     result
 }
 
+/// Flip the Y coordinate in all `func_name(sampler, coord)` calls by wrapping the
+/// second argument with `_coollab_flip_y(coord)`. This handles both direct sampler
+/// references and indirect usage through function parameters.
+///
+/// Calls with 3+ args (e.g. with LOD bias) get the same treatment on the second arg.
+// TODO: same `bytes[i] as char` issue as replace_keyword.
+fn flip_y_in_texture_calls(code: &str, func_name: &str) -> String {
+    let bytes = code.as_bytes();
+    let func_bytes = func_name.as_bytes();
+    let mut result = String::with_capacity(code.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if !there_is_keyword_at(bytes, i, func_bytes) {
+            result.push(bytes[i] as char);
+            i += 1;
+            continue;
+        }
+
+        let after_func = i + func_bytes.len();
+        let after_ws = skip_whitespace(bytes, after_func);
+
+        if after_ws >= bytes.len() || bytes[after_ws] != b'(' {
+            result.push_str(func_name);
+            i = after_func;
+            continue;
+        }
+
+        let open_paren = after_ws;
+        let Some(close_paren) = find_matching_paren(bytes, open_paren) else {
+            result.push_str(func_name);
+            i = after_func;
+            continue;
+        };
+
+        let inner = &code[open_paren + 1..close_paren];
+
+        // Find the first top-level comma (separating sampler from coord)
+        let Some(first_comma) = find_top_level_comma(inner.as_bytes()) else {
+            // Single-arg call (shouldn't happen for texture, but copy as-is)
+            result.push_str(&code[i..close_paren + 1]);
+            i = close_paren + 1;
+            continue;
+        };
+
+        let first_arg = &inner[..first_comma];
+        let rest = &inner[first_comma + 1..];
+
+        // Find the second top-level comma (separating coord from optional bias/extra args)
+        let coord_and_rest = match find_top_level_comma(rest.as_bytes()) {
+            Some(second_comma) => {
+                let coord = rest[..second_comma].trim();
+                let extra = &rest[second_comma..]; // includes the comma
+                format!("_coollab_flip_y({coord}){extra}")
+            }
+            None => {
+                let coord = rest.trim();
+                format!("_coollab_flip_y({coord})")
+            }
+        };
+
+        result.push_str(func_name);
+        result.push('(');
+        result.push_str(first_arg);
+        result.push_str(", ");
+        result.push_str(&coord_and_rest);
+        result.push(')');
+        i = close_paren + 1;
+    }
+
+    result
+}
+
+/// Find the position of the first top-level comma in a byte slice,
+/// respecting nested parentheses.
+fn find_top_level_comma(bytes: &[u8]) -> Option<usize> {
+    let mut depth = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b',' if depth == 0 => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Remove all GLSL comments (`// ...` and `/* ... */`) from the source code.
 /// This is used to avoid false positives when checking if a keyword is actually used
 /// (as opposed to just mentioned in a comment).
@@ -980,7 +1041,9 @@ fn strip_bare_uniforms(code: &str) -> String {
                     }
                 } else {
                     // Bare uniform complete — emit joined without the `uniform` keyword
-                    let without_uniform = pending_joined.strip_prefix("uniform").unwrap_or(&pending_joined);
+                    let without_uniform = pending_joined
+                        .strip_prefix("uniform")
+                        .unwrap_or(&pending_joined);
                     result.push_str(pending_leading_whitespace);
                     result.push_str(without_uniform.trim_start());
                 }
@@ -1627,8 +1690,8 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    bool_declarations: String,      // See `Bool Input Global Variable.md`
-    bool_initializations: String,   // See `Bool Input Global Variable.md`
+    bool_declarations: String,    // See `Bool Input Global Variable.md`
+    bool_initializations: String, // See `Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
@@ -1701,6 +1764,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 }};
 {texture_declarations}
 {image_functions}
+vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
 {bool_declarations}
 "
         );
@@ -2756,21 +2820,20 @@ mod tests {
 
     #[test]
     fn expand_texture_direct_call() {
+        // texture(imageName, coord) -> sampler alias + Y-flip
         assert_eq!(
             expand_v2("texture(iChannel0, uv)", &["iChannel0"]),
-            "_coollab_img_norm_pixel_iChannel0(uv)"
+            "texture(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), _coollab_flip_y(uv))"
         );
     }
 
     #[test]
     fn expand_texture_does_not_match_sampler2d() {
-        // texture(sampler2D(...), ...) should NOT be expanded since sampler2D is not an image name
-        // But it IS flagged as an error because ISF shaders can't declare their own samplers
-        let result = expand_v2_raw("texture(sampler2D(tex, samp), uv)", &["img"]);
-        let err = result.unwrap_err().to_string();
-        assert!(
-            err.contains("sampler2D(tex, samp)"),
-            "Error should show the full first arg: {err}"
+        // texture(sampler2D(...), ...) should NOT be expanded since sampler2D is not an image name.
+        // It gets a Y-flip but no sampler alias (no image name in the args).
+        assert_eq!(
+            expand_v2("texture(sampler2D(tex, samp), uv)", &["img"]),
+            "texture(sampler2D(tex, samp), _coollab_flip_y(uv))"
         );
     }
 
@@ -2866,10 +2929,10 @@ mod tests {
 
     #[test]
     fn expand_texture2d_direct_call() {
-        // texture2D is expanded directly (before opengl_to_vulkan_compat), using normalized coords
+        // texture2D with image name -> sampler alias + Y-flip
         assert_eq!(
             expand_v2("texture2D(iChannel0, p / iResolution.xy)", &["iChannel0"]),
-            "_coollab_img_norm_pixel_iChannel0(p / iResolution.xy)"
+            "texture2D(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), _coollab_flip_y(p / iResolution.xy))"
         );
     }
 
@@ -2893,27 +2956,22 @@ mod tests {
 
     #[test]
     fn expand_texture2d_and_texture2d_rect_coexist() {
+        // texture2D gets sampler alias + Y-flip; texture2DRect still uses per-image pixel helper
         assert_eq!(
             expand_v2(
                 "texture2D(img, normCoord) + texture2DRect(img, pixelCoord)",
                 &["img"]
             ),
-            "_coollab_img_norm_pixel_img(normCoord) + _coollab_img_pixel_img(pixelCoord)"
+            "texture2D(sampler2D(imgCoollabTexture, imgCoollabSampler), _coollab_flip_y(normCoord)) + _coollab_img_pixel_img(pixelCoord)"
         );
     }
 
     #[test]
-    fn expand_texture2d_unknown_image_gives_error() {
+    fn expand_texture2d_unknown_name_not_an_error() {
+        // texture2D with a non-image first arg is valid — could be a function parameter
         let result = expand_v2_raw("texture2D(typo, uv)", &["img"]);
-        let err = result.unwrap_err().to_string();
-        assert!(
-            err.contains("typo"),
-            "Error should mention the unknown name: {err}"
-        );
-        assert!(
-            err.contains("img"),
-            "Error should list available images: {err}"
-        );
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "texture2D(typo, _coollab_flip_y(uv))");
     }
 
     #[test]
@@ -2927,21 +2985,19 @@ mod tests {
     }
 
     #[test]
-    fn expand_texture_unknown_image_gives_error() {
+    fn expand_texture_unknown_name_not_an_error() {
+        // texture with a non-image first arg is valid — could be a function parameter
         let result = expand_v2_raw("texture(typo, uv)", &["img"]);
-        let err = result.unwrap_err().to_string();
-        assert!(
-            err.contains("typo"),
-            "Error should mention the unknown name: {err}"
-        );
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "texture(typo, _coollab_flip_y(uv))");
     }
 
     #[test]
     fn expand_texture2d_with_bias_forwards_bias() {
-        // texture2D with a third LOD bias argument — bias is forwarded to the overloaded helper
+        // texture2D with a third LOD bias argument — bias is preserved, coord gets Y-flip
         assert_eq!(
             expand_v2("texture2D(iChannel0, uv, -10.0)", &["iChannel0"]),
-            "_coollab_img_norm_pixel_iChannel0(uv, -10.0)"
+            "texture2D(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), _coollab_flip_y(uv), -10.0)"
         );
     }
 
@@ -2953,7 +3009,7 @@ mod tests {
                 "texture2D(iChannel0, .5+(vec2(x))/RENDERSIZE.x*SAMPLERADIUS, RENDERSIZE.y)",
                 &["iChannel0"]
             ),
-            "_coollab_img_norm_pixel_iChannel0(.5+(vec2(x))/RENDERSIZE.x*SAMPLERADIUS, RENDERSIZE.y)"
+            "texture2D(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), _coollab_flip_y(.5+(vec2(x))/RENDERSIZE.x*SAMPLERADIUS), RENDERSIZE.y)"
         );
     }
 
@@ -2961,15 +3017,15 @@ mod tests {
     fn expand_texture_with_bias_forwards_bias() {
         assert_eq!(
             expand_v2("texture(img, uv, 2.0)", &["img"]),
-            "_coollab_img_norm_pixel_img(uv, 2.0)"
+            "texture(sampler2D(imgCoollabTexture, imgCoollabSampler), _coollab_flip_y(uv), 2.0)"
         );
     }
 
     #[test]
-    fn expand_texture_sampler2d_flagged_as_error() {
-        // texture(sampler2D(...), uv) is flagged because ISF shaders can't declare their own samplers
+    fn expand_texture_sampler2d_not_an_error() {
+        // texture(sampler2D(...), uv) is valid — the sampler might come from a function parameter.
         let result = expand_v2_raw("texture(sampler2D(tex, samp), uv)", &["img"]);
-        assert!(result.is_err());
+        assert!(result.is_ok());
     }
 
     #[test]
@@ -3043,12 +3099,14 @@ mod tests {
 
     #[test]
     fn expand_user_defined_texture_with_image_expansion() {
-        // texture(imageName, coord) should still expand even when user also defines texture(vec2)
+        // texture(imageName, coord) gets sampler alias + Y-flip even when user also defines texture(vec2)
         let code = "vec4 texture(vec2 p) { return vec4(p, 0., 1.); }\nvec4 c = texture(img, uv);";
         let result = expand_v2_raw(code, &["img"]);
         assert!(result.is_ok(), "{}", result.unwrap_err());
         let expanded = result.unwrap();
-        assert!(expanded.contains("_coollab_img_norm_pixel_img(uv)"));
+        assert!(expanded.contains(
+            "texture(sampler2D(imgCoollabTexture, imgCoollabSampler), _coollab_flip_y(uv))"
+        ));
     }
 
     // =====================================================

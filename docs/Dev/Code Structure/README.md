@@ -379,19 +379,23 @@ See `Unnamed UBO for ISF Inputs.md` for the full design rationale.
 
 ### ISF Image Sampling
 
-ISF image sampling functions (`IMG_NORM_PIXEL`, `IMG_PIXEL`, `IMG_THIS_PIXEL`, `IMG_SIZE`, and direct `texture(imageName, ...)` calls) are expanded in Rust before naga compilation, matching the official ISF implementation (VVISFKit's `ISFDoc.cpp`).
+ISF image sampling is handled by `expand_isf_image_calls()` in Rust before naga compilation, matching the official ISF implementation (VVISFKit's `ISFDoc.cpp`). There are two mechanisms:
 
-For each image, the compiler generates per-image GLSL helper functions with overloads for optional LOD bias (matching VVISFKit's `ISFGLMacro2D.txt` / `ISFGLMacro2DBias.txt`):
+**ISF-specific functions** (`IMG_NORM_PIXEL`, `IMG_PIXEL`, `IMG_THIS_PIXEL`, `IMG_SIZE`, `texture2DRect`): expanded to per-image GLSL helper functions. The compiler generates these helpers with overloads for optional LOD bias:
 - `_coollab_img_norm_pixel_{name}(vec2 coord)` and `(vec2 coord, float bias)` -- samples with normalized coords + Y-flip
 - `_coollab_img_pixel_{name}(vec2 coord)` and `(vec2 coord, float bias)` -- samples with pixel coords + Y-flip + size division
 
-Then `expand_isf_image_calls()` does Rust-side text replacement on user code, turning e.g. `IMG_NORM_PIXEL(img, uv)` into `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` into `imgCoollabSize`, and `texture(img, uv)` into `_coollab_img_norm_pixel_img(uv)`. This naturally supports Shadertoy-style shaders that use `texture()` directly on image names.
+E.g. `IMG_NORM_PIXEL(img, uv)` -> `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` -> `imgCoollabSize`.
 
-The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It handles `texture2D` and `texture2DRect` directly (with longer prefixes matched first to avoid substring collisions). It is applied to both fragment and vertex user code.
+**Direct texture calls** (`texture2D`, `texture`): handled by sampler aliases + inline Y-flip. After ISF function expansion, standalone image name references are replaced with combined sampler constructors (`iChannel0` -> `sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)`). Then all `texture2D`/`texture` calls get their coordinate argument wrapped in `_coollab_flip_y(coord)` (a helper in the preamble that does `vec2(coord.x, 1.0 - coord.y)`). This approach supports both direct calls (`texture2D(iChannel0, uv)`) and indirect usage through function parameters (`texture2D(tex, uv)` where `tex` is a `sampler2D` parameter). See `Sampler Alias and Inline Y-Flip.md`.
 
-After expansion, `check_unexpanded_image_calls()` flags any remaining `texture()`/`texture2D()`/`texture2DRect()` calls as errors (unknown image references). However, some shaders define their own function named `texture()` (e.g. a convenience wrapper). These are detected by `has_user_defined_function()` (checks for a return type identifier before the function name) and excluded from the check. See `User-Defined Texture Functions.md`.
+**naga limitation**: While the sampler alias approach correctly transforms the code, naga currently doesn't support `sampler2D` as a function parameter ([wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256)). Shaders that pass image names to user-defined functions (e.g. `tex3D(iChannel0, ...)`) will fail at naga parsing until this is fixed upstream.
 
-See `ISF Image Sampling Macro Expansion.md` for the full design rationale.
+The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It is applied to both fragment and vertex user code.
+
+After expansion, `check_unexpanded_image_calls()` flags any remaining ISF image function calls or `texture2DRect()` calls as errors (unknown image references). Direct `texture`/`texture2D` calls are not checked since the sampler alias + Y-flip handles them generically.
+
+See `ISF Image Sampling Macro Expansion.md` and `Sampler Alias and Inline Y-Flip.md` for the full design rationale.
 
 ### Y-Coordinate Convention
 
