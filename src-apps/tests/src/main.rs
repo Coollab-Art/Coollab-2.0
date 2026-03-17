@@ -138,22 +138,12 @@ fn main() {
             )
             .green()
             .to_string();
-            let errors = if summary.errors > 0 {
-                format!(
-                    "{} error{}",
-                    summary.errors,
-                    if summary.errors == 1 { "" } else { "s" }
-                )
-                .red()
-                .to_string()
+            let failed = if summary.failed > 0 {
+                format!("{} failed", summary.failed).red().to_string()
             } else {
-                format!(
-                    "{} error{}",
-                    summary.errors,
-                    if summary.errors == 1 { "" } else { "s" }
-                )
+                format!("{} failed", summary.failed)
             };
-            println!("Results: {references}, {errors}");
+            println!("Results: {references}, {failed}");
         }
         ReferenceMode::Compare => {
             let passed = if summary.passed > 0 {
@@ -166,28 +156,28 @@ fn main() {
             } else {
                 format!("{} failed", summary.failed)
             };
-            let errors = if summary.errors > 0 {
-                format!(
-                    "{} error{}",
-                    summary.errors,
-                    if summary.errors == 1 { "" } else { "s" }
+            print!("Results: {passed}, {failed}");
+            if summary.missing_references > 0 {
+                let missing = format!(
+                    "{} missing reference{}",
+                    summary.missing_references,
+                    if summary.missing_references == 1 {
+                        ""
+                    } else {
+                        "s"
+                    }
                 )
-                .red()
-                .to_string()
-            } else {
-                format!(
-                    "{} error{}",
-                    summary.errors,
-                    if summary.errors == 1 { "" } else { "s" }
-                )
-            };
-            println!("Results: {passed}, {failed}, {errors}");
+                .yellow()
+                .to_string();
+                print!(", {missing}");
+            }
+            println!();
         }
     }
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
 
-    if summary.failed > 0 || summary.errors > 0 {
+    if summary.failed > 0 || summary.missing_references > 0 {
         std::process::exit(1);
     }
 }

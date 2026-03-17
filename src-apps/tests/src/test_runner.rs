@@ -34,14 +34,14 @@ pub enum TestOutcome {
     #[default]
     Passed,
     Failed(String),
-    AnErrorOccurred(String),
+    MissingReference,
     ReferenceCreated,
 }
 
 pub struct TestsSummary {
     pub passed: u32,
     pub failed: u32,
-    pub errors: u32,
+    pub missing_references: u32,
     pub references_created: u32,
 }
 
@@ -50,7 +50,7 @@ impl TestsSummary {
         Self {
             passed: 0,
             failed: 0,
-            errors: 0,
+            missing_references: 0,
             references_created: 0,
         }
     }
@@ -59,7 +59,7 @@ impl TestsSummary {
         match &result.outcome {
             TestOutcome::Passed => self.passed += 1,
             TestOutcome::Failed(_) => self.failed += 1,
-            TestOutcome::AnErrorOccurred(_) => self.errors += 1,
+            TestOutcome::MissingReference => self.missing_references += 1,
             TestOutcome::ReferenceCreated => self.references_created += 1,
         }
     }
@@ -327,8 +327,11 @@ fn print_result(result: &TestResult, verbose: bool) {
         TestOutcome::Failed(msg) => {
             println!("  {}: {name}: {msg}", "FAILURE".red());
         }
-        TestOutcome::AnErrorOccurred(msg) => {
-            println!("  {}: {name}: {msg}", "ERROR".red());
+        TestOutcome::MissingReference => {
+            println!(
+                "  {}: {name}: run with --update-refs to generate it",
+                "MISSING REFERENCE".yellow()
+            );
         }
         TestOutcome::ReferenceCreated => {}
     }
@@ -390,7 +393,7 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
-                outcome: TestOutcome::AnErrorOccurred(format!("Failed to read ISF file: {e}")),
+                outcome: TestOutcome::Failed(format!("Failed to read ISF file: {e}")),
                 ..Default::default()
             });
             return results;
@@ -404,7 +407,7 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
-                outcome: TestOutcome::AnErrorOccurred(format!("Failed to load test config: {e}")),
+                outcome: TestOutcome::Failed(format!("Failed to load test config: {e}")),
                 ..Default::default()
             });
             return results;
@@ -437,7 +440,7 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
-                outcome: TestOutcome::AnErrorOccurred(format!("Compilation failed: {e}")),
+                outcome: TestOutcome::Failed(format!("Compilation failed: {e}")),
                 ..Default::default()
             });
             return results;
@@ -471,7 +474,7 @@ fn run_isf_tests(
         if let Some(stale) = find_stale_references(isf_stem, &test_cases, reference_dir) {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
-                outcome: TestOutcome::AnErrorOccurred(format!(
+                outcome: TestOutcome::Failed(format!(
                     "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
                     stale.join(", ")
                 )),
@@ -528,7 +531,7 @@ fn run_single_test_case(
         results.push(TestResult {
             test_name,
             test_case_index: Some(test_case_index),
-            outcome: TestOutcome::AnErrorOccurred(format!("Failed to set runtime graph: {e}")),
+            outcome: TestOutcome::Failed(format!("Failed to set runtime graph: {e}")),
             ..Default::default()
         });
         return results;
@@ -585,7 +588,7 @@ fn run_single_test_case(
         results.push(TestResult {
             test_name,
             test_case_index: Some(test_case_index),
-            outcome: TestOutcome::AnErrorOccurred(format!(
+            outcome: TestOutcome::Failed(format!(
                 "Failed to apply variable overrides: {e}"
             )),
             ..Default::default()
@@ -620,7 +623,7 @@ fn run_single_test_case(
                     test_name,
                     test_case_index: Some(test_case_index),
                     frame: Some(target_frame),
-                    outcome: TestOutcome::AnErrorOccurred(format!(
+                    outcome: TestOutcome::Failed(format!(
                         "Failed to render intermediate frame {current_frame}: {e}"
                     )),
                     ..Default::default()
@@ -644,7 +647,7 @@ fn run_single_test_case(
                     test_name,
                     test_case_index: Some(test_case_index),
                     frame: Some(target_frame),
-                    outcome: TestOutcome::AnErrorOccurred(format!("Failed to render: {e}")),
+                    outcome: TestOutcome::Failed(format!("Failed to render: {e}")),
                     ..Default::default()
                 });
                 return results;
@@ -659,7 +662,7 @@ fn run_single_test_case(
                     test_name,
                     test_case_index: Some(test_case_index),
                     frame: Some(target_frame),
-                    outcome: TestOutcome::AnErrorOccurred(format!("Failed to get cpu data: {e}")),
+                    outcome: TestOutcome::Failed(format!("Failed to get cpu data: {e}")),
                     ..Default::default()
                 });
                 return results;
@@ -735,11 +738,8 @@ fn compare_with_reference(
 ) -> TestOutcome {
     let reference_image = match image::open(reference_path) {
         Ok(img) => img,
-        Err(e) => {
-            return TestOutcome::AnErrorOccurred(format!(
-                "Failed to load reference image '{}': {e}. Run with --update-refs to generate it.",
-                reference_path.display()
-            ));
+        Err(_) => {
+            return TestOutcome::MissingReference;
         }
     };
     let reference_pixels = reference_image.to_rgba8();
