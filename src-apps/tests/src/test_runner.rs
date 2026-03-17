@@ -424,10 +424,9 @@ fn run_isf_tests(
         .canonicalize()
         .expect("test_image.png should exist in test-files/isf/");
     let compilation_result = compile_isf(
-        Some(isf_folder),
+        isf_folder,
         &isf_content,
         &format!("{isf_stem}.fs"),
-        None, /* =vertex_shader_code, will be loaded automatically by compile_isf */
         &fallback_image,
         |id, variable| {
             collected_variables.borrow_mut().push((id, variable));

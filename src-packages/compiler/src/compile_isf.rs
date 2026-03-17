@@ -11,11 +11,10 @@ use tracing::instrument;
 use variables::prelude::*;
 
 #[instrument(skip(set_variable))]
-pub fn compile_isf<'a>(
-    path_to_folder_containing_node: Option<&'a Path>,
-    node_content: &'a str,
+pub fn compile_isf(
+    path_to_folder_containing_node: &Path,
+    node_content: &str,
     isf_name: &str,
-    vertex_shader_code: Option<&str>,
     fallback_image_path: &Path,
     set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
@@ -24,10 +23,8 @@ pub fn compile_isf<'a>(
 
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
-    let raw_custom_vertex_code = if let Some(code) = vertex_shader_code {
-        Some(code.to_owned())
-    } else if let Some(folder) = path_to_folder_containing_node {
-        let vertex_shader_path = folder.join(format!("{base_name}.vs"));
+    let raw_custom_vertex_code = {
+        let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
         if vertex_shader_path.exists() {
             Some(std::fs::read_to_string(&vertex_shader_path).map_err(|e| {
                 format!(
@@ -38,8 +35,6 @@ pub fn compile_isf<'a>(
         } else {
             None
         }
-    } else {
-        None
     };
 
     // Strip comments early: comments can contain non-ASCII characters (e.g. en-dash)
@@ -232,7 +227,7 @@ fn collect_named_buffers(
 fn build_shader_code(
     isf: &isf::Isf,
     fragment_code: &str,
-    path_to_folder_containing_node: Option<&Path>,
+    path_to_folder_containing_node: &Path,
     fallback_image_path: &Path,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
@@ -323,14 +318,7 @@ fn build_shader_code(
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
             // TODO should be adding a texture 2D from a RuntimeNode instead of loading a placeholder image
-            // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = match path_to_folder_containing_node {
-                Some(folder) => folder
-                    .join(Path::new("../test_image.png"))
-                    .canonicalize()
-                    .map_err(|e| format!("INPUT image '{}': failed to resolve placeholder image '../test_image.png' relative to '{}': {e}", input.NAME, folder.display()))?,
-                None => fallback_image_path.to_path_buf(),
-            };
+            let abs_path = fallback_image_path.to_path_buf();
             add_image_node(
                 &mut code_builder,
                 &input.NAME,
@@ -348,20 +336,17 @@ fn build_shader_code(
     if let Some(imported) = &isf.meta.IMPORTED {
         for kv in imported {
             // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = match path_to_folder_containing_node {
-                Some(folder) => folder
-                    .join(Path::new(&kv.1.PATH))
-                    .canonicalize()
-                    .map_err(|e| {
-                        format!(
-                            "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
-                            kv.0,
-                            kv.1.PATH,
-                            folder.display()
-                        )
-                    })?,
-                None => fallback_image_path.to_path_buf(),
-            };
+            let abs_path = path_to_folder_containing_node
+                .join(Path::new(&kv.1.PATH))
+                .canonicalize()
+                .map_err(|e| {
+                    format!(
+                        "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
+                        kv.0,
+                        kv.1.PATH,
+                        path_to_folder_containing_node.display()
+                    )
+                })?;
             add_image_node(
                 &mut code_builder,
                 kv.0,

@@ -23,10 +23,9 @@ pub fn select_node(
     let node_folder = nodes_base.join(&node_path);
     let fallback_image = super::fallback_image_path(&app);
     match compile_isf(
-        Some(&node_folder),
+        &node_folder,
         &node_content,
         &node_name,
-        None,
         &fallback_image,
         |id, variable| {
             event::SetVariable { id, variable }.emit(app.clone());

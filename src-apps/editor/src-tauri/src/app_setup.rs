@@ -37,6 +37,9 @@ pub fn app_setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::e
         println!("{:#?}", e);
     });
     tracing::event!(Level::INFO, "something has happened!");
+
+    // Clean up old cached online shaders
+    crate::command::select_online_node::cleanup_old_online_shader_cache();
     // Start loading nodes as soon as possible since it can take a little bit of time
     app.manage(Mutex::new(NodesLibrary::default()));
     start_hot_reloading_nodes(app.handle().clone()).unwrap();
