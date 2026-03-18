@@ -1,5 +1,7 @@
 # Function Reordering for Forward Declarations
 
+> **Superseded**: This workaround was removed after we fixed forward declarations directly in naga. See `Forward Declarations in naga.md`.
+
 ## Problem
 
 naga's GLSL frontend requires functions to be defined before they are called. Many ISF shaders from the web use forward declarations (declaring a function signature before its body appears later). This causes compilation to fail with "Unknown function" errors.
