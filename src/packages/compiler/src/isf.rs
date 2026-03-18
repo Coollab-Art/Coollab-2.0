@@ -169,25 +169,35 @@ pub enum Metadata {
     },
     #[serde(rename = "float")]
     Float {
+        #[serde(default, deserialize_with = "deserialize_option_f32")]
         DEFAULT: Option<f32>,
+        #[serde(default, deserialize_with = "deserialize_option_f32")]
         IDENTITY: Option<f32>,
+        #[serde(default, deserialize_with = "deserialize_option_f32")]
         MIN: Option<f32>,
+        #[serde(default, deserialize_with = "deserialize_option_f32")]
         MAX: Option<f32>,
     },
     #[serde(rename = "long")]
     Long {
+        #[serde(default, deserialize_with = "deserialize_option_usize")]
         DEFAULT: Option<usize>, // We use usize because this is an index into the VALUES/LABELS array, not an i32 like the content of the VALUES (at least I have to assume so, since the spec is unclear about this)
+        #[serde(default, deserialize_with = "deserialize_option_usize")]
         IDENTITY: Option<usize>,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "deserialize_vec_i32")]
         VALUES: Vec<i32>,
         #[serde(default)]
         LABELS: Vec<String>,
     },
     #[serde(rename = "point2D")]
     Point2D {
+        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
         DEFAULT: Option<[f32; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
         IDENTITY: Option<[f32; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
         MIN: Option<[f32; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
         MAX: Option<[f32; 2]>,
     },
     #[serde(rename = "color")]
@@ -205,15 +215,21 @@ pub enum Metadata {
 
 /// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)
 /// or 4 elements [r, g, b, a]. Some real-world ISF shaders omit the alpha component.
+/// Each element can be a number or a string representation of a number.
 fn deserialize_option_color_array<'de, D>(
     deserializer: D,
 ) -> std::result::Result<Option<[f32; 4]>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let Some(values) = Option::<Vec<f32>>::deserialize(deserializer)? else {
+    let Some(raw_values) = Option::<Vec<serde_json::Value>>::deserialize(deserializer)? else {
         return Ok(None);
     };
+    let values: Vec<f32> = raw_values
+        .iter()
+        .map(|v| value_to_f32(v))
+        .collect::<std::result::Result<_, _>>()
+        .map_err(D::Error::custom)?;
     match values.len() {
         3 => Ok(Some([values[0], values[1], values[2], 1.0])),
         4 => Ok(Some([values[0], values[1], values[2], values[3]])),
@@ -221,6 +237,115 @@ where
             "expected 3 or 4 elements for color array, got {n}"
         ))),
     }
+}
+
+fn value_to_f32(value: &serde_json::Value) -> std::result::Result<f32, String> {
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_f64()
+            .map(|v| v as f32)
+            .ok_or_else(|| format!("invalid number: {n}")),
+        serde_json::Value::String(s) => s
+            .parse::<f32>()
+            .map_err(|_| format!("expected a number, got \"{s}\"")),
+        other => Err(format!("expected a number, got {other}")),
+    }
+}
+
+fn value_to_i32(value: &serde_json::Value) -> std::result::Result<i32, String> {
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .map(|v| v as i32)
+            .or_else(|| n.as_f64().map(|v| v as i32))
+            .ok_or_else(|| format!("invalid number: {n}")),
+        serde_json::Value::String(s) => s
+            .parse::<f64>()
+            .map(|v| v as i32)
+            .map_err(|_| format!("expected a number, got \"{s}\"")),
+        other => Err(format!("expected a number, got {other}")),
+    }
+}
+
+/// ISF allows numeric values to be specified as strings (e.g. `"0.7"` instead of `0.7`).
+fn deserialize_option_f32<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<f32>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        Some(v) => value_to_f32(&v).map(Some).map_err(D::Error::custom),
+        None => Ok(None),
+    }
+}
+
+/// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
+/// Accepts `"2.0"` (fractional part is zero) but rejects `"2.5"`.
+fn deserialize_option_usize<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<usize>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        Some(serde_json::Value::Number(n)) => {
+            if let Some(v) = n.as_u64() {
+                return Ok(Some(v as usize));
+            }
+            if let Some(v) = n.as_f64() {
+                if v >= 0.0 && v.fract() == 0.0 {
+                    return Ok(Some(v as usize));
+                }
+            }
+            Err(D::Error::custom(format!(
+                "expected a non-negative integer, got {n}"
+            )))
+        }
+        Some(serde_json::Value::String(s)) => {
+            if let Ok(v) = s.parse::<u64>() {
+                return Ok(Some(v as usize));
+            }
+            if let Ok(v) = s.parse::<f64>() {
+                if v >= 0.0 && v.fract() == 0.0 {
+                    return Ok(Some(v as usize));
+                }
+            }
+            Err(D::Error::custom(format!(
+                "expected a non-negative integer, got \"{s}\""
+            )))
+        }
+        other => serde_json::from_value(serde_json::Value::from(other)).map_err(D::Error::custom),
+    }
+}
+
+/// ISF allows numeric array values to be specified as strings.
+fn deserialize_vec_i32<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<i32>, D::Error> {
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    values
+        .iter()
+        .map(|v| value_to_i32(v))
+        .collect::<std::result::Result<_, _>>()
+        .map_err(D::Error::custom)
+}
+
+/// ISF allows numeric array values to be specified as strings.
+fn deserialize_option_f32_array_2<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<[f32; 2]>, D::Error> {
+    let Some(raw_values) = Option::<Vec<serde_json::Value>>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    if raw_values.len() != 2 {
+        return Err(D::Error::custom(format!(
+            "expected 2 elements for point2D array, got {}",
+            raw_values.len()
+        )));
+    }
+    let values: Vec<f32> = raw_values
+        .iter()
+        .map(|v| value_to_f32(v))
+        .collect::<std::result::Result<_, _>>()
+        .map_err(D::Error::custom)?;
+    Ok(Some([values[0], values[1]]))
 }
 
 fn parse_meta(json: &str) -> Result<Meta> {
@@ -854,5 +979,161 @@ void main() {}"#,
         let pass: Pass = serde_json::from_str(r#"{}"#).unwrap();
         assert_eq!(pass.WIDTH, None);
         assert_eq!(pass.HEIGHT, None);
+    }
+
+    #[test]
+    fn test_float_default_from_string() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "float", "NAME": "x", "DEFAULT": "0.7" }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Float {
+                DEFAULT: Some(0.7),
+                IDENTITY: None,
+                MIN: None,
+                MAX: None,
+            }
+        );
+    }
+
+    #[test]
+    fn test_float_min_max_from_strings() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "float", "NAME": "x", "MIN": "0.0", "MAX": "1.0" }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Float {
+                DEFAULT: None,
+                IDENTITY: None,
+                MIN: Some(0.0),
+                MAX: Some(1.0),
+            }
+        );
+    }
+
+    #[test]
+    fn test_long_default_from_string() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "long", "NAME": "x", "DEFAULT": "2", "VALUES": [0, 1, 2], "LABELS": ["a", "b", "c"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Long {
+                DEFAULT: Some(2),
+                IDENTITY: None,
+                VALUES: vec![0, 1, 2],
+                LABELS: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn test_long_values_from_strings() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "long", "NAME": "x", "VALUES": ["0", "1", "2"], "LABELS": ["a", "b", "c"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Long {
+                DEFAULT: None,
+                IDENTITY: None,
+                VALUES: vec![0, 1, 2],
+                LABELS: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn test_long_values_mixed_strings_and_numbers() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "long", "NAME": "x", "VALUES": [0, "1", 2], "LABELS": ["a", "b", "c"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Long {
+                DEFAULT: None,
+                IDENTITY: None,
+                VALUES: vec![0, 1, 2],
+                LABELS: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn test_point2d_default_from_strings() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "point2D", "NAME": "p", "DEFAULT": ["0.5", "0.5"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Point2D {
+                DEFAULT: Some([0.5, 0.5]),
+                IDENTITY: None,
+                MIN: None,
+                MAX: None,
+            }
+        );
+    }
+
+    #[test]
+    fn test_color_default_from_strings() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "color", "NAME": "c", "DEFAULT": ["1.0", "0.0", "0.0", "1.0"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Color {
+                DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
+                IDENTITY: None,
+            }
+        );
+    }
+
+    #[test]
+    fn test_color_3_elements_from_strings() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "color", "NAME": "c", "DEFAULT": ["1.0", "0.0", "0.0"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Color {
+                DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
+                IDENTITY: None,
+            }
+        );
+    }
+
+    #[test]
+    fn test_color_mixed_strings_and_numbers() {
+        let isf = parse_isf(
+            r#"/*{ "INPUTS": [{ "TYPE": "color", "NAME": "c", "DEFAULT": [1.0, "0.0", 0.0, "1.0"] }] }*/
+void main() {}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            isf.meta.INPUTS[0].metadata,
+            Metadata::Color {
+                DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
+                IDENTITY: None,
+            }
+        );
     }
 }
