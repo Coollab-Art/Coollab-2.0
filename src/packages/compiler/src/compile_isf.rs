@@ -1785,7 +1785,6 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
                 let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
-                let vertex_code = add_default_returns(&vertex_code);
 
                 // Split global variable initializers so naga doesn't drop them
                 let split = split_global_initializers(&vertex_code);
@@ -1839,7 +1838,6 @@ void main() {{
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
         let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
-        let fragment_code = add_default_returns(&fragment_code);
 
         // Split global variable initializers so naga doesn't drop them
         let split = split_global_initializers(&fragment_code);
@@ -1882,181 +1880,7 @@ out vec4 gl_FragColor;
     }
 }
 
-// =====================================================================
-// Default return insertion
-// naga rejects non-void functions that don't return on all code paths
-// See `Default Returns for naga.md`
-// =====================================================================
 
-/// Returns the GLSL zero-value literal for common types, or `None` for unknown types.
-fn glsl_zero_value(type_name: &str) -> Option<&'static str> {
-    match type_name {
-        "float" => Some("0.0"),
-        "int" => Some("0"),
-        "uint" => Some("0u"),
-        "bool" => Some("false"),
-        "vec2" => Some("vec2(0.0)"),
-        "vec3" => Some("vec3(0.0)"),
-        "vec4" => Some("vec4(0.0)"),
-        "ivec2" => Some("ivec2(0)"),
-        "ivec3" => Some("ivec3(0)"),
-        "ivec4" => Some("ivec4(0)"),
-        "uvec2" => Some("uvec2(0u)"),
-        "uvec3" => Some("uvec3(0u)"),
-        "uvec4" => Some("uvec4(0u)"),
-        "bvec2" => Some("bvec2(false)"),
-        "bvec3" => Some("bvec3(false)"),
-        "bvec4" => Some("bvec4(false)"),
-        "mat2" => Some("mat2(0.0)"),
-        "mat3" => Some("mat3(0.0)"),
-        "mat4" => Some("mat4(0.0)"),
-        _ => None,
-    }
-}
-
-/// Extract the function name and return type from a function signature,
-/// given the position of the opening `(` of the parameter list.
-/// Returns `(return_type, function_name)` or `None` if the pattern doesn't match.
-fn extract_function_return_type(bytes: &[u8], open_paren: usize) -> Option<(&str, &str)> {
-    // Skip whitespace before `(`
-    if open_paren == 0 {
-        return None;
-    }
-    let mut i = open_paren - 1;
-    while i > 0 && bytes[i].is_ascii_whitespace() {
-        i -= 1;
-    }
-
-    // Read the function name (identifier going backwards)
-    if !is_word_char(bytes[i]) {
-        return None;
-    }
-    let name_end = i + 1;
-    while i > 0 && is_word_char(bytes[i - 1]) {
-        i -= 1;
-    }
-    let name_start = i;
-    let name = std::str::from_utf8(&bytes[name_start..name_end]).ok()?;
-
-    // Reject GLSL keywords that precede parens in non-function contexts
-    if matches!(
-        name,
-        "if" | "for" | "while" | "switch" | "return" | "layout"
-    ) {
-        return None;
-    }
-
-    // Read the return type token (going backwards past whitespace)
-    if i == 0 {
-        return None;
-    }
-    i -= 1;
-    while i > 0 && bytes[i].is_ascii_whitespace() {
-        i -= 1;
-    }
-    if !is_word_char(bytes[i]) {
-        return None;
-    }
-    let type_end = i + 1;
-    while i > 0 && is_word_char(bytes[i - 1]) {
-        i -= 1;
-    }
-    let return_type = std::str::from_utf8(&bytes[i..type_end]).ok()?;
-
-    Some((return_type, name))
-}
-
-/// Adds a default `return <zero_value>;` before the closing `}` of every non-void function
-/// whose return type has a known zero value. naga handles dead code after return on its own.
-fn add_default_returns(code: &str) -> String {
-    let bytes = code.as_bytes();
-    // Collect (byte_position_of_closing_brace, zero_value) pairs
-    let mut insertions: Vec<(usize, &str)> = Vec::new();
-    let mut i = 0;
-
-    while i < bytes.len() {
-        // Skip preprocessor lines
-        if bytes[i] == b'#' {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                if bytes[i] == b'\\' {
-                    i += 1; // skip escaped newlines
-                }
-                i += 1;
-            }
-            continue;
-        }
-
-        // Look for `(` at global scope (brace depth 0)
-        if bytes[i] == b'(' {
-            if let Some(close_paren) = find_matching_paren(bytes, i) {
-                let after = skip_whitespace(bytes, close_paren + 1);
-                if after < bytes.len() && bytes[after] == b'{' {
-                    // Looks like a function definition — extract return type
-                    if let Some((return_type, _name)) = extract_function_return_type(bytes, i) {
-                        if return_type != "void" {
-                            if let Some(zero) = glsl_zero_value(return_type) {
-                                // Find the matching closing `}`
-                                let close_brace = find_matching_brace_position(bytes, after);
-                                if let Some(close_pos) = close_brace {
-                                    insertions.push((close_pos, zero));
-                                }
-                                i = close_brace.unwrap_or(after + 1);
-                                continue;
-                            }
-                        }
-                        // Void function or unknown type — skip past the body
-                        if let Some(close_pos) = find_matching_brace_position(bytes, after) {
-                            i = close_pos + 1;
-                            continue;
-                        }
-                    }
-                }
-                i = close_paren + 1;
-                continue;
-            }
-        }
-
-        i += 1;
-    }
-
-    if insertions.is_empty() {
-        return code.to_owned();
-    }
-
-    // Build output, splicing in default returns before each closing `}`
-    let mut result = String::with_capacity(code.len() + insertions.len() * 20);
-    let mut last = 0;
-    for (close_pos, zero) in &insertions {
-        result.push_str(&code[last..*close_pos]);
-        result.push_str("return ");
-        result.push_str(zero);
-        result.push_str(";\n");
-        last = *close_pos;
-    }
-    result.push_str(&code[last..]);
-    result
-}
-
-/// Find the position of the closing `}` that matches the opening `{` at `open_brace`.
-fn find_matching_brace_position(bytes: &[u8], open_brace: usize) -> Option<usize> {
-    debug_assert_eq!(bytes[open_brace], b'{');
-    let mut depth = 1;
-    let mut i = open_brace + 1;
-    while i < bytes.len() && depth > 0 {
-        match bytes[i] {
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
 
 // =====================================================================
 // Global initializer splitting
@@ -2924,84 +2748,6 @@ mod tests {
         pass.WIDTH = Some("$WIDTH*2".into());
         pass.HEIGHT = None;
         assert!(has_custom_size(&pass));
-    }
-
-    // =====================================================
-    // add_default_returns tests
-    // =====================================================
-
-    #[test]
-    fn add_default_returns_non_void_function() {
-        let code = "\
-float foo(float x) {
-    if (x < 1.0) return 1.0;
-}";
-        let result = add_default_returns(code);
-        assert!(result.contains("return 0.0;\n}"));
-    }
-
-    #[test]
-    fn add_default_returns_void_function_unchanged() {
-        let code = "\
-void foo() {
-    if (true) return;
-}";
-        let result = add_default_returns(code);
-        assert!(!result.contains("return 0.0;"));
-    }
-
-    #[test]
-    fn add_default_returns_vec3() {
-        let code = "\
-vec3 bar(float x) {
-    if (x < 1.0) return vec3(1.0);
-}";
-        let result = add_default_returns(code);
-        assert!(result.contains("return vec3(0.0);\n}"));
-    }
-
-    #[test]
-    fn add_default_returns_multiple_functions() {
-        let code = "\
-float foo() {
-    return 1.0;
-}
-vec4 bar(int x) {
-    if (x == 0) return vec4(1.0);
-}
-void baz() {
-}";
-        let result = add_default_returns(code);
-        // foo gets a return (even though it already has one — stripped later)
-        assert!(result.contains("return 0.0;\n}"));
-        // bar gets a vec4 return
-        assert!(result.contains("return vec4(0.0);\n}"));
-        // baz is void, no return added
-        assert_eq!(
-            result.matches("return").count(),
-            code.matches("return").count() + 2
-        );
-    }
-
-    #[test]
-    fn add_default_returns_unknown_type_skipped() {
-        let code = "\
-MyStruct foo() {
-    if (true) return x;
-}";
-        let result = add_default_returns(code);
-        // Unknown type — no return added
-        assert_eq!(result, code);
-    }
-
-    #[test]
-    fn add_default_returns_with_parameter_qualifiers() {
-        let code = "\
-float eval(in float x, in vec3 p) {
-    if (x < 1.0) return 1.0;
-}";
-        let result = add_default_returns(code);
-        assert!(result.contains("return 0.0;\n}"));
     }
 
 }

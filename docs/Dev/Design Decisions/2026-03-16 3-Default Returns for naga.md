@@ -1,5 +1,7 @@
 # Default Returns for naga
 
+**Superseded:** This workaround was removed after fixing naga directly. See `Naga GLSL Fixes Upstreamed.md`.
+
 ## Problem
 
 naga rejects non-void GLSL functions where control flow can reach the closing `}` without a `return` statement, reporting: `The 'return' expression None does not match the declared return type`. This is valid (though undefined) in GLSL. Common pattern in ISF shaders: a chain of `if`/`else if` without a final `else`, each branch returning a value.

@@ -1,5 +1,7 @@
 # Dead Code Stripping for naga
 
+**Superseded:** This workaround was removed after fixing naga directly. See `Naga GLSL Fixes Upstreamed.md`.
+
 ## Problem
 
 naga rejects GLSL code containing unreachable statements after `return` or `discard` within the same scope, reporting "Expression not visited by the appropriate statement". This is a naga limitation, not a GLSL error — GLSL compilers accept dead code silently.

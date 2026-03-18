@@ -16,7 +16,7 @@ chrono = "0.4"
 glam = "0.31"
 image = "0.25"
 meval = "0.2"
-naga = {path = "../src-external/wgpu/naga"}# TODO switch back to workspace naga once our fixes are merged upstream 
+naga = {path = "../src-external/wgpu/naga"}# TODO switch back to using the official naga once our fixes are merged upstream 
 nokhwa = "0.10"
 notify = "8.2"
 num-traits = "0.2"
