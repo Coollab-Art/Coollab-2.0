@@ -98,7 +98,6 @@ Many objects have two versions:
 ## Gotchas
 
 - **naga::FastHashMap** — naga uses its own HashMap type, must use `naga::FastHashMap` for naga API params (not `std::HashMap`)
-- **naga workarounds** — naga rejects bare `uniform` declarations without `layout(binding=X)` (see `strip_bare_uniforms()` and `Bare Uniform Stripping.md`).
 - **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)
 - **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `Early Comment Stripping.md`)

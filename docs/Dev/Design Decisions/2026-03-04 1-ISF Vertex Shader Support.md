@@ -31,9 +31,9 @@ Custom vertex shaders use 6 vertices (2 triangles) instead of 3, because ISF ver
 
 Previously `isf_FragNormCoord` was `#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)`. Now it's a real varying (`layout(location = 0)`) passed from vertex to fragment shader. This is required for custom vertex shaders to work, and also slightly more efficient (computed per-vertex, interpolated, instead of per-fragment division).
 
-### OpenGL -> Vulkan GLSL compat via text replacement (not `#define`)
+### OpenGL -> Vulkan GLSL compat via text replacement
 
-naga's preprocessor chokes on GLSL built-in tokens as `#define` replacements (e.g. `#define texture2D texture` causes "Not implemented: variable qualifier"). So we use Rust-side text replacement functions (`opengl_to_vulkan_compat`, `opengl_to_vulkan_compat_vertex`) with word-boundary-aware `replace_keyword()`. Replacements include:
+ISF shaders use OpenGL-era names that are not valid in Vulkan GLSL. We use Rust-side text replacement functions (`opengl_to_vulkan_compat`, `opengl_to_vulkan_compat_vertex`) with word-boundary-aware `replace_keyword()`. Replacements include:
 - `texture2D` -> `texture`
 - `texture2DRect` -> `texture`
 - `gl_VertexID` -> `gl_VertexIndex`
@@ -47,9 +47,7 @@ ISF shaders use the old GLSL `varying` keyword with `#if __VERSION__ <= 120` gua
 
 ### Explicit location assignment for all varyings
 
-naga auto-assigns location 0 to all varyings, causing conflicts. `assign_varying_locations()` handles both:
-- **Scalar varyings** (`in vec2 left_coord;`): prepends `layout(location = N)`
-- **Array varyings** (`in vec2 texOffsets[5];`): flattens into individual variables (`texOffsets_0`, `texOffsets_1`, ...) with explicit locations, and rewrites array accesses. This is needed because naga doesn't support array varyings.
+Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns). `assign_varying_locations()` prepends `layout(location = N)` to all bare `in`/`out` declarations and advances the location counter by the right amount (1 for scalars/vectors, C for matrices, N for arrays). naga handles array flattening and matrix decomposition internally. See `Matrix Varying Decomposition in naga.md`.
 
 Location 0 is reserved for `isf_FragNormCoord`; user varyings start at location 1. Duplicate declarations (from `#if`/`#else` branches) get the same locations.
 

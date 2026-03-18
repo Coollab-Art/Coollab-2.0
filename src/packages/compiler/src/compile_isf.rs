@@ -474,10 +474,8 @@ fn has_varying_declarations(code: &str) -> bool {
     if contains_keyword(code, "varying") {
         return true;
     }
-    code.lines().any(|line| {
-        let trimmed = line.trim();
-        parse_scalar_varying(trimmed).is_some() || parse_array_varying(trimmed).is_some()
-    })
+    code.lines()
+        .any(|line| parse_varying(line.trim()).is_some())
 }
 
 /// Check if `keyword` appears as a standalone identifier (not part of a larger word).
@@ -1072,193 +1070,54 @@ fn strip_bare_uniforms(code: &str) -> String {
     result
 }
 
-/// Returns `(column_type, column_count)` for GLSL matrix types.
-/// `matCxR` = C columns of vecR. Each column consumes 1 varying location.
-fn matrix_column_info(type_name: &str) -> Option<(&'static str, usize)> {
+/// Returns the number of locations consumed by a GLSL matrix type.
+/// `matCxR` = C columns, each consuming 1 location.
+fn matrix_location_count(type_name: &str) -> Option<u32> {
     match type_name {
-        "mat2" | "mat2x2" => Some(("vec2", 2)),
-        "mat3" | "mat3x3" => Some(("vec3", 3)),
-        "mat4" | "mat4x4" => Some(("vec4", 4)),
-        "mat2x3" => Some(("vec3", 2)),
-        "mat2x4" => Some(("vec4", 2)),
-        "mat3x2" => Some(("vec2", 3)),
-        "mat3x4" => Some(("vec4", 3)),
-        "mat4x2" => Some(("vec2", 4)),
-        "mat4x3" => Some(("vec3", 4)),
+        "mat2" | "mat2x2" | "mat2x3" | "mat2x4" => Some(2),
+        "mat3" | "mat3x3" | "mat3x2" | "mat3x4" => Some(3),
+        "mat4" | "mat4x4" | "mat4x2" | "mat4x3" => Some(4),
         _ => None,
     }
 }
 
-struct DecomposedMatrixVarying {
-    name: String,
-    type_name: String,
-    column_count: usize,
-}
-
-/// Name of the generated column varying for a decomposed matrix, e.g. `_coollab_rotmat_col0`.
-fn matrix_column_varying_name(matrix_name: &str, column_index: usize) -> String {
-    format!("_coollab_{matrix_name}_col{column_index}")
-}
-
-struct VaryingLocationResult {
-    code: String,
-    matrix_varyings: Vec<DecomposedMatrixVarying>,
-}
-
-/// Assigns explicit locations to all varying declarations (`in`/`out`) (was not required in OpenGL glsl, but we use Vulkan glsl)
-/// - Non-array varyings like `in vec2 left_coord;` get `layout(location = N)` prepended.
-/// - Array varyings like `in vec2 texOffsets[5];` are flattened into individual variables
-///   (`texOffsets_0`, `texOffsets_1`, ...) with explicit locations, and array accesses are rewritten.
-/// - Matrix varyings like `in mat2 rotmat;` are decomposed into column vectors
-///   (`rotmat_col0`, `rotmat_col1`) with explicit locations and returned in `matrix_varyings`
-///   so the caller can generate reconstruction/decomposition code.
+/// Assigns explicit locations to all varying declarations (`in`/`out`).
+/// Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns).
+/// prepend the location qualifier and advance the location counter by the right amount.
+/// See `Matrix Varying Decomposition in naga.md`
 /// Lines that already have a `layout(location` are left untouched.
 /// Duplicate declarations (e.g. in both `#if`/`#else` branches) get the same locations.
-fn assign_varying_locations(code: &str, start_location: u32) -> VaryingLocationResult {
+fn assign_varying_locations(code: &str, start_location: u32) -> String {
     let mut result = String::with_capacity(code.len() * 2);
     let mut next_location = start_location;
     // Track already-assigned names so that duplicate declarations (e.g. in both #if branches)
     // get the same locations.
-    let mut assigned_scalars: HashMap<String, u32> = HashMap::new(); // name -> location
-    let mut assigned_arrays: HashMap<String, (String, u32, usize)> = HashMap::new(); // name -> (type, start_loc, count)
-    let mut assigned_matrices: HashMap<String, u32> = HashMap::new(); // name -> start_loc
-    let mut matrix_varyings: Vec<DecomposedMatrixVarying> = Vec::new();
+    let mut assigned: HashMap<String, u32> = HashMap::new(); // name -> location
 
     for line in code.lines() {
         let trimmed = line.trim();
-        if let Some((qualifier, type_name, name, count)) = parse_array_varying(trimmed) {
-            // Array varying: flatten into individual variables
-            let (_, start_loc, count) = assigned_arrays.entry(name.clone()).or_insert_with(|| {
-                let start = next_location;
-                next_location += count as u32;
-                (type_name.to_owned(), start, count)
+        if let Some((qualifier, type_name, name, location_count)) = parse_varying(trimmed) {
+            let location = *assigned.entry(name.clone()).or_insert_with(|| {
+                let loc = next_location;
+                next_location += location_count;
+                loc
             });
-            for i in 0..*count {
-                result.push_str(&format!(
-                    "layout(location = {}) {qualifier} {type_name} {name}_{i};\n",
-                    *start_loc + i as u32,
-                ));
-            }
-        } else if let Some((qualifier, type_name, name)) = parse_scalar_varying(trimmed) {
-            if let Some((column_type, column_count)) = matrix_column_info(type_name) {
-                // Matrix varying: decompose into column vectors
-                let start_loc = *assigned_matrices.entry(name.clone()).or_insert_with(|| {
-                    let start = next_location;
-                    next_location += column_count as u32;
-                    matrix_varyings.push(DecomposedMatrixVarying {
-                        name: name.clone(),
-                        type_name: type_name.to_owned(),
-                        column_count,
-                    });
-                    start
-                });
-                for i in 0..column_count {
-                    let col_name = matrix_column_varying_name(&name, i);
-                    result.push_str(&format!(
-                        "layout(location = {}) {qualifier} {column_type} {col_name};\n",
-                        start_loc + i as u32,
-                    ));
-                }
-            } else {
-                // Non-array, non-matrix varying: add explicit location
-                let location = *assigned_scalars.entry(name.clone()).or_insert_with(|| {
-                    let loc = next_location;
-                    next_location += 1;
-                    loc
-                });
-                result.push_str(&format!(
-                    "layout(location = {location}) {qualifier} {type_name} {name};\n"
-                ));
-            }
+            result.push_str(&format!(
+                "layout(location = {location}) {qualifier} {type_name} {name};\n"
+            ));
         } else {
             result.push_str(line);
             result.push('\n');
         }
     }
 
-    // Replace array accesses: NAME[literal] -> NAME_literal
-    for (name, (_, _, count)) in &assigned_arrays {
-        for i in 0..*count {
-            result = result.replace(&format!("{name}[{i}]"), &format!("{name}_{i}"));
-        }
-    }
-
-    VaryingLocationResult {
-        code: result,
-        matrix_varyings,
-    }
-}
-
-/// Generates global variable declarations for decomposed matrix varyings.
-/// e.g. `mat2 rotmat;` — the user's code references this name, which is no longer a varying.
-fn matrix_global_declarations(matrix_varyings: &[DecomposedMatrixVarying]) -> String {
-    let mut result = String::new();
-    for m in matrix_varyings {
-        result.push_str(&format!("{} {};\n", m.type_name, m.name));
-    }
     result
 }
 
-/// Generates code to reconstruct matrices from column varyings (for fragment shaders).
-/// e.g. `rotmat = mat2(rotmat_col0, rotmat_col1);`
-fn matrix_reconstructions(matrix_varyings: &[DecomposedMatrixVarying]) -> String {
-    let mut result = String::new();
-    for m in matrix_varyings {
-        let columns: Vec<String> = (0..m.column_count)
-            .map(|i| matrix_column_varying_name(&m.name, i))
-            .collect();
-        result.push_str(&format!(
-            "{name} = {type_name}({columns});\n    ",
-            name = m.name,
-            type_name = m.type_name,
-            columns = columns.join(", "),
-        ));
-    }
-    result
-}
-
-/// Generates code to decompose matrices into column varyings (for vertex shaders).
-/// e.g. `rotmat_col0 = rotmat[0]; rotmat_col1 = rotmat[1];`
-fn matrix_decompositions(matrix_varyings: &[DecomposedMatrixVarying]) -> String {
-    let mut result = String::new();
-    for m in matrix_varyings {
-        for i in 0..m.column_count {
-            let col_name = matrix_column_varying_name(&m.name, i);
-            result.push_str(&format!("{col_name} = {name}[{i}];\n    ", name = m.name,));
-        }
-    }
-    result
-}
-
-/// Parse a line like `in vec2 texOffsets[5];` or `out vec2 texOffsets[5];`.
-/// Returns (qualifier, type_name, name, count) if the line is an array varying declaration.
-fn parse_array_varying(trimmed_line: &str) -> Option<(&str, &str, String, usize)> {
-    let mut tokens = trimmed_line.split_whitespace();
-    let qualifier = tokens.next()?;
-    if qualifier != "in" && qualifier != "out" {
-        return None;
-    }
-    let type_name = tokens.next()?;
-    // Join remaining tokens to handle flexible whitespace in "name [ N ] ;"
-    let rest: String = tokens.collect();
-    let rest = rest.trim_end_matches(';').trim_end();
-    let bracket_open = rest.find('[')?;
-    let bracket_close = rest.find(']')?;
-    if bracket_open >= bracket_close {
-        return None;
-    }
-    let name = &rest[..bracket_open];
-    let count: usize = rest[bracket_open + 1..bracket_close].trim().parse().ok()?;
-    if count == 0 {
-        return None;
-    }
-    Some((qualifier, type_name, name.to_owned(), count))
-}
-
-/// Parse a line like `in vec2 left_coord;` or `out vec2 left_coord;` (non-array varying).
+/// Parse a varying declaration line like `in vec2 left_coord;`, `in vec2 foo[5];`, or `in mat2 bar;`.
 /// Skips lines that already have a `layout(location` prefix.
-/// Returns (qualifier, type_name, name) if the line is a non-array varying declaration.
-fn parse_scalar_varying(trimmed_line: &str) -> Option<(&str, &str, String)> {
+/// Returns (qualifier, type_name, name_with_array_suffix, location_count).
+fn parse_varying(trimmed_line: &str) -> Option<(&str, &str, String, u32)> {
     // Skip lines that already have explicit locations
     if trimmed_line.starts_with("layout(location") || trimmed_line.starts_with("layout (location") {
         return None;
@@ -1270,15 +1129,38 @@ fn parse_scalar_varying(trimmed_line: &str) -> Option<(&str, &str, String)> {
     }
     let type_name = tokens.next()?;
     let rest: String = tokens.collect();
-    let name = rest.trim_end_matches(';').trim();
-    if name.is_empty() || name.contains('[') {
-        return None; // Array or incomplete
-    }
-    // Verify name is a valid identifier
-    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    let rest = rest.trim_end_matches(';').trim();
+    if rest.is_empty() {
         return None;
     }
-    Some((qualifier, type_name, name.to_owned()))
+
+    // Check for array: name[N]
+    if let Some(bracket_open) = rest.find('[') {
+        let bracket_close = rest.find(']')?;
+        if bracket_open >= bracket_close {
+            return None;
+        }
+        let name = &rest[..bracket_open];
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        let count: u32 = rest[bracket_open + 1..bracket_close].trim().parse().ok()?;
+        if count == 0 {
+            return None;
+        }
+        // Full declaration including array suffix: "name[N]"
+        let name_with_array = format!("{name}[{count}]");
+        // Each array element consumes locations based on its element type
+        let per_element = matrix_location_count(type_name).unwrap_or(1);
+        return Some((qualifier, type_name, name_with_array, count * per_element));
+    }
+
+    // Scalar or matrix varying
+    if !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let location_count = matrix_location_count(type_name).unwrap_or(1);
+    Some((qualifier, type_name, rest.to_owned(), location_count))
 }
 
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
@@ -1752,42 +1634,18 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
 "
         );
 
-        // Build both shaders, applying OpenGL -> Vulkan GLSL compatibility replacements,
-        // flattening array varyings and decomposing matrix varyings (naga doesn't support them).
-        let (
-            fragment_code,
-            fragment_matrix_globals,
-            fragment_matrix_reconstructions,
-            vertex_code,
-            vertex_count,
-        ) = match custom_vertex_code {
+        // Build both shaders, applying OpenGL -> Vulkan GLSL compatibility replacements
+        // and assigning explicit varying locations (required by Vulkan GLSL).
+        let (fragment_code, vertex_code, vertex_count) = match custom_vertex_code {
             Some(vertex_code) => {
                 let fragment_code = replace_keyword(fragment_code, "varying", "in");
-                let fragment_result = assign_varying_locations(&fragment_code, 1); // location 0 is isf_FragNormCoord
-                let fragment_code = fragment_result.code;
-
-                // Generate matrix reconstruction code for fragment shader:
-                // - Global declarations replace the removed `in matN name;`
-                // - Reconstructions go in the wrapper main() to rebuild the matrix from column varyings
-                let fragment_matrix_globals =
-                    matrix_global_declarations(&fragment_result.matrix_varyings);
-                let fragment_matrix_reconstructions =
-                    matrix_reconstructions(&fragment_result.matrix_varyings);
+                let fragment_code = assign_varying_locations(&fragment_code, 1); // location 0 is isf_FragNormCoord
 
                 let vertex_code = replace_keyword(vertex_code, "varying", "out");
-                let vertex_result = assign_varying_locations(&vertex_code, 1);
-                let vertex_code = vertex_result.code;
+                let vertex_code = assign_varying_locations(&vertex_code, 1);
                 let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
-
-                // Generate matrix decomposition code for vertex shader:
-                // - Global declarations replace the removed `out matN name;`
-                // - Decompositions go in the wrapper main() to write column varyings from the matrix
-                let vertex_matrix_globals =
-                    matrix_global_declarations(&vertex_result.matrix_varyings);
-                let vertex_matrix_decompositions =
-                    matrix_decompositions(&vertex_result.matrix_varyings);
 
                 // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders
                 // read it back after isf_vertShaderInit() sets it. Redirect all usage
@@ -1796,17 +1654,13 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
                 let vertex_code = replace_keyword(&vertex_code, "main", "_isf_user_main");
                 (
                     fragment_code,
-                    fragment_matrix_globals,
-                    fragment_matrix_reconstructions,
                     format!(
                         "\
 {CUSTOM_VERTEX_HEADER}
 {shared_preamble}
-{vertex_matrix_globals}
 {vertex_code}
 void main() {{
     _isf_user_main();
-    {vertex_matrix_decompositions}
     gl_Position = _isf_gl_Position;
 }}
 "
@@ -1816,27 +1670,12 @@ void main() {{
             }
             None => (
                 fragment_code.to_owned(),
-                String::new(),
-                String::new(),
                 DEFAULT_VERTEX_SHADER.to_owned(),
                 3,
             ),
         };
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
-
-        // Wrap the user's main() in a wrapper that reconstructs
-        // matrix varyings from their decomposed column vectors
-        let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
-        let fragment_code = format!(
-            r"
-            {fragment_matrix_globals}
-{fragment_code}
-void main() {{
-    {fragment_matrix_reconstructions}
-    _isf_user_main();
-}}"
-        );
 
         // HACK(Jules F) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let fragment = format!(
