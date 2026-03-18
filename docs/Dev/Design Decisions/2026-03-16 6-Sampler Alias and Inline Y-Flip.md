@@ -45,11 +45,9 @@ Replace the separate `texture2D` + `sampler` declarations with combined `uniform
 
 - Con: wgpu API doesn't have a `BindingType::CombinedTextureSampler`; uncertain if naga splits them into separate bindings compatible with wgpu
 
-## naga Limitation
+## naga Limitation (fixed)
 
-naga doesn't support `sampler2D` as a function parameter at all ([wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256)). The `sampler2D()` constructor only works inside `texture()` calls, not as a general expression. This is valid Vulkan GLSL, so it's a naga bug.
-
-With the chosen approach, `texture2D(sampler2D(...), coord)` works correctly (naga supports constructors inside texture calls), but `tex3D(sampler2D(...), sp, sn)` is rejected because naga can't parse `sampler2D` as a function argument.
+naga didn't support `sampler2D` as a function parameter ([wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256)). This has been fixed in our naga fork by splitting combined sampler parameters into separate Image+Sampler params at parse time. See `Naga GLSL Fixes Upstreamed.md`.
 
 ## Y-flip Helper
 
@@ -57,6 +55,4 @@ With the chosen approach, `texture2D(sampler2D(...), coord)` works correctly (na
 
 ## Future Work
 
-- File a PR or +1 on [wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256) to support `sampler2D` as function parameters in naga's GLSL frontend
-- Once naga is fixed, `steel_lattice_pov.fs` should compile without further changes on our side
 - Consider removing the per-image `_coollab_img_norm_pixel_*` helper functions if the sampler alias + Y-flip approach can fully replace them (currently kept for `IMG_NORM_PIXEL` etc. expansions and `texture2DRect` which needs image size)
