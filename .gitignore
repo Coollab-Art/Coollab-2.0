@@ -13,5 +13,5 @@ target
 .claude/settings.local.json
 wip.md
 TODO.md
-src-apps/editor/dist
-src-apps/tests/tmp
+src/apps/editor/dist
+src/apps/tests/tmp

@@ -1,3 +1,6 @@
 [submodule "Obsidian-Vault"]
 	path = Obsidian-Vault
 	url = https://github.com/Coollab-Art/Obsidian-Vault
+[submodule "src-external/wgpu"]
+	path = src-external/wgpu
+	url = https://github.com/Coollab-Art/wgpu

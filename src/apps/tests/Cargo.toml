@@ -1,0 +1,18 @@
+[package]
+edition = "2024"
+name = "tests"
+
+[dependencies]
+# Internal
+compiler = {path = "../../packages/compiler"}
+runtime = {path = "../../packages/runtime"}
+runtime_desc = {path = "../../packages/runtime_desc"}
+utils = {path = "../../packages/utils"}
+variables = {path = "../../packages/variables"}
+# External
+colored = "3"
+image = {workspace = true}
+json5 = "0.4"
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+walkdir = {workspace = true}
