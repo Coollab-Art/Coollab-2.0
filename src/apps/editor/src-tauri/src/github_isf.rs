@@ -252,11 +252,40 @@ pub async fn fetch_isf_editor_shader_content(
     let fs_content = shader
         .rawFragmentSource
         .ok_or("Shader has no fragment source")?;
+    let fs_content = strip_imported_from_isf_metadata(&fs_content);
     let vs_content = shader
         .rawVertexSource
         .filter(|s| !s.trim().is_empty());
 
     Ok((fs_content, vs_content))
+}
+
+/// Strips the `IMPORTED` section from ISF shader metadata.
+/// Community shaders declare IMPORTED images but the website doesn't host them,
+/// so these are dead references that would cause errors.
+fn strip_imported_from_isf_metadata(fs_content: &str) -> String {
+    let Some(start) = fs_content.find("/*") else {
+        return fs_content.to_owned();
+    };
+    let Some(end) = fs_content.find("*/") else {
+        return fs_content.to_owned();
+    };
+    let json_str = &fs_content[start + 2..end];
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return fs_content.to_owned();
+    };
+    let Some(object) = value.as_object_mut() else {
+        return fs_content.to_owned();
+    };
+    // Remove IMPORTED regardless of case (the key is typically uppercase but could vary)
+    let had_imported = object.remove("IMPORTED").is_some()
+        || object.remove("imported").is_some()
+        || object.remove("Imported").is_some();
+    if !had_imported {
+        return fs_content.to_owned();
+    }
+    let new_json = serde_json::to_string_pretty(&value).unwrap_or_else(|_| json_str.to_owned());
+    format!("/*\n{new_json}\n*/{}", &fs_content[end + 2..])
 }
 
 fn is_default_vertex_shader(content: &str) -> bool {
