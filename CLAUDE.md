@@ -5,7 +5,7 @@
 ### Error handling
 - **Never panic, even on programming errors** — use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths
 - **Prefer `Result` over silent fallbacks** — don't use `unwrap_or(default)` when the fallback hides bugs
-- Project has its own `Error` and `Result` types in `src-packages/utils/src/error.rs` — use those instead of `anyhow`
+- Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` — use those instead of `anyhow`
 
 ### Naming and style
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`)
@@ -42,7 +42,7 @@
 
 ### Testing
 - **Add ISF non-regression tests** when adding new compiler/runtime features or fixing rendering bugs
-- **Run the test suite** (`cargo run -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Run the test suite** (`cargo run --manifest-path src/Cargo.toml -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
 - **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` — just check that an error occurred, don't over-specify the message
 
 ### Package names
@@ -66,17 +66,22 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
 
 ## Architecture
 
+### Directory Structure
+
+- **`src/`** — the Cargo workspace containing all our apps and packages. Run cargo commands with `--manifest-path src/Cargo.toml` or from the `src/` directory
+- **`src-external/`** — external code with its own workspace(s) (e.g. our wgpu/naga fork), kept separate to avoid workspace conflicts
+
 ### Three Big Components
 
-1. **UI** (`src-apps/editor`)
+1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
 
-2. **Compiler** (`src-packages/compiler`)
+2. **Compiler** (`src/packages/compiler`)
    - Takes the user-created representation and generates a simplified `RuntimeGraphDesc`
    - Does all the heavy-lifting: converting high-level user representations into simple Runtime operations
    - Decoupled from wgpu details
 
-3. **Runtime** (`src-packages/runtime`)
+3. **Runtime** (`src/packages/runtime`)
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.
    - Runs the RuntimeGraph created from RuntimeGraphDesc
    - Should be as simple as possible, "close to the metal"
@@ -94,6 +99,7 @@ Many objects have two versions:
 
 - Code quality is a top priority. Feel free to modify all the existing code if it allows you to do what you need to do in a nicer way. Don't feel forced to work around existing code.
 - Prefer simplicity over abstraction: avoid convoluted systems that new developers would struggle to understand
+- **We maintain our own fork of naga** (in `src-external/`). Don't hesitate to fix issues directly in naga rather than coding workarounds on our side — a proper fix upstream in our fork is better than a hack in Coollab code
 
 ## Gotchas
 
