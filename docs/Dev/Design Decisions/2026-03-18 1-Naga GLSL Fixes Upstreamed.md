@@ -71,4 +71,5 @@ naga's IR uses separate `Image` and `Sampler` types — there is no combined sam
 ## Future work
 
 - Forward declarations: fixed in naga via two-phase parse, `reorder_functions.rs` removed (see `Forward Declarations in naga.md`)
-- The remaining Coollab workarounds (global initializers, bare uniforms) could also be fixed in naga
+- ~~Global initializers~~ Fixed in naga, `split_global_initializers()` removed (see `Non-const Global Initializers in naga.md`)
+- The remaining Coollab workaround (bare uniforms) could also be fixed in naga

@@ -1646,9 +1646,8 @@ fn add_blackboard_variable(
     // See `Bool Input Global Variable.md`
     let ubo_field_name = if variable.content.is_bool() {
         let prefixed = format!("_coollab_bool_{}", input.NAME);
-        code_builder.bool_declarations += &format!("bool {};\n", input.NAME);
-        code_builder.bool_initializations +=
-            &format!("{name} = ({prefixed} != 0u);\n", name = input.NAME);
+        code_builder.bool_declarations +=
+            &format!("bool {name} = ({prefixed} != 0u);\n", name = input.NAME);
         prefixed
     } else {
         input.NAME.clone()
@@ -1677,8 +1676,7 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    bool_declarations: String,    // See `Bool Input Global Variable.md`
-    bool_initializations: String, // See `Bool Input Global Variable.md`
+    bool_declarations: String, // See `Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
@@ -1785,11 +1783,6 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
 
-                // Split global variable initializers so naga doesn't drop them
-                let split = split_global_initializers(&vertex_code);
-                let vertex_code = split.code;
-                let vertex_global_initializations = split.initializations;
-
                 // Generate matrix decomposition code for vertex shader:
                 // - Global declarations replace the removed `out matN name;`
                 // - Decompositions go in the wrapper main() to write column varyings from the matrix
@@ -1803,7 +1796,6 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
                 // to a readable variable, then copy to gl_Position via a wrapper main().
                 let vertex_code = replace_keyword(&vertex_code, "gl_Position", "_isf_gl_Position");
                 let vertex_code = replace_keyword(&vertex_code, "main", "_isf_user_main");
-                let bool_initializations = &self.bool_initializations;
                 (
                     fragment_code,
                     fragment_matrix_globals,
@@ -1815,8 +1807,6 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
 {vertex_matrix_globals}
 {vertex_code}
 void main() {{
-    {bool_initializations}
-    {vertex_global_initializations}
     _isf_user_main();
     {vertex_matrix_decompositions}
     gl_Position = _isf_gl_Position;
@@ -1837,24 +1827,15 @@ void main() {{
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
 
-        // Split global variable initializers so naga doesn't drop them
-        let split = split_global_initializers(&fragment_code);
-        let fragment_code = split.code;
-        let fragment_global_initializations = split.initializations;
-
-        // Wrap the user's main() in a wrapper that:
-        // - Initializes global variables that had non-const initializers (naga workaround)
-        // - Reconstructs matrix varyings from their decomposed column vectors
+        // Wrap the user's main() in a wrapper that reconstructs
+        // matrix varyings from their decomposed column vectors
         let fragment_code = replace_keyword(&fragment_code, "main", "_isf_user_main");
-        let bool_initializations = &self.bool_initializations;
         let fragment_code = format!(
             r"
             {fragment_matrix_globals}
 {fragment_code}
 void main() {{
     {fragment_matrix_reconstructions}
-    {bool_initializations}
-    {fragment_global_initializations}
     _isf_user_main();
 }}"
         );
@@ -1880,135 +1861,6 @@ out vec4 gl_FragColor;
 
 
 
-// =====================================================================
-// Global initializer splitting
-// See `Unnamed UBO for ISF Inputs.md`
-// =====================================================================
-
-/// naga doesn't correctly translate non-const GLSL global variable initializers
-/// that reference uniforms: it reads the values but drops the assignments.
-/// Work around this by splitting `type name = expr;` at global scope into
-/// a bare declaration (`type name;`) and an initialization (`name = expr;`)
-/// that gets injected into the main() wrapper where naga handles it correctly.
-struct SplitGlobalInitializers {
-    code: String,
-    initializations: String,
-}
-
-/// Splits a string by commas that are not inside parentheses, square brackets, or curly braces.
-fn split_by_top_level_commas(s: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut start = 0;
-
-    for (i, ch) in s.char_indices() {
-        match ch {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = (depth - 1).max(0),
-            ',' if depth == 0 => {
-                parts.push(&s[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(&s[start..]);
-    parts
-}
-
-/// Extracts the GLSL type from the first declarator.
-/// E.g. `"float T = TIME * rate"` -> `"float"`, `"vec3 lgt"` -> `"vec3"`.
-fn extract_glsl_type_from_first_declarator(first_declarator: &str) -> &str {
-    // Take the part before any '=' to ignore the initializer
-    let before_eq = match first_declarator.find('=') {
-        Some(pos) => first_declarator[..pos].trim(),
-        None => first_declarator.trim(),
-    };
-    // The type is everything except the last word (variable name)
-    match before_eq.rfind(char::is_whitespace) {
-        Some(pos) => before_eq[..pos].trim(),
-        None => before_eq, // Shouldn't happen for valid declarations, but don't panic
-    }
-}
-
-// See `Unnamed UBO for ISF Inputs.md`
-fn split_global_initializers(code: &str) -> SplitGlobalInitializers {
-    let skip_keywords: &[&str] = &[
-        "const",
-        "layout",
-        "uniform",
-        "in ",
-        "out ",
-        "varying",
-        "struct",
-        "precision",
-        "void",
-        "#",
-        "//",
-        "/*",
-    ];
-
-    let mut result = String::new();
-    let mut initializations = String::new();
-    let mut brace_depth: i32 = 0;
-
-    for line in code.lines() {
-        let trimmed = line.trim();
-
-        // At global scope (before any braces on this line), check for variable initializers
-        if brace_depth == 0
-            && trimmed.ends_with(';')
-            && !skip_keywords.iter().any(|kw| trimmed.starts_with(kw))
-        {
-            let inner = &trimmed[..trimmed.len() - 1]; // strip trailing ;
-            let declarators = split_by_top_level_commas(inner);
-            let has_initializer = declarators.iter().any(|d| d.contains('='));
-
-            if has_initializer {
-                let type_name = extract_glsl_type_from_first_declarator(declarators[0].trim());
-
-                for (i, declarator) in declarators.iter().enumerate() {
-                    let declarator = declarator.trim();
-                    // First declarator already contains the type, subsequent ones don't
-                    let full_declarator = if i == 0 {
-                        declarator.to_string()
-                    } else {
-                        format!("{type_name} {declarator}")
-                    };
-
-                    if let Some(eq_pos) = full_declarator.find('=') {
-                        let before_eq = full_declarator[..eq_pos].trim();
-                        let after_eq = full_declarator[eq_pos + 1..].trim();
-                        if let Some(name) = before_eq.split_whitespace().last() {
-                            result += &format!("{before_eq};\n");
-                            initializations += &format!("{name} = {after_eq};\n");
-                        }
-                    } else {
-                        result += &format!("{full_declarator};\n");
-                    }
-                }
-                continue;
-            }
-        }
-
-        // Track brace depth
-        for ch in trimmed.chars() {
-            match ch {
-                '{' => brace_depth += 1,
-                '}' => brace_depth = (brace_depth - 1).max(0),
-                _ => {}
-            }
-        }
-
-        result += line;
-        result += "\n";
-    }
-
-    SplitGlobalInitializers {
-        code: result,
-        initializations,
-    }
-}
 
 // =====================================================================
 // UBO layout extraction
@@ -2647,87 +2499,6 @@ mod tests {
         assert!(expanded.contains(
             "texture(sampler2D(imgCoollabTexture, imgCoollabSampler), _coollab_flip_y(uv))"
         ));
-    }
-
-    // =====================================================
-    // split_global_initializers tests
-    // =====================================================
-
-    #[test]
-    fn split_global_initializers_basic() {
-        let result = split_global_initializers("int x = 5;\nvoid main() { x = 3; }");
-        assert_eq!(result.code.trim(), "int x;\nvoid main() { x = 3; }");
-        assert_eq!(result.initializations.trim(), "x = 5;");
-    }
-
-    #[test]
-    fn split_global_initializers_uniform_reference() {
-        let code = "vec3 iResolution = vec3(RENDERSIZE, 1.0);\nint CELL_SIZE = int(CELLSIZE);\nfloat CELL_SIZE_FLOAT = float(CELL_SIZE);";
-        let result = split_global_initializers(code);
-        assert_eq!(
-            result.code.trim(),
-            "vec3 iResolution;\nint CELL_SIZE;\nfloat CELL_SIZE_FLOAT;"
-        );
-        assert!(
-            result
-                .initializations
-                .contains("iResolution = vec3(RENDERSIZE, 1.0);")
-        );
-        assert!(
-            result
-                .initializations
-                .contains("CELL_SIZE = int(CELLSIZE);")
-        );
-        assert!(
-            result
-                .initializations
-                .contains("CELL_SIZE_FLOAT = float(CELL_SIZE);")
-        );
-    }
-
-    #[test]
-    fn split_global_initializers_skips_const() {
-        let result = split_global_initializers("const float PI = 3.14159;");
-        assert_eq!(result.code.trim(), "const float PI = 3.14159;");
-        assert!(result.initializations.is_empty());
-    }
-
-    #[test]
-    fn split_global_initializers_skips_inside_functions() {
-        let code = "void foo() {\n    int x = 5;\n}";
-        let result = split_global_initializers(code);
-        assert_eq!(result.code.trim(), code);
-        assert!(result.initializations.is_empty());
-    }
-
-    #[test]
-    fn split_global_initializers_skips_layout_declarations() {
-        let result = split_global_initializers("layout(location = 0) in vec2 uv;");
-        assert!(result.initializations.is_empty());
-    }
-
-    #[test]
-    fn split_global_initializers_comma_separated() {
-        let result = split_global_initializers("float T = TIME * rate, moy = 0.0;");
-        assert_eq!(result.code.trim(), "float T;\nfloat moy;");
-        assert!(result.initializations.contains("T = TIME * rate;"));
-        assert!(result.initializations.contains("moy = 0.0;"));
-    }
-
-    #[test]
-    fn split_global_initializers_comma_separated_mixed() {
-        let result = split_global_initializers("float a = 1.0, b, c = 3.0;");
-        assert_eq!(result.code.trim(), "float a;\nfloat b;\nfloat c;");
-        assert!(result.initializations.contains("a = 1.0;"));
-        assert!(!result.initializations.contains("b ="));
-        assert!(result.initializations.contains("c = 3.0;"));
-    }
-
-    #[test]
-    fn split_global_initializers_comma_inside_parens() {
-        let result = split_global_initializers("vec3 v = vec3(1.0, 2.0, 3.0);");
-        assert_eq!(result.code.trim(), "vec3 v;");
-        assert!(result.initializations.contains("v = vec3(1.0, 2.0, 3.0);"));
     }
 
     #[test]

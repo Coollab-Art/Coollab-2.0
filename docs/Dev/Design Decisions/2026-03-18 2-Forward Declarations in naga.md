@@ -49,4 +49,4 @@ Remove the `check_dep` check for functions in the validator. Rejected because so
 
 ## Future work
 
-- The remaining Coollab workaround that could be fixed in naga: global initializers (`split_global_initializers()`)
+- ~~The remaining Coollab workaround that could be fixed in naga: global initializers (`split_global_initializers()`)~~ Done, see `Non-const Global Initializers in naga.md`

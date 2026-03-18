@@ -15,11 +15,11 @@ Add `bytes[i-1] != b'.'` to the word-boundary check.
 - Pro: one-line fix
 - Con: leaves the fragile text-replacement approach in place — other edge cases could surface later
 
-### 2. Global bool variable initialized in wrapper `main()` (chosen)
+### 2. Global bool variable initialized in wrapper `main()` -> now global-scope initializer (chosen)
 
-Name the UBO field `_coollab_bool_{name}`, declare `bool {name};` at global scope, initialize in the wrapper `main()`.
+Name the UBO field `_coollab_bool_{name}`, declare `bool {name} = (_coollab_bool_{name} != 0u);` at global scope.
 
 - Pro: eliminates text replacement for bools entirely — no more edge cases
 - Pro: also fixes the `#ifdef` conflict (see `Bool Input Ifdef Conflict.md`) as a side effect, since the bool name is no longer in the UBO's unnamed scope
 
-Originally rejected (in `Unnamed UBO for ISF Inputs.md`) because global initializers execute before `main()`, so they'd see uninitialized values. But `split_global_initializers()` (added the same day) already moves all global initializations into `main()`, resolving that concern.
+Originally this required splitting the declaration and initialization (declare at global scope, initialize in wrapper `main()`), because naga dropped non-const global initializers. After fixing naga to handle them correctly (see `Non-const Global Initializers in naga.md`), the initialization is now done directly at the global declaration site.
