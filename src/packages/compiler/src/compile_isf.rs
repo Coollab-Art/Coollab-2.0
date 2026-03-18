@@ -1784,7 +1784,6 @@ vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
                 let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names)?;
                 let vertex_code = opengl_to_vulkan_compat(&vertex_code);
                 let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
-                let vertex_code = crate::reorder_functions::reorder_functions(&vertex_code)?;
 
                 // Split global variable initializers so naga doesn't drop them
                 let split = split_global_initializers(&vertex_code);
@@ -1837,7 +1836,6 @@ void main() {{
         };
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
-        let fragment_code = crate::reorder_functions::reorder_functions(&fragment_code)?;
 
         // Split global variable initializers so naga doesn't drop them
         let split = split_global_initializers(&fragment_code);

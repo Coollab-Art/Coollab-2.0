@@ -91,10 +91,7 @@ iq
 
 int solidType = 2; // use 0 to 4 for starting shape.
 
-mat2 mm2(in float a) {
-  float c = cos(a), s = sin(a);
-  return mat2(c, -s, s, c);
-}
+mat2 mm2(in float a){float c = cos(a), s = sin(a); return mat2(c, -s, s, c);}
 
 vec3 fold(in vec3 p) {
   const vec3 nc = vec3(-0.5, -0.809017, 0.309017);

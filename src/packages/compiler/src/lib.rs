@@ -6,4 +6,3 @@ mod glsl_to_naga_module;
 pub mod isf;
 pub mod nodeslib; // TODO should be public?
 mod parsing;
-mod reorder_functions;
