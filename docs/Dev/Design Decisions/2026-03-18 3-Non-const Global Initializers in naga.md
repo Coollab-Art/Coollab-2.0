@@ -23,7 +23,3 @@ With the naga fix in place, removed from Coollab:
 - `bool_initializations` field from `ShaderCodeBuilder` and its injection into both wrapper `main()` functions
 
 Bool inputs now use a global-scope initializer (`bool name = (_coollab_bool_name != 0u);`) instead of a separate declaration + wrapper-main assignment. This works because naga now correctly handles global initializers referencing UBO members.
-
-## Future work
-
-- The `#define` replacement workaround (naga can't handle GLSL built-in tokens as `#define` replacements) and `strip_bare_uniforms()` remain as Coollab-side naga workarounds

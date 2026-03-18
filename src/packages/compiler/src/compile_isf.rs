@@ -408,8 +408,6 @@ fn isf_v1_to_v2_compat(code: &str) -> String {
     replace_keyword(&code, "vv_vertShaderInit", "isf_vertShaderInit")
 }
 
-/// Apply OpenGL GLSL -> Vulkan GLSL text replacements that naga requires.
-/// These can't be #defines because naga's preprocessor chokes on GLSL built-in tokens as replacements.
 fn opengl_to_vulkan_compat(code: &str) -> String {
     let code = replace_keyword(code, "texture2D", "texture");
     let code = replace_keyword(&code, "texture2DRect", "texture");
@@ -1859,9 +1857,6 @@ out vec4 gl_FragColor;
     }
 }
 
-
-
-
 // =====================================================================
 // UBO layout extraction
 // =====================================================================
@@ -2518,5 +2513,4 @@ mod tests {
         pass.HEIGHT = None;
         assert!(has_custom_size(&pass));
     }
-
 }

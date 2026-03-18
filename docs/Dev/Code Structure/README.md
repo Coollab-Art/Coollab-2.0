@@ -344,7 +344,7 @@ The compiler always generates both vertex and fragment shaders:
 
 Several GLSL compatibility transformations are applied:
 - `varying` -> `in`/`out` via word-boundary-aware text replacement
-- `texture2D`/`texture2DRect` -> `texture`, `gl_VertexID` -> `gl_VertexIndex` (text replacement, not `#define`, because naga's preprocessor chokes on built-in tokens)
+- `texture2D`/`texture2DRect` -> `texture`, `gl_VertexID` -> `gl_VertexIndex`, `gl_InstanceID` -> `gl_InstanceIndex`
 - `__VERSION__` = 450 via naga defines (so `#if __VERSION__ <= 120` guards take the modern branch)
 - All varyings get explicit `layout(location = N)` assignments (naga auto-assigns location 0 to everything otherwise). Array varyings are flattened into individual variables.
 - Fragment shaders that declare varyings without a corresponding `.vs` file get a clear error message.

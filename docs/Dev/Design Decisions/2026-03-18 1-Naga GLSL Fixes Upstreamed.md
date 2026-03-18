@@ -67,9 +67,3 @@ naga's IR uses separate `Image` and `Sampler` types — there is no combined sam
 ### Test
 
 `combined-sampler-param.frag` tests basic `sampler2D`, shadow `sampler2DShadow`, and pass-through (combined param forwarded to another function).
-
-## Future work
-
-- Forward declarations: fixed in naga via two-phase parse, `reorder_functions.rs` removed (see `Forward Declarations in naga.md`)
-- ~~Global initializers~~ Fixed in naga, `split_global_initializers()` removed (see `Non-const Global Initializers in naga.md`)
-- The remaining Coollab workaround (bare uniforms) could also be fixed in naga

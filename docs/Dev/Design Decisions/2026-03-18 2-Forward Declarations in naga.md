@@ -46,7 +46,3 @@ Remove the `check_dep` check for functions in the validator. Rejected because so
 ## Bugs fixed along the way
 
 **Unnamed function parameters dropped**: `parse_function_args` had a pre-existing bug where unnamed parameters at the end of the args list (e.g. `void foo(vec3)`) were silently dropped — the `RightParen` case fell through to `break` without adding the parameter. Fixed by adding an explicit `TokenValue::RightParen` match arm.
-
-## Future work
-
-- ~~The remaining Coollab workaround that could be fixed in naga: global initializers (`split_global_initializers()`)~~ Done, see `Non-const Global Initializers in naga.md`
