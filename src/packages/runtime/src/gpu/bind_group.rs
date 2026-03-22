@@ -36,7 +36,10 @@ pub fn make_bind_group(
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: filter,
             min_filter: filter,
-            mipmap_filter: filter,
+            mipmap_filter: match filter {
+                wgpu::FilterMode::Nearest => wgpu::MipmapFilterMode::Nearest,
+                wgpu::FilterMode::Linear => wgpu::MipmapFilterMode::Linear,
+            },
             anisotropy_clamp: if filter == wgpu::FilterMode::Nearest { 1 } else { 16 },
             ..Default::default()
         }));

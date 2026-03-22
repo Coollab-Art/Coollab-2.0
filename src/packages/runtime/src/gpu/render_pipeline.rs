@@ -18,7 +18,7 @@ pub fn make_render_pipeline(
     // that wgpu reports asynchronously instead of returning as Result.
     // Without this, the default uncaptured error handler would panic.
     // See `Wgpu Error Handling.md`
-    ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let frag_shader = ctx
         .device
@@ -49,7 +49,7 @@ pub fn make_render_pipeline(
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &bind_group_layouts_refs,
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
 
     let pipeline = ctx
@@ -72,11 +72,11 @@ pub fn make_render_pipeline(
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
-    if let Some(error) = pollster::block_on(ctx.device.pop_error_scope()) {
+    if let Some(error) = pollster::block_on(error_scope.pop()) {
         return Err(format!("GPU failed to compile shader: {error}").into());
     }
 
