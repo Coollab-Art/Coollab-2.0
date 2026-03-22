@@ -91,6 +91,17 @@ impl ImageData {
         Arc::strong_count(&self.gpu_cache)
     }
 
+    /// Returns a view of the first cached GPU texture, if one already exists.
+    /// Only returns `Some` if the image has a GPU texture — no CPU upload is attempted.
+    /// Used by the output window to blit the rendered frame to a surface.
+    pub fn first_gpu_texture_view(&self) -> Option<wgpu::TextureView> {
+        self.gpu_cache
+            .lock()
+            .unwrap()
+            .first()
+            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))
+    }
+
     pub fn size(&self) -> Result<ImageSize> {
         if let Some(texture) = self.gpu_cache.lock().unwrap().first() {
             return Ok(ImageSize {

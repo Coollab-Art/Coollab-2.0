@@ -29,6 +29,10 @@ impl Blackboard {
         self.variables.get(name).map(|v| v.version).unwrap_or(0)
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Variable)> {
+        self.variables.iter()
+    }
+
     /// Increments a variable's version in-place.
     /// Use after mutating a variable via `get_mut()`.
     pub fn bump_version(&mut self, name: &str) {

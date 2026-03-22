@@ -88,6 +88,10 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
 
+### Editor-Dioxus Architecture
+
+The Dioxus editor uses a **wrapping shell**: `CoollabApp` owns the winit event loop and wraps `DioxusNativeApplication` (for the UI window) + raw wgpu `OutputWindow`s (for preview/projectors). Output windows render from `about_to_wait()`, not `request_redraw()`. Shared `Runtime` via `OnceLock<Arc<Mutex<Runtime>>>`.
+
 ### Desc Pattern
 
 Many objects have two versions:
@@ -110,3 +114,4 @@ Many objects have two versions:
 - **wgpu doesn't return errors from GPU resource creation** — `create_render_pipeline()`, `create_shader_module()`, etc. return "invalid" objects on failure and report errors asynchronously. Use `push_error_scope()` / `pop_error_scope()` to catch them (see `make_render_pipeline()` and `Wgpu Error Handling.md`)
 - **`create_buffer_init` panics on device loss** — `create_buffer_init` internally uses `mapped_at_creation: true` + `get_mapped_range_mut()`, which panics synchronously if the buffer is invalid (e.g. after device loss). The device loss check in `render()` prevents this in normal flow. If you need a panic-free alternative, use `create_buffer(mapped_at_creation: false)` + `queue.write_buffer()` which routes errors to the uncaptured handler instead (at the cost of an extra staging copy). For large buffers where zero-copy matters, you'd need `create_buffer(mapped_at_creation: true)` with an error scope + device loss check before calling `get_mapped_range_mut()`
 - **Mipmap contract** — any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `Mipmap Generation and LOD Bias.md`)
+- **winit `request_redraw()` ignored for unfocused windows on Windows** — render directly from `about_to_wait()` instead. See `Wrapping Shell Implementation.md`

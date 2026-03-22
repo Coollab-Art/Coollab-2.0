@@ -91,6 +91,28 @@ impl WgpuContext {
         Self::create(&instance, None).await
     }
 
+    /// Create a WgpuContext that shares an existing device/queue/adapter.
+    /// Used to share GPU resources with an external renderer (e.g. Blitz/Vello).
+    pub fn new_from_existing(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Self {
+        let device_lost_message = Arc::new(Mutex::new(None));
+        let uncaptured_error = Arc::new(Mutex::new(None));
+        setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
+
+        WgpuContext {
+            adapter,
+            device,
+            queue,
+            surface: None,
+            surface_config: None,
+            device_lost_message,
+            uncaptured_error,
+        }
+    }
+
     /// Request an adapter + device, set up error handlers, and return a base context
     /// (without surface). The `compatible_surface` hint guides adapter selection.
     async fn create(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::Surface<'_>>) -> Self {

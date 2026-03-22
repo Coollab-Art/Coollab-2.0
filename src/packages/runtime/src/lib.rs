@@ -1,5 +1,5 @@
 mod execution_context;
-mod gpu;
+pub mod gpu;
 mod image_data;
 mod image_library;
 mod output;

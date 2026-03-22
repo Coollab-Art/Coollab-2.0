@@ -56,6 +56,86 @@ A Dioxus prototype already exists at `src/apps/editor-dioxus/` proving shared ty
 ### Floem, Vizia, Xilem/Masonry, Relm4/gtk4-rs, Kas, Ribir, Cushy, OrbTk, Azul, Druid
 - All rejected for various combinations of: too immature, too niche, discontinued, poor Windows support, or poor wgpu integration
 
+## Implement State synchronization in Tauri
+
+### Type generation: tauri-specta
+`#[derive(specta::Type)]` on Rust structs auto-generates TypeScript types and typed command wrappers. Zero manual type duplication.
+
+### Reactive sync: Synced<T> + JSON Patch
+
+Rust wrapper (~60 lines) auto-computes and emits RFC 6902 JSON patches on mutation:
+
+```rust
+pub struct Synced<T: Serialize + Clone> {
+    value: T,
+    event_name: &'static str,
+    app_handle: AppHandle,
+}
+
+impl<T: Serialize + Clone> Synced<T> {
+    pub fn mutate(&mut self, f: impl FnOnce(&mut T)) {
+        let old = serde_json::to_value(&self.value).unwrap();
+        f(&mut self.value);
+        let new = serde_json::to_value(&self.value).unwrap();
+        let patch = json_patch::diff(&old, &new);
+        if !patch.0.is_empty() {
+            self.app_handle.emit(self.event_name, &patch).ok();
+        }
+    }
+}
+```
+
+TypeScript helper (~15 lines) creates a Svelte store that auto-syncs:
+
+```ts
+function createSyncedStore<T>(eventName: string, commandName: string): Readable<T> {
+    const store = writable<T | null>(null);
+    invoke<T>(commandName).then(v => store.set(v));
+    listen(eventName, e => { store.update(s => { applyPatch(s, e.payload); return s; }); });
+    return store;
+}
+```
+
+**REJECTED:** I don't want the complexity of syncing backend and frontend, even if I can setup tooling to help simplify, it's the kind of thing that you forget from time to time, and that causes trouble to new devs
+
+## Debuggability analysis
+
+### CPU debugging (VS Code breakpoints)
+
+| Framework | Ease | Notes |
+|---|---|---|
+| **Tauri** | Good | Separate processes (Rust backend + webview frontend). Rust breakpoints work via CodeLLDB. Frontend debugged via DevTools. IPC boundary can make tracing data flow harder. |
+| **Dioxus Desktop** | Good | Same as Tauri (uses wry/tao). Dioxus 0.7 adds press 'd' to attach LLDB. |
+| **Dioxus Native (Blitz)** | Good | Single process, all Rust. Breakpoints work everywhere. Simplest debugging story. |
+| **iced** | Standard | Single process, all Rust. Async event loop can make breakpoints in async functions unreliable. |
+| **Slint** | Standard | Single process. Some users report difficulty with breakpoints. |
+
+**Tauri's trade-off**: The process boundary means you can't step from a TypeScript event handler into the Rust command that handles it. But browser DevTools for the frontend + CodeLLDB for the backend is a well-understood workflow.
+
+### GPU debugging (RenderDoc)
+
+| Framework | RenderDoc support | Notes |
+|---|---|---|
+| **Tauri** | Custom rendering only | Webview rendering is invisible to RenderDoc. Our custom wgpu rendering (Runtime) IS capturable — it runs in the Rust process, not the webview. Launch the Tauri app from RenderDoc and capture frames of the wgpu work. |
+| **Dioxus Desktop** | Same as Tauri | Webview = invisible. Custom wgpu = capturable. |
+| **Dioxus Native (Blitz)** | Full | All rendering goes through wgpu (via Vello). Both UI and custom rendering visible in RenderDoc. |
+| **iced** | Full | All rendering through wgpu. Most mature GPU debugging story. |
+| **Slint** | Depends on backend | FemtoVG+wgpu or Skia: yes. |
+
+**Key insight for Tauri**: The part we actually need to debug with RenderDoc — our shader pipeline (compiler output, render passes, textures) — runs as wgpu calls in the Rust process, which RenderDoc captures just fine. We don't need to debug the webview's rendering.
+
+### Frontend/layout debugging
+
+| Framework | Tool | Quality |
+|---|---|---|
+| **Tauri** | Browser DevTools | Excellent. Full CSS inspector, DOM tree, network tab, JS profiler. |
+| **Dioxus Desktop** | Browser DevTools | Same as Tauri. |
+| **Dioxus Native (Blitz)** | None (Alt+D shows layout overlay) | Poor. No CSS inspector, no DOM tree. |
+| **iced** | None | No layout debugging tools. |
+| **Slint** | Slint Live Preview + debug console | Moderate. Preview tool shows layout, 1.12 adds debug console. |
+
+**This is a major Tauri advantage.** Being able to right-click → Inspect Element, tweak CSS live, and see the box model is invaluable for UI development. No native framework matches this.
+
 ## Key findings
 
 ### Blitz current state (March 2026)

@@ -33,6 +33,7 @@
     "tailwindcss",
     "toposort",
     "typetag",
+    "vdom",
     "walkdir",
     "zoidberg"
   ],

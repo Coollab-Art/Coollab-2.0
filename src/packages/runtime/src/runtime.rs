@@ -52,6 +52,17 @@ impl Runtime {
         Self::create(wgpu, None)
     }
 
+    /// Create a Runtime that shares an existing wgpu device/queue/adapter.
+    /// Used to share GPU resources with an external renderer (e.g. Blitz/Vello).
+    pub fn new_from_existing(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Self {
+        let wgpu = WgpuContext::new_from_existing(adapter, device, queue);
+        Self::create(wgpu, None)
+    }
+
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         let mut internal_variables = Blackboard::default();
         internal_variables.set(
@@ -147,6 +158,26 @@ impl Runtime {
     // TODO we should not expose wgpu
     pub fn wgpu(&self) -> &WgpuContext {
         &self.wgpu
+    }
+
+    pub fn texture_pool_mut(&mut self) -> &mut TexturePool {
+        &mut self.texture_pool
+    }
+
+    pub fn mipmap_generator_mut(&mut self) -> &mut MipmapGenerator {
+        &mut self.mipmap_generator
+    }
+
+    /// Get a GPU texture from an ImageData, using this runtime's GPU resources.
+    pub fn as_gpu_texture(
+        &mut self,
+        image_data: &ImageData,
+    ) -> Result<crate::gpu::texture_pool::PooledTexture> {
+        image_data.as_gpu_texture(
+            &self.wgpu,
+            &mut self.texture_pool,
+            &mut self.mipmap_generator,
+        )
     }
 
     pub fn blackboard(&self) -> &Blackboard {

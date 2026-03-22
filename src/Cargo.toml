@@ -1,6 +1,6 @@
 [workspace]
 members = [
-  "apps/editor/src-tauri",
+  "apps/editor",
   "apps/tests",
   "packages/compiler",
   "packages/runtime",

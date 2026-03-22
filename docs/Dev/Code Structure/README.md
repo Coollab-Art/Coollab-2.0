@@ -4,19 +4,18 @@
 
 ```
 Coollab-2.0/
-  src-apps/
-    editor/          # Main Coollab desktop app (Tauri + Svelte 5)
-    player/          # Optimized playback runtime (planned)
-    launcher/        # Project & version manager (planned)
-    playground/      # Local dev sandbox (not committed)
-  src-packages/
-    compiler/        # Converts: high-level representations -> RuntimeGraphDesc
-    runtime/         # Executes RuntimeGraph on the GPU (and later CPU)
-    runtime_desc/    # GPU-agnostic descriptors (Compiler -> Runtime bridge)
-    utils/           # Shared utilities (Error, Result, Id, Rect, etc.)
-    variables/       # Variable type system + Blackboard
+  src/
+    apps/
+      editor/          # Tauri + Svelte editor (legacy, being replaced)
+      editor-dioxus/   # Dioxus Native (Blitz) editor (active development)
+    packages/
+      compiler/        # Converts: high-level representations -> RuntimeGraphDesc
+      runtime/         # Executes RuntimeGraph on the GPU (and later CPU)
+      runtime_desc/    # GPU-agnostic descriptors (Compiler -> Runtime bridge)
+      utils/           # Shared utilities (Error, Result, Id, Rect, etc.)
+      variables/       # Variable type system + Blackboard
   docs/
-  Obsidian-Vault/    # Detailed plans and ideas (read-only submodule)
+  Obsidian-Vault/      # Detailed plans and ideas (read-only submodule)
 ```
 
 All crates are declared as workspace members in the root `Cargo.toml`, which also pins shared dependency versions.
@@ -37,7 +36,20 @@ The Runtime should stay as simple as possible — "close to the metal". It doesn
 
 In the future the Runtime will also run Lua/Python scripts, open webcams, play videos, etc.
 
-### Editor (`src-apps/editor`)
+### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
+
+A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serialization, no type duplication. Uses a **wrapping shell** architecture (see `Wrapping Shell Implementation.md` and `Multi-Window Architecture.md`):
+
+- `main.rs` — Sets up tokio runtime, winit event loop, Dioxus VirtualDom+Document, creates `CoollabApp`, runs event loop
+- `shell.rs` — `CoollabApp` wrapping `DioxusNativeApplication` + output windows. Routes window events by ID: output windows get direct dispatch, everything else goes to Dioxus/Blitz
+- `output_window.rs` — Raw wgpu window with surface + `TextureBlitter`. Renders directly from `about_to_wait()` (not `request_redraw()`, which is ignored for unfocused windows on Windows)
+- `hot_reload.rs` — Watches `res/Nodes/` for changes, reloads nodes library into a Dioxus `Signal`
+- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
+- `message_console.rs` — Displays compilation errors and messages
+
+State is shared via a global `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>` accessible from both UI components and output windows.
+
+### Editor (`src/apps/editor`) — legacy, being replaced
 
 A Tauri desktop app with a Svelte 5 + TypeScript frontend. The frontend handles the node menu, variable widgets, preview canvas, and message console. The Tauri backend owns the `Runtime` and the `Compiler`, and bridges them together.
 
