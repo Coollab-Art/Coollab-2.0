@@ -1,5 +1,6 @@
 // See `UI Framework Evaluation (Revised).md` and `Multi-Window Architecture.md`
 
+mod blackboard;
 mod hot_reload;
 mod message_console;
 mod nodes_menu;
@@ -101,8 +102,8 @@ fn App() -> Element {
                 div { class: "h-[15%] overflow-auto border-b", MessageConsole {} }
                 // Middle: Preview
                 div { class: "h-[55%] border-b", Preview {} }
-                // Bottom: Blackboard (TODO)
-                div { class: "h-[30%] overflow-auto p-2", "Blackboard (TODO)" }
+                // Bottom: Blackboard (variable editor)
+                div { class: "h-[30%] overflow-auto", blackboard::Blackboard {} }
             }
         }
     }

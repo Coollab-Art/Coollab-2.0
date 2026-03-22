@@ -1,3 +1,5 @@
+// See `Embedded Preview.md`
+
 use dioxus_native::prelude::*;
 use dioxus_native::{CustomPaintCtx, CustomPaintSource, DeviceHandle, TextureHandle, use_wgpu};
 use runtime::Runtime;

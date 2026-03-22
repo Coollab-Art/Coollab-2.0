@@ -40,14 +40,16 @@ In the future the Runtime will also run Lua/Python scripts, open webcams, play v
 
 A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serialization, no type duplication. Uses a **wrapping shell** architecture (see `Wrapping Shell Implementation.md` and `Multi-Window Architecture.md`):
 
-- `main.rs` — Sets up tokio runtime, winit event loop, Dioxus VirtualDom+Document, creates `CoollabApp`, runs event loop
-- `shell.rs` — `CoollabApp` wrapping `DioxusNativeApplication` + output windows. Routes window events by ID: output windows get direct dispatch, everything else goes to Dioxus/Blitz
-- `output_window.rs` — Raw wgpu window with surface + `TextureBlitter`. Renders directly from `about_to_wait()` (not `request_redraw()`, which is ignored for unfocused windows on Windows)
+- `main.rs` — Sets up tracing, tokio runtime, winit event loop, Dioxus VirtualDom+Document, creates `CoollabApp`, runs event loop. Requests `FLOAT32_FILTERABLE` from Vello's renderer for ISF shader compatibility
+- `shell.rs` — `CoollabApp` wrapping `DioxusNativeApplication` + output windows. Routes window events by ID: output windows get direct dispatch, everything else goes to Dioxus/Blitz. Output window infrastructure is kept for future projector support but no output window is created at startup
+- `output_window.rs` — Raw wgpu window with surface + `TextureBlitter`. Renders directly from `about_to_wait()` (not `request_redraw()`, which is ignored for unfocused windows on Windows). Currently unused but kept for future projector outputs
+- `preview.rs` — Embeds the shader preview inside the Dioxus UI via Blitz's `CustomPaintSource` API. A `PreviewPaintSource` implements `CustomPaintSource`: creates the `Runtime` in `resume()` using Vello's wgpu device (shared device), renders each frame by blitting the runtime output to a Vello-registered texture. Double-buffered to avoid read/write conflicts. See `Embedded Preview.md`
+- `blackboard.rs` — Variable editor panel. Reads directly from the Runtime's `Blackboard` and renders per-type widgets (text inputs, checkboxes, clickable divs). Uses a frame ticker hack for reactivity (temporary — see `Blackboard UI.md`)
 - `hot_reload.rs` — Watches `res/Nodes/` for changes, reloads nodes library into a Dioxus `Signal`
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
 - `message_console.rs` — Displays compilation errors and messages
 
-State is shared via a global `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>` accessible from both UI components and output windows.
+State is shared via a global `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>`. The Runtime is created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup).
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
