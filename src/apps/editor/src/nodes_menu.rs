@@ -113,8 +113,9 @@ fn select_node(
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or(nodes_base.clone());
-    // TODO: fallback image path
-    let fallback_image = nodes_base.join("fallback.png");
+    let editor_res =
+        std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res");
+    let fallback_image = editor_res.join("test_image.png");
 
     // TODO: currently compile_isf takes a Fn callback that sets variables on the blackboard,
     // which requires locking during compilation. This will be fixed soon once compile_isf

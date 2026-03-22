@@ -135,8 +135,11 @@ impl CustomPaintSource for PreviewPaintSource {
         });
 
         // Try to render and blit; if no output, just clear the texture
-        let has_output = runtime
-            .render(ImageSize { width, height })
+        let render_result = runtime.render(ImageSize { width, height });
+        if let Err(error) = &render_result {
+            tracing::error!("Preview render failed: {error}");
+        }
+        let has_output = render_result
             .ok()
             .and_then(|image_data| image_data.first_gpu_texture_view())
             .is_some_and(|src_view| {

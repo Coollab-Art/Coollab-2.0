@@ -20,6 +20,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub static RUNTIME: OnceLock<Arc<Mutex<Runtime>>> = OnceLock::new();
 
 fn main() {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_file(true)
+        .with_line_number(true)
+        .with_target(true)
+        .init();
+
     // Set up the tokio runtime (needed by dioxus-native)
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
