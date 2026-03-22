@@ -171,6 +171,9 @@
   }
 }
 @layer utilities {
+  .invisible {
+    visibility: hidden;
+  }
   .fixed {
     position: fixed;
   }
@@ -216,8 +219,11 @@
   .h-\[15\%\] {
     height: 15%;
   }
-  .h-\[85\%\] {
-    height: 85%;
+  .h-\[30\%\] {
+    height: 30%;
+  }
+  .h-\[55\%\] {
+    height: 55%;
   }
   .h-fit {
     height: fit-content;

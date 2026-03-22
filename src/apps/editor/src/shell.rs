@@ -28,14 +28,10 @@ impl CoollabApp {
 
 impl ApplicationHandler for CoollabApp {
     /// Called when the OS is ready for us to create surfaces/windows.
-    /// We create the output window first (so the Runtime is initialized before
-    /// Dioxus renders any components that call `crate::RUNTIME.get()`).
+    /// The Runtime is now created by the Preview panel's CustomPaintSource (in preview.rs),
+    /// which initializes it when Vello's wgpu device becomes available.
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let output_window = OutputWindow::new(event_loop);
-        let window_id = output_window.window_id();
-        crate::RUNTIME.set(output_window.runtime.clone()).ok();
-        self.output_windows.insert(window_id, output_window);
-
+        // TODO: Create output windows here when we add projector support
         self.dioxus_app.can_create_surfaces(event_loop);
     }
 

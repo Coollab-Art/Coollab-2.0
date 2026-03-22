@@ -4,11 +4,14 @@ mod hot_reload;
 mod message_console;
 mod nodes_menu;
 mod output_window;
+mod preview;
 mod shell;
 
 use dioxus_native::prelude::*;
+use dioxus_native::Features;
 use message_console::MessageConsole;
 use nodes_menu::NodesMenu;
+use preview::Preview;
 use runtime::Runtime;
 use shell::CoollabApp;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -33,7 +36,11 @@ fn main() {
     // We use DocumentConfig::default() — no network needed since we load local files only
     let vdom = dioxus_core::VirtualDom::new(App);
     let doc = dioxus_native::DioxusDocument::new(vdom, dioxus_native::DocumentConfig::default());
-    let renderer = dioxus_native::DioxusNativeWindowRenderer::new();
+    // Request FLOAT32_FILTERABLE so ISF shaders can use Rgba32Float textures
+    let renderer = dioxus_native::DioxusNativeWindowRenderer::with_features_and_limits(
+        Some(Features::FLOAT32_FILTERABLE),
+        None,
+    );
     let window_config = blitz_shell::WindowConfig::with_attributes(
         Box::new(doc),
         renderer,
@@ -73,13 +80,6 @@ fn App() -> Element {
     use_context_provider(|| nodes_library);
     use_context_provider(|| messages);
 
-    // Initialize global Coollab variables once
-    {
-        let runtime = RUNTIME.get().unwrap();
-        let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
-        hot_reload::create_global_coollab_variables(&mut runtime);
-    }
-
     hot_reload::use_hot_reload_nodes(nodes_library);
 
     rsx! {
@@ -92,8 +92,10 @@ fn App() -> Element {
             div { class: "w-1/2 flex flex-col",
                 // Top: MessageConsole
                 div { class: "h-[15%] overflow-auto border-b", MessageConsole {} }
-                // Middle: Blackboard (TODO)
-                div { class: "h-[85%] overflow-auto p-2", "Blackboard (TODO)" }
+                // Middle: Preview
+                div { class: "h-[55%] border-b", Preview {} }
+                // Bottom: Blackboard (TODO)
+                div { class: "h-[30%] overflow-auto p-2", "Blackboard (TODO)" }
             }
         }
     }
