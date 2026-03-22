@@ -5,7 +5,7 @@ mod nodes_menu;
 mod preview;
 
 use compiler::nodeslib::NodesLibrary;
-use iced::widget::{canvas, column, container, pane_grid, scrollable, shader, stack, text};
+use iced::widget::{column, container, pane_grid, scrollable, shader, stack, text};
 use iced::{Element, Length, Subscription, Theme};
 use runtime::Runtime;
 use std::cell::Cell;
@@ -164,25 +164,30 @@ impl CoollabIced {
                 match message {
                     node_graph::Message::NodeMoved { index, position } => {
                         self.node_graph.nodes[index].position = position;
-                        self.node_graph.clear_cache();
+
                     }
-                    node_graph::Message::NodeMovedWithPan { index, position, pan_delta } => {
-                        self.node_graph.nodes[index].position = position;
-                        self.node_graph.translation = self.node_graph.translation + pan_delta / self.node_graph.scaling;
-                        self.node_graph.clear_cache();
+                    node_graph::Message::NodeCreated { position } => {
+                        self.node_graph.nodes.push(node_graph::Node {
+                            name: format!("New Node {}", self.node_graph.nodes.len()),
+                            position,
+                            inputs: vec!["in".into()],
+                            outputs: vec!["out".into()],
+                            color: iced::Color::from_rgb(0.5, 0.5, 0.6),
+                        });
+
                     }
                     node_graph::Message::ConnectionAdded(connection) => {
                         self.node_graph.connections.push(connection);
-                        self.node_graph.clear_cache();
+
                     }
                     node_graph::Message::Translated(translation) => {
                         self.node_graph.translation = translation;
-                        self.node_graph.clear_cache();
+
                     }
                     node_graph::Message::Scaled(scaling, translation) => {
                         self.node_graph.scaling = scaling;
                         self.node_graph.translation = translation;
-                        self.node_graph.clear_cache();
+
                     }
                 }
             }
@@ -229,12 +234,9 @@ impl CoollabIced {
                     nodes_menu::view(&self.nodes_library, self.selected_tab)
                 }
                 PaneKind::NodeGraph => {
-                    let graph_canvas: Element<'_, node_graph::Message> =
-                        canvas(&self.node_graph)
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .into();
-                    graph_canvas.map(Message::NodeGraphMessage)
+                    let graph_widget: Element<'_, node_graph::Message> =
+                        node_graph::NodeGraphWidget::new(&self.node_graph).into();
+                    graph_widget.map(Message::NodeGraphMessage)
                 }
                 PaneKind::Preview => {
                     shader(preview::Preview)
