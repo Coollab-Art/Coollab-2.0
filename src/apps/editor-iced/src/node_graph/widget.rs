@@ -7,7 +7,7 @@ use iced::advanced::{Layout, Shell, Widget};
 use iced::event::Event;
 use iced::mouse;
 use iced::widget::canvas;
-use iced::{Element, Length, Point, Rectangle, Size, Transformation, Vector};
+use iced::{Color, Element, Length, Point, Rectangle, Size, Transformation, Vector};
 
 /// Custom widget that renders a node graph with pan/zoom.
 /// - Background layer: canvas for grid + connection wires
@@ -105,14 +105,8 @@ fn build_node_widget(index: usize, node: &Node) -> Element<'_, Message> {
 
     let body = column(pin_rows).spacing(2).padding(4).width(NODE_WIDTH);
 
-    let add_button = button(text("+").size(12))
-        .on_press(Message::NodeCreated {
-            position: Point::new(node.position.x + NODE_WIDTH + 50.0, node.position.y),
-        })
-        .padding(2);
-
     let node_widget = container(
-        column![header, body, add_button]
+        column![header, body]
             .width(NODE_WIDTH)
             .spacing(0),
     )
@@ -134,6 +128,7 @@ pub struct NodeGraphState {
     interaction: Interaction,
     children_state: Vec<Tree>,
     wire_cache: canvas::Cache,
+    hovered_node: Option<usize>,
 }
 
 #[derive(Default)]
@@ -156,6 +151,7 @@ impl Default for NodeGraphState {
             interaction: Interaction::None,
             children_state: Vec::new(),
             wire_cache: canvas::Cache::default(),
+            hovered_node: None,
         }
     }
 }
@@ -419,9 +415,13 @@ impl<'a> Widget<Message, iced::Theme, iced::Renderer> for NodeGraphWidget<'a> {
                 iced::Background::Color(iced::Color::from_rgb(0.12, 0.12, 0.12)),
             );
 
+            // Compute actual pin Y positions from the iced layout tree,
+            // so wires connect exactly where the pin circles render.
+            let pin_y_offsets = compute_pin_y_offsets_from_layout(layout);
+
             // Wires (drawn in world space, transformed to screen)
             renderer.with_transformation(transformation, |renderer| {
-                draw_wires(renderer, self.graph, bounds.size());
+                draw_wires(renderer, self.graph, bounds.size(), &pin_y_offsets);
             });
 
             // Node widgets: each drawn with graph transform + per-node offset
@@ -484,61 +484,104 @@ impl<'a> Widget<Message, iced::Theme, iced::Renderer> for NodeGraphWidget<'a> {
     }
 }
 
-/// Draw connection wires. This uses the renderer's quad/path drawing.
-/// For simplicity we draw simple straight lines; bezier curves would need canvas.
-fn draw_wires(renderer: &mut iced::Renderer, graph: &NodeGraph, _bounds_size: Size) {
-    use iced::advanced::Renderer as _;
+/// Walk the iced layout tree to find the actual Y center of each pin row
+/// relative to the node's top-left. Returns one Vec<f32> per node.
+fn compute_pin_y_offsets_from_layout(layout: Layout<'_>) -> Vec<Vec<f32>> {
+    // layout = the main NodeGraphWidget
+    // layout.children() = one child per node element
+    layout
+        .children()
+        .map(|node_layout| {
+            // node_layout = container
+            //   -> column [header, body, button]
+            let Some(column_layout) = node_layout.children().nth(0) else {
+                return Vec::new();
+            };
+            //   -> body = column of pin_rows (index 1)
+            let Some(body_layout) = column_layout.children().nth(1) else {
+                return Vec::new();
+            };
+            let body_y = body_layout.bounds().y;
+            // Each child of body is a pin_row
+            body_layout
+                .children()
+                .map(|row_layout| {
+                    let row_bounds = row_layout.bounds();
+                    // Center Y of this row, relative to node top (which is at y=0 in layout space)
+                    row_bounds.y - body_y + row_bounds.height / 2.0 + (body_y - node_layout.bounds().y)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Draw connection wires as cubic bezier curves using canvas geometry.
+fn draw_wires(
+    renderer: &mut iced::Renderer,
+    graph: &NodeGraph,
+    bounds_size: Size,
+    pin_y_offsets: &[Vec<f32>],
+) {
+    use iced::advanced::graphics::geometry::Renderer as _;
+
+    let visible = visible_rect(graph, bounds_size);
+    // Create frame in world space. Frame origin = visible.position(),
+    // so we offset all coordinates by -origin to draw in frame-local space.
+    let margin = 500.0;
+    let frame_bounds = Rectangle::new(
+        Point::new(visible.x - margin, visible.y - margin),
+        Size::new(visible.width + margin * 2.0, visible.height + margin * 2.0),
+    );
+    let mut frame = canvas::Frame::with_bounds(renderer, frame_bounds);
+    let origin = Point::new(frame_bounds.x, frame_bounds.y);
+
+    let wire_color = Color::from_rgb(0.5, 0.5, 0.5);
 
     for connection in &graph.connections {
-        let from = graph.nodes[connection.from_node].output_pin_position(connection.from_pin);
-        let to = graph.nodes[connection.to_node].input_pin_position(connection.to_pin);
+        let from_node = &graph.nodes[connection.from_node];
+        let to_node = &graph.nodes[connection.to_node];
 
-        // Draw wire as a thin quad (iced renderer doesn't have line primitives,
-        // so we approximate with a 2px tall quad)
-        let mid_x = (from.x + to.x) / 2.0;
-        let wire_thickness = 2.0;
-
-        // Horizontal segment from output
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: Rectangle::new(
-                    Point::new(from.x, from.y - wire_thickness / 2.0),
-                    Size::new(mid_x - from.x, wire_thickness),
-                ),
-                ..Default::default()
-            },
-            iced::Background::Color(iced::Color::from_rgb(0.5, 0.5, 0.5)),
+        // Output pin: right edge of from_node, at the actual row Y
+        let from_y = pin_y_offsets
+            .get(connection.from_node)
+            .and_then(|offsets| offsets.get(connection.from_pin))
+            .copied()
+            .unwrap_or(NODE_HEADER_HEIGHT + 10.0);
+        let from = Point::new(
+            from_node.position.x + NODE_WIDTH - origin.x,
+            from_node.position.y + from_y - origin.y,
         );
 
-        // Vertical segment
-        let (top_y, height) = if from.y < to.y {
-            (from.y, to.y - from.y)
-        } else {
-            (to.y, from.y - to.y)
-        };
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: Rectangle::new(
-                    Point::new(mid_x - wire_thickness / 2.0, top_y),
-                    Size::new(wire_thickness, height),
-                ),
-                ..Default::default()
-            },
-            iced::Background::Color(iced::Color::from_rgb(0.5, 0.5, 0.5)),
+        // Input pin: left edge of to_node, at the actual row Y
+        let to_y = pin_y_offsets
+            .get(connection.to_node)
+            .and_then(|offsets| offsets.get(connection.to_pin))
+            .copied()
+            .unwrap_or(NODE_HEADER_HEIGHT + 10.0);
+        let to = Point::new(
+            to_node.position.x - origin.x,
+            to_node.position.y + to_y - origin.y,
         );
 
-        // Horizontal segment to input
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: Rectangle::new(
-                    Point::new(mid_x, to.y - wire_thickness / 2.0),
-                    Size::new(to.x - mid_x, wire_thickness),
-                ),
-                ..Default::default()
-            },
-            iced::Background::Color(iced::Color::from_rgb(0.5, 0.5, 0.5)),
+        let control_offset = ((to.x - from.x).abs() * 0.5).max(50.0);
+        let control_a = Point::new(from.x + control_offset, from.y);
+        let control_b = Point::new(to.x - control_offset, to.y);
+
+        let path = canvas::Path::new(|builder| {
+            builder.move_to(from);
+            builder.bezier_curve_to(control_a, control_b, to);
+        });
+
+        frame.stroke(
+            &path,
+            canvas::Stroke::default()
+                .with_color(wire_color)
+                .with_width(2.0)
+                .with_line_cap(canvas::stroke::LineCap::Round),
         );
     }
+
+    renderer.draw_geometry(frame.into_geometry());
 }
 
 impl<'a> From<NodeGraphWidget<'a>> for Element<'a, Message> {

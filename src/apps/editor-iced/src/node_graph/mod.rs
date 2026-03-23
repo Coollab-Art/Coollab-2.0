@@ -33,10 +33,19 @@ pub struct Node {
     pub color: Color,
 }
 
+/// Height of each pin row (pin circle + spacing).
+const PIN_ROW_HEIGHT: f32 = 20.0;
+/// Vertical padding inside the pin body area.
+const BODY_PADDING: f32 = 4.0;
+/// Size of the "+" button that appears on hover.
+const ADD_BUTTON_SIZE: f32 = 20.0;
+
 impl Node {
     pub fn height(&self) -> f32 {
         let pin_count = self.inputs.len().max(self.outputs.len()).max(1);
-        NODE_HEADER_HEIGHT + pin_count as f32 * 20.0 + 8.0
+        NODE_HEADER_HEIGHT
+            + BODY_PADDING * 2.0
+            + pin_count as f32 * PIN_ROW_HEIGHT
     }
 
     pub fn size(&self) -> Size {
@@ -46,14 +55,14 @@ impl Node {
     pub fn input_pin_position(&self, index: usize) -> Point {
         Point::new(
             self.position.x,
-            self.position.y + NODE_HEADER_HEIGHT + 10.0 + index as f32 * 20.0,
+            self.position.y + NODE_HEADER_HEIGHT + BODY_PADDING + PIN_RADIUS + index as f32 * PIN_ROW_HEIGHT,
         )
     }
 
     pub fn output_pin_position(&self, index: usize) -> Point {
         Point::new(
             self.position.x + NODE_WIDTH,
-            self.position.y + NODE_HEADER_HEIGHT + 10.0 + index as f32 * 20.0,
+            self.position.y + NODE_HEADER_HEIGHT + BODY_PADDING + PIN_RADIUS + index as f32 * PIN_ROW_HEIGHT,
         )
     }
 }
@@ -103,13 +112,19 @@ impl Default for NodeGraph {
             });
         }
 
+        // Connect nodes to their right neighbor in the grid
         let mut connections = Vec::new();
-        for i in 0..199 {
-            if !nodes[i].outputs.is_empty() && !nodes[i + 1].inputs.is_empty() {
+        for i in 0..nodes.len() {
+            let col = i % cols;
+            let right_neighbor = i + 1;
+            if col + 1 < cols && right_neighbor < nodes.len()
+                && !nodes[i].outputs.is_empty()
+                && !nodes[right_neighbor].inputs.is_empty()
+            {
                 connections.push(Connection {
                     from_node: i,
                     from_pin: 0,
-                    to_node: i + 1,
+                    to_node: right_neighbor,
                     to_pin: 0,
                 });
             }
