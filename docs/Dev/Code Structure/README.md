@@ -6,8 +6,9 @@
 Coollab-2.0/
   src/
     apps/
-      editor/          # Tauri + Svelte editor (legacy, being replaced)
-      editor-dioxus/   # Dioxus Native (Blitz) editor (active development)
+      editor/              # Tauri + Svelte editor (legacy, being replaced)
+      editor-dioxus/       # Dioxus Native (Blitz) editor (active development)
+      node-graph-prototype/ # Dioxus Desktop (webview) + wgpu node graph prototype
     packages/
       compiler/        # Converts: high-level representations -> RuntimeGraphDesc
       runtime/         # Executes RuntimeGraph on the GPU (and later CPU)
@@ -50,6 +51,24 @@ A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serializa
 - `message_console.rs` — Displays compilation errors and messages
 
 State is shared via a global `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>`. The Runtime is created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup).
+
+### Node Graph Prototype (`src/apps/node-graph-prototype`)
+
+A Dioxus Desktop 0.7 (webview) app prototyping the node graph UI with wgpu texture integration. Uses HTML/CSS/SVG for the node graph and raw wgpu for shader preview.
+
+**wgpu integration** (see `wgpu Integration in Dioxus Desktop.md`):
+
+- Uses Dioxus 0.7's `Config::with_custom_event_handler()` to manage raw wgpu windows alongside the webview on the same tao event loop
+- Each wgpu window gets a dedicated render thread that blocks on `PresentMode::Fifo` (natural vsync pacing)
+- All windows share a single wgpu instance, adapter, device, and `Runtime`
+- `Config::with_as_child_window()` + transparent background enables the "tauri trick": wgpu renders behind the webview, transparent CSS areas show through
+
+**Key files:**
+
+- `main.rs` — Creates shared GPU resources, configures Dioxus with custom event handler, launches output window and preview surface
+- `output_window.rs` — Separate wgpu window with its own render thread. Receives resize events via `mpsc::channel`
+- `preview_surface.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Own render thread
+- `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 

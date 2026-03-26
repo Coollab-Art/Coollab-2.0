@@ -8,7 +8,7 @@ use crate::graph::{Connection, NODE_HEADER_HEIGHT, NODE_WIDTH, PIN_ROW_HEIGHT};
 #[component]
 pub fn SvgLayer(
     connections: Vec<Connection>,
-    positions: ReadOnlySignal<Vec<Signal<(f64, f64)>>>,
+    positions: ReadSignal<Vec<Signal<(f64, f64)>>>,
 ) -> Element {
     let positions = positions.read();
 
@@ -35,8 +35,8 @@ pub fn SvgLayer(
 fn ConnectionPath(
     from_pin_index: usize,
     to_pin_index: usize,
-    from_position: ReadOnlySignal<(f64, f64)>,
-    to_position: ReadOnlySignal<(f64, f64)>,
+    from_position: ReadSignal<(f64, f64)>,
+    to_position: ReadSignal<(f64, f64)>,
 ) -> Element {
     // Reading these signals subscribes this component — only re-renders when an endpoint moves
     let (from_base_x, from_base_y) = *from_position.read();

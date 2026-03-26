@@ -9,7 +9,7 @@ pub fn NodeWidget(
     color: String,
     inputs: Vec<Pin>,
     outputs: Vec<Pin>,
-    position: ReadOnlySignal<(f64, f64)>,
+    position: ReadSignal<(f64, f64)>,
     on_drag_start: EventHandler<(usize, f64, f64)>,
 ) -> Element {
     let mut hovered = use_signal(|| false);
