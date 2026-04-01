@@ -2,6 +2,7 @@ use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tracing::debug;
+use variables::prelude::*;
 use wgpu::util::DeviceExt;
 
 #[derive(Debug)]
@@ -110,8 +111,8 @@ struct Uniform {
 
 #[derive(Debug)]
 enum UniformSource {
-    BlackboardVariable { id: String },
-    RuntimeInternalVariable { id: String },
+    BlackboardVariable { id: VariableId },
+    InternalVariable(InternalVariableId),
     RuntimeNode { id: RuntimeNodeId },
     RenderSize(RenderSizeEvaluator),
 }
@@ -122,9 +123,7 @@ impl Uniform {
             UniformSourceDesc::BlackboardVariable { id } => {
                 UniformSource::BlackboardVariable { id: id.clone() }
             }
-            UniformSourceDesc::RuntimeInternalVariable { id } => {
-                UniformSource::RuntimeInternalVariable { id: id.clone() }
-            }
+            UniformSourceDesc::InternalVariable(var) => UniformSource::InternalVariable(*var),
             UniformSourceDesc::RuntimeNode { id } => UniformSource::RuntimeNode { id: id.clone() },
             UniformSourceDesc::RenderSize(render_size_desc) => {
                 UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
@@ -142,25 +141,18 @@ impl Uniform {
         out.clear();
         match &self.source {
             UniformSource::BlackboardVariable { id } => {
-                out.extend_from_slice(
-                    ctx.blackboard
-                        .get(id)
-                        .ok_or(format!("Variable {id} not found"))?
-                        .content
-                        .as_bytes(),
-                );
+                let data = &ctx
+                    .variables
+                    .get(id)
+                    .ok_or(format!("Variable {id} not found"))?
+                    .data;
+                write_ubo_bytes(data, out);
             }
-            UniformSource::RuntimeInternalVariable { id } => {
-                out.extend_from_slice(
-                    ctx.internal_variables
-                        .get(id)
-                        .ok_or(format!("Internal Variable {id} not found"))?
-                        .content
-                        .as_bytes(),
-                );
+            UniformSource::InternalVariable(var) => {
+                write_ubo_bytes(ctx.internal_variables.get(*var), out);
             }
             UniformSource::RenderSize(evaluator) => {
-                let size = evaluator.evaluate(ctx.render_size, ctx.blackboard)?;
+                let size = evaluator.evaluate(ctx.render_size, ctx.variables)?;
                 let size_as_f32 = [size.width as f32, size.height as f32];
                 out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
             }
@@ -173,8 +165,8 @@ impl Uniform {
 
     fn version(&self, ctx: &VersionContext) -> u64 {
         match &self.source {
-            UniformSource::BlackboardVariable { id } => ctx.variable_version(id),
-            UniformSource::RuntimeInternalVariable { id } => ctx.internal_variable_version(id),
+            UniformSource::BlackboardVariable { id } => ctx.variable_hash(id),
+            UniformSource::InternalVariable(var) => ctx.internal_variable_hash(*var),
             UniformSource::RuntimeNode { id } => ctx.node_version(id),
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
@@ -182,10 +174,29 @@ impl Uniform {
                     ctx.render_size.hash(&mut hasher);
                 }
                 for var in evaluator.variables() {
-                    ctx.variable_version(&var.blackboard_id).hash(&mut hasher);
+                    ctx.variable_hash(&var.blackboard_id).hash(&mut hasher);
                 }
                 hasher.finish()
             }
         }
+    }
+}
+
+fn write_ubo_bytes(data: &VariableData, buffer: &mut Vec<u8>) {
+    match data {
+        VariableData::Float(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
+        VariableData::Int(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
+        VariableData::Enum(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.as_int())),
+        VariableData::Bool(d) => {
+            let value: u32 = if d.0 { 1 } else { 0 };
+            buffer.extend_from_slice(bytemuck::bytes_of(&value));
+        }
+        VariableData::Event(d) => {
+            let value: u32 = if d.triggered() { 1 } else { 0 };
+            buffer.extend_from_slice(bytemuck::bytes_of(&value));
+        }
+        VariableData::Vec2(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
+        VariableData::Vec4(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
+        VariableData::Color(d) => buffer.extend_from_slice(bytemuck::bytes_of(d)),
     }
 }

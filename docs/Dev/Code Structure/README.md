@@ -44,12 +44,12 @@ A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serializa
 - `shell.rs` — `CoollabApp` wrapping `DioxusNativeApplication` + output windows. Routes window events by ID: output windows get direct dispatch, everything else goes to Dioxus/Blitz. Output window infrastructure is kept for future projector support but no output window is created at startup
 - `output_window.rs` — Raw wgpu window with surface + `TextureBlitter`. Renders directly from `about_to_wait()` (not `request_redraw()`, which is ignored for unfocused windows on Windows). Currently unused but kept for future projector outputs
 - `preview.rs` — Embeds the shader preview inside the Dioxus UI via Blitz's `CustomPaintSource` API. A `PreviewPaintSource` implements `CustomPaintSource`: creates the `Runtime` in `resume()` using Vello's wgpu device (shared device), renders each frame by blitting the runtime output to a Vello-registered texture. Double-buffered to avoid read/write conflicts. See `Embedded Preview.md`
-- `blackboard.rs` — Variable editor panel. Reads directly from the Runtime's `Blackboard` and renders per-type widgets (text inputs, checkboxes, clickable divs). Uses a frame ticker hack for reactivity (temporary — see `Blackboard UI.md`)
+- `blackboard.rs` — Variable editor panel. Reads from a separate `BLACKBOARD` static (not the Runtime). Pattern-matches on `VariableData` variants to render per-type widgets. Uses a frame ticker hack for reactivity (temporary — see `Blackboard UI.md`)
 - `hot_reload.rs` — Watches `res/Nodes/` for changes, reloads nodes library into a Dioxus `Signal`
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
 - `message_console.rs` — Displays compilation errors and messages
 
-State is shared via a global `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>`. The Runtime is created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup).
+State is shared via two globals: `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>` and `BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>>`. The Blackboard is separate so the UI can react to changes independently. Lock ordering: always lock Blackboard before Runtime. Both are created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup). See `Variable System Refactor.md`.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
@@ -60,7 +60,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 ## Supporting Packages
 
 - **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below).
-- **variables** — the `Variable` type system and `Blackboard`. A `Blackboard` is a collection of user-editable parameters (floats, colors, booleans, gradients, etc.) that nodes can read at runtime.
+- **variables** — the `Variable` type system and `Blackboard`. Variables have a `VariableData` enum (Float, Int, Bool, Vec2, Vec4, Color, Enum, Event) and a `VariableMetadata` enum for UI hints. The `Blackboard` implements the `VariableStore` trait and is owned by the app (not the Runtime). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). See `Variable System Refactor.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 
 ## The Desc Pattern
@@ -83,9 +83,9 @@ This pattern decouples the Compiler from any GPU API — it only ever produces p
 
 1. Frontend calls the `select_node` command (local nodes) or `select_online_node` command (online shaders)
 2. Backend loads the node file (or fetches it from GitHub) and calls the Compiler
-3. Compiler produces a `RuntimeGraphDesc` + a set of `Variable` definitions
-4. `Runtime::set_runtime_graph()` builds a `RuntimeGraph` from the descriptor
-5. Variable definitions are sent to the frontend so it can show the matching widgets
+3. Compiler produces a `RuntimeGraphDesc` which includes both node descriptors and variable definitions
+4. The caller registers variables from the graph desc onto the Blackboard (preserving existing system variable values)
+5. `Runtime::set_runtime_graph()` builds a `RuntimeGraph` from the descriptor
 
 ### Online Shader Browser
 
@@ -104,7 +104,7 @@ See `Online ISF Shader Browser.md` for the full design rationale.
 
 1. `Runtime::update()` runs
 2. For each node in topological order, the Runtime checks `version()` against the cached version — if unchanged, the node is skipped
-3. Nodes that execute receive an `ExecutionContext` with access to GPU resources, upstream node outputs, the blackboard, and internal variables (time, resolution, etc.)
+3. Nodes that execute receive an `ExecutionContext` with access to GPU resources, upstream node outputs, the variable store, and internal variables (delta_time, frame_index)
 4. Each node produces a `RuntimeData` (currently a GPU texture) that downstream nodes can consume
 5. The final output is presented to the window
 
@@ -193,9 +193,9 @@ enum NodeVersion {
 }
 ```
 
-Each node is responsible for hashing ALL its inputs in `version()`, including dependency output versions, variable versions, and render_size. The `VersionContext` provides helpers: `node_version(id)`, `variable_version(id)`, `internal_variable_version(id)`.
+Each node is responsible for hashing ALL its inputs in `version()`, including dependency output versions, variable hashes, and render_size. The `VersionContext` provides helpers: `node_version(id)`, `variable_hash(id)`, `internal_variable_hash(var)`.
 
-Versioning is per-variable: `Variable` has a `version: u64` field. `Blackboard::set()` auto-bumps, `bump_version()` handles in-place mutations (e.g. time advancing).
+Cache invalidation uses hashing instead of version counters — `VariableData::hash_data()` hashes the data bytes directly. No version field on Variable, no `bump_version()` on Blackboard. See `Variable System Refactor.md`.
 
 See `Node Output Caching.md` for the full design rationale.
 
@@ -203,10 +203,10 @@ See `Node Output Caching.md` for the full design rationale.
 
 Two context structs are passed to nodes:
 
-- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, blackboard, node_caches, encoder, texture_pool, image_library, resource_store, mipmap_generator.
-- **`VersionContext`** — passed to `version()`. A read-only subset: blackboard, internal_variables, node_caches, id_to_index, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
+- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, `&dyn VariableStore` (the Blackboard), `&InternalVariables`, node_caches, encoder, texture_pool, image_library, resource_store, mipmap_generator.
+- **`VersionContext`** — passed to `version()`. A read-only subset: `&dyn VariableStore`, `&InternalVariables`, node_caches, id_to_index, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
 
-Both contexts include a `resource_store` field for accessing persistent cross-frame resources (see Resource System below). `ExecutionContext` has `&mut ResourceStore` (for writing to ping-pong textures), `VersionContext` has `&ResourceStore` (for querying resource versions). `VersionContext` provides a `resource_version(id)` helper alongside the existing `node_version()`, `variable_version()`, and `internal_variable_version()` helpers.
+Both contexts take `&dyn VariableStore` (not `&Blackboard`) so the Runtime is agnostic of the concrete variable storage. `VersionContext` provides `variable_hash(id)` and `internal_variable_hash(var)` helpers alongside `node_version()` and `resource_version()`.
 
 The `encoder` field on `ExecutionContext` is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
 

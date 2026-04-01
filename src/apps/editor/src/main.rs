@@ -16,9 +16,12 @@ use preview::Preview;
 use runtime::Runtime;
 use shell::CoollabApp;
 use std::sync::{Arc, Mutex, OnceLock};
+use variables::prelude::Blackboard;
 
 /// Shared runtime accessible from all windows in the same process.
 pub static RUNTIME: OnceLock<Arc<Mutex<Runtime>>> = OnceLock::new();
+/// Shared blackboard (variable store) accessible from all windows in the same process.
+pub static BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>> = OnceLock::new();
 
 fn main() {
     tracing_subscriber::fmt()

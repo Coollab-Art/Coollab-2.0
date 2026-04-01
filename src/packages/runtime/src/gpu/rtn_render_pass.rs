@@ -52,7 +52,7 @@ impl RtnRenderPass {
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
         let pass_size = self
             .output_size_evaluator
-            .evaluate(ctx.render_size, ctx.blackboard)?;
+            .evaluate(ctx.render_size, ctx.variables)?;
         let texture = match &self.output_target {
             OutputTargetDesc::TransientTexture => ctx.texture_pool.acquire(
                 &ctx.wgpu.device,
@@ -145,7 +145,7 @@ impl RuntimeNode for RtnRenderPass {
             ctx.render_size.hash(&mut hasher);
         }
         for var in self.output_size_evaluator.variables() {
-            ctx.variable_version(&var.blackboard_id).hash(&mut hasher);
+            ctx.variable_hash(&var.blackboard_id).hash(&mut hasher);
         }
         // Hash all input node versions (uniform buffer nodes, texture nodes)
         for bind_group in &self.bind_groups_desc {

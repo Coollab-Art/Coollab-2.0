@@ -1,8 +1,8 @@
 [
   {
-    variables: { some_bool: false },
+    variables: { "Some Bool": false },
   },
   {
-    variables: { some_bool: true },
+    variables: { "Some Bool": true },
   },
 ]

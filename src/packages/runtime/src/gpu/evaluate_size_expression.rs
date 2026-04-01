@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use variables::prelude::Blackboard;
+use variables::prelude::*;
 
 /// Stores preprocessed expression strings and evaluates them each frame
 #[derive(Debug)]
@@ -35,8 +35,12 @@ impl RenderSizeEvaluator {
         })
     }
 
-    pub fn evaluate(&self, render_size: ImageSize, blackboard: &Blackboard) -> Result<ImageSize> {
-        let context = self.build_context(render_size, blackboard);
+    pub fn evaluate(
+        &self,
+        render_size: ImageSize,
+        variables: &dyn VariableStore,
+    ) -> Result<ImageSize> {
+        let context = self.build_context(render_size, variables);
 
         let width = match &self.width {
             Some(expr) => evaluate_expression(expr, &context)?.max(1.0) as u32,
@@ -54,7 +58,7 @@ impl RenderSizeEvaluator {
     fn build_context(
         &self,
         render_size: ImageSize,
-        blackboard: &Blackboard,
+        variables: &dyn VariableStore,
     ) -> meval::Context<'static> {
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
@@ -68,10 +72,10 @@ impl RenderSizeEvaluator {
             );
         }
         for var in &self.variables {
-            let value = blackboard
+            let value = variables
                 .get(&var.blackboard_id)
-                .and_then(|v| v.content.as_f64())
-                .unwrap_or(0.0); // TODO error if not found
+                .and_then(|v| variable_data_as_f64(&v.data))
+                .unwrap_or(0.0); // TODO error if eg using a vec2 as a single number in the size expression
             context.var(
                 format!("{VARIABLE_PREFIX}{}", var.name_in_expression),
                 value,
@@ -95,4 +99,16 @@ const VARIABLE_PREFIX: &str = "_v_";
 fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
     meval::eval_str_with_context(expr, context)
         .map_err(|e| format!("Failed to evaluate ISF size expression \"{expr}\": {e}").into())
+}
+
+/// Returns None for types that can't be represented as a single scalar (e.g. Color, Vec2).
+fn variable_data_as_f64(data: &VariableData) -> Option<f64> {
+    match data {
+        VariableData::Float(d) => Some(d.0 as f64),
+        VariableData::Int(d) => Some(d.0 as f64),
+        VariableData::Enum(d) => Some(d.as_int() as f64),
+        VariableData::Bool(d) => Some(if d.0 { 1.0 } else { 0.0 }),
+        VariableData::Event(d) => Some(if d.triggered() { 1.0 } else { 0.0 }),
+        VariableData::Vec2(_) | VariableData::Vec4(_) | VariableData::Color(_) => None,
+    }
 }

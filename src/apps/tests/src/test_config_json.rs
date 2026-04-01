@@ -2,6 +2,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
 use utils::Result;
+use variables::prelude::VariableId;
 
 /// Each ISF file might have an accompanying JSON file containing a list of test cases.
 /// Each test case can override resolution, frames, and variable values.
@@ -14,7 +15,7 @@ pub struct TestCase {
     #[serde(default = "default_frames")]
     pub frames: Vec<u32>,
     #[serde(default)]
-    pub variables: HashMap<String, serde_json::Value>,
+    pub variables: HashMap<VariableId, serde_json::Value>,
 }
 
 fn default_width() -> u32 {

@@ -2,6 +2,7 @@ use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::image_data::ImageData;
 use crate::image_library::ImageLibrary;
+use crate::internal_variables::InternalVariables;
 use crate::output::*;
 use crate::prelude::*;
 use crate::resource_store::ResourceStore;
@@ -16,8 +17,7 @@ use variables::prelude::*;
 #[derive(Debug)]
 pub struct Runtime {
     graph: RuntimeGraph,
-    blackboard: Blackboard,
-    internal_variables: Blackboard,
+    internal_variables: InternalVariables,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     output_node_id: Option<RuntimeNodeId>, // TODO The main output node id of a graph should be stored in the graph itself, since we don't reuse a graph between outputs with different main node IDs.
@@ -64,37 +64,12 @@ impl Runtime {
     }
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
-        let mut internal_variables = Blackboard::default();
-        internal_variables.set(
-            "delta_time".to_owned(),
-            Variable {
-                name: "Delta Time".to_owned(),
-                content: Box::new(Float {
-                    data: FloatData(0.0),
-                    metadata: FloatMetadata::default(),
-                }),
-                version: 0,
-            },
-        );
-        internal_variables.set(
-            "frame_index".to_owned(),
-            Variable {
-                name: "Frame Index".to_owned(),
-                content: Box::new(Int {
-                    data: IntData(0),
-                    metadata: IntMetadata::default(),
-                }),
-                version: 0,
-            },
-        );
-
         let graph_desc = RuntimeGraphDescBuilder::default().build();
         let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Empty graph can't fail
 
         Self {
             graph,
-            blackboard: Blackboard::default(),
-            internal_variables,
+            internal_variables: InternalVariables::default(),
             wgpu,
             window_output,
             output_node_id: None,
@@ -108,37 +83,13 @@ impl Runtime {
     }
 
     /// Reset the runtime to a clean state, reusing the existing wgpu context.
-    /// Clears the graph, blackboard, variables, caches, and optionally the texture pool
+    /// Clears the graph, variables, caches, and optionally the texture pool
     /// and image library (for fair benchmarking).
     /// See `ISF Non-Regression Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         let graph_desc = RuntimeGraphDescBuilder::default().build();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
-        self.blackboard = Blackboard::default();
-        self.internal_variables = Blackboard::default();
-        // TODO this code is duplicated
-        self.internal_variables.set(
-            "delta_time".to_owned(),
-            Variable {
-                name: "Delta Time".to_owned(),
-                content: Box::new(Float {
-                    data: FloatData(0.0),
-                    metadata: FloatMetadata::default(),
-                }),
-                version: 0,
-            },
-        );
-        self.internal_variables.set(
-            "frame_index".to_owned(),
-            Variable {
-                name: "Frame Index".to_owned(),
-                content: Box::new(Int {
-                    data: IntData(0),
-                    metadata: IntMetadata::default(),
-                }),
-                version: 0,
-            },
-        );
+        self.internal_variables = InternalVariables::default();
         self.output_node_id = None;
         self.node_caches.clear();
         self.last_render_time = 0.;
@@ -180,14 +131,6 @@ impl Runtime {
         )
     }
 
-    pub fn blackboard(&self) -> &Blackboard {
-        &self.blackboard
-    }
-
-    pub fn blackboard_mut(&mut self) -> &mut Blackboard {
-        &mut self.blackboard
-    }
-
     #[instrument]
     pub fn set_runtime_graph(
         &mut self,
@@ -220,19 +163,23 @@ impl Runtime {
         Ok(())
     }
 
-    #[instrument]
-    pub fn update(&mut self, preview_rect: &PreviewRect) -> Result<()> {
+    #[instrument(skip(variables))]
+    pub fn update(
+        &mut self,
+        variables: &mut dyn VariableStore,
+        preview_rect: &PreviewRect,
+    ) -> Result<()> {
         // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
         let render_size = ImageSize {
             width: preview_rect.w as u32,
             height: preview_rect.h as u32,
         };
 
-        self.update_date();
+        self.update_date(variables);
 
         // Render and present output
         if self.output_node_id.is_some() {
-            let image_data = self.render(render_size)?;
+            let image_data = self.render(variables, render_size)?;
             if let Some(window_output) = &mut self.window_output {
                 let texture = image_data.as_gpu_texture(
                     &self.wgpu,
@@ -250,14 +197,18 @@ impl Runtime {
         self.image_library.maybe_cleanup();
 
         // Must update time after rendering, because on the first frame time and delta time should be 0 (as per the ISF spec)
-        self.advance_one_frame();
+        self.update_variables(variables);
         Ok(())
     }
 
     /// Render the current graph and return the output image data.
-    /// Does NOT present to a window or update time — the caller controls time explicitly (e.g. by calling `advance_one_frame()`).
+    /// Does NOT present to a window or update time — the caller controls time explicitly  (e.g. by calling `update_variables()`).
     /// See `Device Loss Check in render().md`.
-    pub fn render(&mut self, render_size: ImageSize) -> Result<ImageData> {
+    pub fn render(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: ImageSize,
+    ) -> Result<ImageData> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
             return Err(error.into());
@@ -269,7 +220,7 @@ impl Runtime {
         }
 
         // Actual execution
-        self.execute_graph(render_size)?;
+        self.execute_graph(variables, render_size)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
@@ -303,29 +254,12 @@ impl Runtime {
         )
     }
 
-    /// Set the `/Coollab/time` variable to a specific value.
-    pub fn set_time(&mut self, time: f32) {
-        self.blackboard
-            .get_mut("/Coollab/time")
-            .unwrap()
-            .content
-            .as_any_mut()
-            .downcast_mut::<Float>()
-            .unwrap()
-            .data
-            .0 = time;
-        self.blackboard.bump_version("/Coollab/time");
-        self.last_render_time = time;
-        // TODO should also update delta_time
-    }
-
-    /// Advance time by one fixed timestep (0.016s) and increment frame_index.
-    pub fn advance_one_frame(&mut self) {
-        self.update_time();
-    }
-
     /// Execute all nodes in the graph without presenting or updating time.
-    fn execute_graph(&mut self, render_size: ImageSize) -> Result<()> {
+    fn execute_graph(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: ImageSize,
+    ) -> Result<()> {
         // Execute all nodes in topological order, skipping cached ones
         let mut encoder: Option<wgpu::CommandEncoder> = None; // TODO if we want subgraphs to use that same encoder too, we should probably move the creation / flush of the encoder to the nodes themselves. There is a risk that we forget, but its a bit more optimized. Also avoids nodes like LoadImage to even check that since they don't depend on anything
 
@@ -341,7 +275,7 @@ impl Runtime {
             {
                 let node = self.graph.node(node_idx);
                 let version_ctx = VersionContext {
-                    blackboard: &self.blackboard,
+                    variables,
                     internal_variables: &self.internal_variables,
                     node_outputs: &self.node_caches,
                     id_to_index: self.graph.id_to_index_map(),
@@ -398,7 +332,7 @@ impl Runtime {
             let (node, id_to_index) = self.graph.node_mut_with_id_map(node_idx);
             let mut ctx = ExecutionContext {
                 wgpu: &self.wgpu,
-                blackboard: &self.blackboard,
+                variables,
                 internal_variables: &self.internal_variables,
                 node_outputs: &mut self.node_caches,
                 id_to_index,
@@ -432,65 +366,46 @@ impl Runtime {
         Ok(())
     }
 
-    #[instrument]
-    fn update_time(&mut self) {
-        // TODO make a method on blackboard to access the content of a specific type
-        let time_is_paused = self
-            .blackboard
-            .get_mut("/Coollab/time_is_paused")
-            .unwrap()
-            .content
-            .as_any_mut()
-            .downcast_mut::<Bool>()
-            .unwrap()
-            .data
-            .0
-            != 0;
+    /// Update Time, Date, and Event type variables. Called each frame after rendering.
+    pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
+        self.update_time(variables);
+        // TODO Date and Event
+    }
+
+    #[instrument(skip(variables))]
+    fn update_time(&mut self, variables: &mut dyn VariableStore) {
+        let time_is_paused = matches!(
+            variables.get(VariableIdRef::new("/Exposed/time_is_paused")),
+            Some(Variable {
+                data: VariableData::Bool(BoolData(true)),
+                ..
+            })
+        );
+
         if !time_is_paused {
-            self.blackboard
-                .get_mut("/Coollab/time")
-                .unwrap()
-                .content
-                .as_any_mut()
-                .downcast_mut::<Float>()
-                .unwrap()
-                .data
-                .0 += 0.016; // TODO use real delta time
-            self.blackboard.bump_version("/Coollab/time");
-            self.internal_variables
-                .get_mut("frame_index") // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
-                .unwrap()
-                .content
-                .as_any_mut()
-                .downcast_mut::<Int>()
-                .unwrap()
-                .data
-                .0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
-            self.internal_variables.bump_version("frame_index");
+            if let Some(Variable {
+                data: VariableData::Float(float),
+                ..
+            }) = variables.get_mut(VariableIdRef::new("/Exposed/time"))
+            {
+                float.0 += 0.016; // TODO use real delta time
+            }
+            if let VariableData::Int(int) = &mut self.internal_variables.frame_index {
+                int.0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
+            }
+            // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
         }
 
-        let new_time = self
-            .blackboard
-            .get_mut("/Coollab/time")
-            .unwrap()
-            .content
-            .as_any_mut()
-            .downcast_mut::<Float>()
-            .unwrap()
-            .data
-            .0;
+        let new_time = match variables.get(VariableIdRef::new("/Exposed/time")) {
+            Some(Variable {
+                data: VariableData::Float(float),
+                ..
+            }) => float.0,
+            _ => 0.0,
+        };
         let delta_time = new_time - self.last_render_time;
-        self.internal_variables
-            .get_mut("delta_time")
-            .unwrap()
-            .content
-            .as_any_mut()
-            .downcast_mut::<Float>()
-            .unwrap()
-            .data
-            .0 = delta_time;
-        if delta_time != 0.0 {
-            self.internal_variables.bump_version("delta_time");
+        if let VariableData::Float(float) = &mut self.internal_variables.delta_time {
+            float.0 = delta_time;
         }
         self.last_render_time = new_time;
     }
@@ -498,21 +413,19 @@ impl Runtime {
     /// Update the DATE variable from the real wall clock.
     /// Called before each render so shaders always see the current date/time,
     /// regardless of whether simulation time is paused.
-    pub fn update_date(&mut self) {
-        if let Some(date_var) = self.blackboard.get_mut("/Coollab/date") {
+    fn update_date(&self, variables: &mut dyn VariableStore) {
+        if let Some(Variable {
+            data: VariableData::Vec4(vec4),
+            ..
+        }) = variables.get_mut(VariableIdRef::new("/Exposed/date"))
+        {
             let now = chrono::Local::now();
             let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
                 + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
-            let vec4 = date_var
-                .content
-                .as_any_mut()
-                .downcast_mut::<Vec4>()
-                .unwrap();
-            vec4.data.0.x = chrono::Datelike::year(&now) as f32;
-            vec4.data.0.y = chrono::Datelike::month(&now) as f32;
-            vec4.data.0.z = chrono::Datelike::day(&now) as f32;
-            vec4.data.0.w = seconds_in_day;
-            self.blackboard.bump_version("/Coollab/date");
+            vec4.0.x = chrono::Datelike::year(&now) as f32;
+            vec4.0.y = chrono::Datelike::month(&now) as f32;
+            vec4.0.z = chrono::Datelike::day(&now) as f32;
+            vec4.0.w = seconds_in_day;
         }
     }
 }

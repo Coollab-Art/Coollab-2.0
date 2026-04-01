@@ -1,14 +1,6 @@
-use super::variable::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Float {
-    pub data: FloatData,
-    pub metadata: FloatMetadata,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[repr(C)]
 pub struct FloatData(pub f32);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -35,20 +27,5 @@ impl Default for FloatMetadata {
             max: None,
             steps: None,
         }
-    }
-}
-
-#[typetag::serde]
-impl VariableContent for Float {
-    fn as_bytes(&self) -> &[u8] {
-        bytemuck::bytes_of(&self.data.0)
-    }
-
-    fn glsl_type(&self) -> &'static str {
-        "float"
-    }
-
-    fn as_f64(&self) -> Option<f64> {
-        Some(self.data.0 as f64)
     }
 }

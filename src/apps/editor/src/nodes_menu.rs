@@ -1,5 +1,6 @@
 use compiler::nodeslib::NodesLibrary;
 use dioxus_native::prelude::*;
+use variables::prelude::VariableStore;
 
 #[component]
 pub fn NodesMenu() -> Element {
@@ -117,27 +118,28 @@ fn select_node(
         std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res");
     let fallback_image = editor_res.join("test_image.png");
 
-    // TODO: currently compile_isf takes a Fn callback that sets variables on the blackboard,
-    // which requires locking during compilation. This will be fixed soon once compile_isf
-    // returns VariableDescs instead of setting variables directly. For now, lock before compile_isf
-    // and use RefCell for interior mutability (the Fn callback can't capture &mut).
-    let runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
-    let runtime = std::cell::RefCell::new(runtime);
-
-    match compiler::compile_isf::compile_isf(
-        &node_folder,
-        node_content,
-        node_name,
-        &fallback_image,
-        |id, variable| {
-            runtime.borrow_mut().blackboard_mut().set(id, variable);
-        },
-    ) {
+    match compiler::compile_isf::compile_isf(&node_folder, node_content, node_name, &fallback_image)
+    {
         Ok((graph_desc, output_node_id)) => {
-            if let Err(error) = runtime
-                .borrow_mut()
-                .set_runtime_graph(&graph_desc, output_node_id)
-            {
+            // Lock blackboard first, then runtime, to maintain consistent lock ordering
+            let Some(blackboard_arc) = crate::BLACKBOARD.get() else {
+                return;
+            };
+            let mut blackboard = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
+            let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
+            // Register variables from the graph desc.
+            // System variables (/Exposed/*) are preserved across shader switches
+            // so their runtime values (e.g. current time) are not lost.
+            blackboard.clear_non_system_variables();
+            for (id, desc) in &graph_desc.variables {
+                if blackboard.get(id).is_some() {
+                    // TODO for non-system variables, silently rename all uses
+                    // of the duplicate id to a different unique id instead of skipping.
+                    continue;
+                }
+                blackboard.register(id.clone(), desc.clone());
+            }
+            if let Err(error) = runtime.set_runtime_graph(&graph_desc, output_node_id) {
                 messages.write().push(crate::LogMessage {
                     level: crate::LogLevel::Error,
                     short_message: format!("Failed to set runtime graph: {error}"),

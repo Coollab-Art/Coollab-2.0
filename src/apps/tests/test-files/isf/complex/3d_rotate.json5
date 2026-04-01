@@ -1,5 +1,5 @@
 [
   {
-    variables: { xrot: 0.35, yrot: 0.15 },
+    variables: { "X rotate": 0.35, "Y rotate": 0.15 },
   },
 ]

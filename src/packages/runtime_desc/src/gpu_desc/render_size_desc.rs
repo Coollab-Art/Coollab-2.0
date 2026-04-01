@@ -1,3 +1,5 @@
+use variables::prelude::VariableId;
+
 /// ISF render size with math expressions for width and/or height.
 /// Expressions use ISF convention: `$WIDTH`, `$HEIGHT`, `$inputVarName`.
 /// (cf the ISF spec for more details)
@@ -22,7 +24,7 @@ pub struct VariableToInject {
     /// This is the ISF NAME, same as what appears in the shader code.
     pub name_in_expression: String,
     /// ID used to look up the variable's value in the blackboard.
-    pub blackboard_id: String,
+    pub blackboard_id: VariableId,
 }
 
 impl RenderSizeDesc {

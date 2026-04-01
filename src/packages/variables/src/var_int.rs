@@ -1,15 +1,6 @@
-use super::variable::*;
 use serde::{Deserialize, Serialize};
 
-// TODO create our own VARIABLE macro that does some of the boilerplate?
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Int {
-    pub data: IntData,
-    pub metadata: IntMetadata,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[repr(C)] // Needed to send the data to the shader
 pub struct IntData(pub i32);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -33,20 +24,5 @@ impl Default for IntMetadata {
             max: 10,
             steps: None,
         }
-    }
-}
-
-#[typetag::serde]
-impl VariableContent for Int {
-    fn as_bytes(&self) -> &[u8] {
-        bytemuck::bytes_of(&self.data.0)
-    }
-
-    fn glsl_type(&self) -> &'static str {
-        "int"
-    }
-
-    fn as_f64(&self) -> Option<f64> {
-        Some(self.data.0 as f64)
     }
 }

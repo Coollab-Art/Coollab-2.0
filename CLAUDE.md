@@ -3,7 +3,7 @@
 ## Coding Guidelines
 
 ### Error handling
-- **Never panic, even on programming errors** — use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths
+- **Never panic, even on programming errors** — use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths. When `.unwrap()` is truly safe (e.g. `from_utf8` on known-ASCII data), always add a comment explaining why
 - **Prefer `Result` over silent fallbacks** — don't use `unwrap_or(default)` when the fallback hides bugs
 - Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` — use those instead of `anyhow`
 
@@ -90,7 +90,7 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
 
 ### Editor-Dioxus Architecture
 
-The Dioxus editor uses a **wrapping shell**: `CoollabApp` owns the winit event loop and wraps `DioxusNativeApplication` (for the UI window) + raw wgpu `OutputWindow`s (for preview/projectors). Output windows render from `about_to_wait()`, not `request_redraw()`. Shared `Runtime` via `OnceLock<Arc<Mutex<Runtime>>>`.
+The Dioxus editor uses a **wrapping shell**: `CoollabApp` owns the winit event loop and wraps `DioxusNativeApplication` (for the UI window) + raw wgpu `OutputWindow`s (for preview/projectors). Output windows render from `about_to_wait()`, not `request_redraw()`. Shared `Runtime` and `Blackboard` via separate `OnceLock<Arc<Mutex<...>>>` statics (lock Blackboard before Runtime to avoid deadlocks).
 
 ### Desc Pattern
 

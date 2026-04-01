@@ -416,9 +416,6 @@ fn run_isf_tests(
 
     // Compile the ISF file once for all test cases
 
-    // Collect variables during compilation.
-    // RefCell needed because compile_isf takes Fn (not FnMut).
-    let collected_variables = std::cell::RefCell::new(Vec::<(String, Variable)>::new());
     let fallback_image = isf_folder
         .join("../test_image.png")
         .canonicalize()
@@ -428,11 +425,7 @@ fn run_isf_tests(
         &isf_content,
         &format!("{isf_stem}.fs"),
         &fallback_image,
-        |id, variable| {
-            collected_variables.borrow_mut().push((id, variable));
-        },
     );
-    let collected_variables = collected_variables.into_inner();
 
     let (graph_desc, output_node_id) = match compilation_result {
         Ok(result) => result,
@@ -487,7 +480,6 @@ fn run_isf_tests(
         let case_results = run_single_test_case(
             runtime,
             isf_stem,
-            &collected_variables,
             &graph_desc,
             output_node_id.clone(),
             reference_dir,
@@ -507,7 +499,6 @@ fn run_isf_tests(
 fn run_single_test_case(
     runtime: &mut Runtime,
     isf_stem: &str,
-    collected_variables: &[(String, Variable)],
     graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
     output_node_id: runtime_desc::prelude::RuntimeNodeId,
     reference_dir: &Path,
@@ -536,53 +527,23 @@ fn run_single_test_case(
         return results;
     }
 
-    // Set up global Coollab variables (time, time_is_paused)
-    runtime.blackboard_mut().set(
-        "/Coollab/time".to_owned(),
-        Variable {
-            name: "Time".to_owned(),
-            content: Box::new(Float {
-                data: FloatData(0.0),
-                metadata: FloatMetadata::default(),
-            }),
-            version: 0,
-        },
-    );
-    runtime.blackboard_mut().set(
-        "/Coollab/time_is_paused".to_owned(),
-        Variable {
-            name: "Time is Paused".to_owned(),
-            content: Box::new(Bool {
-                data: BoolData(0), // Not paused — advance_one_frame() needs this to increment time and frame_index
-                metadata: BoolMetadata {
-                    default: false,
-                    identity: None,
-                },
-            }),
-            version: 0,
-        },
-    );
-    // Fixed date for deterministic tests
-    runtime.blackboard_mut().set(
-        "/Coollab/date".to_owned(),
-        Variable {
-            name: "Date".to_owned(),
-            content: Box::new(Vec4 {
-                data: Vec4Data::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */),
-                metadata: Vec4Metadata::default(),
-            }),
-            version: 0,
-        },
-    );
+    // Create a local blackboard for this test case
+    let mut blackboard = Blackboard::default();
 
-    // Apply variables collected during compilation
-    for (id, variable) in collected_variables {
-        runtime.blackboard_mut().set(id.clone(), variable.clone());
+    // Register all variables from the graph desc (system variables + ISF INPUTS)
+    for (id, desc) in &graph_desc.variables {
+        blackboard.register(id.clone(), desc.clone());
+    }
+    // Override date with fixed value for deterministic tests
+    if let Some(date_var) = blackboard.get_mut(&VariableId("/Exposed/date".to_owned())) {
+        if let VariableData::Vec4(vec4) = &mut date_var.data {
+            *vec4 = Vec4Data::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */);
+        }
     }
 
     // Apply variable overrides from test config
     if !test_case.variables.is_empty()
-        && let Err(e) = apply_variable_overrides(runtime.blackboard_mut(), &test_case.variables)
+        && let Err(e) = apply_variable_overrides(&mut blackboard, &test_case.variables)
     {
         results.push(TestResult {
             test_name,
@@ -617,7 +578,7 @@ fn run_single_test_case(
 
         // Advance to the target frame by rendering intermediate frames
         while current_frame < target_frame {
-            if let Err(e) = runtime.render(render_size) {
+            if let Err(e) = runtime.render(&blackboard, render_size) {
                 results.push(TestResult {
                     test_name,
                     test_case_index: Some(test_case_index),
@@ -629,7 +590,7 @@ fn run_single_test_case(
                 });
                 return results;
             }
-            runtime.advance_one_frame();
+            runtime.update_variables(&mut blackboard);
             current_frame += 1;
         }
 
@@ -639,7 +600,7 @@ fn run_single_test_case(
         } else {
             None
         };
-        let image_data = match runtime.render(render_size) {
+        let image_data = match runtime.render(&blackboard, render_size) {
             Ok(data) => data,
             Err(e) => {
                 results.push(TestResult {
@@ -699,7 +660,7 @@ fn run_single_test_case(
         }
 
         // Advance past this frame for the next iteration
-        runtime.advance_one_frame();
+        runtime.update_variables(&mut blackboard);
         current_frame = target_frame + 1;
     }
 

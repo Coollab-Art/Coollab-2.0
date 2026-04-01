@@ -1,15 +1,16 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
+use crate::internal_variables::InternalVariables;
 use crate::prelude::*;
 use petgraph::graph::NodeIndex;
-use variables::prelude::Blackboard;
+use variables::prelude::VariableStore;
 
 /// Context passed to each node during execution.
 /// Contains everything a node needs to produce its output.
 pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
-    pub blackboard: &'a Blackboard,
-    pub internal_variables: &'a Blackboard,
+    pub variables: &'a dyn VariableStore,
+    pub internal_variables: &'a InternalVariables,
     pub node_outputs: &'a mut HashMap<NodeIndex, NodeOutput>,
     /// Maps RuntimeNodeId (used by descs) to petgraph NodeIndex (used by node_outputs).
     pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,

@@ -6,6 +6,7 @@ use runtime::Runtime;
 use runtime::gpu::texture_blitter::TextureBlitter;
 use std::sync::{Arc, Mutex};
 use utils::ImageSize;
+use variables::prelude::Blackboard;
 
 #[component]
 pub fn Preview() -> Element {
@@ -60,8 +61,9 @@ impl CustomPaintSource for PreviewPaintSource {
         let queue = device_handle.queue.clone();
         let adapter = device_handle.adapter.clone();
 
-        let mut runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
-        crate::hot_reload::create_global_coollab_variables(&mut runtime);
+        let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
+        let blackboard = Arc::new(Mutex::new(Blackboard::default()));
+        crate::BLACKBOARD.set(blackboard.clone()).ok();
         let runtime = Arc::new(Mutex::new(runtime));
         crate::RUNTIME.set(runtime.clone()).ok();
 
@@ -126,8 +128,12 @@ impl CustomPaintSource for PreviewPaintSource {
         let next_handle = texture_and_handle.handle.clone();
 
         // Render the runtime graph
+        // Lock blackboard first, then runtime, to maintain consistent lock ordering
+        let Some(blackboard_arc) = crate::BLACKBOARD.get() else {
+            return None;
+        };
+        let mut blackboard = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
         let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
-        runtime.update_date();
 
         let dst_view = texture_and_handle
             .texture
@@ -137,7 +143,7 @@ impl CustomPaintSource for PreviewPaintSource {
         });
 
         // Try to render and blit; if no output, just clear the texture
-        let render_result = runtime.render(ImageSize { width, height });
+        let render_result = runtime.render(&*blackboard, ImageSize { width, height });
         if let Err(error) = &render_result {
             tracing::error!("Preview render failed: {error}");
         }
@@ -168,8 +174,9 @@ impl CustomPaintSource for PreviewPaintSource {
 
         queue.submit([encoder.finish()]);
 
-        runtime.advance_one_frame();
+        runtime.update_variables(&mut *blackboard);
         drop(runtime);
+        drop(blackboard);
 
         // Swap displayed and next
         std::mem::swap(next_texture, displayed_texture);

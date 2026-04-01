@@ -1,18 +1,49 @@
-use super::variable::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Enum {
-    pub data: EnumData,
-    pub metadata: EnumMetadata,
+pub struct EnumData {
+    index: usize,
+    values: Vec<EnumValue>,
+}
+
+impl EnumData {
+    pub fn new(index: usize, values: Vec<EnumValue>) -> Self {
+        Self { index, values }
+    }
+
+    pub fn as_int(&self) -> i32 {
+        self.values
+            .get(self.index)
+            .map(|v| v.as_int)
+            .unwrap_or(87435468) // Don't return 0 or -1 because these could be valid enum values
+        // TODO log an error, shouldn't happen since set_index already does the check
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.values
+            .get(self.index)
+            .map(|v| v.as_string.as_str())
+            .unwrap_or("?") // TODO log an error, shouldn't happen since set_index already does the check
+    }
+
+    pub fn values(&self) -> &[EnumValue] {
+        &self.values
+    }
+
+    pub fn set_index(&mut self, index: usize) {
+        // TODO error if index is out of bounds
+        self.index = index;
+    }
+
+    pub fn cycle(&mut self) {
+        if !self.values.is_empty() {
+            self.index = (self.index + 1) % self.values.len();
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-/// Index into the `possible_values` array in EnumMetadata
-pub struct EnumData(pub usize);
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct EnumPossibleValue {
+pub struct EnumValue {
     pub as_int: i32,
     pub as_string: String,
 }
@@ -21,41 +52,14 @@ pub struct EnumPossibleValue {
 pub struct EnumMetadata {
     pub default: usize,
     pub identity: Option<usize>,
-    pub possible_values: Vec<EnumPossibleValue>,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for EnumMetadata {
     fn default() -> Self {
         Self {
             default: 0,
             identity: None,
-            possible_values: vec![EnumPossibleValue {
-                as_int: 0,
-                as_string: "Default Value".into(),
-            }],
         }
-    }
-}
-
-#[typetag::serde]
-impl VariableContent for Enum {
-    fn as_bytes(&self) -> &[u8] {
-        if self.data.0 >= self.metadata.possible_values.len() {
-            // TODO log an error
-            return bytemuck::bytes_of(&0_i32);
-        }
-        bytemuck::bytes_of(&self.metadata.possible_values[self.data.0].as_int)
-    }
-
-    fn glsl_type(&self) -> &'static str {
-        "int"
-    }
-
-    fn as_f64(&self) -> Option<f64> {
-        if self.data.0 >= self.metadata.possible_values.len() {
-            // TODO log an error?
-            return Some(-1.0);
-        }
-        Some(self.metadata.possible_values[self.data.0].as_int as f64)
     }
 }

@@ -2,6 +2,7 @@ mod execution_context;
 pub mod gpu;
 mod image_data;
 mod image_library;
+mod internal_variables;
 mod output;
 mod prelude;
 mod resource_store;

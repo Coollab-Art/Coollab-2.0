@@ -1,6 +1,5 @@
 use compiler::nodeslib::{NodePath, NodesLibrary};
 use dioxus_native::prelude::*;
-use runtime::Runtime;
 use std::path::Path;
 use std::time::Duration;
 use utils::foldwatch;
@@ -61,55 +60,6 @@ pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     });
-}
-
-/// Initialize the global Coollab variables (/Coollab/time, /Coollab/time_is_paused, /Coollab/date).
-pub fn create_global_coollab_variables(runtime: &mut Runtime) {
-    // TODO time var should be of type Time
-    runtime.blackboard_mut().set(
-        "/Coollab/time".to_owned(),
-        Variable {
-            name: "Time".to_owned(),
-            content: Box::new(Float {
-                data: FloatData(0.0),
-                metadata: FloatMetadata {
-                    default: 0.0,
-                    identity: None,
-                    min: None,
-                    max: None,
-                    steps: None,
-                },
-            }),
-            version: 0, // TODO shouldn't need to specify it manually
-        },
-    );
-
-    runtime.blackboard_mut().set(
-        "/Coollab/time_is_paused".to_owned(),
-        Variable {
-            name: "Time is Paused".to_owned(),
-            content: Box::new(Bool {
-                data: BoolData(0),
-                metadata: BoolMetadata {
-                    default: false,
-                    identity: None,
-                },
-            }),
-            version: 0,
-        },
-    );
-
-    runtime.blackboard_mut().set(
-        "/Coollab/date".to_owned(),
-        Variable {
-            name: "Date".to_owned(),
-            content: Box::new(Vec4 {
-                data: Vec4Data::new(0.0, 0.0, 0.0, 0.0),
-                metadata: Vec4Metadata::default(),
-            }),
-            version: 0,
-        },
-    );
 }
 
 fn get_node_content(path: &Path) -> utils::Result<String> {

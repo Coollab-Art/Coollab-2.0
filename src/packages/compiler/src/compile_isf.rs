@@ -8,15 +8,15 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
+use utils::format_base36;
 use variables::prelude::*;
 
-#[instrument(skip(set_variable))]
+#[instrument]
 pub fn compile_isf(
     path_to_folder_containing_node: &Path,
     node_content: &str,
     isf_name: &str,
     fallback_image_path: &Path,
-    set_variable: impl Fn(/*variable_id: */ String, Variable),
 ) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
     let isf = isf::parse_isf(node_content)?;
     let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
@@ -75,7 +75,10 @@ pub fn compile_isf(
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, &mut rtgraph_builder);
 
-    let (code_builder, mut uniforms, shared_image_entries, has_ubo) = build_shader_code(
+    // Always add system variables
+    add_system_variables(&mut rtgraph_builder);
+
+    let (code_builder, mut uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id) = build_shader_code(
         &isf,
         &fragment_code,
         path_to_folder_containing_node,
@@ -83,21 +86,10 @@ pub fn compile_isf(
         custom_vertex_code.as_deref(),
         &named_buffers,
         &mut rtgraph_builder,
-        &set_variable,
     )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
     // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
-
-    // Build mapping from ISF expression name (NAME) to blackboard variable ID.
-    // Currently these are the same, but may diverge in the future.
-    // TODO should be built as we build the VariableDesc, to avoid duplicating the logic of what the id of the variable is
-    let var_name_in_code_to_var_id: HashMap<String, String> = isf
-        .meta
-        .INPUTS
-        .iter()
-        .map(|input| (input.NAME.clone(), input.NAME.clone()))
-        .collect();
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
     let ubo_node_id = if has_ubo {
@@ -156,6 +148,45 @@ pub fn compile_isf(
     let graph = rtgraph_builder.build();
     print_runtime_graph_desc(&graph, &output_node_id); // TODO debug option to choose if we show it or not
     Ok((graph, output_node_id))
+}
+
+/// Add system variables (/Exposed/time, /Exposed/time_is_paused, /Exposed/date)
+/// to the RuntimeGraphDesc. These are always present.
+fn add_system_variables(rtgraph_builder: &mut RuntimeGraphDescBuilder) {
+    // TODO time var should be of type Time
+    rtgraph_builder.add_variable(
+        VariableId("/Exposed/time".to_owned()),
+        Variable {
+            name: "Time".to_owned(),
+            data: VariableData::Float(FloatData(0.0)),
+            metadata: VariableMetadata::Float(FloatMetadata {
+                default: 0.0,
+                identity: None,
+                min: None,
+                max: None,
+                steps: None,
+            }),
+        },
+    );
+    rtgraph_builder.add_variable(
+        VariableId("/Exposed/time_is_paused".to_owned()),
+        Variable {
+            name: "Time is Paused".to_owned(),
+            data: VariableData::Bool(BoolData(false)),
+            metadata: VariableMetadata::Bool(BoolMetadata {
+                default: false,
+                identity: None,
+            }),
+        },
+    );
+    rtgraph_builder.add_variable(
+        VariableId("/Exposed/date".to_owned()),
+        Variable {
+            name: "Date".to_owned(),
+            data: VariableData::Vec4(Vec4Data::ZERO),
+            metadata: VariableMetadata::Vec4(Vec4Metadata::default()),
+        },
+    );
 }
 
 fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
@@ -232,12 +263,12 @@ fn build_shader_code(
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
-    set_variable: &impl Fn(String, Variable),
 ) -> Result<(
     ShaderCodeBuilder,
     Vec<UniformDesc>,
     Vec<BindGroupEntryDesc>,
-    bool, /* has_ubo */
+    bool,                                /* has_ubo */
+    HashMap<String, VariableId>,         /* var_name_in_code_to_var_id */
 )> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = Vec::<UniformDesc>::new();
@@ -264,9 +295,7 @@ fn build_shader_code(
             &mut uniforms,
             "float",
             "TIMEDELTA",
-            UniformSourceDesc::RuntimeInternalVariable {
-                id: "delta_time".to_owned(),
-            },
+            UniformSourceDesc::InternalVariable(InternalVariableId::DeltaTime),
         );
     }
     if contains_keyword(&combined_code, "FRAMEINDEX") {
@@ -275,9 +304,7 @@ fn build_shader_code(
             &mut uniforms,
             "int",
             "FRAMEINDEX",
-            UniformSourceDesc::RuntimeInternalVariable {
-                id: "frame_index".to_owned(),
-            },
+            UniformSourceDesc::InternalVariable(InternalVariableId::FrameIndex),
         );
     }
     if contains_keyword(&combined_code, "TIME") {
@@ -287,7 +314,7 @@ fn build_shader_code(
             "float",
             "TIME",
             UniformSourceDesc::BlackboardVariable {
-                id: "/Coollab/time".to_owned(),
+                id: VariableId("/Exposed/time".to_owned()),
             },
         );
     }
@@ -298,15 +325,17 @@ fn build_shader_code(
             "vec4",
             "DATE",
             UniformSourceDesc::BlackboardVariable {
-                id: "/Coollab/date".to_owned(),
+                id: VariableId("/Exposed/date".to_owned()),
             },
         );
     }
 
     // ISF variable inputs (non-image): process first so we know if UBO will have fields
+    let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
     for input in isf.meta.INPUTS.iter() {
         if !matches!(input.metadata, super::isf::Metadata::Image {}) {
-            add_blackboard_variable(&mut code_builder, input, &mut uniforms, set_variable);
+            let (name_in_code, variable_id) = add_blackboard_variable(&mut code_builder, input, &mut uniforms, rtgraph_builder);
+            var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
 
@@ -367,7 +396,7 @@ fn build_shader_code(
         per_pass_next_binding += 3;
     }
 
-    Ok((code_builder, uniforms, shared_image_entries, has_ubo))
+    Ok((code_builder, uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id))
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -1187,7 +1216,7 @@ fn create_ubo_node(
 fn create_render_size_ubo_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
-    var_name_in_code_to_var_id: &HashMap<String, String>,
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> HashMap<(Option<String>, Option<String>), RuntimeNodeId> {
     let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RuntimeNodeId> =
@@ -1220,7 +1249,7 @@ fn create_render_size_ubo_nodes(
 
 fn build_render_size_desc(
     pass: &isf::Pass,
-    var_name_in_code_to_var_id: &HashMap<String, String>,
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
 ) -> RenderSizeDesc {
     let mut depends_on_render_size = false;
     let mut referenced_variables = Vec::new();
@@ -1302,7 +1331,7 @@ fn create_pass_nodes(
     bind_group_layouts: &[BindGroupLayoutDesc],
     ubo_node_id: Option<&RuntimeNodeId>,
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
-    var_name_in_code_to_var_id: &HashMap<String, String>,
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
     rtgraph_builder: &mut RuntimeGraphDescBuilder,
 ) -> Result<RuntimeNodeId> {
     // Initialize sources: persistent buffers always read from their PingPongRead side.
@@ -1510,35 +1539,32 @@ fn add_image_node(
     *next_binding += 3;
 }
 
+/// Returns `(name_in_code, variable_id)` — the shader uses NAME in the code,
+/// but the Blackboard uses a human-readable ID based on LABEL with a unique suffix.
 fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut Vec<UniformDesc>,
-    set_variable: &impl Fn(String, Variable),
-) {
-    let variable_id = input.NAME.clone(); // TODO use the variable LABEL as id instead of the NAME? Makes it nicer for people who want to modify it via OSC if the variable as the same name in the UI and in OSC
-    let variable = Variable {
-        name: input.LABEL.as_ref().unwrap_or(&input.NAME).clone(),
-        content: conv(&input.metadata),
-        version: 0,
-    };
+    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+) -> (String, VariableId) {
+    let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
+    let unique_suffix = format_base36(rand::random::<u64>());
+    let variable_id = VariableId(format!("{display_name}@{unique_suffix}"));
+
+    let (data, metadata) = conv(&input.metadata);
 
     // See `Bool Input Global Variable.md`
-    let ubo_field_name = if variable.content.is_bool() {
-        let prefixed = format!("_coollab_bool_{}", input.NAME);
-        code_builder.bool_declarations +=
-            &format!("bool {name} = ({prefixed} != 0u);\n", name = input.NAME);
-        prefixed
-    } else {
-        input.NAME.clone()
-    };
-    code_builder.add_ubo_fields(
-        format!(
-            "{glsl_type} {ubo_field_name};\n",
-            glsl_type = variable.content.glsl_type_in_ubo(),
-        )
-        .as_str(),
-    );
+    let (ubo_glsl_type, ubo_field_name) =
+        if let Some((ubo_type, conversion_code)) = ubo_type_override(&data) {
+            let prefixed = format!("_coollab_ubo_{}", input.NAME);
+            let converted = conversion_code.replace("{name}", &prefixed);
+            code_builder.ubo_type_conversions +=
+                &format!("{glsl_type} {name} = {converted};\n", glsl_type = glsl_type(&data), name = input.NAME);
+            (ubo_type, prefixed)
+        } else {
+            (glsl_type(&data), input.NAME.clone())
+        };
+    code_builder.add_ubo_fields(format!("{ubo_glsl_type} {ubo_field_name};\n").as_str());
 
     uniforms.push(UniformDesc {
         offset: 0, // Will be set later once we have the full shader code
@@ -1547,8 +1573,18 @@ fn add_blackboard_variable(
         },
     });
 
-    set_variable(variable_id, variable); // TODO instead of setting the variable immediately, maybe we should return a list of VariableDesc that will then be instantiated by the runtime. This allows Variables to move back to the Runtime, and VariableDesc will be in the RuntimeDesc
+    rtgraph_builder.add_variable(
+        variable_id.clone(),
+        Variable {
+            name: display_name,
+            data,
+            metadata,
+        },
+    );
+
+    (input.NAME.clone(), variable_id)
 }
+
 
 #[derive(Default)]
 struct ShaderCodeBuilder {
@@ -1556,7 +1592,7 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    bool_declarations: String, // See `Bool Input Global Variable.md`
+    ubo_type_conversions: String, // Declarations for types whose GLSL type differs from UBO representation (e.g. bool stored as uint). See `Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
@@ -1620,7 +1656,7 @@ layout (set = 0, binding = 0) uniform {UBO_NAME} {{
 }};"
             )
         };
-        let bool_declarations = &self.bool_declarations;
+        let ubo_type_conversions = &self.ubo_type_conversions;
         let shared_preamble = format!(
             r"
 {ubo_declaration}
@@ -1630,7 +1666,7 @@ layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
 {texture_declarations}
 {image_functions}
 vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
-{bool_declarations}
+{ubo_type_conversions}
 "
         );
 
@@ -1728,8 +1764,28 @@ fn ubo_layout(module: &naga::Module, ubo_name: &str) -> UboLayout {
 // ISF metadata -> Variable conversion
 // =====================================================================
 
+fn glsl_type(data: &VariableData) -> &'static str {
+    match data {
+        VariableData::Float(_) => "float",
+        VariableData::Int(_) | VariableData::Enum(_) => "int",
+        VariableData::Bool(_) | VariableData::Event(_) => "bool",
+        VariableData::Vec2(_) => "vec2",
+        VariableData::Vec4(_) | VariableData::Color(_) => "vec4",
+    }
+}
+
+/// Returns `Some((glsl_type_in_ubo, glsl_conversion_code))` if the variable's
+/// GLSL type differs from its UBO representation and needs a conversion.
+/// `glsl_conversion_code` uses `{name}` as placeholder for the UBO field name.
+fn ubo_type_override(data: &VariableData) -> Option<(&'static str, &'static str)> {
+    match data {
+        VariableData::Bool(_) | VariableData::Event(_) => Some(("uint", "({name} != 0u)")),
+        _ => None,
+    }
+}
+
 // TODO better name for that function
-fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
+fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
     match meta {
         isf::Metadata::Float {
             DEFAULT,
@@ -1744,55 +1800,49 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 max: *MAX,
                 ..Default::default()
             };
-            Box::new(Float {
-                data: FloatData(metadata.default),
-                metadata,
-            })
+            (
+                VariableData::Float(FloatData(metadata.default)),
+                VariableMetadata::Float(metadata),
+            )
         }
         isf::Metadata::Bool { DEFAULT, IDENTITY } => {
             let metadata = BoolMetadata {
                 default: DEFAULT.unwrap_or(BoolMetadata::default().default),
                 identity: *IDENTITY,
             };
-            Box::new(Bool {
-                data: BoolData(if metadata.default { 1 } else { 0 }),
-                metadata,
-            })
+            (
+                VariableData::Bool(BoolData(metadata.default)),
+                VariableMetadata::Bool(metadata),
+            )
         }
-        isf::Metadata::Event {} => {
-            // TODO maybe we want a separate Event variable, with a button as UI. But for now we just interpret it as a bool
-            let metadata = BoolMetadata {
-                default: false,
-                identity: None,
-            };
-            Box::new(Bool {
-                data: BoolData(if metadata.default { 1 } else { 0 }),
-                metadata,
-            })
-        }
+        isf::Metadata::Event {} => (
+            VariableData::Event(EventData::default()),
+            VariableMetadata::Event(EventMetadata {}),
+        ),
         isf::Metadata::Long {
             DEFAULT,
             IDENTITY,
             VALUES,
             LABELS,
         } => {
-            // TODO error if LABELS and VALUES don't have the same size
             let metadata = EnumMetadata {
                 default: DEFAULT.unwrap_or(EnumMetadata::default().default),
                 identity: *IDENTITY,
-                possible_values: VALUES
-                    .iter()
-                    .zip(LABELS.iter())
-                    .map(|(value, label)| EnumPossibleValue {
-                        as_int: *value,
-                        as_string: label.clone(),
-                    })
-                    .collect(),
             };
-            Box::new(Enum {
-                data: EnumData(metadata.default),
-                metadata,
-            })
+            (
+                VariableData::Enum(EnumData::new(
+                    metadata.default,
+                    VALUES // TODO error if LABELS and VALUES don't have the same size
+                        .iter()
+                        .zip(LABELS.iter())
+                        .map(|(value, label)| EnumValue {
+                            as_int: *value,
+                            as_string: label.clone(),
+                        })
+                        .collect(),
+                )),
+                VariableMetadata::Enum(metadata),
+            )
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let metadata = ColorMetadata {
@@ -1811,10 +1861,10 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                     a: arr[3],
                 }),
             };
-            Box::new(Color {
-                data: metadata.default,
-                metadata,
-            })
+            (
+                VariableData::Color(metadata.default),
+                VariableMetadata::Color(metadata),
+            )
         }
         isf::Metadata::Point2D {
             DEFAULT,
@@ -1830,10 +1880,10 @@ fn conv(meta: &isf::Metadata) -> Box<dyn VariableContent> {
                 min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
                 max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
             };
-            Box::new(Vec2 {
-                data: Vec2Data(metadata.default),
-                metadata,
-            })
+            (
+                VariableData::Vec2(Vec2Data(metadata.default)),
+                VariableMetadata::Vec2(metadata),
+            )
         }
         isf::Metadata::Image {} => {
             // TODO error, this function should not handle Image, they should be handled beforehand

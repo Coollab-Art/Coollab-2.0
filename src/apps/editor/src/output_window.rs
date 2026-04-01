@@ -110,6 +110,9 @@ impl OutputWindow {
     }
 
     pub fn render(&mut self) {
+        // Lock blackboard first, then runtime, to maintain consistent lock ordering
+        let Some(blackboard_arc) = crate::BLACKBOARD.get() else { return };
+        let mut blackboard = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
         let mut runtime = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
 
         let size = ImageSize {
@@ -117,9 +120,7 @@ impl OutputWindow {
             height: self.surface_config.height,
         };
 
-        runtime.update_date();
-
-        let image_data = match runtime.render(size) {
+        let image_data = match runtime.render(&*blackboard, size) {
             Ok(data) => data,
             Err(_) => return,
         };
@@ -149,8 +150,9 @@ impl OutputWindow {
             .blit(&runtime.wgpu().device, &mut encoder, &src_view, &dst_view, None);
         runtime.wgpu().queue.submit([encoder.finish()]);
 
-        runtime.advance_one_frame();
+        runtime.update_variables(&mut *blackboard);
         drop(runtime);
+        drop(blackboard);
 
         surface_texture.present();
     }

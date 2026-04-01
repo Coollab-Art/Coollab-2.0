@@ -1,11 +1,4 @@
-use super::variable::*;
 use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Color {
-    pub data: ColorData,
-    pub metadata: ColorMetadata,
-}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
@@ -34,20 +27,5 @@ impl Default for ColorMetadata {
             },
             identity: None,
         }
-    }
-}
-
-#[typetag::serde]
-impl VariableContent for Color {
-    fn as_bytes(&self) -> &[u8] {
-        bytemuck::bytes_of(&self.data)
-    }
-
-    fn glsl_type(&self) -> &'static str {
-        "vec4"
-    }
-
-    fn as_f64(&self) -> Option<f64> {
-        None
     }
 }

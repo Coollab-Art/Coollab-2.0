@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use variables::prelude::VariableId;
 
 #[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {
@@ -14,10 +15,17 @@ pub struct UniformDesc {
     pub source: UniformSourceDesc,
 }
 
+/// Internal variables managed by the Runtime (not exposed to the user).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InternalVariableId {
+    DeltaTime,
+    FrameIndex,
+}
+
 #[derive(Debug, Clone)]
 pub enum UniformSourceDesc {
-    BlackboardVariable { id: String },
-    RuntimeInternalVariable { id: String }, // TODO IDs should be int not string
+    BlackboardVariable { id: VariableId },
+    InternalVariable(InternalVariableId),
     RuntimeNode { id: RuntimeNodeId },
     RenderSize(RenderSizeDesc),
 }
