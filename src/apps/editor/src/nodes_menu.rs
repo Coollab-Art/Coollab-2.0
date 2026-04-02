@@ -1,5 +1,5 @@
 use compiler::nodeslib::NodesLibrary;
-use dioxus_native::prelude::*;
+use dioxus::prelude::*;
 use variables::prelude::VariableStore;
 
 #[component]

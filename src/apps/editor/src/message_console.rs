@@ -1,5 +1,5 @@
 use crate::LogMessage;
-use dioxus_native::prelude::*;
+use dioxus::prelude::*;
 
 #[component]
 pub fn MessageConsole() -> Element {

@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "editor-dioxus"
+name = "editor"
 
 [dependencies]
 # Internal
@@ -8,10 +8,9 @@ compiler = {path = "../../packages/compiler"}
 runtime = {path = "../../packages/runtime"}
 utils = {path = "../../packages/utils"}
 variables = {path = "../../packages/variables"}
-# Blitz / Dioxus
-blitz-shell = {git = "https://github.com/DioxusLabs/blitz", rev = "589d8a3a260bf64194b989febcf23d77442ffe61"} 
-dioxus-native = {git = "https://github.com/DioxusLabs/blitz", rev = "589d8a3a260bf64194b989febcf23d77442ffe61", features = ["prelude", "vello", "system-fonts"]} 
-winit = "=0.31.0-beta.2" # Same version as blitz-shell uses
+# Dioxus Desktop
+dioxus = { version = "0.7", features = ["desktop"] }
+dioxus-desktop = { version = "0.7", features = ["transparent"] }
 # External
 pollster = {workspace = true}
 tokio = {workspace = true}

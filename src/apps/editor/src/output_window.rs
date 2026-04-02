@@ -1,159 +1,174 @@
-// See `Multi-Window Architecture.md` and `Wrapping Shell Implementation.md`
+// See `wgpu Integration in Dioxus Desktop.md`
 
-use runtime::Runtime;
+use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
+use dioxus_desktop::tao::window::{Window, WindowBuilder, WindowId};
+use dioxus_desktop::LogicalSize;
 use runtime::gpu::texture_blitter::TextureBlitter;
+use runtime::Runtime;
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::ImageSize;
-use winit::event::WindowEvent;
-use winit::event_loop::ActiveEventLoop;
-use winit::window::{Window, WindowAttributes, WindowId};
+use variables::prelude::Blackboard;
 
-/// A raw wgpu output window — renders the shader directly onto a native surface
-/// without a webview. Owns the wgpu surface and blits the Runtime's output texture
-/// to it every frame.
+/// Messages sent from the main thread to the render thread.
+enum RenderMessage {
+    Resize(ImageSize),
+}
+
+/// Handle kept on the main thread to forward events.
 pub struct OutputWindow {
-    window: Arc<dyn Window>,
-    surface: wgpu::Surface<'static>,
-    surface_config: wgpu::SurfaceConfiguration,
-    blitter: TextureBlitter,
-    pub runtime: Arc<Mutex<Runtime>>,
+    window_id: WindowId,
+    sender: mpsc::Sender<RenderMessage>,
 }
 
 impl OutputWindow {
-    /// Creates the output window and initializes wgpu from scratch using a device
-    /// compatible with the window's surface.
-    pub fn new(event_loop: &dyn ActiveEventLoop) -> Self {
-        let window: Arc<dyn Window> = Arc::from(
-            event_loop
-                .create_window(
-                    WindowAttributes::default()
-                        .with_title("Preview")
-                        .with_surface_size(winit::dpi::LogicalSize::new(800.0, 600.0)),
-                )
+    /// Creates the output window on the given event loop, creates a wgpu surface
+    /// using the shared instance and device, and spawns a dedicated render thread.
+    pub fn new<T: 'static>(
+        event_loop_target: &EventLoopWindowTarget<T>,
+        instance: &wgpu::Instance,
+        runtime: Arc<Mutex<Runtime>>,
+        blackboard: Arc<Mutex<Blackboard>>,
+    ) -> Self {
+        let window: Arc<Window> = Arc::new(
+            WindowBuilder::new()
+                .with_title("Output")
+                .with_inner_size(LogicalSize::new(800.0, 600.0))
+                .build(event_loop_target)
                 .unwrap(),
         );
+        let window_id = window.id();
 
-        let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window.clone()).unwrap();
+        let (surface, surface_config, blitter) = {
+            let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
+            let wgpu = rt.wgpu();
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-        }))
-        .unwrap();
+            let surface = instance.create_surface(window.clone()).unwrap();
 
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("Output Window Device"),
-            // ISF shaders use Rgba32f, so FLOAT32_FILTERABLE is required
-            required_features: wgpu::Features::FLOAT32_FILTERABLE,
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
-        .unwrap();
+            let surface_caps = surface.get_capabilities(&wgpu.adapter);
+            let surface_format = surface_caps.formats[0];
+            let size = window.inner_size();
+            let surface_config = wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: surface_format,
+                width: size.width.max(1),
+                height: size.height.max(1),
+                present_mode: wgpu::PresentMode::Fifo,
+                alpha_mode: surface_caps.alpha_modes[0],
+                view_formats: vec![],
+                desired_maximum_frame_latency: 2,
+            };
+            surface.configure(&wgpu.device, &surface_config);
 
-        let surface_caps = surface.get_capabilities(&adapter);
-        let surface_format = surface_caps.formats[0];
-        let size = window.surface_size();
-        let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: surface_format,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Mailbox,
-            alpha_mode: surface_caps.alpha_modes[0],
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            let blitter = TextureBlitter::new(&wgpu.device, surface_format);
+            (surface, surface_config, blitter)
         };
-        surface.configure(&device, &surface_config);
 
-        // Blitter must be created before device is moved into Runtime
-        let blitter = TextureBlitter::new(&device, surface_format);
-        let runtime = Arc::new(Mutex::new(Runtime::new_from_existing(adapter, device, queue)));
+        let (sender, receiver) = mpsc::channel();
 
-        Self {
-            window,
-            surface,
-            surface_config,
-            blitter,
-            runtime,
-        }
+        std::thread::spawn(move || {
+            render_loop(surface, surface_config, blitter, runtime, blackboard, receiver);
+        });
+
+        Self { window_id, sender }
     }
 
     pub fn window_id(&self) -> WindowId {
-        self.window.id()
+        self.window_id
     }
 
-    pub fn request_redraw(&self) {
-        self.window.request_redraw();
-    }
-
-    pub fn handle_event(&mut self, event: WindowEvent) {
-        match event {
-            WindowEvent::RedrawRequested => self.render(),
-            WindowEvent::SurfaceResized(size) => self.resize(ImageSize {
+    pub fn handle_event(&self, event: &dioxus_desktop::tao::event::WindowEvent) {
+        use dioxus_desktop::tao::event::WindowEvent;
+        if let WindowEvent::Resized(size) = event {
+            let _ = self.sender.send(RenderMessage::Resize(ImageSize {
                 width: size.width.max(1),
                 height: size.height.max(1),
-            }),
-            // Don't close the preview window — just ignore the request
-            WindowEvent::CloseRequested => {}
-            _ => {}
+            }));
         }
     }
+}
 
-    fn resize(&mut self, size: ImageSize) {
-        self.surface_config.width = size.width;
-        self.surface_config.height = size.height;
-        let runtime = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        self.surface
-            .configure(&runtime.wgpu().device, &self.surface_config);
+fn render_loop(
+    surface: wgpu::Surface<'static>,
+    mut surface_config: wgpu::SurfaceConfiguration,
+    blitter: TextureBlitter,
+    runtime: Arc<Mutex<Runtime>>,
+    blackboard: Arc<Mutex<Blackboard>>,
+    receiver: mpsc::Receiver<RenderMessage>,
+) {
+    loop {
+        while let Ok(message) = receiver.try_recv() {
+            match message {
+                RenderMessage::Resize(size) => {
+                    surface_config.width = size.width;
+                    surface_config.height = size.height;
+                    let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
+                    surface.configure(&rt.wgpu().device, &surface_config);
+                }
+            }
+        }
+
+        render_frame(&surface, &surface_config, &blitter, &runtime, &blackboard);
     }
+}
 
-    pub fn render(&mut self) {
-        // Lock blackboard first, then runtime, to maintain consistent lock ordering
-        let Some(blackboard_arc) = crate::BLACKBOARD.get() else { return };
-        let mut blackboard = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
-        let mut runtime = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+fn render_frame(
+    surface: &wgpu::Surface<'_>,
+    surface_config: &wgpu::SurfaceConfiguration,
+    blitter: &TextureBlitter,
+    runtime: &Arc<Mutex<Runtime>>,
+    blackboard: &Arc<Mutex<Blackboard>>,
+) {
+    // Lock blackboard first, then runtime, to maintain consistent lock ordering
+    let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+    let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
 
-        let size = ImageSize {
-            width: self.surface_config.width,
-            height: self.surface_config.height,
-        };
+    let size = ImageSize {
+        width: surface_config.width,
+        height: surface_config.height,
+    };
 
-        let image_data = match runtime.render(&*blackboard, size) {
-            Ok(data) => data,
-            Err(_) => return,
-        };
+    let image_data = match runtime.render(&*blackboard, size) {
+        Ok(data) => data,
+        Err(error) => {
+            tracing::error!("Output window render error: {error}");
+            return;
+        }
+    };
 
-        let src_view = match image_data.first_gpu_texture_view() {
-            Some(view) => view,
-            None => return,
-        };
+    let src_view = match image_data.first_gpu_texture_view() {
+        Some(view) => view,
+        None => return,
+    };
 
-        let surface_texture = match self.surface.get_current_texture() {
-            Ok(tex) => tex,
-            Err(_) => return,
-        };
-        let dst_view =
-            surface_texture
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
+    // get_current_texture() blocks here with Fifo until vsync
+    let surface_texture = match surface.get_current_texture() {
+        Ok(tex) => tex,
+        Err(_) => return,
+    };
+    let dst_view = surface_texture
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
 
-        let mut encoder =
-            runtime
-                .wgpu()
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("OutputWindow blit"),
-                });
-        self.blitter
-            .blit(&runtime.wgpu().device, &mut encoder, &src_view, &dst_view, None);
-        runtime.wgpu().queue.submit([encoder.finish()]);
+    let mut encoder =
+        runtime
+            .wgpu()
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("OutputWindow blit"),
+            });
+    blitter.blit(
+        &runtime.wgpu().device,
+        &mut encoder,
+        &src_view,
+        &dst_view,
+        None,
+    );
+    runtime.wgpu().queue.submit([encoder.finish()]);
 
-        runtime.update_variables(&mut *blackboard);
-        drop(runtime);
-        drop(blackboard);
+    runtime.update_variables(&mut *blackboard);
+    drop(runtime);
+    drop(blackboard);
 
-        surface_texture.present();
-    }
+    surface_texture.present();
 }

@@ -1,7 +1,6 @@
 [workspace]
 members = [
-  # "apps/editor", # Temporarily excluded: blitz-shell depends on wgpu 27, which conflicts with wgpu 28. Re-enable when blitz updates.
-  "apps/node-graph-prototype",
+  "apps/editor",
   "apps/tests",
   "packages/compiler",
   "packages/runtime",

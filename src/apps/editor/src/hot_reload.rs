@@ -1,9 +1,8 @@
 use compiler::nodeslib::{NodePath, NodesLibrary};
-use dioxus_native::prelude::*;
+use dioxus::prelude::*;
 use std::path::Path;
 use std::time::Duration;
 use utils::foldwatch;
-use variables::prelude::*;
 
 /// Start a coroutine that watches `res/Nodes/` for file changes and updates the nodes library signal.
 pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {

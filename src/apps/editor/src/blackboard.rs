@@ -1,10 +1,7 @@
 // See `Blackboard UI.md`
 // TODO: the whole variable system needs rethinking — the Runtime should be agnostic
 // of variable storage so it can be reused in MapGyver/Chataigne
-// TODO: Blitz doesn't support <input type="range">, <input type="color">, or <select>.
-// We use text inputs and clickable divs as workarounds. Revisit when Blitz adds support.
-
-use dioxus_native::prelude::*;
+use dioxus::prelude::*;
 use std::time::Duration;
 use variables::prelude::*;
 
