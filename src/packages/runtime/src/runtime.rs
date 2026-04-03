@@ -5,10 +5,8 @@ use crate::image_library::ImageLibrary;
 use crate::internal_variables::InternalVariables;
 use crate::output::*;
 use crate::prelude::*;
-use crate::resource_store::ResourceStore;
 use crate::runtime_graph::*;
 use crate::version_context::VersionContext;
-use petgraph::graph::NodeIndex;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use tracing::debug;
 use utils::ImageSize;
@@ -20,12 +18,9 @@ pub struct Runtime {
     internal_variables: InternalVariables,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
-    output_node_id: Option<RuntimeNodeId>, // TODO The main output node id of a graph should be stored in the graph itself, since we don't reuse a graph between outputs with different main node IDs.
     // TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
     texture_pool: TexturePool,
     image_library: ImageLibrary,
-    node_caches: HashMap<NodeIndex, NodeOutput>,
-    resource_store: ResourceStore,
     mipmap_generator: MipmapGenerator,
     // osc_manager
     // midi_manager
@@ -64,19 +59,16 @@ impl Runtime {
     }
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
-        let graph_desc = RuntimeGraphDescBuilder::default().build();
-        let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Empty graph can't fail
+        let graph_desc = RuntimeGraphDesc::default();
+        let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Safe: Empty graph can't fail
 
         Self {
             graph,
             internal_variables: InternalVariables::default(),
             wgpu,
             window_output,
-            output_node_id: None,
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
-            node_caches: HashMap::new(),
-            resource_store: ResourceStore::default(),
             mipmap_generator: MipmapGenerator::default(),
             last_render_time: 0.,
         }
@@ -87,14 +79,11 @@ impl Runtime {
     /// and image library (for fair benchmarking).
     /// See `ISF Non-Regression Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        let graph_desc = RuntimeGraphDescBuilder::default().build();
+        let graph_desc = RuntimeGraphDesc::default();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
         self.internal_variables = InternalVariables::default();
-        self.output_node_id = None;
-        self.node_caches.clear();
         self.last_render_time = 0.;
         if reset_gpu_caches {
-            self.resource_store = ResourceStore::default();
             self.mipmap_generator = MipmapGenerator::default();
             self.texture_pool = TexturePool::default();
             self.image_library = ImageLibrary::default();
@@ -132,17 +121,10 @@ impl Runtime {
     }
 
     #[instrument]
-    pub fn set_runtime_graph(
-        &mut self,
-        desc: &RuntimeGraphDesc,
-        output_node_id: RuntimeNodeId,
-    ) -> Result<()> {
+    pub fn set_runtime_graph(&mut self, desc: &RuntimeGraphDesc) -> Result<()> {
         let graph = RuntimeGraph::new(&self.wgpu, desc)?;
         self.graph = graph;
-        self.output_node_id = Some(output_node_id);
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
-        self.node_caches.clear();
-        self.resource_store = ResourceStore::new(&desc.resources);
         Ok(())
     }
 
@@ -153,13 +135,9 @@ impl Runtime {
             self.window_output = Some(WindowOutput::new(&self.wgpu));
         }
         self.texture_pool.clear();
-        self.node_caches.clear();
         self.image_library = ImageLibrary::default();
-        self.resource_store = ResourceStore::default();
         self.mipmap_generator = MipmapGenerator::default();
-        self.graph =
-            RuntimeGraph::new(&self.wgpu, &RuntimeGraphDescBuilder::default().build()).unwrap(); // Empty graph can't fail
-        self.output_node_id = None;
+        self.graph = RuntimeGraph::new(&self.wgpu, &RuntimeGraphDesc::default()).unwrap(); // Safe: Empty graph can't fail
         Ok(())
     }
 
@@ -178,20 +156,18 @@ impl Runtime {
         self.update_date(variables);
 
         // Render and present output
-        if self.output_node_id.is_some() {
-            let image_data = self.render(variables, render_size)?;
-            if let Some(window_output) = &mut self.window_output {
-                let texture = image_data.as_gpu_texture(
-                    &self.wgpu,
-                    &mut self.texture_pool,
-                    &mut self.mipmap_generator,
-                )?;
-                window_output.present(
-                    &self.wgpu,
-                    preview_rect,
-                    texture.create_view(&Default::default()),
-                );
-            }
+        let image_data = self.render(variables, render_size)?;
+        if let Some(window_output) = &mut self.window_output {
+            let texture = image_data.as_gpu_texture(
+                &self.wgpu,
+                &mut self.texture_pool,
+                &mut self.mipmap_generator,
+            )?;
+            window_output.present(
+                &self.wgpu,
+                preview_rect,
+                texture.create_view(&Default::default()),
+            );
         }
 
         self.image_library.maybe_cleanup();
@@ -220,28 +196,18 @@ impl Runtime {
         }
 
         // Actual execution
-        self.execute_graph(variables, render_size)?;
+        let output = self.execute_graph(variables, render_size)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return Err(error.into());
         }
 
-        let node_id = self.output_node_id.as_ref().ok_or("No output node set")?;
-        let idx = self
-            .graph
-            .index_of(node_id)
-            .ok_or_else(|| format!("Output node {node_id:?} not found in graph"))?;
-        let node_output = self
-            .node_caches
-            .get(&idx)
-            .ok_or_else(|| format!("Output for node {node_id:?} not found in cache"))?;
-        let RuntimeData::Image(image_data) = &node_output.data else {
-            return Err(
-                format!("Output node {node_id:?} should produce an Image, not a buffer").into(),
-            );
-        };
-        Ok(image_data.clone())
+        match output {
+            Some(RuntimeData::Image(image_data)) => Ok(image_data),
+            Some(_) => Err("Output node should produce an Image".into()),
+            None => Ok(self.image_library.get_flat_color(0., 0., 0., 0.)),
+        }
     }
 
     /// Convert an ImageData to an RGBA8 image, using this runtime's GPU resources.
@@ -255,115 +221,35 @@ impl Runtime {
     }
 
     /// Execute all nodes in the graph without presenting or updating time.
+    /// Returns the output node's data if the graph has an output node, or None for side-effect-only graphs.
     fn execute_graph(
         &mut self,
         variables: &dyn VariableStore,
         render_size: ImageSize,
-    ) -> Result<()> {
-        // Execute all nodes in topological order, skipping cached ones
-        let mut encoder: Option<wgpu::CommandEncoder> = None; // TODO if we want subgraphs to use that same encoder too, we should probably move the creation / flush of the encoder to the nodes themselves. There is a risk that we forget, but its a bit more optimized. Also avoids nodes like LoadImage to even check that since they don't depend on anything
+    ) -> Result<Option<RuntimeData>> {
+        let mut encoder: Option<wgpu::CommandEncoder> = None;
+        let mut shared = SharedContext {
+            wgpu: &self.wgpu,
+            variables,
+            internal_variables: &self.internal_variables,
+            render_size,
+            encoder: &mut encoder,
+            texture_pool: &mut self.texture_pool,
+            image_library: &mut self.image_library,
+            mipmap_generator: &mut self.mipmap_generator,
+        };
 
-        // Clone execution order to release the immutable borrow of self.graph,
-        // allowing us to get &mut node for execute() later in the loop.
-        let execution_order = self.graph.execution_order().to_vec();
-
-        for &node_idx in &execution_order {
-            // Phase 1: Immutable reads from self.graph (version check, kind, flush decision)
-            let current_version;
-            let node_kind;
-            let needs_flush;
-            {
-                let node = self.graph.node(node_idx);
-                let version_ctx = VersionContext {
-                    variables,
-                    internal_variables: &self.internal_variables,
-                    node_outputs: &self.node_caches,
-                    id_to_index: self.graph.id_to_index_map(),
-                    render_size,
-                    image_library: &self.image_library,
-                    resource_store: &self.resource_store,
-                };
-                current_version = node.version(&version_ctx)?;
-                node_kind = node.kind();
-                needs_flush = node_kind == NodeKind::Cpu
-                    && encoder.is_some()
-                    && self
-                        .graph
-                        .dependencies(node_idx)
-                        .any(|dep_idx| self.graph.node(dep_idx).kind() == NodeKind::Gpu);
-            }
-            // All immutable borrows of self.graph are dropped here
-
-            let should_execute = match (&current_version, self.node_caches.get(&node_idx)) {
-                (_, None) => true,
-                (NodeVersion::NeverChanges, Some(_)) => false,
-                (NodeVersion::AlwaysChanges, _) => true,
-                (NodeVersion::DependsOn(v), Some(cached)) => *v != cached.version,
-            };
-
-            if !should_execute {
-                continue;
-            }
-
-            // Read label before mutable borrow (label() is &self, execute() is &mut self)
-            let label = self.graph.node(node_idx).label().to_owned();
-            debug!("Executing node {node_idx:?} ({label})");
-
-            if needs_flush {
-                self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
-            }
-
-            if node_kind == NodeKind::Gpu && encoder.is_none() {
-                encoder = Some(self.wgpu.device.create_command_encoder(
-                    &wgpu::CommandEncoderDescriptor {
-                        label: Some("RuntimeGraph encoder"),
-                    },
-                ));
-            }
-
-            // Phase 2: Mutable access for execution
-            // Use split borrow to get &mut node and &id_to_index from disjoint fields of self.graph
-            let previous_version = self
-                .node_caches
-                .get(&node_idx)
-                .map(|c| c.version)
-                .unwrap_or(0);
-
-            let (node, id_to_index) = self.graph.node_mut_with_id_map(node_idx);
-            let mut ctx = ExecutionContext {
-                wgpu: &self.wgpu,
-                variables,
-                internal_variables: &self.internal_variables,
-                node_outputs: &mut self.node_caches,
-                id_to_index,
-                render_size,
-                encoder: &mut encoder,
-                texture_pool: &mut self.texture_pool,
-                image_library: &mut self.image_library,
-                resource_store: &mut self.resource_store,
-                mipmap_generator: &mut self.mipmap_generator,
-            };
-
-            let data = node
-                .execute(&mut ctx)
-                .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?; // TODO should we really stop the whole execution here? Or just log an error and use dummy data instead? Actually might be ok since errors should be fixed by the user at edition time (pb: what if we have a switcher node and don't realise that one subgraph has been broken (e.g. image not found?) Maybe we should have a way to run through all branches to make sure they all execute successfully)
-            let version = match current_version {
-                NodeVersion::NeverChanges => 0,
-                NodeVersion::DependsOn(v) => v,
-                NodeVersion::AlwaysChanges => previous_version + 1,
-            };
-            self.node_caches
-                .insert(node_idx, NodeOutput { data, version });
-        }
+        self.graph.execute(&mut shared)?;
+        drop(shared);
 
         // Flush any remaining GPU work
-        if encoder.is_some() {
-            self.wgpu.queue.submit([encoder.take().unwrap().finish()]);
+        if let Some(enc) = encoder {
+            self.wgpu.queue.submit([enc.finish()]);
         }
 
         self.image_library.maybe_cleanup();
 
-        Ok(())
+        Ok(self.graph.output_data())
     }
 
     /// Update Time, Date, and Event type variables. Called each frame after rendering.

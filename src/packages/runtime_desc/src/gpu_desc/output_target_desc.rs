@@ -6,5 +6,5 @@ pub enum OutputTargetDesc {
     /// Acquire a fresh texture from the TexturePool (freed when no longer referenced).
     TransientTexture,
     /// Render to the write side of a PingPongTexture resource, then swap.
-    PingPongWrite { resource_id: ResourceId },
+    PingPongWrite { resource_index: ResourceIndex },
 }

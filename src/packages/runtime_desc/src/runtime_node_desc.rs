@@ -26,7 +26,7 @@ pub enum InternalVariableId {
 pub enum UniformSourceDesc {
     BlackboardVariable { id: VariableId },
     InternalVariable(InternalVariableId),
-    RuntimeNode { id: RuntimeNodeId },
+    RuntimeNode { index: RuntimeNodeIndex },
     RenderSize(RenderSizeDesc),
 }
 
@@ -34,8 +34,16 @@ pub enum UniformSourceDesc {
 #[derive(Debug, Clone)]
 pub struct RtnResizeToRenderSizeDesc {
     pub label: Option<String>,
-    pub input_node: RuntimeNodeId,
+    pub input_node: RuntimeNodeIndex,
     pub behaviour: ResizeBehaviour,
+}
+
+/// See `Switcher Node Architecture.md`
+#[derive(Debug, Clone)]
+pub struct RtnSwitcherDesc {
+    pub label: Option<String>,
+    pub subgraphs: Vec<RuntimeGraphDesc>,
+    pub active_subgraph_variable_id: VariableId,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +52,7 @@ pub enum RuntimeNodeDesc {
     LoadImage(RtnLoadImageDesc),
     UniformBuffer(RtnUniformBufferDesc),
     ResizeToRenderSize(RtnResizeToRenderSizeDesc),
+    Switcher(RtnSwitcherDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -63,10 +72,11 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::ResizeToRenderSize(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::Switcher(desc) => desc.label.as_deref(),
         }
     }
 
-    pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeId> {
+    pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeIndex> {
         match self {
             RuntimeNodeDesc::RenderPass(desc) => {
                 let mut deps = Vec::new();
@@ -78,14 +88,15 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::UniformBuffer(desc) => {
                 let mut deps = Vec::new();
                 for uniform in &desc.uniforms {
-                    if let UniformSourceDesc::RuntimeNode { id } = &uniform.source {
-                        deps.push(id.clone());
+                    if let UniformSourceDesc::RuntimeNode { index } = &uniform.source {
+                        deps.push(*index);
                     }
                 }
                 deps
             }
             RuntimeNodeDesc::LoadImage(_) => vec![],
-            RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node.clone()],
+            RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::Switcher(_) => vec![],
         }
     }
 }

@@ -7,6 +7,7 @@ mod output;
 mod prelude;
 mod resource_store;
 mod rtn_load_image;
+mod rtn_switcher;
 mod runtime;
 mod runtime_data;
 mod runtime_graph;

@@ -4,43 +4,32 @@
 use crate::prelude::*;
 use variables::prelude::{Variable, VariableId};
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct RuntimeGraphDesc {
-    // pub output_node_id: RuntimeNodeId,
-    pub nodes: Vec<(RuntimeNodeId, RuntimeNodeDesc)>,
-    pub resources: Vec<(ResourceId, ResourceDesc)>,
+    pub output_node_index: Option<RuntimeNodeIndex>,
+    pub nodes: Vec<RuntimeNodeDesc>,
+    pub resources: Vec<ResourceDesc>,
     pub variables: Vec<(VariableId, Variable)>,
 }
 
-#[derive(Default)]
-pub struct RuntimeGraphDescBuilder {
-    nodes: Vec<(RuntimeNodeId, RuntimeNodeDesc)>,
-    resources: Vec<(ResourceId, ResourceDesc)>,
-    variables: Vec<(VariableId, Variable)>,
-}
-
-impl RuntimeGraphDescBuilder {
-    pub fn add(&mut self, node_desc: RuntimeNodeDesc) -> RuntimeNodeId {
-        let id = RuntimeNodeId::new();
-        self.nodes.push((id.clone(), node_desc));
-        id
+impl RuntimeGraphDesc {
+    pub fn add_node(&mut self, node_desc: RuntimeNodeDesc) -> RuntimeNodeIndex {
+        let index = RuntimeNodeIndex(self.nodes.len());
+        self.nodes.push(node_desc);
+        index
     }
 
-    pub fn add_resource(&mut self, resource_desc: ResourceDesc) -> ResourceId {
-        let id = ResourceId::new();
-        self.resources.push((id.clone(), resource_desc));
-        id
+    pub fn add_resource(&mut self, resource_desc: ResourceDesc) -> ResourceIndex {
+        let index = ResourceIndex(self.resources.len());
+        self.resources.push(resource_desc);
+        index
     }
 
     pub fn add_variable(&mut self, id: VariableId, desc: Variable) {
         self.variables.push((id, desc));
     }
 
-    pub fn build(self) -> RuntimeGraphDesc {
-        RuntimeGraphDesc {
-            nodes: self.nodes,
-            resources: self.resources,
-            variables: self.variables,
-        }
+    pub fn set_output_node_index(&mut self, index: RuntimeNodeIndex) {
+        self.output_node_index = Some(index);
     }
 }

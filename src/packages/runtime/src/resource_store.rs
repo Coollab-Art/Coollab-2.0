@@ -8,50 +8,47 @@ pub enum Resource {
 
 #[derive(Debug, Default)]
 pub struct ResourceStore {
-    resources: HashMap<ResourceId, Resource>,
+    resources: Vec<Resource>,
 }
 
 impl ResourceStore {
-    pub fn new(descs: &[(ResourceId, ResourceDesc)]) -> Self {
+    pub fn new(descs: &[ResourceDesc]) -> Self {
         let resources = descs
             .iter()
-            .map(|(id, desc)| {
-                let resource = match desc {
-                    ResourceDesc::PingPongTexture(ping_pong_desc) => {
-                        Resource::PingPongTexture(PingPongTexture::new(ping_pong_desc.format))
-                    }
-                };
-                (id.clone(), resource)
+            .map(|desc| match desc {
+                ResourceDesc::PingPongTexture(ping_pong_desc) => {
+                    Resource::PingPongTexture(PingPongTexture::new(ping_pong_desc.format))
+                }
             })
             .collect();
         Self { resources }
     }
 
-    pub fn ping_pong(&self, id: &ResourceId) -> Result<&PingPongTexture> {
+    pub fn ping_pong(&self, index: &ResourceIndex) -> Result<&PingPongTexture> {
         match self
             .resources
-            .get(id)
-            .ok_or_else(|| format!("Resource {id:?} not found"))?
+            .get(index.0)
+            .ok_or_else(|| format!("Resource {index:?} not found"))?
         {
             Resource::PingPongTexture(pp) => Ok(pp),
         }
     }
 
-    pub fn ping_pong_mut(&mut self, id: &ResourceId) -> Result<&mut PingPongTexture> {
+    pub fn ping_pong_mut(&mut self, index: &ResourceIndex) -> Result<&mut PingPongTexture> {
         match self
             .resources
-            .get_mut(id)
-            .ok_or_else(|| format!("Resource {id:?} not found"))?
+            .get_mut(index.0)
+            .ok_or_else(|| format!("Resource {index:?} not found"))?
         {
             Resource::PingPongTexture(pp) => Ok(pp),
         }
     }
 
-    pub fn resource_version(&self, id: &ResourceId) -> Result<u64> {
+    pub fn resource_version(&self, index: &ResourceIndex) -> Result<u64> {
         match self
             .resources
-            .get(id)
-            .ok_or_else(|| format!("Resource {id:?} not found"))?
+            .get(index.0)
+            .ok_or_else(|| format!("Resource {index:?} not found"))?
         {
             Resource::PingPongTexture(pp) => Ok(pp.version()),
         }

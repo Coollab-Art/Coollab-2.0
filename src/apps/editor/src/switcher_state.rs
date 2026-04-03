@@ -1,0 +1,109 @@
+// See `Switcher Node Architecture.md`
+
+use runtime_desc::prelude::*;
+use variables::prelude::*;
+
+pub struct SwitcherState {
+    pub scenes: Vec<SceneState>,
+    pub active_subgraph_variable_id: VariableId,
+}
+
+pub struct SceneState {
+    pub name: String,
+    pub graph_desc: RuntimeGraphDesc,
+    /// Variables declared by this scene's subgraph (for Blackboard registration).
+    pub variables: Vec<(VariableId, Variable)>,
+}
+
+impl SwitcherState {
+    pub fn new() -> Self {
+        Self {
+            scenes: Vec::new(),
+            active_subgraph_variable_id: VariableId("/Switcher/active_scene".to_owned()),
+        }
+    }
+
+    pub fn add_scene(&mut self, name: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, Variable)>) {
+        self.scenes.push(SceneState {
+            name,
+            graph_desc,
+            variables,
+        });
+    }
+
+    pub fn remove_scene(&mut self, index: usize) {
+        if index < self.scenes.len() {
+            self.scenes.remove(index);
+        }
+    }
+
+    /// Build the top-level RuntimeGraphDesc containing a single Switcher node.
+    pub fn build_runtime_graph_desc(&self) -> RuntimeGraphDesc {
+        let mut graph_desc = RuntimeGraphDesc::default();
+
+        let subgraphs: Vec<RuntimeGraphDesc> = self
+            .scenes
+            .iter()
+            .map(|scene| scene.graph_desc.clone())
+            .collect();
+
+        let switcher_desc = RtnSwitcherDesc {
+            label: Some("Switcher".to_owned()),
+            subgraphs,
+            active_subgraph_variable_id: self.active_subgraph_variable_id.clone(),
+        };
+
+        let switcher_node_id = graph_desc.add_node(RuntimeNodeDesc::Switcher(switcher_desc));
+        graph_desc.set_output_node_index(switcher_node_id);
+        graph_desc
+    }
+
+    /// Build the Int variable that controls which subgraph is active.
+    pub fn build_active_subgraph_variable(&self) -> Variable {
+        Variable {
+            name: "Active Scene".to_owned(),
+            data: VariableData::Int(IntData(0)),
+            metadata: VariableMetadata::Int(IntMetadata {
+                default: 0,
+                min: 0,
+                max: self.scenes.len().saturating_sub(1) as i32,
+                steps: Some(1),
+            }),
+        }
+    }
+
+    /// Register all variables in the blackboard and set the runtime graph.
+    pub fn apply_to_runtime(
+        &self,
+        runtime: &std::sync::Arc<std::sync::Mutex<runtime::Runtime>>,
+        blackboard: &std::sync::Arc<std::sync::Mutex<Blackboard>>,
+    ) -> Result<(), String> {
+        let graph_desc = self.build_runtime_graph_desc();
+
+        let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+        let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
+
+        // Preserve system variables, clear the rest
+        blackboard.clear_non_system_variables();
+
+        // Register active subgraph variable
+        let active_var = self.build_active_subgraph_variable();
+        if blackboard.get(&self.active_subgraph_variable_id).is_none() {
+            blackboard.register(self.active_subgraph_variable_id.clone(), active_var);
+        }
+
+        // Register variables from all scenes
+        for scene in &self.scenes {
+            for (id, variable) in &scene.variables {
+                if blackboard.get(id).is_some() {
+                    continue; // Shared variable or already registered
+                }
+                blackboard.register(id.clone(), variable.clone());
+            }
+        }
+
+        runtime
+            .set_runtime_graph(&graph_desc)
+            .map_err(|e| e.to_string())
+    }
+}

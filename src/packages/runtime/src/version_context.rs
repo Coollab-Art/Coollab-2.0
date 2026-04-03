@@ -1,6 +1,5 @@
 use crate::internal_variables::InternalVariables;
 use crate::prelude::*;
-use petgraph::graph::NodeIndex;
 use runtime_desc::prelude::InternalVariableId;
 use std::hash::{DefaultHasher, Hasher};
 use variables::prelude::{VariableIdRef, VariableStore};
@@ -11,27 +10,25 @@ pub struct VersionContext<'a> {
     pub render_size: ImageSize,
     pub variables: &'a dyn VariableStore,
     pub internal_variables: &'a InternalVariables,
-    pub node_outputs: &'a HashMap<NodeIndex, NodeOutput>,
-    pub id_to_index: &'a HashMap<RuntimeNodeId, NodeIndex>,
+    pub node_outputs: &'a Vec<Option<NodeOutput>>,
     pub image_library: &'a ImageLibrary,
     pub resource_store: &'a ResourceStore,
 }
 
 impl<'a> VersionContext<'a> {
-    pub fn from(ctx: &'a ExecutionContext<'a>) -> Self {
+    pub fn from(ctx: &'a ExecutionContext<'_>) -> Self {
         Self {
             render_size: ctx.render_size,
             variables: ctx.variables,
             internal_variables: ctx.internal_variables,
             node_outputs: ctx.node_outputs,
-            id_to_index: ctx.id_to_index,
             image_library: ctx.image_library,
             resource_store: ctx.resource_store,
         }
     }
-    pub fn node_version(&self, id: &RuntimeNodeId) -> u64 {
-        let idx = self.id_to_index[id];
-        self.node_outputs[&idx].version
+
+    pub fn node_version(&self, id: &RuntimeNodeIndex) -> u64 {
+        self.node_outputs[id.0].as_ref().map(|o| o.version).unwrap_or(0)
     }
 
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
@@ -48,7 +45,7 @@ impl<'a> VersionContext<'a> {
         hasher.finish()
     }
 
-    pub fn resource_version(&self, id: &ResourceId) -> Result<u64> {
+    pub fn resource_version(&self, id: &ResourceIndex) -> Result<u64> {
         self.resource_store.resource_version(id)
     }
 

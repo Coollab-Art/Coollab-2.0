@@ -64,9 +64,9 @@ impl RtnRenderPass {
                     mip_level_count: max_mip_levels(pass_size),
                 },
             ),
-            OutputTargetDesc::PingPongWrite { resource_id } => ctx
+            OutputTargetDesc::PingPongWrite { resource_index } => ctx
                 .resource_store
-                .ping_pong_mut(resource_id)?
+                .ping_pong_mut(resource_index)?
                 .acquire_for_write_and_swap_textures(&ctx.wgpu.device, ctx.texture_pool, pass_size),
         };
 
@@ -152,15 +152,15 @@ impl RuntimeNode for RtnRenderPass {
         for bind_group in &self.bind_groups_desc {
             for entry in &bind_group.entries {
                 match entry {
-                    BindGroupEntryDesc::UniformBuffer { node_id } => {
-                        ctx.node_version(node_id).hash(&mut hasher);
+                    BindGroupEntryDesc::UniformBuffer { node_index } => {
+                        ctx.node_version(node_index).hash(&mut hasher);
                     }
                     BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
-                        Texture2dSourceDesc::RuntimeNode { id } => {
-                            ctx.node_version(id).hash(&mut hasher);
+                        Texture2dSourceDesc::RuntimeNode { index } => {
+                            ctx.node_version(index).hash(&mut hasher);
                         }
-                        Texture2dSourceDesc::PingPongRead { resource_id } => {
-                            ctx.resource_version(resource_id)?.hash(&mut hasher);
+                        Texture2dSourceDesc::PingPongRead { resource_index } => {
+                            ctx.resource_version(resource_index)?.hash(&mut hasher);
                         }
                         Texture2dSourceDesc::FlatColor { .. } => {
                             // Never changes — no contribution to the hash

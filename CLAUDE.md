@@ -36,6 +36,7 @@
 - No unsafe or leaked memory for library workarounds — prefer simpler approaches (e.g. re-parse each frame) over `unsafe impl` or `Box::leak`
 - Don't add redundant `new()` constructors that only call `default()` — just derive/implement `Default` and use `T::default()` directly
 - Don't recreate shared resources in leaf functions — pass them as parameters from the owner (e.g. `&mut MipmapGenerator` threaded from `Runtime`)
+- Use `ImageLibrary::get_flat_color()` for placeholder/fallback images (e.g. transparent 1x1) — don't create `ImageData` from scratch, the library caches them
 
 ### Error reporting
 - **Compiler and Runtime must report all errors via `Result`** — never use `tracing`, `eprintln!`, or `println!` for error reporting. Errors must be machine-detectable so the test suite can catch them

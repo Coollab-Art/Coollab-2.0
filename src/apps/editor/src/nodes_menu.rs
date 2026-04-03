@@ -1,9 +1,49 @@
 use compiler::nodeslib::NodesLibrary;
 use dioxus::prelude::*;
-use variables::prelude::VariableStore;
+use runtime_desc::prelude::RuntimeGraphDesc;
+use variables::prelude::{Variable, VariableId};
+
+/// Result of compiling a node from the nodes library.
+pub struct CompiledNode {
+    pub name: String,
+    pub graph_desc: RuntimeGraphDesc,
+    pub variables: Vec<(VariableId, Variable)>,
+}
+
+/// Compile an ISF node from the nodes library into a RuntimeGraphDesc.
+pub fn compile_node(
+    node_content: &str,
+    node_path: &str,
+    node_name: &str,
+) -> Result<CompiledNode, String> {
+    let nodes_base = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+        .join("res/Nodes");
+    let node_folder = nodes_base
+        .join(node_path)
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or(nodes_base.clone());
+    let editor_res =
+        std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res");
+    let fallback_image = editor_res.join("test_image.png");
+
+    let graph_desc =
+        compiler::compile_isf::compile_isf(&node_folder, node_content, node_name, &fallback_image)
+            .map_err(|e| e.to_string())?;
+
+    let variables = graph_desc.variables.clone();
+    Ok(CompiledNode {
+        name: node_name.to_owned(),
+        graph_desc,
+        variables,
+    })
+}
+
+/// Callback type for when a node is selected in the menu.
+pub type OnNodeSelected = EventHandler<CompiledNode>;
 
 #[component]
-pub fn NodesMenu() -> Element {
+pub fn NodesMenu(on_node_selected: OnNodeSelected) -> Element {
     let nodes_library = use_context::<Signal<NodesLibrary>>();
     let mut selected_tab_index = use_signal(|| 0);
     let library = nodes_library.read();
@@ -34,6 +74,7 @@ pub fn NodesMenu() -> Element {
                             tab_name: tab.name.clone(),
                             category_name: category.name.clone(),
                             nodes: category.nodes.clone(),
+                            on_node_selected: on_node_selected,
                         }
                     }
                 }
@@ -47,6 +88,7 @@ fn Category(
     tab_name: String,
     category_name: String,
     nodes: Vec<compiler::nodeslib::Node>,
+    on_node_selected: OnNodeSelected,
 ) -> Element {
     let mut is_expanded = use_signal(|| false);
     let display_count = if is_expanded() { nodes.len() } else { 6 };
@@ -60,11 +102,12 @@ fn Category(
             }
             div { class: "flex flex-wrap gap-1",
                 for node in nodes.iter().take(display_count) {
-                    Node {
+                    NodeButton {
                         name: node.name.clone(),
                         content: node.content.clone(),
                         tab_name: tab_name.clone(),
                         category_name: category_name.clone(),
+                        on_node_selected: on_node_selected,
                     }
                 }
             }
@@ -84,75 +127,34 @@ fn Category(
 }
 
 #[component]
-fn Node(name: String, content: String, tab_name: String, category_name: String) -> Element {
+fn NodeButton(
+    name: String,
+    content: String,
+    tab_name: String,
+    category_name: String,
+    on_node_selected: OnNodeSelected,
+) -> Element {
     let mut messages = use_context::<Signal<Vec<crate::LogMessage>>>();
-    let runtime = crate::RUNTIME.get().unwrap().clone();
 
     rsx! {
         div {
             class: "bg-gray-700 rounded px-2 py-1 text-sm cursor-pointer hover:bg-gray-600 w-28 overflow-hidden text-ellipsis whitespace-nowrap",
             onclick: move |_| {
                 let node_path = format!("{tab_name}/{category_name}/{name}");
-                select_node(&runtime, &mut messages, &content, &node_path, &name);
+                match compile_node(&content, &node_path, &name) {
+                    Ok(compiled) => {
+                        on_node_selected.call(compiled);
+                    }
+                    Err(error) => {
+                        messages.write().push(crate::LogMessage {
+                            level: crate::LogLevel::Error,
+                            short_message: format!("Invalid node \"{name}\""),
+                            details: error,
+                        });
+                    }
+                }
             },
             "{name}"
-        }
-    }
-}
-
-fn select_node(
-    runtime: &std::sync::Arc<std::sync::Mutex<runtime::Runtime>>,
-    messages: &mut Signal<Vec<crate::LogMessage>>,
-    node_content: &str,
-    node_path: &str,
-    node_name: &str,
-) {
-    let nodes_base = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-        .join("res/Nodes");
-    let node_folder = nodes_base
-        .join(node_path)
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or(nodes_base.clone());
-    let editor_res =
-        std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res");
-    let fallback_image = editor_res.join("test_image.png");
-
-    match compiler::compile_isf::compile_isf(&node_folder, node_content, node_name, &fallback_image)
-    {
-        Ok((graph_desc, output_node_id)) => {
-            // Lock blackboard first, then runtime, to maintain consistent lock ordering
-            let Some(blackboard_arc) = crate::BLACKBOARD.get() else {
-                return;
-            };
-            let mut blackboard = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
-            let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
-            // Register variables from the graph desc.
-            // System variables (/Exposed/*) are preserved across shader switches
-            // so their runtime values (e.g. current time) are not lost.
-            blackboard.clear_non_system_variables();
-            for (id, desc) in &graph_desc.variables {
-                if blackboard.get(id).is_some() {
-                    // TODO for non-system variables, silently rename all uses
-                    // of the duplicate id to a different unique id instead of skipping.
-                    continue;
-                }
-                blackboard.register(id.clone(), desc.clone());
-            }
-            if let Err(error) = runtime.set_runtime_graph(&graph_desc, output_node_id) {
-                messages.write().push(crate::LogMessage {
-                    level: crate::LogLevel::Error,
-                    short_message: format!("Failed to set runtime graph: {error}"),
-                    details: String::new(),
-                });
-            }
-        }
-        Err(error) => {
-            messages.write().push(crate::LogMessage {
-                level: crate::LogLevel::Error,
-                short_message: format!("Invalid node \"{node_name}\""),
-                details: error.to_string(),
-            });
         }
     }
 }

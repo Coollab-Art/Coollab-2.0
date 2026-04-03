@@ -1,22 +1,9 @@
 use crate::prelude::*;
 use crate::wgpu;
 use crate::wgpu::naga;
-use std::collections::HashMap;
 use std::fmt::Write;
 
-pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &RuntimeNodeId) {
-    let short_ids = build_short_id_map(desc);
-    let node_labels: HashMap<RuntimeNodeId, Option<&str>> = desc
-        .nodes
-        .iter()
-        .map(|(id, node_desc)| (id.clone(), node_desc.label()))
-        .collect();
-    let resource_labels: HashMap<ResourceId, Option<&str>> = desc
-        .resources
-        .iter()
-        .map(|(id, resource_desc)| (id.clone(), resource_desc.label()))
-        .collect();
-
+pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
     let mut out = String::new();
     writeln!(
         out,
@@ -30,8 +17,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
     // Resources
     if !desc.resources.is_empty() {
         writeln!(out, "--- Resources ---").unwrap();
-        for (id, resource) in &desc.resources {
-            let short = &short_ids[&IdKey::Resource(id.clone())];
+        for (i, resource) in desc.resources.iter().enumerate() {
             let label_str = match resource.label() {
                 Some(label) => format!(" \"{label}\""),
                 None => String::new(),
@@ -40,7 +26,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                 ResourceDesc::PingPongTexture(pp) => {
                     writeln!(
                         out,
-                        "  [{short}{label_str}] PingPongTexture (format: {:?})",
+                        "  [R{i}{label_str}] PingPongTexture (format: {:?})",
                         pp.format
                     )
                     .unwrap();
@@ -52,9 +38,8 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
 
     // Nodes
     writeln!(out, "--- Nodes ---").unwrap();
-    for (id, node_desc) in &desc.nodes {
-        let short = &short_ids[&IdKey::Node(id.clone())];
-        let is_output = id == output_node_id;
+    for (i, node_desc) in desc.nodes.iter().enumerate() {
+        let is_output = desc.output_node_index == Some(RuntimeNodeIndex(i));
         let output_marker = if is_output { " [OUTPUT]" } else { "" };
         let label_str = match node_desc.label() {
             Some(label) => format!(" \"{label}\""),
@@ -70,28 +55,28 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                     .unwrap_or_else(|| img.path.display().to_string());
                 writeln!(
                     out,
-                    "  [{short}{label_str}] LoadImage(\"{filename}\"){output_marker}"
+                    "  [N{i}{label_str}] LoadImage(\"{filename}\"){output_marker}"
                 )
                 .unwrap();
             }
             RuntimeNodeDesc::UniformBuffer(ubo) => {
                 writeln!(
                     out,
-                    "  [{short}{label_str}] UniformBuffer (size: {} bytes){output_marker}",
+                    "  [N{i}{label_str}] UniformBuffer (size: {} bytes){output_marker}",
                     ubo.size
                 )
                 .unwrap();
-                for (i, uniform) in ubo.uniforms.iter().enumerate() {
-                    let source = format_uniform_source(&uniform.source, &short_ids);
-                    writeln!(out, "    [{i}] offset={}, source={source}", uniform.offset).unwrap();
+                for (j, uniform) in ubo.uniforms.iter().enumerate() {
+                    let source = format_uniform_source(&uniform.source);
+                    writeln!(out, "    [{j}] offset={}, source={source}", uniform.offset).unwrap();
                 }
             }
             RuntimeNodeDesc::RenderPass(shader) => {
-                writeln!(out, "  [{short}{label_str}] RenderPass{output_marker}").unwrap();
+                writeln!(out, "  [N{i}{label_str}] RenderPass{output_marker}").unwrap();
                 writeln!(
                     out,
                     "    output_target: {}",
-                    format_output_target(&shader.output_target, &short_ids, &resource_labels)
+                    format_output_target(&shader.output_target, &desc.resources)
                 )
                 .unwrap();
                 writeln!(out, "    output_format: {:?}", shader.output_format).unwrap();
@@ -116,39 +101,33 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc, output_node_id: &Runtim
                 .unwrap();
 
                 writeln!(out, "    bind_groups:").unwrap();
-                for (i, bg) in shader.bind_groups.iter().enumerate() {
-                    writeln!(out, "      [group {i}]").unwrap();
-                    for (j, entry) in bg.entries.iter().enumerate() {
+                for (j, bg) in shader.bind_groups.iter().enumerate() {
+                    writeln!(out, "      [group {j}]").unwrap();
+                    for (k, entry) in bg.entries.iter().enumerate() {
                         writeln!(
                             out,
-                            "        [{j}] {}",
-                            format_bind_group_entry(
-                                entry,
-                                &short_ids,
-                                &node_labels,
-                                &resource_labels
-                            )
+                            "        [{k}] {}",
+                            format_bind_group_entry(entry, &desc.nodes, &desc.resources)
                         )
                         .unwrap();
                     }
                 }
-
-                // Convert naga module to WGSL
-                // TODO option to choose if we show WGSL or not (would also be nice to have the original glsl code)
-                // let wgsl = naga_to_wgsl(&shader.pipeline.fragment_source);
-                // writeln!(out, "    --- WGSL ---").unwrap();
-                // for line in wgsl.lines() {
-                //     writeln!(out, "    | {line}").unwrap();
-                // }
-                // writeln!(out, "    --- end WGSL ---").unwrap();
             }
-            RuntimeNodeDesc::ResizeToRenderSize(desc) => {
+            RuntimeNodeDesc::ResizeToRenderSize(resize_desc) => {
                 writeln!(
                     out,
-                    "  [{short}{label_str}] ResizeToRenderSize(input={}, placement={:?}, filter={:?}){output_marker}",
-                    format_node_ref(&desc.input_node, &short_ids, &node_labels),
-                    desc.behaviour.placement,
-                    desc.behaviour.filter,
+                    "  [N{i}{label_str}] ResizeToRenderSize(input={}, placement={:?}, filter={:?}){output_marker}",
+                    format_node_ref(resize_desc.input_node, &desc.nodes),
+                    resize_desc.behaviour.placement,
+                    resize_desc.behaviour.filter,
+                )
+                .unwrap();
+            }
+            RuntimeNodeDesc::Switcher(switcher_desc) => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] Switcher({} subgraphs){output_marker}",
+                    switcher_desc.subgraphs.len()
                 )
                 .unwrap();
             }
@@ -186,33 +165,11 @@ fn naga_to_wgsl(source: &wgpu::ShaderSource<'static>) -> String {
     }
 }
 
-// Short ID helpers
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum IdKey {
-    Node(RuntimeNodeId),
-    Resource(ResourceId),
-}
-
-fn build_short_id_map(desc: &RuntimeGraphDesc) -> HashMap<IdKey, String> {
-    let mut map = HashMap::new();
-    for (i, (id, _)) in desc.nodes.iter().enumerate() {
-        map.insert(IdKey::Node(id.clone()), format!("N{i}"));
-    }
-    for (i, (id, _)) in desc.resources.iter().enumerate() {
-        map.insert(IdKey::Resource(id.clone()), format!("R{i}"));
-    }
-    map
-}
-
-fn format_uniform_source(
-    source: &UniformSourceDesc,
-    _short_ids: &HashMap<IdKey, String>,
-) -> String {
+fn format_uniform_source(source: &UniformSourceDesc) -> String {
     match source {
         UniformSourceDesc::BlackboardVariable { id } => format!("Blackboard(\"{id}\")"),
         UniformSourceDesc::InternalVariable(var) => format!("Internal({var:?})"),
-        UniformSourceDesc::RuntimeNode { id } => format!("Node({:?})", id), // TODO use short id if we add nodes as uniform sources
+        UniformSourceDesc::RuntimeNode { index } => format!("Node(N{})", index.0),
         UniformSourceDesc::RenderSize(isf) => {
             let w = isf.width.as_deref().unwrap_or("render_size.width");
             let h = isf.height.as_deref().unwrap_or("render_size.height");
@@ -221,64 +178,44 @@ fn format_uniform_source(
     }
 }
 
-fn format_node_ref(
-    node_id: &RuntimeNodeId,
-    short_ids: &HashMap<IdKey, String>,
-    node_labels: &HashMap<RuntimeNodeId, Option<&str>>,
-) -> String {
-    let short = short_ids
-        .get(&IdKey::Node(node_id.clone()))
-        .map(|s| s.as_str())
-        .unwrap_or("???");
-    let label_str = node_labels
-        .get(node_id)
-        .and_then(|l| *l)
+fn format_node_ref(index: RuntimeNodeIndex, nodes: &[RuntimeNodeDesc]) -> String {
+    let label_str = nodes
+        .get(index.0)
+        .and_then(|n| n.label())
         .map(|l| format!(" \"{l}\""))
         .unwrap_or_default();
-    format!("{short}{label_str}")
+    format!("N{}{label_str}", index.0)
 }
 
-fn format_resource_ref(
-    resource_id: &ResourceId,
-    short_ids: &HashMap<IdKey, String>,
-    resource_labels: &HashMap<ResourceId, Option<&str>>,
-) -> String {
-    let short = short_ids
-        .get(&IdKey::Resource(resource_id.clone()))
-        .map(|s| s.as_str())
-        .unwrap_or("???");
-    let label_str = resource_labels
-        .get(resource_id)
-        .and_then(|l| *l)
+fn format_resource_ref(index: ResourceIndex, resources: &[ResourceDesc]) -> String {
+    let label_str = resources
+        .get(index.0)
+        .and_then(|r| r.label())
         .map(|l| format!(" \"{l}\""))
         .unwrap_or_default();
-    format!("{short}{label_str}")
+    format!("R{}{label_str}", index.0)
 }
 
 fn format_bind_group_entry(
     entry: &BindGroupEntryDesc,
-    short_ids: &HashMap<IdKey, String>,
-    node_labels: &HashMap<RuntimeNodeId, Option<&str>>,
-    resource_labels: &HashMap<ResourceId, Option<&str>>,
+    nodes: &[RuntimeNodeDesc],
+    resources: &[ResourceDesc],
 ) -> String {
     match entry {
-        BindGroupEntryDesc::UniformBuffer { node_id } => {
+        BindGroupEntryDesc::UniformBuffer { node_index } => {
             format!(
                 "UniformBuffer(node={})",
-                format_node_ref(node_id, short_ids, node_labels)
+                format_node_ref(*node_index, nodes)
             )
         }
         BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
-            Texture2dSourceDesc::RuntimeNode { id } => {
-                format!(
-                    "Texture2d(node={})",
-                    format_node_ref(id, short_ids, node_labels)
-                )
+            Texture2dSourceDesc::RuntimeNode { index } => {
+                format!("Texture2d(node={})", format_node_ref(*index, nodes))
             }
-            Texture2dSourceDesc::PingPongRead { resource_id } => {
+            Texture2dSourceDesc::PingPongRead { resource_index } => {
                 format!(
                     "Texture2d(PingPongRead={})",
-                    format_resource_ref(resource_id, short_ids, resource_labels)
+                    format_resource_ref(*resource_index, resources)
                 )
             }
             Texture2dSourceDesc::FlatColor { r, g, b, a } => {
@@ -288,17 +225,13 @@ fn format_bind_group_entry(
     }
 }
 
-fn format_output_target(
-    target: &OutputTargetDesc,
-    short_ids: &HashMap<IdKey, String>,
-    resource_labels: &HashMap<ResourceId, Option<&str>>,
-) -> String {
+fn format_output_target(target: &OutputTargetDesc, resources: &[ResourceDesc]) -> String {
     match target {
         OutputTargetDesc::TransientTexture => "TransientTexture".to_string(),
-        OutputTargetDesc::PingPongWrite { resource_id } => {
+        OutputTargetDesc::PingPongWrite { resource_index } => {
             format!(
                 "PingPongWrite({})",
-                format_resource_ref(resource_id, short_ids, resource_labels)
+                format_resource_ref(*resource_index, resources)
             )
         }
     }

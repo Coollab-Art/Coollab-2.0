@@ -52,23 +52,27 @@ A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serializa
 
 State is shared via two globals: `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>` and `BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>>`. The Blackboard is separate so the UI can react to changes independently. Lock ordering: always lock Blackboard before Runtime. Both are created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup). See `Variable System Refactor.md`.
 
-### Node Graph Prototype (`src/apps/node-graph-prototype`)
+### Editor — Dioxus Desktop (`src/apps/editor`)
 
-A Dioxus Desktop 0.7 (webview) app prototyping the node graph UI with wgpu texture integration. Uses HTML/CSS/SVG for the node graph and raw wgpu for shader preview.
+A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu preview. Uses HTML/CSS/SVG for the node graph and raw wgpu for shader preview.
 
 **wgpu integration** (see `wgpu Integration in Dioxus Desktop.md`):
 
 - Uses Dioxus 0.7's `Config::with_custom_event_handler()` to manage raw wgpu windows alongside the webview on the same tao event loop
-- Each wgpu window gets a dedicated render thread that blocks on `PresentMode::Fifo` (natural vsync pacing)
 - All windows share a single wgpu instance, adapter, device, and `Runtime`
 - `Config::with_as_child_window()` + transparent background enables the "tauri trick": wgpu renders behind the webview, transparent CSS areas show through
 
 **Key files:**
 
-- `main.rs` — Creates shared GPU resources, configures Dioxus with custom event handler, launches output window and preview surface
-- `output_window.rs` — Separate wgpu window with its own render thread. Receives resize events via `mpsc::channel`
-- `preview_surface.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Own render thread
+- `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget
+- `output_window.rs` — Separate wgpu window for projector output
+- `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview)
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
+- `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
+- `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu
+- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy. Exposes `compile_node()` for ISF compilation and `on_node_selected` callback. Used inside the Switcher's "+" popup
+
+See `Switcher Node Architecture.md` for design decisions.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
@@ -98,13 +102,13 @@ This pattern decouples the Compiler from any GPU API — it only ever produces p
 2. The `NodesLibrary` is loaded (and hot-reloaded on file changes)
 3. The Svelte frontend loads and calls `on_frontend_ready`, which sends the node library and initial variable state to the UI
 
-### When the user picks a node
+### When the user adds a scene to the Switcher
 
-1. Frontend calls the `select_node` command (local nodes) or `select_online_node` command (online shaders)
-2. Backend loads the node file (or fetches it from GitHub) and calls the Compiler
-3. Compiler produces a `RuntimeGraphDesc` which includes both node descriptors and variable definitions
-4. The caller registers variables from the graph desc onto the Blackboard (preserving existing system variable values)
-5. `Runtime::set_runtime_graph()` builds a `RuntimeGraph` from the descriptor
+1. User clicks "+" on the Switcher widget, which opens a NodesMenu popup
+2. User picks a node — `compile_node()` compiles the ISF into a `RuntimeGraphDesc` (which includes its `output_node_id` and variable definitions)
+3. `SwitcherState::add_scene()` stores the compiled graph desc and variables
+4. `SwitcherState::apply_to_runtime()` rebuilds the top-level `RuntimeGraphDesc` containing a single `RuntimeNodeDesc::Switcher` with all scene graph descs as subgraphs, registers variables in the Blackboard, and calls `Runtime::set_runtime_graph()`
+5. Clicking a scene card updates the Int variable in the Blackboard, which the `RtnSwitcher` reads each frame to select the active subgraph
 
 ### Online Shader Browser
 
@@ -147,7 +151,7 @@ pub trait RuntimeNode {
 ### Graph Construction
 
 When `set_runtime_graph()` is called:
-1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`, `RtnResize`)
+1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`, `RtnResize`, `RtnSwitcher`)
 2. `RuntimeNodeDesc::nodes_we_depend_on()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
@@ -191,6 +195,16 @@ Three layers of defense prevent GPU errors from crashing the app:
 The error handler setup is extracted into `setup_device_error_handlers()` and `device_descriptor()` helpers (shared by `WgpuContext::new()` and `recreate_device()`).
 
 See `Wgpu Error Handling.md` for the full design rationale.
+
+### Switcher Node (Subgraph Execution)
+
+`RtnSwitcher` is a RuntimeNode that holds multiple sub-`RuntimeGraph`s (one per subgraph/scene). Each frame it reads an Int variable from the Blackboard to select the active subgraph, then runs a mini `execute_graph` loop for that subgraph only.
+
+Subgraphs share the parent's `WgpuContext`, `TexturePool`, `ImageLibrary`, `MipmapGenerator`, and command encoder via `ExecutionContext`. Each subgraph has its own `node_caches` and `ResourceStore` to avoid NodeIndex/ResourceId collisions between independent petgraphs.
+
+The `RuntimeGraphDesc` now includes an `output_node_id: Option<RuntimeNodeId>` field, so each subgraph knows its own output node. `RtnSwitcherDesc` contains a `Vec<RuntimeGraphDesc>` (the subgraphs) and a `VariableId` pointing to the scene selection variable.
+
+See `Switcher Node Architecture.md` for design decisions.
 
 ### Command Encoder Batching
 

@@ -1,5 +1,5 @@
 /// Description of a persistent resource owned by the Runtime.
-/// Resources live across frames and are referenced by nodes via ResourceId.
+/// Resources live across frames and are referenced by nodes via ResourceIndex.
 #[derive(Debug, Clone)]
 pub enum ResourceDesc {
     PingPongTexture(PingPongTextureDesc),

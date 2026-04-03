@@ -427,7 +427,7 @@ fn run_isf_tests(
         &fallback_image,
     );
 
-    let (graph_desc, output_node_id) = match compilation_result {
+    let graph_desc = match compilation_result {
         Ok(result) => result,
         Err(e) => {
             results.push(TestResult {
@@ -481,7 +481,6 @@ fn run_isf_tests(
             runtime,
             isf_stem,
             &graph_desc,
-            output_node_id.clone(),
             reference_dir,
             tmp_dir,
             case_index,
@@ -500,7 +499,6 @@ fn run_single_test_case(
     runtime: &mut Runtime,
     isf_stem: &str,
     graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
-    output_node_id: runtime_desc::prelude::RuntimeNodeId,
     reference_dir: &Path,
     tmp_dir: &Path,
     test_case_index: usize,
@@ -517,7 +515,7 @@ fn run_single_test_case(
     runtime.reset(benchmark /* reset_gpu_caches */);
 
     // Set the runtime graph (must be done after reset to regenerate resources)
-    if let Err(e) = runtime.set_runtime_graph(graph_desc, output_node_id) {
+    if let Err(e) = runtime.set_runtime_graph(graph_desc) {
         results.push(TestResult {
             test_name,
             test_case_index: Some(test_case_index),

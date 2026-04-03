@@ -113,7 +113,7 @@ struct Uniform {
 enum UniformSource {
     BlackboardVariable { id: VariableId },
     InternalVariable(InternalVariableId),
-    RuntimeNode { id: RuntimeNodeId },
+    RuntimeNode { index: RuntimeNodeIndex },
     RenderSize(RenderSizeEvaluator),
 }
 
@@ -124,7 +124,7 @@ impl Uniform {
                 UniformSource::BlackboardVariable { id: id.clone() }
             }
             UniformSourceDesc::InternalVariable(var) => UniformSource::InternalVariable(*var),
-            UniformSourceDesc::RuntimeNode { id } => UniformSource::RuntimeNode { id: id.clone() },
+            UniformSourceDesc::RuntimeNode { index } => UniformSource::RuntimeNode { index: *index },
             UniformSourceDesc::RenderSize(render_size_desc) => {
                 UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
             }
@@ -156,7 +156,7 @@ impl Uniform {
                 let size_as_f32 = [size.width as f32, size.height as f32];
                 out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
             }
-            UniformSource::RuntimeNode { id: _ } => {
+            UniformSource::RuntimeNode { index: _ } => {
                 panic!("UniformSource::RuntimeNode not yet implemented")
             }
         }
@@ -167,7 +167,7 @@ impl Uniform {
         match &self.source {
             UniformSource::BlackboardVariable { id } => ctx.variable_hash(id),
             UniformSource::InternalVariable(var) => ctx.internal_variable_hash(*var),
-            UniformSource::RuntimeNode { id } => ctx.node_version(id),
+            UniformSource::RuntimeNode { index } => ctx.node_version(index),
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
                 if evaluator.depends_on_render_size() {

@@ -40,7 +40,7 @@ const COLORS: &[&str] = &[
 
 pub fn demo_graph() -> Graph {
     let columns = 15;
-    let node_count = 10;
+    let node_count = 0;
     let spacing_x = 280.0;
     let spacing_y = 180.0;
 
@@ -65,7 +65,7 @@ pub fn demo_graph() -> Graph {
         })
         .collect();
 
-    let connections = (0..node_count - 1)
+    let connections = (0..node_count.saturating_sub(1))
         .map(|i| Connection {
             from_node: i,
             from_pin: 0,

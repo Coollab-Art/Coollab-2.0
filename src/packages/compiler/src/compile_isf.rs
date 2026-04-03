@@ -17,9 +17,9 @@ pub fn compile_isf(
     node_content: &str,
     isf_name: &str,
     fallback_image_path: &Path,
-) -> Result<(RuntimeGraphDesc, RuntimeNodeId)> {
+) -> Result<RuntimeGraphDesc> {
     let isf = isf::parse_isf(node_content)?;
-    let mut rtgraph_builder = RuntimeGraphDescBuilder::default();
+    let mut graph_desc = RuntimeGraphDesc::default();
 
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
@@ -73,31 +73,32 @@ pub fn compile_isf(
     }
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(isf_name, &passes, &mut rtgraph_builder);
+    let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph_desc);
 
     // Always add system variables
-    add_system_variables(&mut rtgraph_builder);
+    add_system_variables(&mut graph_desc);
 
-    let (code_builder, mut uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id) = build_shader_code(
-        &isf,
-        &fragment_code,
-        path_to_folder_containing_node,
-        fallback_image_path,
-        custom_vertex_code.as_deref(),
-        &named_buffers,
-        &mut rtgraph_builder,
-    )?;
+    let (code_builder, mut uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id) =
+        build_shader_code(
+            &isf,
+            &fragment_code,
+            path_to_folder_containing_node,
+            fallback_image_path,
+            custom_vertex_code.as_deref(),
+            &named_buffers,
+            &mut graph_desc,
+        )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
     // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_id = if has_ubo {
+    let ubo_node_idx = if has_ubo {
         Some(create_ubo_node(
             isf_name,
             &compiled_passes.fragment_modules[0],
             &mut uniforms,
-            &mut rtgraph_builder,
+            &mut graph_desc,
         ))
     } else {
         None
@@ -106,7 +107,7 @@ pub fn compile_isf(
         isf_name,
         &passes,
         &var_name_in_code_to_var_id,
-        &mut rtgraph_builder,
+        &mut graph_desc,
     );
     // Build bind group layouts:
     // Group 0 (shared): main UBO (if any) + imported/input images
@@ -131,7 +132,7 @@ pub fn compile_isf(
         },
     ];
 
-    let output_node_id = create_pass_nodes(
+    let output_node_index = create_pass_nodes(
         isf_name,
         &passes,
         compiled_passes,
@@ -139,22 +140,22 @@ pub fn compile_isf(
         &named_buffers,
         &shared_image_entries,
         &bind_group_layouts,
-        ubo_node_id.as_ref(),
+        ubo_node_idx.as_ref(),
         &render_size_ubo_nodes,
         &var_name_in_code_to_var_id,
-        &mut rtgraph_builder,
+        &mut graph_desc,
     )?;
 
-    let graph = rtgraph_builder.build();
-    print_runtime_graph_desc(&graph, &output_node_id); // TODO debug option to choose if we show it or not
-    Ok((graph, output_node_id))
+    graph_desc.set_output_node_index(output_node_index);
+    print_runtime_graph_desc(&graph_desc); // TODO debug option to choose if we show it or not
+    Ok(graph_desc)
 }
 
 /// Add system variables (/Exposed/time, /Exposed/time_is_paused, /Exposed/date)
 /// to the RuntimeGraphDesc. These are always present.
-fn add_system_variables(rtgraph_builder: &mut RuntimeGraphDescBuilder) {
+fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
     // TODO time var should be of type Time
-    rtgraph_builder.add_variable(
+    graph_desc.add_variable(
         VariableId("/Exposed/time".to_owned()),
         Variable {
             name: "Time".to_owned(),
@@ -168,7 +169,7 @@ fn add_system_variables(rtgraph_builder: &mut RuntimeGraphDescBuilder) {
             }),
         },
     );
-    rtgraph_builder.add_variable(
+    graph_desc.add_variable(
         VariableId("/Exposed/time_is_paused".to_owned()),
         Variable {
             name: "Time is Paused".to_owned(),
@@ -179,7 +180,7 @@ fn add_system_variables(rtgraph_builder: &mut RuntimeGraphDescBuilder) {
             }),
         },
     );
-    rtgraph_builder.add_variable(
+    graph_desc.add_variable(
         VariableId("/Exposed/date".to_owned()),
         Variable {
             name: "Date".to_owned(),
@@ -199,7 +200,7 @@ fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
 struct NamedBuffer {
     name: String,
     format: wgpu::TextureFormat,
-    persistent_resource_id: Option<ResourceId>, // Will be None for transient buffers
+    persistent_resource_idx: Option<ResourceIndex>, // Will be None for transient buffers
     has_custom_size: bool,
 }
 
@@ -228,26 +229,26 @@ fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
 fn collect_named_buffers(
     isf_name: &str,
     passes: &[isf::Pass],
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+    graph_desc: &mut RuntimeGraphDesc,
 ) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
-            let persistent_resource_id = if pass.PERSISTENT == Some(true) {
-                Some(rtgraph_builder.add_resource(ResourceDesc::PingPongTexture(
-                    PingPongTextureDesc {
+            let persistent_resource_idx = if pass.PERSISTENT == Some(true) {
+                Some(
+                    graph_desc.add_resource(ResourceDesc::PingPongTexture(PingPongTextureDesc {
                         label: Some(format!("{target} ({isf_name})")),
                         format,
-                    },
-                )))
+                    })),
+                )
             } else {
                 None
             };
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
-                persistent_resource_id,
+                persistent_resource_idx,
                 has_custom_size: has_custom_size(pass),
             });
         }
@@ -262,13 +263,13 @@ fn build_shader_code(
     fallback_image_path: &Path,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+    graph_desc: &mut RuntimeGraphDesc,
 ) -> Result<(
     ShaderCodeBuilder,
     Vec<UniformDesc>,
     Vec<BindGroupEntryDesc>,
-    bool,                                /* has_ubo */
-    HashMap<String, VariableId>,         /* var_name_in_code_to_var_id */
+    bool,                        /* has_ubo */
+    HashMap<String, VariableId>, /* var_name_in_code_to_var_id */
 )> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = Vec::<UniformDesc>::new();
@@ -334,7 +335,8 @@ fn build_shader_code(
     let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
     for input in isf.meta.INPUTS.iter() {
         if !matches!(input.metadata, super::isf::Metadata::Image {}) {
-            let (name_in_code, variable_id) = add_blackboard_variable(&mut code_builder, input, &mut uniforms, rtgraph_builder);
+            let (name_in_code, variable_id) =
+                add_blackboard_variable(&mut code_builder, input, &mut uniforms, graph_desc);
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
@@ -356,7 +358,7 @@ fn build_shader_code(
                 0,
                 &mut shared_next_binding,
                 &mut shared_image_entries,
-                rtgraph_builder,
+                graph_desc,
             );
         }
     }
@@ -384,7 +386,7 @@ fn build_shader_code(
                 0,
                 &mut shared_next_binding,
                 &mut shared_image_entries,
-                rtgraph_builder,
+                graph_desc,
             );
         }
     }
@@ -396,7 +398,13 @@ fn build_shader_code(
         per_pass_next_binding += 3;
     }
 
-    Ok((code_builder, uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id))
+    Ok((
+        code_builder,
+        uniforms,
+        shared_image_entries,
+        has_ubo,
+        var_name_in_code_to_var_id,
+    ))
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -1198,13 +1206,13 @@ fn create_ubo_node(
     isf_name: &str,
     module: &naga::Module,
     uniforms: &mut Vec<UniformDesc>,
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
-) -> RuntimeNodeId {
+    graph_desc: &mut RuntimeGraphDesc,
+) -> RuntimeNodeIndex {
     let layout = ubo_layout(module, UBO_NAME);
     for i in 0..layout.offsets.len() {
         uniforms[i].offset = layout.offsets[i];
     }
-    rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+    graph_desc.add_node(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
         label: Some(format!("Uniforms ({isf_name})")),
         size: layout.size,
         uniforms: std::mem::take(uniforms),
@@ -1212,14 +1220,14 @@ fn create_ubo_node(
 }
 
 /// Groups passes by their render size expression pair and creates one RENDERSIZE UBO node per distinct pair.
-/// Returns a map from expression pair key to the RuntimeNodeId of the RENDERSIZE UBO node.
+/// Returns a map from expression pair key to the RuntimeNodeIndex of the RENDERSIZE UBO node.
 fn create_render_size_ubo_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
     var_name_in_code_to_var_id: &HashMap<String, VariableId>,
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
-) -> HashMap<(Option<String>, Option<String>), RuntimeNodeId> {
-    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RuntimeNodeId> =
+    graph_desc: &mut RuntimeGraphDesc,
+) -> HashMap<(Option<String>, Option<String>), RuntimeNodeIndex> {
+    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RuntimeNodeIndex> =
         HashMap::new();
 
     for pass in passes {
@@ -1233,7 +1241,7 @@ fn create_render_size_ubo_nodes(
             (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
             _ => format!("RENDERSIZE ({isf_name})"),
         };
-        let node_id = rtgraph_builder.add(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+        let node_idx = graph_desc.add_node(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
             label: Some(label),
             size: 8,
             uniforms: vec![UniformDesc {
@@ -1241,7 +1249,7 @@ fn create_render_size_ubo_nodes(
                 source: UniformSourceDesc::RenderSize(render_size_desc),
             }],
         }));
-        render_size_ubo_nodes.insert(key, node_id);
+        render_size_ubo_nodes.insert(key, node_idx);
     }
 
     render_size_ubo_nodes
@@ -1329,27 +1337,27 @@ fn create_pass_nodes(
     named_buffers: &[NamedBuffer],
     shared_image_entries: &[BindGroupEntryDesc],
     bind_group_layouts: &[BindGroupLayoutDesc],
-    ubo_node_id: Option<&RuntimeNodeId>,
-    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeId>,
+    ubo_node_idx: Option<&RuntimeNodeIndex>,
+    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RuntimeNodeIndex>,
     var_name_in_code_to_var_id: &HashMap<String, VariableId>,
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
-) -> Result<RuntimeNodeId> {
+    graph_desc: &mut RuntimeGraphDesc,
+) -> Result<RuntimeNodeIndex> {
     // Initialize sources: persistent buffers always read from their PingPongRead side.
     // Transient buffers are not inserted yet — they use a Dummy color (magenta) until the pass that writes them.
     let mut named_buffer_sources: HashMap<String, Texture2dSourceDesc> = HashMap::new();
     for buffer in named_buffers {
-        if let Some(resource_id) = &buffer.persistent_resource_id {
+        if let Some(resource_idx) = &buffer.persistent_resource_idx {
             named_buffer_sources.insert(
                 buffer.name.clone(),
                 Texture2dSourceDesc::PingPongRead {
-                    resource_id: resource_id.clone(),
+                    resource_index: *resource_idx,
                 },
             );
         }
     }
 
     let is_multi_pass = passes.len() > 1;
-    let mut output_node_id: Option<RuntimeNodeId> = None;
+    let mut output_node_index: Option<RuntimeNodeIndex> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
         .zip(compiled_passes.fragment_modules)
@@ -1359,9 +1367,9 @@ fn create_pass_nodes(
         // Build 2 bind groups per pass:
         // Group 0 (shared): main UBO (if any) + imported/input images
         let mut shared_entries = Vec::new();
-        if let Some(ubo_node_id) = ubo_node_id {
+        if let Some(ubo_node_idx) = ubo_node_idx {
             shared_entries.push(BindGroupEntryDesc::UniformBuffer {
-                node_id: ubo_node_id.clone(),
+                node_index: *ubo_node_idx,
             });
         }
         shared_entries.extend(shared_image_entries.iter().cloned());
@@ -1369,7 +1377,7 @@ fn create_pass_nodes(
         // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
         let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
         let mut per_pass_entries = vec![BindGroupEntryDesc::UniformBuffer {
-            node_id: render_size_ubo_nodes[&render_size_key].clone(),
+            node_index: render_size_ubo_nodes[&render_size_key],
         }];
         for buffer in named_buffers {
             let source = named_buffer_sources
@@ -1379,7 +1387,7 @@ fn create_pass_nodes(
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
             // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-            let filter = if buffer.persistent_resource_id.is_some() && !buffer.has_custom_size {
+            let filter = if buffer.persistent_resource_idx.is_some() && !buffer.has_custom_size {
                 wgpu::FilterMode::Nearest
             } else {
                 wgpu::FilterMode::Linear
@@ -1415,10 +1423,10 @@ fn create_pass_nodes(
                 .iter()
                 .find(|b| b.name == *target)
                 .expect("Named buffer not found")
-                .persistent_resource_id
+                .persistent_resource_idx
             {
-                Some(ref resource_id) => OutputTargetDesc::PingPongWrite {
-                    resource_id: resource_id.clone(),
+                Some(ref resource_idx) => OutputTargetDesc::PingPongWrite {
+                    resource_index: *resource_idx,
                 },
                 None => OutputTargetDesc::TransientTexture,
             },
@@ -1439,7 +1447,7 @@ fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let node_id = rtgraph_builder.add(RuntimeNodeDesc::RenderPass(RtnRenderPassDesc {
+        let node_idx = graph_desc.add_node(RuntimeNodeDesc::RenderPass(RtnRenderPassDesc {
             label: Some(label),
             pipeline: RenderPipelineDesc {
                 vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(&vertex_module)?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
@@ -1464,16 +1472,14 @@ fn create_pass_nodes(
         if let Some(target) = &pass.TARGET {
             named_buffer_sources.insert(
                 target.clone(),
-                Texture2dSourceDesc::RuntimeNode {
-                    id: node_id.clone(),
-                },
+                Texture2dSourceDesc::RuntimeNode { index: node_idx },
             );
         }
 
-        output_node_id = Some(node_id);
+        output_node_index = Some(node_idx);
     }
 
-    let output_node_id = output_node_id.ok_or("ISF must have at least one pass")?;
+    let output_node_index = output_node_index.ok_or("ISF must have at least one pass")?;
 
     // If the output pass has a custom render size, inject a Resize node to guarantee
     // the graph outputs an image at the requested render_size.
@@ -1481,20 +1487,20 @@ fn create_pass_nodes(
     let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
     let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
     if has_custom_output_size {
-        let resize_node_id = rtgraph_builder.add(RuntimeNodeDesc::ResizeToRenderSize(
+        let resize_node_idx = graph_desc.add_node(RuntimeNodeDesc::ResizeToRenderSize(
             RtnResizeToRenderSizeDesc {
                 label: Some(format!("'{isf_name}' Resize to render size")),
-                input_node: output_node_id,
+                input_node: output_node_index,
                 behaviour: ResizeBehaviour {
                     placement: ResizePlacement::Fit,
                     filter: ResizeFilter::Linear,
                 },
             },
         ));
-        return Ok(resize_node_id);
+        return Ok(resize_node_idx);
     }
 
-    Ok(output_node_id)
+    Ok(output_node_index)
 }
 
 // =====================================================================
@@ -1524,15 +1530,15 @@ fn add_image_node(
     group_index: u32,
     next_binding: &mut u32,
     entries: &mut Vec<BindGroupEntryDesc>,
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+    graph_desc: &mut RuntimeGraphDesc,
 ) {
-    let node_id = rtgraph_builder.add(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+    let node_idx = graph_desc.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some(label),
         path,
         is_hot_reloaded: false, // TODO should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-        source: Texture2dSourceDesc::RuntimeNode { id: node_id },
+        source: Texture2dSourceDesc::RuntimeNode { index: node_idx },
         filter: wgpu::FilterMode::Linear,
     }));
     code_builder.add_texture_2d(name, group_index, *next_binding);
@@ -1545,7 +1551,7 @@ fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut Vec<UniformDesc>,
-    rtgraph_builder: &mut RuntimeGraphDescBuilder,
+    rtgraph_desc: &mut RuntimeGraphDesc,
 ) -> (String, VariableId) {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
     let unique_suffix = format_base36(rand::random::<u64>());
@@ -1558,8 +1564,11 @@ fn add_blackboard_variable(
         if let Some((ubo_type, conversion_code)) = ubo_type_override(&data) {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
             let converted = conversion_code.replace("{name}", &prefixed);
-            code_builder.ubo_type_conversions +=
-                &format!("{glsl_type} {name} = {converted};\n", glsl_type = glsl_type(&data), name = input.NAME);
+            code_builder.ubo_type_conversions += &format!(
+                "{glsl_type} {name} = {converted};\n",
+                glsl_type = glsl_type(&data),
+                name = input.NAME
+            );
             (ubo_type, prefixed)
         } else {
             (glsl_type(&data), input.NAME.clone())
@@ -1573,7 +1582,7 @@ fn add_blackboard_variable(
         },
     });
 
-    rtgraph_builder.add_variable(
+    rtgraph_desc.add_variable(
         variable_id.clone(),
         Variable {
             name: display_name,
@@ -1584,7 +1593,6 @@ fn add_blackboard_variable(
 
     (input.NAME.clone(), variable_id)
 }
-
 
 #[derive(Default)]
 struct ShaderCodeBuilder {

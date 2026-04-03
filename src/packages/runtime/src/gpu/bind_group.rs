@@ -63,8 +63,8 @@ pub fn make_bind_group(
     let mut texture_index = 0usize;
     for entry_desc in &desc.entries {
         match entry_desc {
-            BindGroupEntryDesc::UniformBuffer { node_id } => {
-                let buffer = get_uniform_buffer(ctx, node_id)?;
+            BindGroupEntryDesc::UniformBuffer { node_index } => {
+                let buffer = get_uniform_buffer(ctx, node_index)?;
                 bind_group_entries.push(wgpu::BindGroupEntry {
                     binding,
                     resource: buffer.as_entire_binding(),
@@ -123,25 +123,21 @@ fn resolve_texture_source(
     source: &Texture2dSourceDesc,
 ) -> Result<PooledTexture> {
     match source {
-        Texture2dSourceDesc::RuntimeNode { id } => {
-            let node_idx = *ctx
-                .id_to_index
-                .get(id)
-                .ok_or_else(|| format!("Node {id:?} not found in id_to_index map"))?;
+        Texture2dSourceDesc::RuntimeNode { index } => {
             let node_output = ctx
-                .node_outputs
-                .get(&node_idx)
-                .ok_or_else(|| format!("Output for node {id:?} not found in cache"))?;
+                .node_outputs[index.0]
+                .as_ref()
+                .ok_or_else(|| format!("Output for node {index:?} not found in cache"))?;
             let RuntimeData::Image(image_data) = &node_output.data else {
                 return Err(format!(
-                    "Texture2D bind group expects an Image node output, got something else for node {id:?}"
+                    "Texture2D bind group expects an Image node output, got something else for node {index:?}"
                 )
                 .into());
             };
             image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
         }
-        Texture2dSourceDesc::PingPongRead { resource_id } => {
-            let ping_pong = ctx.resource_store.ping_pong(resource_id)?;
+        Texture2dSourceDesc::PingPongRead { resource_index } => {
+            let ping_pong = ctx.resource_store.ping_pong(resource_index)?;
             match ping_pong.read_texture().cloned() {
                 Some(texture) => Ok(texture),
                 None => {
@@ -161,19 +157,15 @@ fn resolve_texture_source(
 
 fn get_uniform_buffer<'a>(
     ctx: &'a ExecutionContext,
-    node_id: &RuntimeNodeId,
+    node_index: &RuntimeNodeIndex,
 ) -> Result<&'a wgpu::Buffer> {
-    let node_idx = *ctx
-        .id_to_index
-        .get(node_id)
-        .ok_or_else(|| format!("Uniform buffer node {node_id:?} not found in id_to_index map"))?;
     let node_output = ctx
-        .node_outputs
-        .get(&node_idx)
-        .ok_or_else(|| format!("Output for uniform buffer node {node_id:?} not found in cache"))?;
+        .node_outputs[node_index.0]
+        .as_ref()
+        .ok_or_else(|| format!("Output for uniform buffer node {node_index:?} not found in cache"))?;
     let RuntimeData::UniformBuffer(uniform_buffer_data) = &node_output.data else {
         return Err(
-            format!("Uniform buffer node {node_id:?} output is not a UniformBuffer").into(),
+            format!("Uniform buffer node {node_index:?} output is not a UniformBuffer").into(),
         );
     };
     Ok(&uniform_buffer_data.buffer)

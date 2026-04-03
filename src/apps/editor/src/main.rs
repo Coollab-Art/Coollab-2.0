@@ -9,6 +9,8 @@ mod node_component;
 mod nodes_menu;
 mod output_window;
 mod preview;
+mod switcher_component;
+mod switcher_state;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,6 +30,8 @@ use node_component::NodeWidget;
 use nodes_menu::NodesMenu;
 use output_window::OutputWindow;
 use preview::{PreviewMessage, PreviewSurface};
+use switcher_component::SwitcherWidget;
+use switcher_state::SwitcherState;
 use runtime::Runtime;
 use variables::prelude::Blackboard;
 
@@ -187,6 +191,7 @@ fn App() -> Element {
     // Shared state for editor panels
     let nodes_library = use_signal(|| compiler::nodeslib::NodesLibrary::default());
     let messages: Signal<Vec<LogMessage>> = use_signal(Vec::new);
+    let switcher_state = use_signal(SwitcherState::new);
     use_context_provider(|| nodes_library);
     use_context_provider(|| messages);
     hot_reload::use_hot_reload_nodes(nodes_library);
@@ -342,6 +347,14 @@ fn App() -> Element {
                             on_drag_start: on_drag_start,
                         }
                     }
+
+                    // Switcher widget (scene row)
+                    div {
+                        style: "position: relative; margin-top: 20px; margin-left: 20px;",
+                        SwitcherWidget {
+                            switcher_state,
+                        }
+                    }
                 }
 
                 // Zoom indicator
@@ -370,12 +383,6 @@ fn App() -> Element {
                 div {
                     id: "preview-window",
                     style: "flex: 1; background: transparent; pointer-events: none;",
-                }
-
-                // Nodes menu
-                div {
-                    style: "height: 200px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
-                    NodesMenu {}
                 }
 
                 // Message console
