@@ -131,6 +131,31 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 )
                 .unwrap();
             }
+            RuntimeNodeDesc::AudioInput(audio_desc) => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] AudioInput(duration={:?}, out={:?}){output_marker}",
+                    audio_desc.input_duration, audio_desc.output_sample_count
+                )
+                .unwrap();
+            }
+            RuntimeNodeDesc::FFT(fft_desc) => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] FFT(input={}){output_marker}",
+                    format_node_ref(fft_desc.input_node, &desc.nodes)
+                )
+                .unwrap();
+            }
+            RuntimeNodeDesc::PerChannel(per_ch_desc) => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] PerChannel(input={}, inner={:?}){output_marker}",
+                    format_node_ref(per_ch_desc.input_node, &desc.nodes),
+                    per_ch_desc.inner_node.label().unwrap_or("?")
+                )
+                .unwrap();
+            }
         }
         writeln!(out).unwrap();
     }

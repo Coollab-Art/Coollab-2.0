@@ -5,6 +5,12 @@ use runtime_desc::prelude::*;
 use runtime_desc::print_runtime_graph_desc::print_runtime_graph_desc;
 use runtime_desc::wgpu;
 use std::borrow::Cow;
+use std::time::Duration;
+
+/// Bind group index for the shared group (main UBO + input images/audio).
+const SHARED_BIND_GROUP: u32 = 0;
+/// Bind group index for the per-pass group (RENDERSIZE UBO + named buffer textures).
+const PER_PASS_BIND_GROUP: u32 = 1;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
@@ -331,10 +337,15 @@ fn build_shader_code(
         );
     }
 
-    // ISF variable inputs (non-image): process first so we know if UBO will have fields
+    // ISF variable inputs (non-image, non-audio): process first so we know if UBO will have fields
     let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
     for input in isf.meta.INPUTS.iter() {
-        if !matches!(input.metadata, super::isf::Metadata::Image {}) {
+        if !matches!(
+            input.metadata,
+            super::isf::Metadata::Image {}
+                | super::isf::Metadata::Audio { .. }
+                | super::isf::Metadata::AudioFFT { .. }
+        ) {
             let (name_in_code, variable_id) =
                 add_blackboard_variable(&mut code_builder, input, &mut uniforms, graph_desc);
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
@@ -355,11 +366,40 @@ fn build_shader_code(
                 &input.NAME,
                 format!("INPUT image '{}'", input.NAME),
                 abs_path,
-                0,
                 &mut shared_next_binding,
                 &mut shared_image_entries,
                 graph_desc,
             );
+        }
+    }
+
+    // ISF audio inputs: each gets its own AudioCapture node (+ FFT node for audioFFT).
+    // They bind as textures just like image inputs. See `ISF Audio Support.md`.
+    for input in isf.meta.INPUTS.iter() {
+        match &input.metadata {
+            super::isf::Metadata::Audio { MAX } => {
+                add_audio_node(
+                    &mut code_builder,
+                    &input.NAME,
+                    MAX.map(|m| m as u32),
+                    false,
+                    &mut shared_next_binding,
+                    &mut shared_image_entries,
+                    graph_desc,
+                );
+            }
+            super::isf::Metadata::AudioFFT { MAX } => {
+                add_audio_node(
+                    &mut code_builder,
+                    &input.NAME,
+                    MAX.map(|m| m as u32),
+                    true,
+                    &mut shared_next_binding,
+                    &mut shared_image_entries,
+                    graph_desc,
+                );
+            }
+            _ => {}
         }
     }
 
@@ -383,7 +423,6 @@ fn build_shader_code(
                 kv.0,
                 format!("IMPORTED image '{}'", kv.0),
                 abs_path,
-                0,
                 &mut shared_next_binding,
                 &mut shared_image_entries,
                 graph_desc,
@@ -394,7 +433,7 @@ fn build_shader_code(
     // Named buffer texture declarations (group 1, binding starts at 1 after RENDERSIZE UBO at binding 0)
     let mut per_pass_next_binding = 1u32;
     for buffer in named_buffers {
-        code_builder.add_texture_2d(&buffer.name, 1, per_pass_next_binding);
+        code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP, per_pass_next_binding);
         per_pass_next_binding += 3;
     }
 
@@ -1527,7 +1566,6 @@ fn add_image_node(
     name: &str,
     label: String,
     path: std::path::PathBuf,
-    group_index: u32,
     next_binding: &mut u32,
     entries: &mut Vec<BindGroupEntryDesc>,
     graph_desc: &mut RuntimeGraphDesc,
@@ -1541,7 +1579,59 @@ fn add_image_node(
         source: Texture2dSourceDesc::RuntimeNode { index: node_idx },
         filter: wgpu::FilterMode::Linear,
     }));
-    code_builder.add_texture_2d(name, group_index, *next_binding);
+
+    code_builder.add_texture_2d(name, SHARED_BIND_GROUP, *next_binding);
+    *next_binding += 3;
+}
+
+fn add_audio_node(
+    code_builder: &mut ShaderCodeBuilder,
+    name: &str,
+    output_sample_count: Option<u32>,
+    is_fft: bool,
+    next_binding: &mut u32,
+    entries: &mut Vec<BindGroupEntryDesc>,
+    graph_desc: &mut RuntimeGraphDesc,
+) {
+    let default_input_duration = Duration::from_millis(100);
+    let output_sample_count = output_sample_count.unwrap_or(256);
+
+    let texture_node_idx = if is_fft {
+        // For FFT: AudioInput passes through the full input window (no downsampling).
+        // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
+        // multi-channel audio automatically.
+        let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+            label: Some(format!("Audio input for '{name}'")),
+            input_duration: default_input_duration,
+            output_sample_count: None, // Pass all samples to the FFT node
+        }));
+        graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
+            input_node: capture_idx,
+            inner_node: Box::new(RuntimeNodeDesc::FFT(RtnFFTDesc {
+                label: Some(format!("FFT for '{name}'")),
+                input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+                output_sample_count,
+            })),
+        }))
+    } else {
+        graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+            label: Some(format!("Audio input for '{name}'")),
+            input_duration: default_input_duration,
+            output_sample_count: Some(output_sample_count),
+        }))
+    };
+
+    entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
+        source: Texture2dSourceDesc::RuntimeNode {
+            index: texture_node_idx,
+        },
+        filter: wgpu::FilterMode::Linear,
+    }));
+    if is_fft {
+        code_builder.add_texture_2d_audio_fft(name, SHARED_BIND_GROUP, *next_binding);
+    } else {
+        code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP, *next_binding);
+    }
     *next_binding += 3;
 }
 
@@ -1608,7 +1698,7 @@ impl ShaderCodeBuilder {
         self.ubo_fields += line;
     }
 
-    fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
+    fn add_texture_2d_declarations(&mut self, name: &str, group_index: u32, binding_start: u32) {
         let binding_texture = binding_start;
         let binding_sampler = binding_start + 1;
         let binding_size = binding_start + 2;
@@ -1619,6 +1709,11 @@ layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name
 layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
 layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
         );
+        self.image_names.push(name.to_owned());
+    }
+
+    fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
+        self.add_texture_2d_declarations(name, group_index, binding_start);
         // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
         // ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
         // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
@@ -1638,7 +1733,58 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 }}
 "
         );
-        self.image_names.push(name.to_owned());
+    }
+
+    /// Audio waveform: reads R channel, centers around 0.5, replicates to RGBA.
+    /// See `ISF Audio Support.md`.
+    fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32, binding_start: u32) {
+        self.add_texture_2d_declarations(name, group_index, binding_start);
+        self.image_functions += &format!(
+            r"
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y)).r * 0.5 + 0.5;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias).r * 0.5 + 0.5;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize).r * 0.5 + 0.5;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias).r * 0.5 + 0.5;
+    return vec4(v, v, v, 1.0);
+}}
+"
+        );
+    }
+
+    /// Audio FFT: reads R channel, replicates to RGBA (no centering).
+    /// See `ISF Audio Support.md`.
+    fn add_texture_2d_audio_fft(&mut self, name: &str, group_index: u32, binding_start: u32) {
+        self.add_texture_2d_declarations(name, group_index, binding_start);
+        self.image_functions += &format!(
+            r"
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y)).r;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias).r;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize).r;
+    return vec4(v, v, v, 1.0);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
+    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias).r;
+    return vec4(v, v, v, 1.0);
+}}
+"
+        );
     }
 
     pub fn build(
@@ -1659,7 +1805,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         } else {
             format!(
                 r"
-layout (set = 0, binding = 0) uniform {UBO_NAME} {{
+layout (set = {SHARED_BIND_GROUP}, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
 }};"
             )
@@ -1668,7 +1814,7 @@ layout (set = 0, binding = 0) uniform {UBO_NAME} {{
         let shared_preamble = format!(
             r"
 {ubo_declaration}
-layout (set = 1, binding = 0) uniform _coollab_RenderSizeUBO {{
+layout (set = {PER_PASS_BIND_GROUP}, binding = 0) uniform _coollab_RenderSizeUBO {{
     vec2 RENDERSIZE;
 }};
 {texture_declarations}
@@ -1895,6 +2041,11 @@ fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
         }
         isf::Metadata::Image {} => {
             // TODO error, this function should not handle Image, they should be handled beforehand
+            unimplemented!()
+        }
+        isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
+            // Audio inputs are handled as texture nodes, not as blackboard variables.
+            // This function should not be called for them.
             unimplemented!()
         }
     }

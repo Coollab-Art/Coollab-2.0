@@ -1,3 +1,5 @@
+use crate::audio_capture::AudioCapture;
+use crate::audio_capture::AudioDeviceInfo;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::image_data::ImageData;
@@ -6,8 +8,8 @@ use crate::internal_variables::InternalVariables;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
-use crate::version_context::VersionContext;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::time::Duration;
 use tracing::debug;
 use utils::ImageSize;
 use variables::prelude::*;
@@ -22,8 +24,11 @@ pub struct Runtime {
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     mipmap_generator: MipmapGenerator,
-    // osc_manager
-    // midi_manager
+    audio_capture: Option<AudioCapture>,
+    /// Max input_duration across all audio nodes in the current graph.
+    audio_duration: Option<Duration>,
+    // TODO osc_manager
+    // TODO midi_manager
     last_render_time: f32,
 }
 
@@ -70,6 +75,8 @@ impl Runtime {
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             mipmap_generator: MipmapGenerator::default(),
+            audio_capture: None,
+            audio_duration: None,
             last_render_time: 0.,
         }
     }
@@ -87,6 +94,28 @@ impl Runtime {
             self.mipmap_generator = MipmapGenerator::default();
             self.texture_pool = TexturePool::default();
             self.image_library = ImageLibrary::default();
+        }
+    }
+
+    /// List all available audio input devices.
+    pub fn list_audio_devices() -> Vec<AudioDeviceInfo> {
+        AudioCapture::list_input_devices()
+    }
+
+    /// Get the name of the currently active audio input device.
+    pub fn audio_device_name(&self) -> Option<String> {
+        self.audio_capture.as_ref()?.current_device_name()
+    }
+
+    /// Switch to a specific audio input device.
+    /// Only has effect if the current graph needs audio (a capture is active).
+    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
+        let Some(duration) = self.audio_duration else {
+            return;
+        };
+        match AudioCapture::new_from_device_info(device, duration) {
+            Ok(capture) => self.audio_capture = Some(capture),
+            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO should return an error to be logged to the user
         }
     }
 
@@ -125,6 +154,24 @@ impl Runtime {
         let graph = RuntimeGraph::new(&self.wgpu, desc)?;
         self.graph = graph;
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
+
+        // Lazy audio activation: open the mic only if the graph needs it.
+        // Preallocate the buffer using the actual device sample rate so the first frame has data.
+        if let Some(duration) = max_audio_input_duration(desc) {
+            self.audio_duration = Some(duration);
+            if self.audio_capture.is_none() {
+                match AudioCapture::new_default_device(duration) {
+                    Ok(capture) => self.audio_capture = Some(capture),
+                Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO should return an error to be logged to the user
+                }
+            } else if let Some(capture) = &self.audio_capture {
+                capture.ensure_buffer_duration(duration);
+            }
+        } else {
+            self.audio_capture = None;
+            self.audio_duration = None;
+        }
+
         Ok(())
     }
 
@@ -227,6 +274,11 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: ImageSize,
     ) -> Result<Option<RuntimeData>> {
+        // Check for audio device changes before executing
+        if let Some(capture) = &mut self.audio_capture {
+            capture.maybe_reconnect();
+        }
+
         let mut encoder: Option<wgpu::CommandEncoder> = None;
         let mut shared = SharedContext {
             wgpu: &self.wgpu,
@@ -237,6 +289,7 @@ impl Runtime {
             texture_pool: &mut self.texture_pool,
             image_library: &mut self.image_library,
             mipmap_generator: &mut self.mipmap_generator,
+            audio_capture: self.audio_capture.as_ref(),
         };
 
         self.graph.execute(&mut shared)?;
@@ -314,4 +367,22 @@ impl Runtime {
             vec4.0.w = seconds_in_day;
         }
     }
+}
+
+fn max_audio_input_duration(desc: &RuntimeGraphDesc) -> Option<Duration> {
+    desc.nodes
+        .iter()
+        .filter_map(|node| {
+            let from_subgraphs = node
+                .subgraphs()
+                .iter()
+                .filter_map(max_audio_input_duration)
+                .max();
+            let from_self = match node {
+                RuntimeNodeDesc::AudioInput(audio) => Some(audio.input_duration),
+                _ => None,
+            };
+            from_self.max(from_subgraphs)
+        })
+        .max()
 }

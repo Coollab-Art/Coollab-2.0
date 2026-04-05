@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use std::time::Duration;
 use variables::prelude::VariableId;
 
 #[derive(Debug, Clone)]
@@ -53,6 +54,9 @@ pub enum RuntimeNodeDesc {
     UniformBuffer(RtnUniformBufferDesc),
     ResizeToRenderSize(RtnResizeToRenderSizeDesc),
     Switcher(RtnSwitcherDesc),
+    AudioInput(RtnAudioInputDesc),
+    FFT(RtnFFTDesc),
+    PerChannel(RtnPerChannelDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +77,24 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::ResizeToRenderSize(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Switcher(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::AudioInput(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::FFT(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::PerChannel(desc) => desc.inner_node.label(),
+        }
+    }
+
+    /// Returns the subgraphs contained in this node, if any.
+    /// Used for recursive walks over the full graph tree (e.g. finding all audio nodes).
+    pub fn subgraphs(&self) -> &[RuntimeGraphDesc] {
+        match self {
+            RuntimeNodeDesc::Switcher(desc) => &desc.subgraphs,
+            RuntimeNodeDesc::RenderPass(_)
+            | RuntimeNodeDesc::LoadImage(_)
+            | RuntimeNodeDesc::UniformBuffer(_)
+            | RuntimeNodeDesc::ResizeToRenderSize(_)
+            | RuntimeNodeDesc::AudioInput(_)
+            | RuntimeNodeDesc::FFT(_)
+            | RuntimeNodeDesc::PerChannel(_) => &[],
         }
     }
 
@@ -97,6 +119,9 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::LoadImage(_) => vec![],
             RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Switcher(_) => vec![],
+            RuntimeNodeDesc::AudioInput(_) => vec![],
+            RuntimeNodeDesc::FFT(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::PerChannel(desc) => vec![desc.input_node],
         }
     }
 }
@@ -107,4 +132,42 @@ pub struct RtnLoadImageDesc {
     // TODO The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
     pub path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
     pub is_hot_reloaded: bool,
+}
+
+/// Currently reads from the system audio input device; in the future may also read from files.
+/// Outputs RuntimeData::MultiChannelBuffer.
+/// See `ISF Audio Support.md`.
+#[derive(Debug, Clone)]
+pub struct RtnAudioInputDesc {
+    pub label: Option<String>,
+    /// Duration of the audio analysis window.
+    /// Determines how many raw samples to read (duration * sample_rate).
+    /// Affects visual quality: longer window = smoother volume, better FFT frequency resolution.
+    pub input_duration: Duration,
+    /// How many samples to output. When smaller than the input window, samples are averaged.
+    /// None means output all samples from the input window
+    pub output_sample_count: Option<u32>,
+}
+
+/// Computes FFT on each channel of a multi-channel buffer.
+/// Outputs RuntimeData::MultiChannelBuffer (per-channel magnitude spectrum).
+/// If `output_sample_count` is smaller than the FFT output, the spectrum is
+/// downsampled by taking the max of each group (preserves frequency peaks,
+/// matching the VVISFKit reference implementation).
+#[derive(Debug, Clone)]
+pub struct RtnFFTDesc {
+    pub label: Option<String>,
+    pub input_node: RuntimeNodeIndex,
+    /// How many frequency bins to output. If smaller than the FFT output (N/2+1),
+    /// bins are downsampled by taking the max of each group
+    pub output_sample_count: u32,
+}
+
+/// Applies an inner node (Buffer → Buffer) to each channel of a MultiChannelBuffer.
+/// Outputs a MultiChannelBuffer with the same number of channels.
+/// See `PerChannel Decorator Node.md`.
+#[derive(Debug, Clone)]
+pub struct RtnPerChannelDesc {
+    pub input_node: RuntimeNodeIndex,
+    pub inner_node: Box<RuntimeNodeDesc>, // Box is needed because RuntimeNodeDesc → RtnPerChannelDesc → RuntimeNodeDesc is recursive, we would have an infinite size type.
 }

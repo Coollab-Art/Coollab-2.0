@@ -211,6 +211,16 @@ pub enum Metadata {
     Image {},
     #[serde(rename = "event")]
     Event {},
+    #[serde(rename = "audio")]
+    Audio {
+        #[serde(default)]
+        MAX: Option<usize>,
+    },
+    #[serde(rename = "audioFFT")]
+    AudioFFT {
+        #[serde(default)]
+        MAX: Option<usize>,
+    },
 }
 
 /// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)

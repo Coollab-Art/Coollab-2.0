@@ -9,6 +9,8 @@
 
 ### Naming and style
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`)
+- Encode units in variable names when there's no dedicated type (e.g. `sample_rate_in_hertz` not `sample_rate`)
+- Use dedicated Rust types for units when they exist (e.g. `std::time::Duration` not `f32` for durations)
 - Never use unicode arrow `→` — always use ASCII `->`
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break
@@ -22,7 +24,7 @@
 - Don't add obvious/redundant comments — trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
 - Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
 - Always use `ImageSize` instead of separate `width`/`height` fields
-- Hardcode constants when values don't need runtime configurability — use `const` at module level
+- Hardcode constants when values don't need runtime configurability — use `const` at module level when there are multiple uses or when the name adds clarity that isn't obvious from context
 - Prefer tuples over single-use wrapper structs for function return types
 - Avoid implicit boolean proxies — don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
 - Don't duplicate data across structs — if struct A produces struct B, don't copy fields to B that the caller can read from A directly
@@ -37,6 +39,7 @@
 - Don't add redundant `new()` constructors that only call `default()` — just derive/implement `Default` and use `T::default()` directly
 - Don't recreate shared resources in leaf functions — pass them as parameters from the owner (e.g. `&mut MipmapGenerator` threaded from `Runtime`)
 - Use `ImageLibrary::get_flat_color()` for placeholder/fallback images (e.g. transparent 1x1) — don't create `ImageData` from scratch, the library caches them
+- Use the `derivative` crate for `#[derive(Derivative)]` when you need per-field control over `Debug` or `Default` (e.g. ignoring a non-Debug field, setting a non-zero default). Available workspace-wide
 
 ### Error reporting
 - **Compiler and Runtime must report all errors via `Result`** — never use `tracing`, `eprintln!`, or `println!` for error reporting. Errors must be machine-detectable so the test suite can catch them
@@ -86,6 +89,7 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.
    - Runs the RuntimeGraph created from RuntimeGraphDesc
    - Should be as simple as possible, "close to the metal"
+   - Is a simple executor — UI preferences (e.g. device selection) belong to the UI layer, not the Runtime
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
 

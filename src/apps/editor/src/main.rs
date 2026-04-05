@@ -1,5 +1,6 @@
 // See `UI Framework Evaluation (Revised).md` and `wgpu Integration in Dioxus Desktop.md`
 
+mod audio_settings;
 mod blackboard;
 mod connections;
 mod graph;
@@ -389,6 +390,12 @@ fn App() -> Element {
                 div {
                     style: "height: 100px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
                     MessageConsole {}
+                }
+
+                // Audio device selector
+                div {
+                    style: "border-top: 1px solid #333; background: #1a1a1a;",
+                    audio_settings::AudioSettings {}
                 }
 
                 // Blackboard (variable editor)

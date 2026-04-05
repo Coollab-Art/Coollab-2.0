@@ -1,4 +1,5 @@
 use crate::image_data::ImageData;
+use crate::multi_channel_buffer_data::MultiChannelBufferData;
 
 /// Whether this data might be modified in the future.
 /// Used e.g. by Feedback nodes to decide whether to hold or blit.
@@ -10,14 +11,13 @@ pub enum DataOwnership {
     MightChange,
 }
 
-/// Always cheap to copy, uses Arc or similar mechanisms internally
+// TODO Image and UniformBuffer are cheap to clone (Arc internally), but Buffer and MultiChannelBuffer are not. Consider wrapping them in Arc if cloning becomes a problem.
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    // GpuTexture1d(GpuTexture1d), // TODO specify color space
-    // GpuBuffer,
-    // CpuBuffer,
+    Buffer(Vec<f32>),
+    MultiChannelBuffer(MultiChannelBufferData),
 }
 
 #[derive(Clone, Debug)]

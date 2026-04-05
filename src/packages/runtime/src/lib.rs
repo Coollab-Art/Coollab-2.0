@@ -1,12 +1,17 @@
+mod audio_capture;
 mod execution_context;
 pub mod gpu;
 mod image_data;
 mod image_library;
 mod internal_variables;
+mod multi_channel_buffer_data;
 mod output;
 mod prelude;
 mod resource_store;
+mod rtn_audio_input;
+mod rtn_fft;
 mod rtn_load_image;
+mod rtn_per_channel;
 mod rtn_switcher;
 mod runtime;
 mod runtime_data;
@@ -15,6 +20,7 @@ mod runtime_node;
 mod version_context;
 mod wgpu_context;
 
+pub use audio_capture::AudioDeviceInfo;
 pub use image_data::ImageData;
 pub use output::{Output, PreviewRect};
 pub use runtime::Runtime;

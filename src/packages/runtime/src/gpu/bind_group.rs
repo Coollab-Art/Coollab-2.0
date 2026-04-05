@@ -126,15 +126,20 @@ fn resolve_texture_source(
         Texture2dSourceDesc::RuntimeNode { index } => {
             let node_output = ctx
                 .node_outputs[index.0]
-                .as_ref()
+                .as_mut()
                 .ok_or_else(|| format!("Output for node {index:?} not found in cache"))?;
-            let RuntimeData::Image(image_data) = &node_output.data else {
-                return Err(format!(
-                    "Texture2D bind group expects an Image node output, got something else for node {index:?}"
+            match &mut node_output.data {
+                RuntimeData::Image(image_data) => {
+                    image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
+                }
+                RuntimeData::MultiChannelBuffer(buffer_data) => {
+                    buffer_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool)
+                }
+                other => Err(format!(
+                    "Texture2D bind group expects an Image or MultiChannelBuffer node output, got {other:?} for node {index:?}"
                 )
-                .into());
-            };
-            image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
+                .into()),
+            }
         }
         Texture2dSourceDesc::PingPongRead { resource_index } => {
             let ping_pong = ctx.resource_store.ping_pong(resource_index)?;

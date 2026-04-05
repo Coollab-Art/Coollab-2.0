@@ -1,5 +1,8 @@
 use crate::execution_context::SharedContext;
 use crate::prelude::*;
+use crate::rtn_audio_input::RtnAudioInput;
+use crate::rtn_fft::RtnFFT;
+use crate::rtn_per_channel::RtnPerChannel;
 use crate::version_context::VersionContext;
 use crate::{
     gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeToRenderSize,
@@ -26,23 +29,7 @@ impl RuntimeGraph {
 
         // 1. Add all nodes (order matches RuntimeNodeIndex values: 0, 1, 2, ...)
         for node_desc in &desc.nodes {
-            let node: Box<dyn RuntimeNode> = match node_desc {
-                RuntimeNodeDesc::RenderPass(render_pass_desc) => {
-                    Box::new(RtnRenderPass::new(wgpu, render_pass_desc)?)
-                }
-                RuntimeNodeDesc::LoadImage(load_image_desc) => {
-                    Box::new(RtnLoadImage::new(load_image_desc))
-                }
-                RuntimeNodeDesc::UniformBuffer(uniform_buffer_desc) => {
-                    Box::new(RtnUniformBuffer::new(uniform_buffer_desc)?)
-                }
-                RuntimeNodeDesc::ResizeToRenderSize(resize_desc) => {
-                    Box::new(RtnResizeToRenderSize::new(resize_desc))
-                }
-                RuntimeNodeDesc::Switcher(switcher_desc) => {
-                    Box::new(RtnSwitcher::new(wgpu, switcher_desc)?)
-                }
-            };
+            let node = create_runtime_node(wgpu, node_desc)?;
             graph.add_node(node);
         }
 
@@ -165,4 +152,23 @@ impl RuntimeGraph {
             .as_ref()
             .map(|o| o.data.clone())
     }
+}
+
+fn create_runtime_node(
+    wgpu: &WgpuContext,
+    desc: &RuntimeNodeDesc,
+) -> Result<Box<dyn RuntimeNode>> {
+    Ok(match desc {
+        RuntimeNodeDesc::RenderPass(desc) => Box::new(RtnRenderPass::new(wgpu, desc)?),
+        RuntimeNodeDesc::LoadImage(desc) => Box::new(RtnLoadImage::new(desc)),
+        RuntimeNodeDesc::UniformBuffer(desc) => Box::new(RtnUniformBuffer::new(desc)?),
+        RuntimeNodeDesc::ResizeToRenderSize(desc) => Box::new(RtnResizeToRenderSize::new(desc)),
+        RuntimeNodeDesc::Switcher(desc) => Box::new(RtnSwitcher::new(wgpu, desc)?),
+        RuntimeNodeDesc::AudioInput(desc) => Box::new(RtnAudioInput::new(desc)),
+        RuntimeNodeDesc::FFT(desc) => Box::new(RtnFFT::new(desc)),
+        RuntimeNodeDesc::PerChannel(desc) => {
+            let inner = create_runtime_node(wgpu, &desc.inner_node)?;
+            Box::new(RtnPerChannel::new(desc, inner))
+        }
+    })
 }

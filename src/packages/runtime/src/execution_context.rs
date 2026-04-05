@@ -1,3 +1,4 @@
+use crate::audio_capture::AudioCapture;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::internal_variables::InternalVariables;
@@ -14,6 +15,7 @@ pub struct SharedContext<'a> {
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
     pub mipmap_generator: &'a mut MipmapGenerator,
+    pub audio_capture: Option<&'a AudioCapture>,
 }
 
 impl<'a> SharedContext<'a> {
@@ -29,6 +31,7 @@ impl<'a> SharedContext<'a> {
             texture_pool: self.texture_pool,
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
+            audio_capture: self.audio_capture,
         }
     }
 }
@@ -50,6 +53,7 @@ pub struct ExecutionContext<'a> {
     pub resource_store: &'a mut ResourceStore,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub node_outputs: &'a mut Vec<Option<NodeOutput>>,
+    pub audio_capture: Option<&'a AudioCapture>,
 }
 
 impl<'a> ExecutionContext<'a> {
@@ -69,6 +73,7 @@ impl<'a> ExecutionContext<'a> {
             mipmap_generator: shared.mipmap_generator,
             node_outputs,
             resource_store,
+            audio_capture: shared.audio_capture,
         }
     }
 
@@ -95,6 +100,7 @@ impl<'a> ExecutionContext<'a> {
             texture_pool: self.texture_pool,
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
+            audio_capture: self.audio_capture,
         }
     }
 }
