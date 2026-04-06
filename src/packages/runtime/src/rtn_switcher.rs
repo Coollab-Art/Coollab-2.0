@@ -25,8 +25,8 @@ impl RtnSwitcher {
     }
 
     fn active_subgraph_index(&self, variables: &dyn VariableStore) -> usize {
-        let Some(Variable {
-            data: VariableData::Int(int_data),
+        let Some(NamedVariable {
+            variable: Variable::Int(int_data, _),
             ..
         }) = variables.get(&self.active_subgraph_variable_id)
         else {

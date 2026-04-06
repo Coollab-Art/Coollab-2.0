@@ -6,6 +6,8 @@ mod connections;
 mod graph;
 mod hot_reload;
 mod message_console;
+mod midi_mappings;
+mod midi_settings;
 mod node_component;
 mod nodes_menu;
 mod output_window;
@@ -40,6 +42,10 @@ use variables::prelude::Blackboard;
 pub static RUNTIME: OnceLock<Arc<Mutex<Runtime>>> = OnceLock::new();
 /// Shared blackboard (variable store) accessible from all windows in the same process.
 pub static BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>> = OnceLock::new();
+/// Shared MIDI manager (independent of Runtime, has its own lock).
+pub static MIDI_MANAGER: OnceLock<Arc<Mutex<runtime::midi::MidiManager>>> = OnceLock::new();
+/// Shared MIDI learn state for the editor UI.
+pub static MIDI_LEARN: OnceLock<Arc<Mutex<midi_mappings::MidiLearnState>>> = OnceLock::new();
 
 /// Preview panel width in CSS pixels, updated by the Dioxus app on splitter drag.
 /// Read by the preview render thread each frame to compute the viewport rect.
@@ -68,6 +74,14 @@ fn main() {
     // Set global statics so UI components can access Runtime and Blackboard
     RUNTIME.set(gpu.runtime.clone()).ok();
     BLACKBOARD.set(gpu.blackboard.clone()).ok();
+    MIDI_LEARN
+        .set(Arc::new(Mutex::new(midi_mappings::MidiLearnState::new())))
+        .ok();
+    // MidiManager lives outside the Runtime -- it has its own lock, no contention with rendering.
+    match runtime::midi::MidiManager::new() {
+        Ok(manager) => { MIDI_MANAGER.set(Arc::new(Mutex::new(manager))).ok(); }
+        Err(error) => tracing::warn!("Failed to initialize MIDI: {error}"),
+    }
 
     let instance = Arc::new(gpu.instance);
     let runtime = gpu.runtime;
@@ -196,6 +210,37 @@ fn App() -> Element {
     use_context_provider(|| nodes_library);
     use_context_provider(|| messages);
     hot_reload::use_hot_reload_nodes(nodes_library);
+
+    // MIDI polling loop: drain events, process learn, apply mappings.
+    // MidiManager has its own lock, independent of Runtime -- no contention with the render thread.
+    use_future(|| async {
+        loop {
+            if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =
+                (MIDI_MANAGER.get(), BLACKBOARD.get(), MIDI_LEARN.get())
+            {
+                // Check for hotplugged devices (internally throttled to once per second)
+                {
+                    let mut midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = midi.refresh_ports_if_changed();
+                }
+
+                // Drain events (only needs MIDI lock, very fast)
+                let events: Vec<_> = {
+                    let midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    midi.drain_events()
+                };
+
+                if !events.is_empty() {
+                    let mut midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut learn = learn_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut bb = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
+                    let remaining = midi_mappings::process_learn(events, &mut learn, &mut midi);
+                    midi.apply_events(&remaining, &mut *bb);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    });
 
     // Node graph state
     let graph = use_hook(|| Rc::new(demo_graph()));
@@ -396,6 +441,12 @@ fn App() -> Element {
                 div {
                     style: "border-top: 1px solid #333; background: #1a1a1a;",
                     audio_settings::AudioSettings {}
+                }
+
+                // MIDI settings
+                div {
+                    style: "border-top: 1px solid #333; background: #1a1a1a;",
+                    midi_settings::MidiSettings {}
                 }
 
                 // Blackboard (variable editor)

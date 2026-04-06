@@ -2,14 +2,14 @@
 // if it hasn't changed between the old and new render graph, and so the runtime will know it doesn't need to regenerate the pipeline
 // TODO several instances of the same scene should share the render pipelines (though that might be a pretty small optimization)
 use crate::prelude::*;
-use variables::prelude::{Variable, VariableId};
+use variables::prelude::{NamedVariable, VariableId};
 
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeGraphDesc {
     pub output_node_index: Option<RuntimeNodeIndex>,
     pub nodes: Vec<RuntimeNodeDesc>,
     pub resources: Vec<ResourceDesc>,
-    pub variables: Vec<(VariableId, Variable)>,
+    pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl RuntimeGraphDesc {
@@ -25,7 +25,7 @@ impl RuntimeGraphDesc {
         index
     }
 
-    pub fn add_variable(&mut self, id: VariableId, desc: Variable) {
+    pub fn add_variable(&mut self, id: VariableId, desc: NamedVariable) {
         self.variables.push((id, desc));
     }
 

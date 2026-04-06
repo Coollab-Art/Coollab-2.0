@@ -33,8 +33,8 @@ impl<'a> VersionContext<'a> {
 
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
         let mut hasher = DefaultHasher::new();
-        if let Some(variable) = self.variables.get(id) {
-            variable.data.hash_data(&mut hasher);
+        if let Some(named_variable) = self.variables.get(id) {
+            named_variable.variable.hash_data(&mut hasher);
         }
         hasher.finish()
     }

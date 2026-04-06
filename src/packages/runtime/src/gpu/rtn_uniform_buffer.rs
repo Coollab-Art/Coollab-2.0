@@ -124,7 +124,9 @@ impl Uniform {
                 UniformSource::BlackboardVariable { id: id.clone() }
             }
             UniformSourceDesc::InternalVariable(var) => UniformSource::InternalVariable(*var),
-            UniformSourceDesc::RuntimeNode { index } => UniformSource::RuntimeNode { index: *index },
+            UniformSourceDesc::RuntimeNode { index } => {
+                UniformSource::RuntimeNode { index: *index }
+            }
             UniformSourceDesc::RenderSize(render_size_desc) => {
                 UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
             }
@@ -141,15 +143,14 @@ impl Uniform {
         out.clear();
         match &self.source {
             UniformSource::BlackboardVariable { id } => {
-                let data = &ctx
+                let named_variable = ctx
                     .variables
                     .get(id)
-                    .ok_or(format!("Variable {id} not found"))?
-                    .data;
-                write_ubo_bytes(data, out);
+                    .ok_or(format!("Variable {id} not found"))?;
+                write_ubo_bytes(&named_variable.variable, out);
             }
             UniformSource::InternalVariable(var) => {
-                write_ubo_bytes(ctx.internal_variables.get(*var), out);
+                write_var_data_ubo_bytes(&ctx.internal_variables.get(*var).into(), out);
             }
             UniformSource::RenderSize(evaluator) => {
                 let size = evaluator.evaluate(ctx.render_size, ctx.variables)?;
@@ -182,21 +183,35 @@ impl Uniform {
     }
 }
 
-fn write_ubo_bytes(data: &VariableData, buffer: &mut Vec<u8>) {
+fn write_ubo_bytes(variable: &Variable, buffer: &mut Vec<u8>) {
+    match variable {
+        Variable::Enum(data, meta) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&data.as_int(meta)));
+        }
+        other => write_var_data_ubo_bytes(&other.data(), buffer),
+    }
+}
+
+fn write_var_data_ubo_bytes(data: &VariableDataRef, buffer: &mut Vec<u8>) {
     match data {
-        VariableData::Float(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
-        VariableData::Int(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
-        VariableData::Enum(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.as_int())),
-        VariableData::Bool(d) => {
-            let value: u32 = if d.0 { 1 } else { 0 };
+        VariableDataRef::Float(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
+        VariableDataRef::Int(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
+        VariableDataRef::Enum(_) => {
+            debug_assert!(
+                false,
+                "Use write_ubo_bytes() instead, which has access to metadata"
+            );
+        }
+        VariableDataRef::Bool(data) => {
+            let value: u32 = if data.0 { 1 } else { 0 };
             buffer.extend_from_slice(bytemuck::bytes_of(&value));
         }
-        VariableData::Event(d) => {
-            let value: u32 = if d.triggered() { 1 } else { 0 };
+        VariableDataRef::Event(data) => {
+            let value: u32 = if data.triggered() { 1 } else { 0 };
             buffer.extend_from_slice(bytemuck::bytes_of(&value));
         }
-        VariableData::Vec2(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
-        VariableData::Vec4(d) => buffer.extend_from_slice(bytemuck::bytes_of(&d.0)),
-        VariableData::Color(d) => buffer.extend_from_slice(bytemuck::bytes_of(d)),
+        VariableDataRef::Vec2(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
+        VariableDataRef::Vec4(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
+        VariableDataRef::Color(data) => buffer.extend_from_slice(bytemuck::bytes_of(*data)),
     }
 }

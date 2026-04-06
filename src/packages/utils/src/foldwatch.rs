@@ -1,7 +1,7 @@
 use notify::{Config, PollWatcher, RecursiveMode};
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 use walkdir::WalkDir;
 
 pub struct Watcher {
@@ -30,13 +30,11 @@ impl Watcher {
             notify::Watcher::watch(&mut watcher, path.as_ref(), RecursiveMode::Recursive)?;
             // Force triggering an initial "Added" event for all files
             for entry in WalkDir::new(path.as_ref()) {
-                let entry = entry.unwrap();
-                sender
-                    .send(Ok(notify::Event::new(notify::EventKind::Create(
-                        notify::event::CreateKind::File,
-                    ))
-                    .add_path(entry.path().into())))
-                    .unwrap();
+                let Ok(entry) = entry else { continue }; // TODO report the error
+                let _/* TODO report the error */ = sender.send(Ok(notify::Event::new(notify::EventKind::Create(
+                    notify::event::CreateKind::File,
+                ))
+                .add_path(entry.path().into())));
             }
         }
 

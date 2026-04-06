@@ -1,3 +1,4 @@
+use crate::midi_mappings::LearnTarget;
 use crate::nodes_menu::{CompiledNode, NodesMenu};
 use crate::switcher_state::SwitcherState;
 use dioxus::prelude::*;
@@ -15,6 +16,17 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
     let mut popup_open = use_signal(|| false);
     let mut hovered = use_signal(|| false);
 
+    // Force periodic re-render so MIDI learn highlights (fade effect, active scene) stay up to date.
+    let mut frame = use_signal(|| 0u64);
+    use_future(move || async move {
+        loop {
+            let next = *frame.peek() + 1;
+            frame.set(next);
+            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+        }
+    });
+    let _ = frame();
+
     // Read the active scene index from the blackboard
     let active_index = {
         let state = switcher_state.read();
@@ -22,14 +34,14 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
         blackboard_arc
             .and_then(|arc| {
                 let bb = arc.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(Variable {
-                    data: VariableData::Int(int_data),
+                if let Some(NamedVariable {
+                    variable: Variable::Int(data, _),
                     ..
                 }) = bb.get(&state.active_subgraph_variable_id)
                 {
                     let len = state.scenes.len() as i32;
                     if len > 0 {
-                        Some(int_data.0.rem_euclid(len) as usize)
+                        Some(data.0.rem_euclid(len) as usize)
                     } else {
                         None
                     }
@@ -130,23 +142,65 @@ fn SceneCard(
         "border: 2px solid #444;"
     };
 
+    // MIDI learn mode: check if active and if this scene is the current target or already mapped
+    let (learn_active, is_target, is_mapped, trigger_opacity) = crate::MIDI_LEARN
+        .get()
+        .and_then(|learn_arc| learn_arc.try_lock().ok())
+        .map(|learn| {
+            let var_id = &switcher_state.read().active_subgraph_variable_id;
+            let target = learn.active && learn.is_target(var_id);
+            let opacity = if learn.active { learn.trigger_opacity(var_id) } else { 0.0 };
+            let mapped = crate::MIDI_MANAGER
+                .get()
+                .and_then(|m| m.try_lock().ok())
+                .map(|m| m.has_mapping_for_variable(var_id))
+                .unwrap_or(false);
+            (learn.active, target, mapped, opacity)
+        })
+        .unwrap_or((false, false, false, 0.0));
+
+    let learn_style = if is_target {
+        "outline: 2px solid #ffaa00; outline-offset: 2px;".to_string()
+    } else if trigger_opacity > 0.0 {
+        format!("outline: 2px solid rgba(74, 158, 255, {trigger_opacity:.2}); outline-offset: 2px;")
+    } else if learn_active && is_mapped {
+        "outline: 2px solid #10ac84; outline-offset: 2px;".to_string()
+    } else if learn_active {
+        "outline: 2px dashed #555; outline-offset: 2px;".to_string()
+    } else {
+        String::new()
+    };
+
     rsx! {
         div {
             style: "width: {CARD_SIZE}px; height: {CARD_SIZE}px; display: flex; align-items: end; justify-content: center; \
                     background: {color}33; {border} border-radius: 4px; cursor: pointer; \
                     font-size: 11px; color: #ddd; padding: 4px; text-align: center; overflow: hidden; \
-                    user-select: none;",
+                    user-select: none; {learn_style}",
             onclick: move |_| {
-                // Update the active scene variable in the blackboard
+                // In learn mode: set this scene as the learn target
+                if learn_active {
+                    let state = switcher_state.read();
+                    if let Some(learn_arc) = crate::MIDI_LEARN.get() {
+                        let mut learn = learn_arc.lock().unwrap_or_else(|e| e.into_inner());
+                        learn.set_target(LearnTarget {
+                            variable_id: state.active_subgraph_variable_id.clone(),
+                            value_to_set: Some(VariableData::Int(IntData(index as i32))),
+                        });
+                    }
+                    return;
+                }
+
+                // Normal mode: switch to this scene
                 let state = switcher_state.read();
                 if let Some(blackboard_arc) = crate::BLACKBOARD.get() {
                     let mut bb = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(Variable {
-                        data: VariableData::Int(int_data),
+                    if let Some(NamedVariable {
+                        variable: Variable::Int(data, _),
                         ..
                     }) = bb.get_mut(&state.active_subgraph_variable_id)
                     {
-                        int_data.0 = index as i32;
+                        data.0 = index as i32;
                     }
                 }
             },

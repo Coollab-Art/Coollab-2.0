@@ -534,8 +534,8 @@ fn run_single_test_case(
     }
     // Override date with fixed value for deterministic tests
     if let Some(date_var) = blackboard.get_mut(&VariableId("/Exposed/date".to_owned())) {
-        if let VariableData::Vec4(vec4) = &mut date_var.data {
-            *vec4 = Vec4Data::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */);
+        if let Variable::Vec4(data, _meta) = &mut date_var.variable {
+            *data = Vec4Data::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */);
         }
     }
 

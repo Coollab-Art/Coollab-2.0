@@ -74,7 +74,7 @@ impl RenderSizeEvaluator {
         for var in &self.variables {
             let value = variables
                 .get(&var.blackboard_id)
-                .and_then(|v| variable_data_as_f64(&v.data))
+                .and_then(|named_var| variable_as_f64(&named_var.variable))
                 .unwrap_or(0.0); // TODO error if eg using a vec2 as a single number in the size expression
             context.var(
                 format!("{VARIABLE_PREFIX}{}", var.name_in_expression),
@@ -102,13 +102,15 @@ fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
 }
 
 /// Returns None for types that can't be represented as a single scalar (e.g. Color, Vec2).
-fn variable_data_as_f64(data: &VariableData) -> Option<f64> {
-    match data {
-        VariableData::Float(d) => Some(d.0 as f64),
-        VariableData::Int(d) => Some(d.0 as f64),
-        VariableData::Enum(d) => Some(d.as_int() as f64),
-        VariableData::Bool(d) => Some(if d.0 { 1.0 } else { 0.0 }),
-        VariableData::Event(d) => Some(if d.triggered() { 1.0 } else { 0.0 }),
-        VariableData::Vec2(_) | VariableData::Vec4(_) | VariableData::Color(_) => None,
+fn variable_as_f64(variable: &Variable) -> Option<f64> {
+    match variable {
+        Variable::Float(data, _) => Some(data.0 as f64),
+        Variable::Int(data, _) => Some(data.0 as f64),
+        Variable::Enum(data, meta) => Some(data.as_int(meta) as f64),
+        Variable::Bool(data, _) => Some(if data.0 { 1.0 } else { 0.0 }),
+        Variable::Event(data, _) => Some(if data.triggered() { 1.0 } else { 0.0 }),
+        Variable::Vec2(_, _) => None,
+        Variable::Vec4(_, _) => None,
+        Variable::Color(_, _) => None,
     }
 }

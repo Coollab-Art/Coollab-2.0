@@ -50,7 +50,7 @@ A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serializa
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
 - `message_console.rs` — Displays compilation errors and messages
 
-State is shared via two globals: `RUNTIME: OnceLock<Arc<Mutex<Runtime>>>` and `BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>>`. The Blackboard is separate so the UI can react to changes independently. Lock ordering: always lock Blackboard before Runtime. Both are created by `PreviewPaintSource::resume()` when Vello's wgpu device becomes available (not at startup). See `Variable System Refactor.md`.
+State is shared via globals: `RUNTIME`, `BLACKBOARD`, `MIDI_MANAGER`, and `MIDI_LEARN` (all `OnceLock<Arc<Mutex<...>>>`). MidiManager has its own lock independent of Runtime to avoid contention with the render thread. Lock ordering: always lock Blackboard before Runtime. See `Variable System Refactor.md` and `MIDI Controller Support.md`.
 
 ### Editor — Dioxus Desktop (`src/apps/editor`)
 
@@ -69,10 +69,12 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview)
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
-- `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu
+- `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy. Exposes `compile_node()` for ISF compilation and `on_node_selected` callback. Used inside the Switcher's "+" popup
+- `midi_mappings.rs` — MIDI learn state machine and learn completion logic
+- `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
-See `Switcher Node Architecture.md` for design decisions.
+See `Switcher Node Architecture.md` and `MIDI Controller Support.md` for design decisions.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
@@ -83,7 +85,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 ## Supporting Packages
 
 - **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below).
-- **variables** — the `Variable` type system and `Blackboard`. Variables have a `VariableData` enum (Float, Int, Bool, Vec2, Vec4, Color, Enum, Event) and a `VariableMetadata` enum for UI hints. The `Blackboard` implements the `VariableStore` trait and is owned by the app (not the Runtime). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). See `Variable System Refactor.md`.
+- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`, internal variables use `VariableData` directly). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 
 ## The Desc Pattern
@@ -331,6 +333,35 @@ The compiler wires `audio` inputs as `AudioInput -> texture` and `audioFFT` inpu
 The `ExecutionContext` and `SharedContext` carry an `Option<&AudioCapture>` field so audio nodes can access the capture data.
 
 See `ISF Audio Support.md` and `PerChannel Decorator Node.md` for design rationale.
+
+### MIDI Controller Support
+
+MIDI input allows users to map physical controllers (knobs, faders, buttons, pads) to Blackboard variables. Unlike audio (which flows through the render graph), MIDI is a control surface that writes directly to variables.
+
+**Architecture:**
+
+`MidiManager` is independent of `Runtime` -- it has its own `Arc<Mutex>` static (`MIDI_MANAGER`) in the editor to avoid lock contention with the render thread. Types are defined in the `runtime` crate, instantiated by the editor.
+
+- **`MidiManager`** (`runtime/src/midi.rs`) -- manages MIDI connections and mappings. Opens all available input ports automatically using `midir`. Callbacks parse raw bytes via `wmidi` into `MidiEvent`s pushed to a thread-safe queue. Holds a `HashMap<MidiEventId, MidiAction>` mapping table. Port refresh (close all + reopen all) is internally throttled to once per second.
+
+- **`MidiEvent`** -- carries `device_name` (sanitized `port_name()`), `channel`, and `MidiEventKind`. All values normalized to 0.0..1.0 (CC, Pitch Bend, velocity).
+
+- **`MidiEventId`** -- identity of an event excluding the value. HashMap key for mapping lookup. One variant per message type with `device_name + channel + type-specific id`.
+
+- **`MidiAction`** -- `SetValue { variable_id, value: VariableData }` or `MapContinuous { variable_id }`. MapContinuous interpolates into the variable's min..max using metadata. Supports all variable types including Enum (maps knob position to enum index) and Event (triggers on any MIDI input).
+
+- **Learn mode** -- toggle button in MIDI settings panel. While active: green outline = mapped, dashed = mappable, gold = current target, blue fade = just triggered. Click an item to target it, next MIDI event creates the mapping. Mode stays active for quick multi-mapping. Action type auto-detected from MIDI message.
+
+- **Polling** -- `use_future` loop at 5ms in the editor's `App` component. Flow: refresh ports if changed -> drain events -> process learn -> apply mappings to Blackboard.
+
+**Key files:**
+- `runtime/src/midi.rs` -- `MidiManager`, `MidiEvent`, `MidiEventId`, `MidiAction`, event parsing and application
+- `editor/src/midi_mappings.rs` -- `LearnTarget`, `MidiLearnState`, learn completion logic
+- `editor/src/midi_settings.rs` -- Dioxus UI: port count, learn toggle, mapping list
+
+**Statics:** `MIDI_MANAGER: OnceLock<Arc<Mutex<MidiManager>>>` and `MIDI_LEARN: OnceLock<Arc<Mutex<MidiLearnState>>>` in the editor, alongside `RUNTIME` and `BLACKBOARD`.
+
+See `MIDI Controller Support.md` for design rationale.
 
 ### RtnUniformBuffer
 

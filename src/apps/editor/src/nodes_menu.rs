@@ -1,13 +1,13 @@
 use compiler::nodeslib::NodesLibrary;
 use dioxus::prelude::*;
 use runtime_desc::prelude::RuntimeGraphDesc;
-use variables::prelude::{Variable, VariableId};
+use variables::prelude::{NamedVariable, VariableId};
 
 /// Result of compiling a node from the nodes library.
 pub struct CompiledNode {
     pub name: String,
     pub graph_desc: RuntimeGraphDesc,
-    pub variables: Vec<(VariableId, Variable)>,
+    pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 /// Compile an ISF node from the nodes library into a RuntimeGraphDesc.
@@ -16,7 +16,7 @@ pub fn compile_node(
     node_path: &str,
     node_name: &str,
 ) -> Result<CompiledNode, String> {
-    let nodes_base = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+    let nodes_base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("res/Nodes");
     let node_folder = nodes_base
         .join(node_path)
@@ -24,7 +24,7 @@ pub fn compile_node(
         .map(|p| p.to_path_buf())
         .unwrap_or(nodes_base.clone());
     let editor_res =
-        std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("res");
     let fallback_image = editor_res.join("test_image.png");
 
     let graph_desc =

@@ -12,7 +12,7 @@ pub struct SceneState {
     pub name: String,
     pub graph_desc: RuntimeGraphDesc,
     /// Variables declared by this scene's subgraph (for Blackboard registration).
-    pub variables: Vec<(VariableId, Variable)>,
+    pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl SwitcherState {
@@ -23,7 +23,7 @@ impl SwitcherState {
         }
     }
 
-    pub fn add_scene(&mut self, name: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, Variable)>) {
+    pub fn add_scene(&mut self, name: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, NamedVariable)>) {
         self.scenes.push(SceneState {
             name,
             graph_desc,
@@ -59,16 +59,18 @@ impl SwitcherState {
     }
 
     /// Build the Int variable that controls which subgraph is active.
-    pub fn build_active_subgraph_variable(&self) -> Variable {
-        Variable {
+    pub fn build_active_subgraph_variable(&self) -> NamedVariable {
+        NamedVariable {
             name: "Active Scene".to_owned(),
-            data: VariableData::Int(IntData(0)),
-            metadata: VariableMetadata::Int(IntMetadata {
-                default: 0,
-                min: 0,
-                max: self.scenes.len().saturating_sub(1) as i32,
-                steps: Some(1),
-            }),
+            variable: Variable::Int(
+                IntData(0),
+                IntMetadata {
+                    default: 0,
+                    min: 0,
+                    max: self.scenes.len().saturating_sub(1) as i32,
+                    steps: Some(1),
+                },
+            ),
         }
     }
 

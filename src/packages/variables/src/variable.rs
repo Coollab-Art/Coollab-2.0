@@ -1,4 +1,4 @@
-// See `Variable System Refactor.md`
+// See `Variable System Refactor.md` and `MIDI Controller Support.md`
 use crate::var_bool::*;
 use crate::var_color::*;
 use crate::var_enum::*;
@@ -10,13 +10,28 @@ use crate::var_vec4::*;
 use serde::{Deserialize, Serialize};
 use std::hash::Hasher;
 
+/// Pairs data and metadata by construction -- impossible to mismatch types.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Variable {
-    pub name: String,
-    pub data: VariableData,
-    pub metadata: VariableMetadata,
+pub enum Variable {
+    Float(FloatData, FloatMetadata),
+    Int(IntData, IntMetadata),
+    Enum(EnumData, EnumMetadata),
+    Bool(BoolData, BoolMetadata),
+    Event(EventData, EventMetadata),
+    Vec2(Vec2Data, Vec2Metadata),
+    Vec4(Vec4Data, Vec4Metadata),
+    Color(ColorData, ColorMetadata),
 }
 
+/// A Variable with a display name. Used in the Blackboard and UI.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct NamedVariable {
+    pub name: String,
+    pub variable: Variable,
+}
+
+/// Just the data part, without metadata. Used where metadata isn't needed
+/// (e.g. MidiAction::SetValue, InternalVariables, test overrides).
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum VariableData {
     Float(FloatData),
@@ -29,6 +44,7 @@ pub enum VariableData {
     Color(ColorData),
 }
 
+/// Just the metadata part, without data.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum VariableMetadata {
     Float(FloatMetadata),
@@ -41,17 +57,157 @@ pub enum VariableMetadata {
     Color(ColorMetadata),
 }
 
-impl VariableData {
+/// Borrowed view of just the data part of a Variable.
+pub enum VariableDataRef<'a> {
+    Float(&'a FloatData),
+    Int(&'a IntData),
+    Enum(&'a EnumData),
+    Bool(&'a BoolData),
+    Event(&'a EventData),
+    Vec2(&'a Vec2Data),
+    Vec4(&'a Vec4Data),
+    Color(&'a ColorData),
+}
+
+impl VariableDataRef<'_> {
+    /// Hash the data for cache invalidation. For Enum, you must use Variable::hash_data() instead
+    /// which has access to metadata and hashes the actual int value.
+    pub fn hash_data(&self, hasher: &mut dyn Hasher) {
+        // TODO remove this method and only keep Variable::hash_data(), to avoid accidentally calling this on Enum without metadata. Blocked by internal variables using VariableData directly.
+        match self {
+            Self::Float(data) => hasher.write(bytemuck::bytes_of(&data.0)),
+            Self::Int(data) => hasher.write(bytemuck::bytes_of(&data.0)),
+            Self::Enum(_) => {
+                debug_assert!(
+                    false,
+                    "Use Variable::hash_data() instead, which has access to metadata"
+                );
+            }
+            Self::Bool(data) => hasher.write_u8(data.0 as u8),
+            Self::Event(data) => hasher.write_u8(data.triggered() as u8),
+            Self::Vec2(data) => hasher.write(bytemuck::bytes_of(&data.0)),
+            Self::Vec4(data) => hasher.write(bytemuck::bytes_of(&data.0)),
+            Self::Color(data) => hasher.write(bytemuck::bytes_of(*data)),
+        }
+    }
+}
+
+impl<'a> From<&'a VariableData> for VariableDataRef<'a> {
+    fn from(data: &'a VariableData) -> Self {
+        match data {
+            VariableData::Float(data) => VariableDataRef::Float(data),
+            VariableData::Int(data) => VariableDataRef::Int(data),
+            VariableData::Enum(data) => VariableDataRef::Enum(data),
+            VariableData::Bool(data) => VariableDataRef::Bool(data),
+            VariableData::Event(data) => VariableDataRef::Event(data),
+            VariableData::Vec2(data) => VariableDataRef::Vec2(data),
+            VariableData::Vec4(data) => VariableDataRef::Vec4(data),
+            VariableData::Color(data) => VariableDataRef::Color(data),
+        }
+    }
+}
+
+/// Mutable borrowed view of just the data part of a Variable.
+pub enum VariableDataMutRef<'a> {
+    Float(&'a mut FloatData),
+    Int(&'a mut IntData),
+    Enum(&'a mut EnumData),
+    Bool(&'a mut BoolData),
+    Event(&'a mut EventData),
+    Vec2(&'a mut Vec2Data),
+    Vec4(&'a mut Vec4Data),
+    Color(&'a mut ColorData),
+}
+
+impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
+    fn from(data: VariableDataMutRef<'a>) -> Self {
+        match data {
+            VariableDataMutRef::Float(data) => VariableDataRef::Float(data),
+            VariableDataMutRef::Int(data) => VariableDataRef::Int(data),
+            VariableDataMutRef::Enum(data) => VariableDataRef::Enum(data),
+            VariableDataMutRef::Bool(data) => VariableDataRef::Bool(data),
+            VariableDataMutRef::Event(data) => VariableDataRef::Event(data),
+            VariableDataMutRef::Vec2(data) => VariableDataRef::Vec2(data),
+            VariableDataMutRef::Vec4(data) => VariableDataRef::Vec4(data),
+            VariableDataMutRef::Color(data) => VariableDataRef::Color(data),
+        }
+    }
+}
+
+impl<'a> From<&'a mut VariableData> for VariableDataMutRef<'a> {
+    fn from(data: &'a mut VariableData) -> Self {
+        match data {
+            VariableData::Float(data) => VariableDataMutRef::Float(data),
+            VariableData::Int(data) => VariableDataMutRef::Int(data),
+            VariableData::Enum(data) => VariableDataMutRef::Enum(data),
+            VariableData::Bool(data) => VariableDataMutRef::Bool(data),
+            VariableData::Event(data) => VariableDataMutRef::Event(data),
+            VariableData::Vec2(data) => VariableDataMutRef::Vec2(data),
+            VariableData::Vec4(data) => VariableDataMutRef::Vec4(data),
+            VariableData::Color(data) => VariableDataMutRef::Color(data),
+        }
+    }
+}
+
+impl Variable {
+    pub fn data(&self) -> VariableDataRef<'_> {
+        match self {
+            Self::Float(data, _) => VariableDataRef::Float(data),
+            Self::Int(data, _) => VariableDataRef::Int(data),
+            Self::Enum(data, _) => VariableDataRef::Enum(data),
+            Self::Bool(data, _) => VariableDataRef::Bool(data),
+            Self::Event(data, _) => VariableDataRef::Event(data),
+            Self::Vec2(data, _) => VariableDataRef::Vec2(data),
+            Self::Vec4(data, _) => VariableDataRef::Vec4(data),
+            Self::Color(data, _) => VariableDataRef::Color(data),
+        }
+    }
+
+    /// Overwrite just the data part, keeping metadata intact.
+    pub fn set_data(&mut self, new_data: &VariableData) {
+        match (self, new_data) {
+            (Self::Float(data, _), VariableData::Float(new)) => *data = new.clone(),
+            (Self::Int(data, _), VariableData::Int(new)) => *data = new.clone(),
+            (Self::Enum(data, _), VariableData::Enum(new)) => *data = new.clone(),
+            (Self::Bool(data, _), VariableData::Bool(new)) => *data = new.clone(),
+            (Self::Event(data, _), VariableData::Event(new)) => *data = new.clone(),
+            (Self::Vec2(data, _), VariableData::Vec2(new)) => *data = new.clone(),
+            (Self::Vec4(data, _), VariableData::Vec4(new)) => *data = new.clone(),
+            (Self::Color(data, _), VariableData::Color(new)) => *data = *new,
+            _ => {
+                debug_assert!(
+                    false,
+                    "Mismatched Variable and VariableData variants in set_data()"
+                );
+            }
+        }
+    }
+
+    pub fn data_mut(&mut self) -> VariableDataMutRef<'_> {
+        match self {
+            Self::Float(data, _) => VariableDataMutRef::Float(data),
+            Self::Int(data, _) => VariableDataMutRef::Int(data),
+            Self::Enum(data, _) => VariableDataMutRef::Enum(data),
+            Self::Bool(data, _) => VariableDataMutRef::Bool(data),
+            Self::Event(data, _) => VariableDataMutRef::Event(data),
+            Self::Vec2(data, _) => VariableDataMutRef::Vec2(data),
+            Self::Vec4(data, _) => VariableDataMutRef::Vec4(data),
+            Self::Color(data, _) => VariableDataMutRef::Color(data),
+        }
+    }
+
     pub fn hash_data(&self, hasher: &mut dyn Hasher) {
         match self {
-            Self::Float(d) => hasher.write(bytemuck::bytes_of(&d.0)),
-            Self::Int(d) => hasher.write(bytemuck::bytes_of(&d.0)),
-            Self::Enum(d) => hasher.write(bytemuck::bytes_of(&d.as_int())),
-            Self::Bool(d) => hasher.write_u8(d.0 as u8),
-            Self::Event(d) => hasher.write_u8(d.triggered() as u8),
-            Self::Vec2(d) => hasher.write(bytemuck::bytes_of(&d.0)),
-            Self::Vec4(d) => hasher.write(bytemuck::bytes_of(&d.0)),
-            Self::Color(d) => hasher.write(bytemuck::bytes_of(d)),
+            Self::Enum(data, meta) => hasher.write(bytemuck::bytes_of(&data.as_int(meta))),
+            other => other.data().hash_data(hasher),
         }
+    }
+}
+
+impl VariableData {
+    /// Hash the data for cache invalidation. For Enum, you must use Variable::hash_data() instead
+    /// which has access to metadata and hashes the actual int value.
+    pub fn hash_data(&self, hasher: &mut dyn Hasher) {
+        VariableDataRef::from(self).hash_data(hasher);
     }
 }

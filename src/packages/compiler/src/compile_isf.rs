@@ -163,35 +163,38 @@ fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
     // TODO time var should be of type Time
     graph_desc.add_variable(
         VariableId("/Exposed/time".to_owned()),
-        Variable {
+        NamedVariable {
             name: "Time".to_owned(),
-            data: VariableData::Float(FloatData(0.0)),
-            metadata: VariableMetadata::Float(FloatMetadata {
-                default: 0.0,
-                identity: None,
-                min: None,
-                max: None,
-                steps: None,
-            }),
+            variable: Variable::Float(
+                FloatData(0.0),
+                FloatMetadata {
+                    default: 0.0,
+                    identity: None,
+                    min: None,
+                    max: None,
+                    steps: None,
+                },
+            ),
         },
     );
     graph_desc.add_variable(
         VariableId("/Exposed/time_is_paused".to_owned()),
-        Variable {
+        NamedVariable {
             name: "Time is Paused".to_owned(),
-            data: VariableData::Bool(BoolData(false)),
-            metadata: VariableMetadata::Bool(BoolMetadata {
-                default: false,
-                identity: None,
-            }),
+            variable: Variable::Bool(
+                BoolData(false),
+                BoolMetadata {
+                    default: false,
+                    identity: None,
+                },
+            ),
         },
     );
     graph_desc.add_variable(
         VariableId("/Exposed/date".to_owned()),
-        Variable {
+        NamedVariable {
             name: "Date".to_owned(),
-            data: VariableData::Vec4(Vec4Data::ZERO),
-            metadata: VariableMetadata::Vec4(Vec4Metadata::default()),
+            variable: Variable::Vec4(Vec4Data::ZERO, Vec4Metadata::default()),
         },
     );
 }
@@ -1647,21 +1650,22 @@ fn add_blackboard_variable(
     let unique_suffix = format_base36(rand::random::<u64>());
     let variable_id = VariableId(format!("{display_name}@{unique_suffix}"));
 
-    let (data, metadata) = conv(&input.metadata);
+    let variable = conv(&input.metadata);
+    let data_ref = variable.data();
 
     // See `Bool Input Global Variable.md`
     let (ubo_glsl_type, ubo_field_name) =
-        if let Some((ubo_type, conversion_code)) = ubo_type_override(&data) {
+        if let Some((ubo_type, conversion_code)) = ubo_type_override(&data_ref) {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
             let converted = conversion_code.replace("{name}", &prefixed);
             code_builder.ubo_type_conversions += &format!(
                 "{glsl_type} {name} = {converted};\n",
-                glsl_type = glsl_type(&data),
+                glsl_type = glsl_type(&data_ref),
                 name = input.NAME
             );
             (ubo_type, prefixed)
         } else {
-            (glsl_type(&data), input.NAME.clone())
+            (glsl_type(&data_ref), input.NAME.clone())
         };
     code_builder.add_ubo_fields(format!("{ubo_glsl_type} {ubo_field_name};\n").as_str());
 
@@ -1674,10 +1678,9 @@ fn add_blackboard_variable(
 
     rtgraph_desc.add_variable(
         variable_id.clone(),
-        Variable {
+        NamedVariable {
             name: display_name,
-            data,
-            metadata,
+            variable,
         },
     );
 
@@ -1918,28 +1921,33 @@ fn ubo_layout(module: &naga::Module, ubo_name: &str) -> UboLayout {
 // ISF metadata -> Variable conversion
 // =====================================================================
 
-fn glsl_type(data: &VariableData) -> &'static str {
+fn glsl_type(data: &VariableDataRef) -> &'static str {
     match data {
-        VariableData::Float(_) => "float",
-        VariableData::Int(_) | VariableData::Enum(_) => "int",
-        VariableData::Bool(_) | VariableData::Event(_) => "bool",
-        VariableData::Vec2(_) => "vec2",
-        VariableData::Vec4(_) | VariableData::Color(_) => "vec4",
+        VariableDataRef::Float(_) => "float",
+        VariableDataRef::Int(_) | VariableDataRef::Enum(_) => "int",
+        VariableDataRef::Bool(_) | VariableDataRef::Event(_) => "bool",
+        VariableDataRef::Vec2(_) => "vec2",
+        VariableDataRef::Vec4(_) | VariableDataRef::Color(_) => "vec4",
     }
 }
 
 /// Returns `Some((glsl_type_in_ubo, glsl_conversion_code))` if the variable's
 /// GLSL type differs from its UBO representation and needs a conversion.
 /// `glsl_conversion_code` uses `{name}` as placeholder for the UBO field name.
-fn ubo_type_override(data: &VariableData) -> Option<(&'static str, &'static str)> {
+fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'static str)> {
     match data {
-        VariableData::Bool(_) | VariableData::Event(_) => Some(("uint", "({name} != 0u)")),
-        _ => None,
+        VariableDataRef::Bool(_) | VariableDataRef::Event(_) => Some(("uint", "({name} != 0u)")),
+        VariableDataRef::Float(_)
+        | VariableDataRef::Int(_)
+        | VariableDataRef::Enum(_)
+        | VariableDataRef::Vec2(_)
+        | VariableDataRef::Vec4(_)
+        | VariableDataRef::Color(_) => None,
     }
 }
 
 // TODO better name for that function
-fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
+fn conv(meta: &isf::Metadata) -> Variable {
     match meta {
         isf::Metadata::Float {
             DEFAULT,
@@ -1954,25 +1962,16 @@ fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
                 max: *MAX,
                 ..Default::default()
             };
-            (
-                VariableData::Float(FloatData(metadata.default)),
-                VariableMetadata::Float(metadata),
-            )
+            Variable::Float(FloatData(metadata.default), metadata)
         }
         isf::Metadata::Bool { DEFAULT, IDENTITY } => {
             let metadata = BoolMetadata {
                 default: DEFAULT.unwrap_or(BoolMetadata::default().default),
                 identity: *IDENTITY,
             };
-            (
-                VariableData::Bool(BoolData(metadata.default)),
-                VariableMetadata::Bool(metadata),
-            )
+            Variable::Bool(BoolData(metadata.default), metadata)
         }
-        isf::Metadata::Event {} => (
-            VariableData::Event(EventData::default()),
-            VariableMetadata::Event(EventMetadata {}),
-        ),
+        isf::Metadata::Event {} => Variable::Event(EventData::default(), EventMetadata {}),
         isf::Metadata::Long {
             DEFAULT,
             IDENTITY,
@@ -1982,21 +1981,16 @@ fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
             let metadata = EnumMetadata {
                 default: DEFAULT.unwrap_or(EnumMetadata::default().default),
                 identity: *IDENTITY,
+                values: VALUES // TODO error if LABELS and VALUES don't have the same size
+                    .iter()
+                    .zip(LABELS.iter())
+                    .map(|(value, label)| EnumValue {
+                        as_int: *value,
+                        as_string: label.clone(),
+                    })
+                    .collect(),
             };
-            (
-                VariableData::Enum(EnumData::new(
-                    metadata.default,
-                    VALUES // TODO error if LABELS and VALUES don't have the same size
-                        .iter()
-                        .zip(LABELS.iter())
-                        .map(|(value, label)| EnumValue {
-                            as_int: *value,
-                            as_string: label.clone(),
-                        })
-                        .collect(),
-                )),
-                VariableMetadata::Enum(metadata),
-            )
+            Variable::Enum(EnumData::new(metadata.default), metadata)
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let metadata = ColorMetadata {
@@ -2015,10 +2009,7 @@ fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
                     a: arr[3],
                 }),
             };
-            (
-                VariableData::Color(metadata.default),
-                VariableMetadata::Color(metadata),
-            )
+            Variable::Color(metadata.default, metadata)
         }
         isf::Metadata::Point2D {
             DEFAULT,
@@ -2034,10 +2025,7 @@ fn conv(meta: &isf::Metadata) -> (VariableData, VariableMetadata) {
                 min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
                 max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
             };
-            (
-                VariableData::Vec2(Vec2Data(metadata.default)),
-                VariableMetadata::Vec2(metadata),
-            )
+            Variable::Vec2(Vec2Data(metadata.default), metadata)
         }
         isf::Metadata::Image {} => {
             // TODO error, this function should not handle Image, they should be handled beforehand

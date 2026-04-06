@@ -8,13 +8,15 @@ use crate::internal_variables::InternalVariables;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
+use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::time::Duration;
 use tracing::debug;
 use utils::ImageSize;
 use variables::prelude::*;
 
-#[derive(Debug)]
+#[derive(Derivative)]
+#[derivative(Debug)]
 pub struct Runtime {
     graph: RuntimeGraph,
     internal_variables: InternalVariables,
@@ -28,7 +30,6 @@ pub struct Runtime {
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
     // TODO osc_manager
-    // TODO midi_manager
     last_render_time: f32,
 }
 
@@ -315,19 +316,19 @@ impl Runtime {
     fn update_time(&mut self, variables: &mut dyn VariableStore) {
         let time_is_paused = matches!(
             variables.get(VariableIdRef::new("/Exposed/time_is_paused")),
-            Some(Variable {
-                data: VariableData::Bool(BoolData(true)),
+            Some(NamedVariable {
+                variable: Variable::Bool(BoolData(true), _),
                 ..
             })
         );
 
         if !time_is_paused {
-            if let Some(Variable {
-                data: VariableData::Float(float),
+            if let Some(NamedVariable {
+                variable: Variable::Float(data, _),
                 ..
             }) = variables.get_mut(VariableIdRef::new("/Exposed/time"))
             {
-                float.0 += 0.016; // TODO use real delta time
+                data.0 += 0.016; // TODO use real delta time
             }
             if let VariableData::Int(int) = &mut self.internal_variables.frame_index {
                 int.0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
@@ -336,10 +337,10 @@ impl Runtime {
         }
 
         let new_time = match variables.get(VariableIdRef::new("/Exposed/time")) {
-            Some(Variable {
-                data: VariableData::Float(float),
+            Some(NamedVariable {
+                variable: Variable::Float(data, _),
                 ..
-            }) => float.0,
+            }) => data.0,
             _ => 0.0,
         };
         let delta_time = new_time - self.last_render_time;
@@ -353,18 +354,18 @@ impl Runtime {
     /// Called before each render so shaders always see the current date/time,
     /// regardless of whether simulation time is paused.
     fn update_date(&self, variables: &mut dyn VariableStore) {
-        if let Some(Variable {
-            data: VariableData::Vec4(vec4),
+        if let Some(NamedVariable {
+            variable: Variable::Vec4(data, _),
             ..
         }) = variables.get_mut(VariableIdRef::new("/Exposed/date"))
         {
             let now = chrono::Local::now();
             let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
                 + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
-            vec4.0.x = chrono::Datelike::year(&now) as f32;
-            vec4.0.y = chrono::Datelike::month(&now) as f32;
-            vec4.0.z = chrono::Datelike::day(&now) as f32;
-            vec4.0.w = seconds_in_day;
+            data.0.x = chrono::Datelike::year(&now) as f32;
+            data.0.y = chrono::Datelike::month(&now) as f32;
+            data.0.z = chrono::Datelike::day(&now) as f32;
+            data.0.w = seconds_in_day;
         }
     }
 }

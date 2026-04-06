@@ -8,7 +8,7 @@ use utils::foldwatch;
 pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
     use_coroutine(move |_: UnboundedReceiver<()>| async move {
         let nodes_path =
-            Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("res/Nodes");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
         // TODO: proper path in release:
         //             let nodes_path = if cfg!(debug_assertions) {
         //     Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")

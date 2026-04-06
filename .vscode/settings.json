@@ -42,6 +42,7 @@
     "typetag",
     "vdom",
     "walkdir",
+    "wmidi",
     "zoidberg"
   ],
   "files.exclude": {

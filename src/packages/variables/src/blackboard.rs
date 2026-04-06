@@ -1,29 +1,29 @@
 // See `Variable System Refactor.md`
-use super::variable::Variable;
+use super::variable::NamedVariable;
 use super::variable_id::{VariableId, VariableIdRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub trait VariableStore {
-    fn get(&self, id: &VariableIdRef) -> Option<&Variable>;
-    fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut Variable>;
+    fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable>;
+    fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable>;
     /// Register a new variable (will assert if you accidentally replace an existing variable)
-    fn register(&mut self, id: VariableId, variable: Variable);
+    fn register(&mut self, id: VariableId, variable: NamedVariable);
 }
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Blackboard {
-    variables: HashMap<VariableId, Variable>,
+    variables: HashMap<VariableId, NamedVariable>,
 }
 
 impl VariableStore for Blackboard {
-    fn get(&self, id: &VariableIdRef) -> Option<&Variable> {
+    fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable> {
         self.variables.get(id)
     }
-    fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut Variable> {
+    fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable> {
         self.variables.get_mut(id)
     }
-    fn register(&mut self, id: VariableId, variable: Variable) {
+    fn register(&mut self, id: VariableId, variable: NamedVariable) {
         debug_assert!(
             !self.variables.contains_key(&id),
             "Variable '{id}' already exists in the Blackboard"
@@ -33,12 +33,12 @@ impl VariableStore for Blackboard {
 }
 
 impl Blackboard {
-    pub fn iter(&self) -> impl Iterator<Item = (&VariableId, &Variable)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&VariableId, &NamedVariable)> {
         self.variables.iter()
     }
 
     /// Remove variables that don't match a predicate.
-    pub fn retain(&mut self, f: impl Fn(&VariableId, &Variable) -> bool) {
+    pub fn retain(&mut self, f: impl Fn(&VariableId, &NamedVariable) -> bool) {
         self.variables.retain(|id, var| f(id, var));
     }
 

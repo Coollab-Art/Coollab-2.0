@@ -13,8 +13,8 @@ pub fn apply_variable_overrides(
         let resolved_id = find_variable_id(blackboard, key)
             .ok_or_else(|| format!("Variable '{key}' not found on blackboard. Available variables must be declared as INPUTS in the ISF file."))?;
 
-        let variable = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
-        apply_json_value_to_variable(variable, json_value)
+        let named_var = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
+        apply_json_value_to_variable(&mut named_var.variable, json_value)
             .map_err(|e| format!("Failed to apply override for variable '{key}': {e}"))?;
     }
     Ok(())
@@ -28,7 +28,7 @@ fn find_variable_id(blackboard: &Blackboard, key: &VariableId) -> Option<Variabl
     // Match by display name
     blackboard
         .iter()
-        .find(|(_, var)| var.name == key.as_str())
+        .find(|(_, named_var)| named_var.name == key.as_str())
         .map(|(id, _)| id.clone())
 }
 
@@ -36,41 +36,41 @@ fn apply_json_value_to_variable(
     variable: &mut Variable,
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
-    match &mut variable.data {
-        VariableData::Float(d) => {
-            d.0 = json_value
+    match variable {
+        Variable::Float(data, _meta) => {
+            data.0 = json_value
                 .as_f64()
                 .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?
                 as f32;
         }
-        VariableData::Int(d) => {
-            d.0 = json_value
+        Variable::Int(data, _meta) => {
+            data.0 = json_value
                 .as_i64()
                 .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?
                 as i32;
         }
-        VariableData::Enum(d) => {
+        Variable::Enum(data, _meta) => {
             let index = json_value.as_u64().ok_or_else(|| {
                 format!(
                     "Expected a non-negative integer (index) for Enum variable, got {json_value}"
                 )
             })?;
-            d.set_index(index as usize);
+            data.set_index(index as usize);
         }
-        VariableData::Bool(d) => {
-            d.0 = json_value
+        Variable::Bool(data, _meta) => {
+            data.0 = json_value
                 .as_bool()
                 .ok_or_else(|| format!("Expected a bool for Bool variable, got {json_value}"))?;
         }
-        VariableData::Event(d) => {
+        Variable::Event(data, _meta) => {
             let value = json_value
                 .as_bool()
                 .ok_or_else(|| format!("Expected a bool for Event variable, got {json_value}"))?;
             if value {
-                d.trigger_on_next_frame();
+                data.trigger_on_next_frame();
             }
         }
-        VariableData::Vec2(d) => {
+        Variable::Vec2(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Vec2 variable, got {json_value}"))?;
@@ -83,9 +83,9 @@ fn apply_json_value_to_variable(
             }
             let x = arr[0].as_f64().ok_or("Vec2 x component is not a number")? as f32;
             let y = arr[1].as_f64().ok_or("Vec2 y component is not a number")? as f32;
-            d.0 = glam::Vec2::new(x, y);
+            data.0 = glam::Vec2::new(x, y);
         }
-        VariableData::Vec4(d) => {
+        Variable::Vec4(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Vec4 variable, got {json_value}"))?;
@@ -100,9 +100,9 @@ fn apply_json_value_to_variable(
             let y = arr[1].as_f64().ok_or("Vec4 y component is not a number")? as f32;
             let z = arr[2].as_f64().ok_or("Vec4 z component is not a number")? as f32;
             let w = arr[3].as_f64().ok_or("Vec4 w component is not a number")? as f32;
-            *d = Vec4Data::new(x, y, z, w);
+            *data = Vec4Data::new(x, y, z, w);
         }
-        VariableData::Color(d) => {
+        Variable::Color(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Color variable, got {json_value}"))?;
@@ -113,19 +113,19 @@ fn apply_json_value_to_variable(
                 )
                 .into());
             }
-            d.r = arr[0]
+            data.r = arr[0]
                 .as_f64()
                 .ok_or_else(|| format!("Color component 0 is not a number"))?
                 as f32;
-            d.g = arr[1]
+            data.g = arr[1]
                 .as_f64()
                 .ok_or_else(|| format!("Color component 1 is not a number"))?
                 as f32;
-            d.b = arr[2]
+            data.b = arr[2]
                 .as_f64()
                 .ok_or_else(|| format!("Color component 2 is not a number"))?
                 as f32;
-            d.a = arr[3]
+            data.a = arr[3]
                 .as_f64()
                 .ok_or_else(|| format!("Color component 3 is not a number"))?
                 as f32;

@@ -8,7 +8,7 @@
 - Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` — use those instead of `anyhow`
 
 ### Naming and style
-- Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`)
+- Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `data`/`meta` not `d`/`m`)
 - Encode units in variable names when there's no dedicated type (e.g. `sample_rate_in_hertz` not `sample_rate`)
 - Use dedicated Rust types for units when they exist (e.g. `std::time::Duration` not `f32` for durations)
 - Never use unicode arrow `→` — always use ASCII `->`
@@ -17,6 +17,7 @@
 - Avoid intermediate variables like `let x = ctx.field;` — use `ctx.field` directly
 - Use enums instead of bools for classification (e.g. `NodeKind::Cpu`/`NodeKind::Gpu` not `is_gpu() -> bool`)
 - No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
+- Always list all enum variants explicitly in `match` — never use `_` catch-all, especially for `VariableData`/`VariableMetadata`, to get a compile error when adding a new variant
 
 ### Code organization
 - Define helper functions below the functions that call them, not above — read top-down from high-level to low-level
@@ -120,3 +121,4 @@ Many objects have two versions:
 - **`create_buffer_init` panics on device loss** — `create_buffer_init` internally uses `mapped_at_creation: true` + `get_mapped_range_mut()`, which panics synchronously if the buffer is invalid (e.g. after device loss). The device loss check in `render()` prevents this in normal flow. If you need a panic-free alternative, use `create_buffer(mapped_at_creation: false)` + `queue.write_buffer()` which routes errors to the uncaptured handler instead (at the cost of an extra staging copy). For large buffers where zero-copy matters, you'd need `create_buffer(mapped_at_creation: true)` with an error scope + device loss check before calling `get_mapped_range_mut()`
 - **Mipmap contract** — any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `Mipmap Generation and LOD Bias.md`)
 - **winit `request_redraw()` ignored for unfocused windows on Windows** — render directly from `about_to_wait()` instead. See `Wrapping Shell Implementation.md`
+- **Dioxus hooks only work inside `#[component]` functions** — calling `use_signal`, `use_future`, etc. in a plain `fn() -> Element` causes an immediate panic. If you need state in a helper function, either convert it to a `#[component]` or lift the state to the parent component and pass it as a parameter
