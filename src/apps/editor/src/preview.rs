@@ -1,8 +1,9 @@
 // See `wgpu Integration in Dioxus Desktop.md`
 
 use dioxus_desktop::tao::window::Window;
-use runtime::gpu::texture_blitter::TextureBlitter;
 use runtime::Runtime;
+use runtime::gpu::texture_blitter::TextureBlitter;
+use runtime::prefer_non_srgb_surface_format;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -37,7 +38,7 @@ impl PreviewSurface {
             let surface = instance.create_surface(window.clone()).unwrap();
 
             let surface_caps = surface.get_capabilities(&wgpu.adapter);
-            let surface_format = surface_caps.formats[0];
+            let surface_format = prefer_non_srgb_surface_format(&surface_caps.formats);
             let size = window.inner_size();
             let surface_config = wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -58,7 +59,14 @@ impl PreviewSurface {
         let (sender, receiver) = mpsc::channel();
 
         std::thread::spawn(move || {
-            render_loop(surface, surface_config, blitter, runtime, blackboard, receiver);
+            render_loop(
+                surface,
+                surface_config,
+                blitter,
+                runtime,
+                blackboard,
+                receiver,
+            );
         });
 
         Self { sender }
@@ -170,6 +178,7 @@ fn render_loop(
             &src_view,
             &dst_view,
             Some(viewport),
+            true, // Shaders output sRGB
         );
         rt.wgpu().queue.submit([encoder.finish()]);
 

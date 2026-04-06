@@ -1,10 +1,11 @@
 // See `wgpu Integration in Dioxus Desktop.md`
 
+use dioxus_desktop::LogicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::window::{Window, WindowBuilder, WindowId};
-use dioxus_desktop::LogicalSize;
-use runtime::gpu::texture_blitter::TextureBlitter;
 use runtime::Runtime;
+use runtime::gpu::texture_blitter::TextureBlitter;
+use runtime::prefer_non_srgb_surface_format;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::ImageSize;
@@ -46,7 +47,7 @@ impl OutputWindow {
             let surface = instance.create_surface(window.clone()).unwrap();
 
             let surface_caps = surface.get_capabilities(&wgpu.adapter);
-            let surface_format = surface_caps.formats[0];
+            let surface_format = prefer_non_srgb_surface_format(&surface_caps.formats);
             let size = window.inner_size();
             let surface_config = wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -67,7 +68,14 @@ impl OutputWindow {
         let (sender, receiver) = mpsc::channel();
 
         std::thread::spawn(move || {
-            render_loop(surface, surface_config, blitter, runtime, blackboard, receiver);
+            render_loop(
+                surface,
+                surface_config,
+                blitter,
+                runtime,
+                blackboard,
+                receiver,
+            );
         });
 
         Self { window_id, sender }
@@ -163,6 +171,7 @@ fn render_frame(
         &src_view,
         &dst_view,
         None,
+        true, // Shaders output sRGB
     );
     runtime.wgpu().queue.submit([encoder.finish()]);
 

@@ -89,44 +89,56 @@ impl<'a> TextureBlitterBuilder<'a> {
             });
 
         let shader = self.device.create_shader_module(include_wgsl!("blit.wgsl"));
-        let pipeline = self
-            .device
-            .create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some("wgpu::uti::TextureBlitter::pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: PrimitiveState {
-                    topology: PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: FrontFace::Ccw,
-                    cull_mode: None,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil: None,
-                multisample: MultisampleState::default(),
-                fragment: Some(FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: PipelineCompilationOptions::default(),
-                    targets: &[Some(ColorTargetState {
-                        format: self.format,
-                        blend: self.blend_state,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+
+        let make_pipeline = |entry_point: &str| {
+            self.device
+                .create_render_pipeline(&RenderPipelineDescriptor {
+                    label: Some("wgpu::uti::TextureBlitter::pipeline"),
+                    layout: Some(&pipeline_layout),
+                    vertex: VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: PrimitiveState {
+                        topology: PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: MultisampleState::default(),
+                    fragment: Some(FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry_point),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        targets: &[Some(ColorTargetState {
+                            format: self.format,
+                            blend: self.blend_state,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+
+        let pipeline = make_pipeline("fs_main");
+        // Only create the sRGB→linear pipeline when the destination format is sRGB,
+        // since it's the only case where the conversion is needed.
+        let srgb_to_linear_pipeline = if self.format.is_srgb() {
+            Some(make_pipeline("fs_main_srgb_to_linear"))
+        } else {
+            None
+        };
 
         TextureBlitter {
             pipeline,
+            srgb_to_linear_pipeline,
             bind_group_layout,
             sampler,
         }
@@ -142,6 +154,9 @@ impl<'a> TextureBlitterBuilder<'a> {
 #[derive(Debug)]
 pub struct TextureBlitter {
     pipeline: RenderPipeline,
+    /// Present only when the destination format is sRGB. Applies sRGB→linear conversion
+    /// so the hardware's automatic linear→sRGB encoding preserves the original sRGB values.
+    srgb_to_linear_pipeline: Option<RenderPipeline>,
     bind_group_layout: BindGroupLayout,
     sampler: Sampler,
 }
@@ -165,6 +180,8 @@ impl TextureBlitter {
     /// - `encoder` - A [`CommandEncoder`]
     /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
+    /// - `dst_rect` - Optional viewport rect to blit into. If `None`, blits to the entire destination.
+    /// - `src_is_srgb` - When true, and if the destination format is sRGB., applies sRGB→linear conversion before writing. This compensates for sRGB destination formats that apply hardware linear→sRGB encoding.
     pub fn blit(
         &self,
         device: &Device,
@@ -172,6 +189,7 @@ impl TextureBlitter {
         src: &TextureView,
         dst: &TextureView,
         dst_rect: Option<Rect<f32>>,
+        src_is_srgb: bool,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("wgpu::util::TextureBlitter::bind_group"),
@@ -207,7 +225,15 @@ impl TextureBlitter {
         if let Some(dst_rect) = &dst_rect {
             pass.set_viewport(dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h, 0.0, 1.0);
         }
-        pass.set_pipeline(&self.pipeline);
+        let pipeline = if src_is_srgb {
+            // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)
+            self.srgb_to_linear_pipeline
+                .as_ref()
+                .unwrap_or(&self.pipeline)
+        } else {
+            &self.pipeline
+        };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);
     }

@@ -90,7 +90,7 @@ fn Category(
     nodes: Vec<compiler::nodeslib::Node>,
     on_node_selected: OnNodeSelected,
 ) -> Element {
-    let mut is_expanded = use_signal(|| false);
+    let mut is_expanded = use_signal(|| true);
     let display_count = if is_expanded() { nodes.len() } else { 6 };
 
     rsx! {

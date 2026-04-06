@@ -68,9 +68,10 @@ impl WgpuContext {
         let mut context = Self::create(&instance, Some(&surface)).await;
 
         let surface_capabilities = surface.get_capabilities(&context.adapter);
+        let surface_format = prefer_non_srgb_surface_format(&surface_capabilities.formats);
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: surface_capabilities.formats[0],
+            format: surface_format,
             width: window_size.width,
             height: window_size.height,
             present_mode: wgpu::PresentMode::Fifo,
@@ -115,7 +116,10 @@ impl WgpuContext {
 
     /// Request an adapter + device, set up error handlers, and return a base context
     /// (without surface). The `compatible_surface` hint guides adapter selection.
-    async fn create(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::Surface<'_>>) -> Self {
+    async fn create(
+        instance: &wgpu::Instance,
+        compatible_surface: Option<&wgpu::Surface<'_>>,
+    ) -> Self {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -185,4 +189,14 @@ impl WgpuContext {
             surface.configure(&self.device, surface_config);
         }
     }
+}
+
+/// Picks a non-sRGB surface format so that the shaders' sRGB output passes through
+/// unchanged. Falls back to the first available format if they are all sRGB.
+pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+    formats
+        .iter()
+        .find(|f| !f.is_srgb())
+        .copied()
+        .unwrap_or(formats[0]) // wgpu guarantees at least one format
 }

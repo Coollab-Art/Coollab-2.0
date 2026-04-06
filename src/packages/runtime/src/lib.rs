@@ -26,3 +26,4 @@ pub use image_data::ImageData;
 pub use output::{Output, PreviewRect};
 pub use runtime::Runtime;
 pub use wgpu_context::WgpuContext; // TODO should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
+pub use wgpu_context::prefer_non_srgb_surface_format;

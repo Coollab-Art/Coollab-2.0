@@ -1,5 +1,6 @@
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
+use crate::wgpu_context::prefer_non_srgb_surface_format;
 use std::ops::Deref;
 
 #[derive(Debug)]
@@ -37,7 +38,7 @@ impl WindowOutput {
             .as_ref()
             .expect("WindowOutput requires a WgpuContext with a surface");
         let swapchain_capabilities = surface.get_capabilities(&ctx.adapter);
-        let swapchain_format = swapchain_capabilities.formats[0];
+        let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats);
 
         Self {
             swapchain_format,
@@ -68,6 +69,7 @@ impl Output for WindowOutput {
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
             Some(preview_rect.0.clone()),
+            true, // Shaders output sRGB
         );
 
         ctx.queue.submit([encoder.finish()]);

@@ -6,7 +6,7 @@ pub use crate::resource_store::ResourceStore;
 pub use crate::runtime_data::*;
 pub use crate::runtime_node::{NodeKind, NodeVersion, RuntimeNode};
 pub use crate::version_context::VersionContext;
-pub use crate::wgpu_context::WgpuContext;
+pub use crate::wgpu_context::{WgpuContext, prefer_non_srgb_surface_format};
 pub use runtime_desc::prelude::*;
 pub use std::borrow::Cow;
 pub use std::collections::HashMap;

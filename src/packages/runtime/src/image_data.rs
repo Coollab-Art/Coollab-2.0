@@ -230,6 +230,7 @@ impl ImageData {
             &source.create_view(&Default::default()),
             &dst_view,
             Some(dst_rect),
+            false,
         );
 
         // Generate mipmaps
@@ -398,6 +399,7 @@ fn download_gpu_texture(
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
         None,
+        false,
     );
 
     // Copy to the buffer to get the pixels on the CPU
