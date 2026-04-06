@@ -288,13 +288,13 @@ fn apply_action(action: &MidiAction, event: &MidiEvent, blackboard: &mut dyn Var
 pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
     match variable {
         Variable::Float(data, meta) => {
-            let min = meta.min.unwrap_or(0.0) as f64;
-            let max = meta.max.unwrap_or(1.0) as f64;
+            let min = meta.min_or_fallback() as f64;
+            let max = meta.max_or_fallback() as f64;
             data.0 = (min + normalized_value * (max - min)) as f32;
         }
         Variable::Int(data, meta) => {
-            let min = meta.min as f64;
-            let max = meta.max as f64;
+            let min = meta.min_or_fallback() as f64;
+            let max = meta.max_or_fallback() as f64;
             data.0 = (min + normalized_value * (max - min)).round() as i32;
         }
         Variable::Bool(data, _) => {

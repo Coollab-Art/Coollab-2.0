@@ -18,6 +18,16 @@ pub struct FloatMetadata {
                             // is_logarithmic: bool,
 }
 
+impl FloatMetadata {
+    pub fn min_or_fallback(&self) -> f32 {
+        self.min.unwrap_or(0.0)
+    }
+
+    pub fn max_or_fallback(&self) -> f32 {
+        self.max.unwrap_or(1.0)
+    }
+}
+
 impl Default for FloatMetadata {
     fn default() -> Self {
         Self {

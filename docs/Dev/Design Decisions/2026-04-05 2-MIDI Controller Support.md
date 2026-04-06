@@ -83,7 +83,7 @@ Motivation: MIDI's `MidiAction::SetValue` stored `VariableData` for enums, but e
 
 ## Notes for later
 
-- **Controller remapping UI**: Save/load mapping profiles to easily switch between different controllers for the same project
+- **Controller remapping UI**: We need a UI to re-map all the learned midi associations, eg if we want to reuse an existing project with a different controller (and we need to be able to save this to easily switch between the two)
 - **Persistence**: `MidiMapping` data structures are ready for serialization, but no save/load system exists yet
 - **Velocity-based mapping**: Note velocity could be used as a continuous value source (e.g., drums controlling intensity)
 - **MIDI output**: Send LED feedback to controllers (e.g., Launchpad button colors reflecting active scene)

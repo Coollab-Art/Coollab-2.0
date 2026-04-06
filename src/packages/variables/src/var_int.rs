@@ -6,8 +6,8 @@ pub struct IntData(pub i32);
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IntMetadata {
     pub default: i32,
-    pub min: i32,
-    pub max: i32,
+    pub min: Option<i32>,
+    pub max: Option<i32>,
     pub steps: Option<i32>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
 
                             // has_min: bool,
@@ -16,12 +16,22 @@ pub struct IntMetadata {
                             // is_logarithmic: bool,
 }
 
+impl IntMetadata {
+    pub fn min_or_fallback(&self) -> i32 {
+        self.min.unwrap_or(0)
+    }
+
+    pub fn max_or_fallback(&self) -> i32 {
+        self.max.unwrap_or(10)
+    }
+}
+
 impl Default for IntMetadata {
     fn default() -> Self {
         Self {
             default: 0,
-            min: 0,
-            max: 10,
+            min: None,
+            max: None,
             steps: None,
         }
     }

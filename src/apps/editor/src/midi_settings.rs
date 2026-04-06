@@ -61,7 +61,7 @@ pub fn MidiSettings() -> Element {
                                     learn.toggle();
                                 }
                             },
-                            if is_learning { "Stop Learn" } else { "Learn" }
+                            if is_learning { "Stop learning" } else { "Learn MIDI mapping" }
                         }
                     }
                 }

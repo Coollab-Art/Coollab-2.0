@@ -66,8 +66,8 @@ impl SwitcherState {
                 IntData(0),
                 IntMetadata {
                     default: 0,
-                    min: 0,
-                    max: self.scenes.len().saturating_sub(1) as i32,
+                    min: Some(0),
+                    max: Some(self.scenes.len().saturating_sub(1) as i32),
                     steps: Some(1),
                 },
             ),
