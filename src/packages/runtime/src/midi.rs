@@ -293,18 +293,17 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
             data.0 = (min + normalized_value * (max - min)) as f32;
         }
         Variable::Int(data, meta) => {
-            let min = meta.min_or_fallback() as f64;
-            let max = meta.max_or_fallback() as f64;
-            data.0 = (min + normalized_value * (max - min)).round() as i32;
+            let min = meta.min_or_fallback() as i64;
+            let max = meta.max_or_fallback() as i64;
+            data.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
         }
         Variable::Bool(data, _) => {
             data.0 = normalized_value >= 0.5;
         }
         Variable::Enum(data, meta) => {
             if !meta.values.is_empty() {
-                let index = (normalized_value * meta.values.len() as f64)
-                    .min(meta.values.len() as f64 - 1.0) as usize;
-                data.set_index(index);
+                let last = meta.values.len() as i64 - 1;
+                data.set_index(utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize);
             }
         }
         Variable::Event(data, _) => {
