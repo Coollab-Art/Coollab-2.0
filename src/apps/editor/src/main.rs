@@ -218,24 +218,23 @@ fn App() -> Element {
             if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =
                 (MIDI_MANAGER.get(), BLACKBOARD.get(), MIDI_LEARN.get())
             {
-                // Check for hotplugged devices (internally throttled to once per second)
+                // Drain + learn only need MIDI + LEARN locks (almost never contended).
+                // Blackboard lock is only needed for applying events, and uses blocking lock()
+                // since it's brief (just writing variable values).
+                if let (Ok(mut midi), Ok(mut learn)) =
+                    (midi_arc.try_lock(), learn_arc.try_lock())
                 {
-                    let mut midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
                     let _ = midi.refresh_ports_if_changed();
-                }
-
-                // Drain events (only needs MIDI lock, very fast)
-                let events: Vec<_> = {
-                    let midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
-                    midi.drain_events()
-                };
-
-                if !events.is_empty() {
-                    let mut midi = midi_arc.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut learn = learn_arc.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut bb = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
-                    let remaining = midi_mappings::process_learn(events, &mut learn, &mut midi);
-                    midi.apply_events(&remaining, &mut *bb);
+                    let events = midi.drain_events();
+                    if !events.is_empty() {
+                        let remaining =
+                            midi_mappings::process_learn(events, &mut learn, &mut midi);
+                        if !remaining.is_empty() {
+                            let mut bb =
+                                blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
+                            midi.apply_events(&remaining, &mut *bb);
+                        }
+                    }
                 }
             }
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
