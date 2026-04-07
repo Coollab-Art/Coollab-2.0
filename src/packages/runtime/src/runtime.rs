@@ -153,6 +153,19 @@ impl Runtime {
         )
     }
 
+    /// Submit a non-blocking GPU readback for the given ImageData.
+    /// Returns a `PendingReadback` that can be waited on later.
+    pub fn submit_image_readback(
+        &mut self,
+        image_data: &ImageData,
+    ) -> Result<crate::image_data::PendingReadback> {
+        image_data.submit_readback(
+            &self.wgpu,
+            &mut self.texture_pool,
+            &mut self.mipmap_generator,
+        )
+    }
+
     #[instrument]
     pub fn set_runtime_graph(&mut self, desc: &RuntimeGraphDesc) -> Result<()> {
         let mut graph = RuntimeGraph::new(&self.wgpu, desc)?;

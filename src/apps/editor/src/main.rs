@@ -8,6 +8,7 @@ mod hot_reload;
 mod message_console;
 mod midi_mappings;
 mod midi_settings;
+mod ndi_output;
 mod node_component;
 mod nodes_menu;
 mod output_settings;
@@ -39,6 +40,7 @@ use runtime::Runtime;
 use runtime_desc::output_configuration::*;
 use switcher_component::SwitcherWidget;
 use switcher_state::SwitcherState;
+use utils::ImageSize;
 use variables::prelude::Blackboard;
 
 /// Shared runtime accessible from all windows in the same process.
@@ -58,6 +60,28 @@ pub static AVAILABLE_MONITORS: OnceLock<Arc<Mutex<Vec<MonitorInfo>>>> = OnceLock
 /// Bumped by the UI whenever OUTPUT_CONFIGS changes. The event handler only reconciles
 /// when this differs from its last-seen value, avoiding expensive per-event work.
 pub static OUTPUT_CONFIG_VERSION: AtomicU64 = AtomicU64::new(0);
+
+/// NDI library state, loaded lazily on first NDI output creation.
+/// Uses Mutex instead of OnceLock so the user can retry with a custom path.
+pub static NDI_STATE: OnceLock<Mutex<NdiState>> = OnceLock::new();
+
+pub enum NdiState {
+    /// Not yet attempted to load.
+    NotLoaded,
+    /// Loaded successfully.
+    Loaded(runtime::ndi::NdiLibrary),
+    /// Failed to load (stores error message for UI display).
+    Failed(String),
+}
+
+impl NdiState {
+    pub fn library(&self) -> Option<&runtime::ndi::NdiLibrary> {
+        match self {
+            NdiState::Loaded(lib) => Some(lib),
+            _ => None,
+        }
+    }
+}
 
 /// Preview panel size in CSS pixels, polled from the actual Dioxus layout.
 /// Read by the preview render thread each frame to compute the viewport rect.
@@ -108,9 +132,11 @@ fn main() {
     let blackboard = gpu.blackboard;
 
     let output_windows: Rc<RefCell<Vec<OutputWindow>>> = Rc::new(RefCell::new(Vec::new()));
+    let ndi_outputs: Rc<RefCell<Vec<ndi_output::NdiOutput>>> = Rc::new(RefCell::new(Vec::new()));
     let preview_surface: Rc<RefCell<Option<PreviewSurface>>> = Rc::new(RefCell::new(None));
     let last_reconciled_version: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
     let ow = output_windows.clone();
+    let ndi_outs = ndi_outputs.clone();
     let pv = preview_surface.clone();
     let lrv = last_reconciled_version.clone();
     let rt_for_ow = runtime.clone();
@@ -131,7 +157,15 @@ fn main() {
             let mut last_version = lrv.borrow_mut();
             if current_version != *last_version {
                 *last_version = current_version;
-                reconcile_output_windows(&ow, target, &inst_for_ow, &rt_for_ow, &bb_for_ow, &pv);
+                reconcile_output_windows(
+                    &ow,
+                    &ndi_outs,
+                    target,
+                    &inst_for_ow,
+                    &rt_for_ow,
+                    &bb_for_ow,
+                    &pv,
+                );
             }
 
             // Forward window events to the appropriate output window
@@ -551,6 +585,7 @@ fn grid_svg(pan: (f64, f64), zoom: f64) -> Element {
 /// Compares OUTPUT_CONFIGS against live output windows and creates/destroys as needed.
 fn reconcile_output_windows<T: 'static>(
     output_windows: &Rc<RefCell<Vec<OutputWindow>>>,
+    ndi_outputs: &Rc<RefCell<Vec<ndi_output::NdiOutput>>>,
     event_loop_target: &dioxus_desktop::tao::event_loop::EventLoopWindowTarget<T>,
     instance: &Arc<wgpu::Instance>,
     runtime: &Arc<Mutex<Runtime>>,
@@ -570,8 +605,10 @@ fn reconcile_output_windows<T: 'static>(
                         name: m.name(),
                         position: (pos.x, pos.y),
                     },
-                    width: size.width,
-                    height: size.height,
+                    size: ImageSize {
+                        width: size.width,
+                        height: size.height,
+                    },
                 }
             })
             .collect();
@@ -583,49 +620,65 @@ fn reconcile_output_windows<T: 'static>(
     let configs = configs_arc.lock().unwrap_or_else(|e| e.into_inner());
 
     let mut windows = output_windows.borrow_mut();
+    let mut ndi_outs = ndi_outputs.borrow_mut();
 
-    // Remove windows whose output_id no longer exists in configs
-    let removed: Vec<_> = windows
+    // Remove outputs whose id no longer exists in configs,
+    // or whose kind changed (e.g. Window switched to NDI — need to tear down and recreate).
+    let is_window_config = |id: OutputId| {
+        configs.iter().any(|c| {
+            c.id == id
+                && matches!(
+                    c.kind,
+                    OutputKind::Window { .. } | OutputKind::Screen { .. }
+                )
+        })
+    };
+    let is_ndi_config = |id: OutputId| {
+        configs
+            .iter()
+            .any(|c| c.id == id && matches!(c.kind, OutputKind::Ndi { .. }))
+    };
+    let stale_windows: Vec<_> = windows
         .iter()
-        .filter(|w| !configs.iter().any(|c| c.id == w.output_id()))
+        .filter(|w| !is_window_config(w.output_id()))
         .map(|w| w.output_id())
         .collect();
-    for id in &removed {
+    for id in &stale_windows {
         if let Some(pos) = windows.iter().position(|w| w.output_id() == *id) {
             windows[pos].close();
             windows.remove(pos);
         }
     }
+    let stale_ndi: Vec<_> = ndi_outs
+        .iter()
+        .filter(|n| !is_ndi_config(n.output_id()))
+        .map(|n| n.output_id())
+        .collect();
+    for id in &stale_ndi {
+        if let Some(pos) = ndi_outs.iter().position(|n| n.output_id() == *id) {
+            ndi_outs[pos].close();
+            ndi_outs.remove(pos);
+        }
+    }
+    let any_removed = !stale_windows.is_empty() || !stale_ndi.is_empty();
 
-    // Create windows for new configs that need a window
+    // Create outputs for new configs
+    let has_any_output = !windows.is_empty() || !ndi_outs.is_empty();
     for (index, config) in configs.iter().enumerate() {
-        if windows.iter().any(|w| w.output_id() == config.id) {
+        let already_exists = windows.iter().any(|w| w.output_id() == config.id)
+            || ndi_outs.iter().any(|n| n.output_id() == config.id);
+        if already_exists {
             continue;
         }
         let is_time_driver = index == 0;
+        let is_first_output = !has_any_output && windows.is_empty() && ndi_outs.is_empty();
 
         match &config.kind {
-            OutputKind::Window => {
-                let window = OutputWindow::new(
-                    event_loop_target,
-                    instance,
-                    runtime.clone(),
-                    blackboard.clone(),
-                    config.id,
-                    &config.name,
-                    is_time_driver,
-                    None,
-                );
-                // When the first output is created, attach preview to it
-                if windows.is_empty() {
-                    if let Some(pv) = preview_surface.borrow().as_ref() {
-                        pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
-                    }
-                }
-                windows.push(window);
-            }
-            OutputKind::Screen { monitor } => {
-                let monitor_handle = find_monitor(event_loop_target, monitor);
+            OutputKind::Window { .. } | OutputKind::Screen { .. } => {
+                let monitor_handle = match &config.kind {
+                    OutputKind::Screen { monitor, .. } => find_monitor(event_loop_target, monitor),
+                    _ => None,
+                };
                 let window = OutputWindow::new(
                     event_loop_target,
                     instance,
@@ -636,15 +689,54 @@ fn reconcile_output_windows<T: 'static>(
                     is_time_driver,
                     monitor_handle,
                 );
-                if windows.is_empty() {
+                // When the first output is created, attach preview to it
+                if is_first_output {
                     if let Some(pv) = preview_surface.borrow().as_ref() {
                         pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
                     }
                 }
                 windows.push(window);
             }
-            OutputKind::Ndi => {
-                // TODO: NDI output not yet implemented
+            OutputKind::Ndi { size, framerate } => {
+                let ndi_state = NDI_STATE.get_or_init(|| Mutex::new(NdiState::NotLoaded));
+                let mut state = ndi_state.lock().unwrap_or_else(|e| e.into_inner());
+                if matches!(*state, NdiState::NotLoaded) {
+                    *state = match runtime::ndi::NdiLibrary::load() {
+                        Ok(lib) => NdiState::Loaded(lib),
+                        Err(error) => {
+                            tracing::warn!("NDI Runtime not available: {error}");
+                            NdiState::Failed(error.to_string())
+                        }
+                    };
+                }
+                let Some(ndi_lib) = state.library() else {
+                    continue;
+                };
+                let render_size = *size;
+                match ndi_output::NdiOutput::new(
+                    ndi_lib,
+                    runtime.clone(),
+                    blackboard.clone(),
+                    config.id,
+                    &config.name,
+                    is_time_driver,
+                    render_size,
+                    *framerate,
+                ) {
+                    Ok(output) => {
+                        if is_first_output {
+                            if let Some(pv) = preview_surface.borrow().as_ref() {
+                                pv.send(PreviewMessage::AttachToOutput(
+                                    output.last_frame().clone(),
+                                ));
+                            }
+                        }
+                        ndi_outs.push(output);
+                    }
+                    Err(error) => {
+                        tracing::error!("Failed to create NDI output: {error}");
+                    }
+                }
             }
         }
     }
@@ -657,9 +749,14 @@ fn reconcile_output_windows<T: 'static>(
             window.apply_config(config);
         }
     }
+    for ndi_out in ndi_outs.iter() {
+        if let Some(config) = configs.iter().find(|c| c.id == ndi_out.output_id()) {
+            ndi_out.apply_config(config);
+        }
+    }
 
     // If all outputs were removed, detach the preview so it renders directly
-    if windows.is_empty() && !removed.is_empty() {
+    if windows.is_empty() && ndi_outs.is_empty() && any_removed {
         if let Some(pv) = preview_surface.borrow().as_ref() {
             pv.send(PreviewMessage::Detach);
         }

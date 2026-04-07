@@ -1,4 +1,4 @@
-// See `Output System Implementation.md`
+// See `NDI Output.md`
 
 use utils::ImageSize;
 
@@ -6,15 +6,18 @@ use utils::ImageSize;
 #[derive(Clone)]
 pub struct MonitorInfo {
     pub id: MonitorId,
-    pub width: u32,
-    pub height: u32,
+    pub size: ImageSize,
 }
 
 impl MonitorInfo {
     /// Display label for the UI, e.g. "DELL U2723QE — 3840x2160".
     pub fn display_label(&self) -> String {
         let name = self.id.name.as_deref().unwrap_or("Unknown");
-        format!("{name} — {w}x{h}", w = self.width, h = self.height)
+        format!(
+            "{name} — {w}x{h}",
+            w = self.size.width,
+            h = self.size.height
+        )
     }
 }
 
@@ -22,9 +25,22 @@ pub type OutputId = u64;
 
 #[derive(Clone)]
 pub enum OutputKind {
-    Window,
-    Screen { monitor: MonitorId },
-    Ndi,
+    Window {
+        size: SizeConstraint,
+        framerate: FramerateMode,
+        options: WindowOptions,
+    },
+    Screen {
+        monitor: MonitorId,
+        size: SizeConstraint,
+        framerate: FramerateMode,
+        options: WindowOptions,
+    },
+    Ndi {
+        size: ImageSize,
+        /// NDI always uses clock_video = true (NDI handles frame pacing).
+        framerate: f64,
+    },
 }
 
 /// Identifies a monitor by name + position, since tao has no stable monitor ID.
@@ -50,7 +66,6 @@ pub enum FramerateMode {
     AsFastAsPossible,
 }
 
-/// Options specific to Window/Screen outputs (not NDI).
 #[derive(Clone)]
 pub struct WindowOptions {
     pub always_on_top: bool,
@@ -71,9 +86,6 @@ pub struct OutputConfig {
     pub id: OutputId,
     pub name: String,
     pub kind: OutputKind,
-    pub size_constraint: SizeConstraint,
-    pub framerate: FramerateMode,
-    pub window_options: WindowOptions,
     pub preview_enabled: bool,
     // color_space (Auto) // Should it even be configurable? Maybe we should split OutputConfig (what the user choses), adn then we compute an Output with all the fields (actual framerate, colro space, fixed time vs real time, etc.) The Output doesn't depend on the kind at all (window vs spout vs video export)
     // alpha_space
@@ -84,10 +96,26 @@ impl OutputConfig {
         Self {
             id,
             name: format!("Output {id}"),
-            kind: OutputKind::Window,
-            size_constraint: SizeConstraint::None,
-            framerate: FramerateMode::VSync,
-            window_options: WindowOptions::default(),
+            kind: OutputKind::Window {
+                size: SizeConstraint::None,
+                framerate: FramerateMode::VSync,
+                options: WindowOptions::default(),
+            },
+            preview_enabled: true,
+        }
+    }
+
+    pub fn new_ndi(id: OutputId) -> Self {
+        Self {
+            id,
+            name: format!("NDI {id}"),
+            kind: OutputKind::Ndi {
+                size: ImageSize {
+                    width: 1920,
+                    height: 1080,
+                },
+                framerate: 60.0,
+            },
             preview_enabled: true,
         }
     }

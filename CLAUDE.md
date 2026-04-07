@@ -93,6 +93,7 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
    - Is a simple executor — UI preferences (e.g. device selection) belong to the UI layer, not the Runtime
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
+   - **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.) so the Runtime crate is a single reusable package for all apps
 
 ### Editor architecture
 

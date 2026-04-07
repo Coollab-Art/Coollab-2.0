@@ -6,6 +6,9 @@ mod image_library;
 mod internal_variables;
 pub mod midi;
 mod multi_channel_buffer_data;
+pub mod ndi;
+#[allow(non_camel_case_types, dead_code)]
+mod ndi_ffi;
 mod output;
 mod prelude;
 pub mod render_loop;
@@ -24,7 +27,7 @@ mod version_context;
 mod wgpu_context;
 
 pub use audio_capture::AudioDeviceInfo;
-pub use image_data::ImageData;
+pub use image_data::{ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PreviewRect};
 pub use runtime::Runtime;
 pub use wgpu_context::WgpuContext; // TODO should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter

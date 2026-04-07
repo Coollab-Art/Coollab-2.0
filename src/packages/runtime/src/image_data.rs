@@ -362,22 +362,89 @@ impl ImageData {
             return Ok(cpu.0.to_rgba8());
         }
 
-        // Slow path: download from GPU
-        let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO we can probably query a specific format, and then download_gpu_texture would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
-        let pixels = download_gpu_texture(wgpu_context, texture_pool, &gpu_texture)?;
-        image::RgbaImage::from_raw(gpu_texture.width(), gpu_texture.height(), pixels)
+        // Slow path: download from GPU (submit + wait immediately)
+        let pending = self.submit_readback(wgpu_context, texture_pool, mipmap_generator)?;
+        let data = pending.wait_and_read(&wgpu_context.device)?;
+        image::RgbaImage::from_raw(data.size.width, data.size.height, data.pixels)
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
+    }
+
+    /// Submit GPU readback commands without blocking.
+    /// Returns a `PendingReadback` that can be waited on later to get the pixel data.
+    /// This enables pipelined readback: submit for frame N, wait for frame N-1.
+    pub fn submit_readback(
+        &self,
+        wgpu_context: &WgpuContext,
+        texture_pool: &mut TexturePool,
+        mipmap_generator: &mut MipmapGenerator,
+    ) -> Result<PendingReadback> {
+        let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
+        submit_gpu_readback(wgpu_context, texture_pool, &gpu_texture)
     }
 }
 
-/// Download RGBA8 pixels from a GPU texture.
+/// A GPU readback that has been submitted but not yet read.
+/// Call `wait_and_read()` to block until the data is available.
+/// See `NDI Output.md`.
+/// This enables pipelined readback: submit for frame N while reading frame N-1.
+pub struct PendingReadback {
+    buffer: wgpu::Buffer,
+    size: ImageSize,
+    unpadded_bytes_per_row: u32,
+    padded_bytes_per_row: u32,
+}
+
+/// Raw RGBA8 pixel data downloaded from the GPU.
+pub struct ReadbackData {
+    pub pixels: Vec<u8>,
+    pub size: ImageSize,
+}
+
+impl PendingReadback {
+    /// Block until the GPU readback is complete and return raw RGBA8 pixel bytes.
+    pub fn wait_and_read(self, device: &wgpu::Device) -> Result<ReadbackData> {
+        let buffer_slice = self.buffer.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+
+        // TODO Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
+        // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("GPU poll failed during readback: {e}"))?;
+
+        receiver
+            .recv()
+            .map_err(|e| format!("Failed to receive map_async result: {e}"))?
+            .map_err(|e| format!("Buffer mapping failed: {e}"))?;
+
+        let data = buffer_slice.get_mapped_range();
+        // Strip row padding
+        let mut pixels = Vec::with_capacity((self.size.width * self.size.height * 4) as usize);
+        for chunk in data.chunks(self.padded_bytes_per_row as usize) {
+            pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
+        }
+
+        drop(data); // TODO is this necessary?
+        self.buffer.unmap();
+
+        Ok(ReadbackData {
+            pixels,
+            size: self.size,
+        })
+    }
+}
+
+/// Submit GPU readback commands for an RGBA8 texture without blocking.
 /// Blits to a Rgba8Unorm staging texture, copies to a CPU-readable buffer,
-/// maps it, and returns the raw pixel bytes (row padding stripped).
-fn download_gpu_texture(
+/// and returns a `PendingReadback` that can be waited on later.
+fn submit_gpu_readback(
     ctx: &WgpuContext,
     texture_pool: &mut TexturePool,
     texture: &wgpu::Texture,
-) -> Result<Vec<u8>> {
+) -> Result<PendingReadback> {
     let width = texture.width();
     let height = texture.height();
 
@@ -396,7 +463,7 @@ fn download_gpu_texture(
     let mut encoder = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("download_gpu_texture"),
+            label: Some("submit_gpu_readback"),
         });
     blitter.blit(
         &ctx.device,
@@ -414,7 +481,7 @@ fn download_gpu_texture(
     let buffer_size = padded_bytes_per_row as u64 * height as u64;
 
     let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("download_gpu_texture buffer"),
+        label: Some("readback buffer"),
         size: buffer_size,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
@@ -444,34 +511,12 @@ fn download_gpu_texture(
 
     ctx.queue.submit([encoder.finish()]);
 
-    let buffer_slice = buffer.slice(..);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = sender.send(result);
-    });
-
-    // TODO Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
-    // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?
-    ctx.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("GPU poll failed while downloading texture: {e}"))?;
-
-    receiver
-        .recv()
-        .map_err(|e| format!("Failed to receive map_async result: {e}"))?
-        .map_err(|e| format!("Buffer mapping failed: {e}"))?;
-
-    let data = buffer_slice.get_mapped_range();
-    // Remove padding
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for chunk in data.chunks(padded_bytes_per_row as usize) {
-        pixels.extend_from_slice(&chunk[..unpadded_bytes_per_row as usize]);
-    }
-
-    drop(data); // TODO is this necessary?
-    buffer.unmap();
-
-    Ok(pixels)
+    Ok(PendingReadback {
+        buffer,
+        size: ImageSize { width, height },
+        unpadded_bytes_per_row,
+        padded_bytes_per_row,
+    })
 }
 
 fn convert_cpu_image_to_gpu(

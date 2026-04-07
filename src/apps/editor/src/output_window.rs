@@ -1,6 +1,6 @@
 // See `wgpu Integration in Dioxus Desktop.md` and `Output System Implementation.md`
 
-use runtime_desc::output_configuration::{OutputConfig, OutputId};
+use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
 use dioxus_desktop::LogicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::monitor::MonitorHandle;
@@ -133,10 +133,12 @@ impl OutputWindow {
     /// Apply config changes that can be updated on a live window.
     pub fn apply_config(&self, config: &OutputConfig) {
         self.window.set_title(&config.name);
-        self.window
-            .set_always_on_top(config.window_options.always_on_top);
-        self.window
-            .set_cursor_visible(config.window_options.cursor_visible);
+        let options = match &config.kind {
+            OutputKind::Window { options, .. } | OutputKind::Screen { options, .. } => options,
+            OutputKind::Ndi { .. } => return, // NDI outputs don't have window options
+        };
+        self.window.set_always_on_top(options.always_on_top);
+        self.window.set_cursor_visible(options.cursor_visible);
     }
 
     pub fn handle_event(&mut self, event: &dioxus_desktop::tao::event::WindowEvent) {

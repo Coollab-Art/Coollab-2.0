@@ -37,6 +37,8 @@ The Runtime should stay as simple as possible — "close to the metal". It doesn
 
 The `render_loop` module provides a reusable `RenderLoop` that spawns a render thread for any wgpu surface (output windows, preview, etc.). It handles rendering, surface presentation, attach/detach for texture reuse, letterboxing, and optional transparent clear. Configured via `RenderLoopConfig`. See `Output System Implementation.md`.
 
+The `ndi` module provides NDI (Network Device Interface) output via dynamic loading of the NDI runtime DLL. No SDK needed at build time — the DLL is discovered at runtime by searching known install locations, with a manual path fallback in the UI. `ImageData` supports async pipelined GPU readback via `submit_readback()` / `PendingReadback`, enabling the NDI thread to send frame N-1 while submitting readback for frame N. See `NDI Output.md`.
+
 In the future the Runtime will also run Lua/Python scripts, open webcams, play videos, etc.
 
 ### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
@@ -69,7 +71,8 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget. Manages output window lifecycle via reconciliation (comparing `OUTPUT_CONFIGS` vs live windows)
 - `output_window.rs` — Thin tao wrapper for output windows: borderless, drag-from-anywhere, double-click fullscreen. Delegates rendering to `runtime::render_loop::RenderLoop`
 - `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Delegates rendering to `runtime::render_loop::RenderLoop` with a viewport size closure. Can attach to an output's last frame to avoid re-rendering
-- `output_settings.rs` — Dioxus UI panel for managing outputs: add/remove, type selector (Window/Screen/NDI), size constraints, framerate, window options (always on top, cursor visibility)
+- `ndi_output.rs` — NDI output manager: spawns a dedicated render thread with pipelined GPU readback. Parallel to `OutputWindow` but without a wgpu surface — renders, reads back to CPU, and sends via NDI. Frame pacing is timer-based (no VSync). See `NDI Output.md`
+- `output_settings.rs` — Dioxus UI panel for managing outputs: add/remove, type selector (Window/Screen/NDI), per-kind settings. NDI shows runtime detection status with install links and manual path input fallback
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
@@ -77,7 +80,7 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `midi_mappings.rs` — MIDI learn state machine and learn completion logic
 - `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
-See `Switcher Node Architecture.md`, `MIDI Controller Support.md`, and `Output System Implementation.md` for design decisions.
+See `Switcher Node Architecture.md`, `MIDI Controller Support.md`, `Output System Implementation.md`, and `NDI Output.md` for design decisions.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 

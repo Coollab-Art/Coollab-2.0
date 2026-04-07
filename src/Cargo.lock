@@ -4468,6 +4468,7 @@ dependencies = [
  "cpal",
  "derivative",
  "image",
+ "libloading 0.8.9",
  "meval",
  "midir",
  "petgraph",
@@ -4479,6 +4480,7 @@ dependencies = [
  "tracing",
  "utils",
  "variables",
+ "walkdir",
  "wgpu",
  "wmidi",
 ]
