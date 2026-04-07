@@ -87,6 +87,11 @@ impl RuntimeNode for RtnPerChannel {
             NodeVersion::AlwaysChanges => return Ok(NodeVersion::AlwaysChanges),
             NodeVersion::NeverChanges => 0,
         };
-        Ok(NodeVersion::DependsOn(input_version ^ inner_version))
+        // Hash instead of XOR: XOR of identical values cancels to 0, which would
+        // make the node appear unchanged when both versions reference the same upstream.
+        let mut hasher = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&input_version, &mut hasher);
+        std::hash::Hash::hash(&inner_version, &mut hasher);
+        Ok(NodeVersion::DependsOn(std::hash::Hasher::finish(&hasher)))
     }
 }
