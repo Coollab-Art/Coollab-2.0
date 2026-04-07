@@ -12,9 +12,14 @@ pub enum ColorSpace {
 }
 
 impl ColorSpace {
+    /// Returns `Rgba8Unorm` for both color spaces — we store raw bytes without hardware
+    /// encoding/decoding, because ISF shaders work in sRGB and expect to read raw sRGB
+    /// values from textures. See `Surface Color Space Handling.md`.
+    // TODO when we have actual linear data, we need to convert linear→sRGB before storing
+    // in Rgba8Unorm (e.g. via a GPU conversion pass), otherwise the values will look too dark.
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
-            ColorSpace::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+            ColorSpace::Srgb => wgpu::TextureFormat::Rgba8Unorm,
             ColorSpace::LinearRgb => wgpu::TextureFormat::Rgba8Unorm,
         }
     }

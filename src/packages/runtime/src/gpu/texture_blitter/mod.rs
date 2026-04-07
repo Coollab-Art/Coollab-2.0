@@ -156,6 +156,7 @@ pub struct TextureBlitter {
     pipeline: RenderPipeline,
     /// Present only when the destination format is sRGB. Applies sRGB→linear conversion
     /// so the hardware's automatic linear→sRGB encoding preserves the original sRGB values.
+    /// See `Surface Color Space Handling.md`.
     srgb_to_linear_pipeline: Option<RenderPipeline>,
     bind_group_layout: BindGroupLayout,
     sampler: Sampler,

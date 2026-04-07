@@ -65,8 +65,8 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 **Key files:**
 
 - `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget
-- `output_window.rs` — Separate wgpu window for projector output
-- `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview)
+- `output_window.rs` — Separate wgpu window for projector output. Prefers non-sRGB surface format (see `Surface Color Space Handling.md`)
+- `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Same surface format preference as output_window
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
@@ -280,6 +280,14 @@ Internally it maintains a `HashMap<TextureFormat, MipmapPipeline>`, lazily creat
 
 See `Mipmap Generation and LOD Bias.md` for the full design rationale.
 
+### TextureBlitter
+
+`TextureBlitter` (in `runtime/src/gpu/texture_blitter/`) copies one texture to another via a fullscreen triangle render pass. Used for final presentation (blit to surface), image resizing, and GPU texture download.
+
+The `blit()` method takes a `src_is_srgb` parameter to handle color space mismatches at the surface. When the source contains sRGB data and the destination format is sRGB (hardware applies linear→sRGB encoding), the blitter uses an alternate fragment entry point (`fs_main_srgb_to_linear`) that converts sRGB→linear first, so the hardware encoding cancels out. This second pipeline is only created when the destination format is sRGB. Surface format is chosen by `prefer_non_srgb_surface_format()` to avoid the conversion when possible.
+
+See `Surface Color Space Handling.md` for the design rationale.
+
 ### RuntimeData and ImageData
 
 `RuntimeData` is an enum of possible node output types:
@@ -294,7 +302,7 @@ Constructors: `from_cpu(image, color_space, ownership)` and `from_gpu(texture, c
 - `as_gpu_texture()` — format-agnostic, returns any cached texture or converts from CPU using the color space's default format (Srgb -> `Rgba8UnormSrgb`, LinearRgb -> `Rgba8Unorm`)
 - `as_gpu_texture_with_format(format)` — returns a texture in the exact requested format, converting from CPU if needed
 
-Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs use `ColorSpace::LinearRgb` (GPU shaders output linear values).
+Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs currently use `ColorSpace::LinearRgb`, though ISF shaders actually output sRGB — this will be corrected when per-node color space tracking is added (see `Surface Color Space Handling.md`).
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 

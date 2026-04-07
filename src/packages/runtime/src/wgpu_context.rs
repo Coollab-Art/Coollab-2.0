@@ -193,6 +193,7 @@ impl WgpuContext {
 
 /// Picks a non-sRGB surface format so that the shaders' sRGB output passes through
 /// unchanged. Falls back to the first available format if they are all sRGB.
+/// See `Surface Color Space Handling.md`.
 pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
     formats
         .iter()
