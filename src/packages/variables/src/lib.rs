@@ -2,6 +2,7 @@ mod blackboard;
 pub mod prelude;
 mod var_bool;
 mod var_color;
+mod var_date;
 mod var_enum;
 mod var_event;
 mod var_float;

@@ -312,6 +312,7 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
         Variable::Vec2(_, _) => {}  // TODO log an error?
         Variable::Vec4(_, _) => {}  // TODO log an error?
         Variable::Color(_, _) => {} // TODO log an error?
+        Variable::Date(_, _) => {}  // TODO log an error?
     }
 }
 

@@ -532,12 +532,13 @@ fn run_single_test_case(
     for (id, desc) in &graph_desc.variables {
         blackboard.register(id.clone(), desc.clone());
     }
-    // Override date with fixed value for deterministic tests
-    if let Some(date_var) = blackboard.get_mut(&VariableId("/Exposed/date".to_owned())) {
-        if let Variable::Vec4(data, _meta) = &mut date_var.variable {
-            *data = Vec4Data::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */);
+    // Override all Date variables with a fixed value for deterministic tests
+    blackboard.for_each_mut(&mut |_, named_variable| {
+        if let Variable::Date(data, metadata) = &mut named_variable.variable {
+            *data = DateData(glam::Vec4::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */));
+            metadata.auto_update = false;
         }
-    }
+    });
 
     // Apply variable overrides from test config
     if !test_case.variables.is_empty()

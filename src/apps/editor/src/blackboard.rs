@@ -262,6 +262,15 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
+        Variable::Date(data, _) => {
+            let v = data.0;
+            rsx! {
+                div { style: "display: flex; align-items: center; gap: 8px; color: gray;",
+                    span { style: "width: 100px;", "{name}" }
+                    span { "{v.x:.0}-{v.y:.0}-{v.z:.0} {v.w:.0}s" }
+                }
+            }
+        }
     }
 }
 

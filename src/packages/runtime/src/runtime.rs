@@ -167,7 +167,7 @@ impl Runtime {
             if self.audio_capture.is_none() {
                 match AudioCapture::new_default_device(duration) {
                     Ok(capture) => self.audio_capture = Some(capture),
-                Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO should return an error to be logged to the user
+                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO should return an error to be logged to the user
                 }
             } else if let Some(capture) = &self.audio_capture {
                 capture.ensure_buffer_duration(duration);
@@ -327,23 +327,27 @@ impl Runtime {
         self.last_render_time = new_time;
     }
 
-    /// Update the DATE variable from the real wall clock.
+    /// Update all Date variables that have `auto_update` enabled, from the real wall clock.
     /// Called before each render so shaders always see the current date/time,
     /// regardless of whether simulation time is paused.
     fn update_date(variables: &mut dyn VariableStore) {
-        if let Some(NamedVariable {
-            variable: Variable::Vec4(data, _),
-            ..
-        }) = variables.get_mut(VariableIdRef::new("/Exposed/date"))
-        {
-            let now = chrono::Local::now();
-            let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
-                + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
-            data.0.x = chrono::Datelike::year(&now) as f32;
-            data.0.y = chrono::Datelike::month(&now) as f32;
-            data.0.z = chrono::Datelike::day(&now) as f32;
-            data.0.w = seconds_in_day;
-        }
+        let now = chrono::Local::now();
+        let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
+            + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
+        let year = chrono::Datelike::year(&now) as f32;
+        let month = chrono::Datelike::month(&now) as f32;
+        let day = chrono::Datelike::day(&now) as f32;
+
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let Variable::Date(data, metadata) = &mut named_variable.variable
+                && metadata.auto_update
+            {
+                data.0.x = year;
+                data.0.y = month;
+                data.0.z = day;
+                data.0.w = seconds_in_day;
+            }
+        });
     }
 }
 

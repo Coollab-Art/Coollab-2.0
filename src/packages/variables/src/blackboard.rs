@@ -9,6 +9,8 @@ pub trait VariableStore {
     fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable>;
     /// Register a new variable (will assert if you accidentally replace an existing variable)
     fn register(&mut self, id: VariableId, variable: NamedVariable);
+    /// Visit every variable mutably.
+    fn for_each_mut(&mut self, f: &mut dyn FnMut(&VariableId, &mut NamedVariable));
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +31,11 @@ impl VariableStore for Blackboard {
             "Variable '{id}' already exists in the Blackboard"
         );
         self.variables.insert(id, variable);
+    }
+    fn for_each_mut(&mut self, f: &mut dyn FnMut(&VariableId, &mut NamedVariable)) {
+        for (id, var) in &mut self.variables {
+            f(id, var);
+        }
     }
 }
 

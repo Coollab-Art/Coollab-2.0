@@ -194,7 +194,7 @@ fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
         VariableId("/Exposed/date".to_owned()),
         NamedVariable {
             name: "Date".to_owned(),
-            variable: Variable::Vec4(Vec4Data::ZERO, Vec4Metadata::default()),
+            variable: Variable::Date(DateData::ZERO, DateMetadata::default()),
         },
     );
 }
@@ -1927,7 +1927,7 @@ fn glsl_type(data: &VariableDataRef) -> &'static str {
         VariableDataRef::Int(_) | VariableDataRef::Enum(_) => "int",
         VariableDataRef::Bool(_) | VariableDataRef::Event(_) => "bool",
         VariableDataRef::Vec2(_) => "vec2",
-        VariableDataRef::Vec4(_) | VariableDataRef::Color(_) => "vec4",
+        VariableDataRef::Vec4(_) | VariableDataRef::Color(_) | VariableDataRef::Date(_) => "vec4",
     }
 }
 
@@ -1942,7 +1942,8 @@ fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'static s
         | VariableDataRef::Enum(_)
         | VariableDataRef::Vec2(_)
         | VariableDataRef::Vec4(_)
-        | VariableDataRef::Color(_) => None,
+        | VariableDataRef::Color(_)
+        | VariableDataRef::Date(_) => None,
     }
 }
 

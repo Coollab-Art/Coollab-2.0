@@ -213,5 +213,6 @@ fn write_var_data_ubo_bytes(data: &VariableDataRef, buffer: &mut Vec<u8>) {
         VariableDataRef::Vec2(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
         VariableDataRef::Vec4(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
         VariableDataRef::Color(data) => buffer.extend_from_slice(bytemuck::bytes_of(*data)),
+        VariableDataRef::Date(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
     }
 }

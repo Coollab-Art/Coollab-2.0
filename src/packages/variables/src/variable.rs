@@ -1,6 +1,7 @@
 // See `Variable System Refactor.md` and `MIDI Controller Support.md`
 use crate::var_bool::*;
 use crate::var_color::*;
+use crate::var_date::*;
 use crate::var_enum::*;
 use crate::var_event::*;
 use crate::var_float::*;
@@ -21,6 +22,7 @@ pub enum Variable {
     Vec2(Vec2Data, Vec2Metadata),
     Vec4(Vec4Data, Vec4Metadata),
     Color(ColorData, ColorMetadata),
+    Date(DateData, DateMetadata),
 }
 
 /// A Variable with a display name. Used in the Blackboard and UI.
@@ -42,6 +44,7 @@ pub enum VariableData {
     Vec2(Vec2Data),
     Vec4(Vec4Data),
     Color(ColorData),
+    Date(DateData),
 }
 
 /// Just the metadata part, without data.
@@ -55,6 +58,7 @@ pub enum VariableMetadata {
     Vec2(Vec2Metadata),
     Vec4(Vec4Metadata),
     Color(ColorMetadata),
+    Date(DateMetadata),
 }
 
 /// Borrowed view of just the data part of a Variable.
@@ -67,6 +71,7 @@ pub enum VariableDataRef<'a> {
     Vec2(&'a Vec2Data),
     Vec4(&'a Vec4Data),
     Color(&'a ColorData),
+    Date(&'a DateData),
 }
 
 impl VariableDataRef<'_> {
@@ -88,6 +93,7 @@ impl VariableDataRef<'_> {
             Self::Vec2(data) => hasher.write(bytemuck::bytes_of(&data.0)),
             Self::Vec4(data) => hasher.write(bytemuck::bytes_of(&data.0)),
             Self::Color(data) => hasher.write(bytemuck::bytes_of(*data)),
+            Self::Date(data) => hasher.write(bytemuck::bytes_of(&data.0)),
         }
     }
 }
@@ -103,6 +109,7 @@ impl<'a> From<&'a VariableData> for VariableDataRef<'a> {
             VariableData::Vec2(data) => VariableDataRef::Vec2(data),
             VariableData::Vec4(data) => VariableDataRef::Vec4(data),
             VariableData::Color(data) => VariableDataRef::Color(data),
+            VariableData::Date(data) => VariableDataRef::Date(data),
         }
     }
 }
@@ -117,6 +124,7 @@ pub enum VariableDataMutRef<'a> {
     Vec2(&'a mut Vec2Data),
     Vec4(&'a mut Vec4Data),
     Color(&'a mut ColorData),
+    Date(&'a mut DateData),
 }
 
 impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
@@ -130,6 +138,7 @@ impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
             VariableDataMutRef::Vec2(data) => VariableDataRef::Vec2(data),
             VariableDataMutRef::Vec4(data) => VariableDataRef::Vec4(data),
             VariableDataMutRef::Color(data) => VariableDataRef::Color(data),
+            VariableDataMutRef::Date(data) => VariableDataRef::Date(data),
         }
     }
 }
@@ -145,6 +154,7 @@ impl<'a> From<&'a mut VariableData> for VariableDataMutRef<'a> {
             VariableData::Vec2(data) => VariableDataMutRef::Vec2(data),
             VariableData::Vec4(data) => VariableDataMutRef::Vec4(data),
             VariableData::Color(data) => VariableDataMutRef::Color(data),
+            VariableData::Date(data) => VariableDataMutRef::Date(data),
         }
     }
 }
@@ -160,6 +170,7 @@ impl Variable {
             Self::Vec2(data, _) => VariableDataRef::Vec2(data),
             Self::Vec4(data, _) => VariableDataRef::Vec4(data),
             Self::Color(data, _) => VariableDataRef::Color(data),
+            Self::Date(data, _) => VariableDataRef::Date(data),
         }
     }
 
@@ -174,6 +185,7 @@ impl Variable {
             (Self::Vec2(data, _), VariableData::Vec2(new)) => *data = new.clone(),
             (Self::Vec4(data, _), VariableData::Vec4(new)) => *data = new.clone(),
             (Self::Color(data, _), VariableData::Color(new)) => *data = *new,
+            (Self::Date(data, _), VariableData::Date(new)) => *data = new.clone(),
             _ => {
                 debug_assert!(
                     false,
@@ -193,6 +205,7 @@ impl Variable {
             Self::Vec2(data, _) => VariableDataMutRef::Vec2(data),
             Self::Vec4(data, _) => VariableDataMutRef::Vec4(data),
             Self::Color(data, _) => VariableDataMutRef::Color(data),
+            Self::Date(data, _) => VariableDataMutRef::Date(data),
         }
     }
 

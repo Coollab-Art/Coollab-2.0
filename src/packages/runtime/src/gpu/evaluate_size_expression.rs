@@ -112,5 +112,6 @@ fn variable_as_f64(variable: &Variable) -> Option<f64> {
         Variable::Vec2(_, _) => None,
         Variable::Vec4(_, _) => None,
         Variable::Color(_, _) => None,
+        Variable::Date(_, _) => None,
     }
 }

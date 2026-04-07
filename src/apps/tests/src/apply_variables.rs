@@ -130,6 +130,23 @@ fn apply_json_value_to_variable(
                 .ok_or_else(|| format!("Color component 3 is not a number"))?
                 as f32;
         }
+        Variable::Date(data, _meta) => {
+            let arr = json_value
+                .as_array()
+                .ok_or_else(|| format!("Expected an array for Date variable, got {json_value}"))?;
+            if arr.len() != 4 {
+                return Err(format!(
+                    "Date variable expects [year, month, day, seconds] array, got {} elements",
+                    arr.len()
+                )
+                .into());
+            }
+            let year = arr[0].as_f64().ok_or("Date year is not a number")? as f32;
+            let month = arr[1].as_f64().ok_or("Date month is not a number")? as f32;
+            let day = arr[2].as_f64().ok_or("Date day is not a number")? as f32;
+            let seconds = arr[3].as_f64().ok_or("Date seconds is not a number")? as f32;
+            data.0 = glam::Vec4::new(year, month, day, seconds);
+        }
     }
 
     Ok(())
