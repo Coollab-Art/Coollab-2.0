@@ -35,6 +35,8 @@ Receives a `RuntimeGraphDesc` and brings it to life. It creates actual GPU objec
 
 The Runtime should stay as simple as possible — "close to the metal". It doesn't know about ISF, user-facing node types, or high-level concepts. It only knows about concrete tasks: "run this shader", "load this image", "bind this texture to slot 3".
 
+The `render_loop` module provides a reusable `RenderLoop` that spawns a render thread for any wgpu surface (output windows, preview, etc.). It handles rendering, surface presentation, attach/detach for texture reuse, letterboxing, and optional transparent clear. Configured via `RenderLoopConfig`. See `Output System Implementation.md`.
+
 In the future the Runtime will also run Lua/Python scripts, open webcams, play videos, etc.
 
 ### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
@@ -64,9 +66,10 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 
 **Key files:**
 
-- `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget
-- `output_window.rs` — Separate wgpu window for projector output. Prefers non-sRGB surface format (see `Surface Color Space Handling.md`)
-- `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Same surface format preference as output_window
+- `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget. Manages output window lifecycle via reconciliation (comparing `OUTPUT_CONFIGS` vs live windows)
+- `output_window.rs` — Thin tao wrapper for output windows: borderless, drag-from-anywhere, double-click fullscreen. Delegates rendering to `runtime::render_loop::RenderLoop`
+- `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Delegates rendering to `runtime::render_loop::RenderLoop` with a viewport size closure. Can attach to an output's last frame to avoid re-rendering
+- `output_settings.rs` — Dioxus UI panel for managing outputs: add/remove, type selector (Window/Screen/NDI), size constraints, framerate, window options (always on top, cursor visibility)
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
@@ -74,7 +77,7 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `midi_mappings.rs` — MIDI learn state machine and learn completion logic
 - `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
-See `Switcher Node Architecture.md` and `MIDI Controller Support.md` for design decisions.
+See `Switcher Node Architecture.md`, `MIDI Controller Support.md`, and `Output System Implementation.md` for design decisions.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
@@ -84,7 +87,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 
 ## Supporting Packages
 
-- **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below).
+- **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below). Also contains output configuration types (`OutputConfig`, `OutputKind`, `MonitorId`, etc.) shared across apps.
 - **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`, internal variables use `VariableData` directly). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 

@@ -8,6 +8,7 @@ pub mod midi;
 mod multi_channel_buffer_data;
 mod output;
 mod prelude;
+pub mod render_loop;
 mod resource_store;
 mod rtn_audio_input;
 mod rtn_fft;

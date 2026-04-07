@@ -10,6 +10,7 @@ mod midi_mappings;
 mod midi_settings;
 mod node_component;
 mod nodes_menu;
+mod output_settings;
 mod output_window;
 mod preview;
 mod switcher_component;
@@ -17,14 +18,15 @@ mod switcher_state;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use dioxus::html::MountedData;
 use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
+use dioxus_desktop::Config;
 use dioxus_desktop::tao::event::Event;
 use dioxus_desktop::tao::window::Window;
-use dioxus_desktop::Config;
 
 use connections::SvgLayer;
 use graph::demo_graph;
@@ -33,9 +35,10 @@ use node_component::NodeWidget;
 use nodes_menu::NodesMenu;
 use output_window::OutputWindow;
 use preview::{PreviewMessage, PreviewSurface};
+use runtime::Runtime;
+use runtime_desc::output_configuration::*;
 use switcher_component::SwitcherWidget;
 use switcher_state::SwitcherState;
-use runtime::Runtime;
 use variables::prelude::Blackboard;
 
 /// Shared runtime accessible from all windows in the same process.
@@ -46,10 +49,20 @@ pub static BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>> = OnceLock::new();
 pub static MIDI_MANAGER: OnceLock<Arc<Mutex<runtime::midi::MidiManager>>> = OnceLock::new();
 /// Shared MIDI learn state for the editor UI.
 pub static MIDI_LEARN: OnceLock<Arc<Mutex<midi_mappings::MidiLearnState>>> = OnceLock::new();
+/// Output configurations, modified by the UI and reconciled by the event handler.
+pub static OUTPUT_CONFIGS: OnceLock<Arc<Mutex<Vec<OutputConfig>>>> = OnceLock::new();
+/// Counter for generating unique output IDs.
+pub static NEXT_OUTPUT_ID: AtomicU64 = AtomicU64::new(1);
+/// Available monitors, refreshed by the event handler. Read by the output settings UI.
+pub static AVAILABLE_MONITORS: OnceLock<Arc<Mutex<Vec<MonitorInfo>>>> = OnceLock::new();
+/// Bumped by the UI whenever OUTPUT_CONFIGS changes. The event handler only reconciles
+/// when this differs from its last-seen value, avoiding expensive per-event work.
+pub static OUTPUT_CONFIG_VERSION: AtomicU64 = AtomicU64::new(0);
 
-/// Preview panel width in CSS pixels, updated by the Dioxus app on splitter drag.
+/// Preview panel size in CSS pixels, polled from the actual Dioxus layout.
 /// Read by the preview render thread each frame to compute the viewport rect.
 static PREVIEW_WIDTH: AtomicU32 = AtomicU32::new(400);
+static PREVIEW_HEIGHT: AtomicU32 = AtomicU32::new(400);
 
 /// DPI scale factor, set once from the window on creation.
 static SCALE_FACTOR: AtomicU32 = AtomicU32::new(100); // stored as scale * 100
@@ -79,18 +92,27 @@ fn main() {
         .ok();
     // MidiManager lives outside the Runtime -- it has its own lock, no contention with rendering.
     match runtime::midi::MidiManager::new() {
-        Ok(manager) => { MIDI_MANAGER.set(Arc::new(Mutex::new(manager))).ok(); }
+        Ok(manager) => {
+            MIDI_MANAGER.set(Arc::new(Mutex::new(manager))).ok();
+        }
         Err(error) => tracing::warn!("Failed to initialize MIDI: {error}"),
     }
+
+    OUTPUT_CONFIGS.set(Arc::new(Mutex::new(Vec::new()))).ok();
+    AVAILABLE_MONITORS
+        .set(Arc::new(Mutex::new(Vec::new())))
+        .ok();
 
     let instance = Arc::new(gpu.instance);
     let runtime = gpu.runtime;
     let blackboard = gpu.blackboard;
 
-    let output_window: Rc<RefCell<Option<OutputWindow>>> = Rc::new(RefCell::new(None));
+    let output_windows: Rc<RefCell<Vec<OutputWindow>>> = Rc::new(RefCell::new(Vec::new()));
     let preview_surface: Rc<RefCell<Option<PreviewSurface>>> = Rc::new(RefCell::new(None));
-    let ow = output_window.clone();
+    let last_reconciled_version: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
+    let ow = output_windows.clone();
     let pv = preview_surface.clone();
+    let lrv = last_reconciled_version.clone();
     let rt_for_ow = runtime.clone();
     let bb_for_ow = blackboard.clone();
     let inst_for_ow = instance.clone();
@@ -104,34 +126,52 @@ fn main() {
         .with_as_child_window()
         .with_background_color((0, 0, 0, 0))
         .with_custom_event_handler(move |event, target| {
-            // Lazily create the output window on the first event
-            let mut ow = ow.borrow_mut();
-            if ow.is_none() {
-                *ow = Some(OutputWindow::new(
-                    target,
-                    &inst_for_ow,
-                    rt_for_ow.clone(),
-                    bb_for_ow.clone(),
-                ));
+            // Only reconcile when the config has actually changed
+            let current_version = OUTPUT_CONFIG_VERSION.load(Ordering::Relaxed);
+            let mut last_version = lrv.borrow_mut();
+            if current_version != *last_version {
+                *last_version = current_version;
+                reconcile_output_windows(&ow, target, &inst_for_ow, &rt_for_ow, &bb_for_ow, &pv);
             }
 
-            // Forward window events to the appropriate window
+            // Forward window events to the appropriate output window
             if let Event::WindowEvent {
                 window_id, event, ..
             } = event
             {
-                if let Some(ow) = ow.as_ref() {
-                    if *window_id == ow.window_id() {
-                        ow.handle_event(event);
+                let mut windows = ow.borrow_mut();
+                for window in windows.iter_mut() {
+                    if *window_id == window.window_id() {
+                        window.handle_event(event);
+                        break;
                     }
                 }
-                // Forward resize to preview surface
-                if let dioxus_desktop::tao::event::WindowEvent::Resized(size) = event {
-                    if let Some(pv) = pv.borrow().as_ref() {
-                        pv.send(PreviewMessage::Resize(utils::ImageSize {
-                            width: size.width.max(1),
-                            height: size.height.max(1),
-                        }));
+                // Forward resize to preview surface only for the main window
+                // (not output windows, whose size would corrupt the preview's surface config)
+                let is_output_window = windows.iter().any(|w| *window_id == w.window_id());
+                if !is_output_window {
+                    match event {
+                        dioxus_desktop::tao::event::WindowEvent::Resized(size) => {
+                            if let Some(pv) = pv.borrow().as_ref() {
+                                pv.send(PreviewMessage::Resize(utils::ImageSize {
+                                    width: size.width.max(1),
+                                    height: size.height.max(1),
+                                }));
+                            }
+                        }
+                        dioxus_desktop::tao::event::WindowEvent::ScaleFactorChanged {
+                            scale_factor,
+                            new_inner_size,
+                        } => {
+                            SCALE_FACTOR.store((*scale_factor * 100.0) as u32, Ordering::Relaxed);
+                            if let Some(pv) = pv.borrow().as_ref() {
+                                pv.send(PreviewMessage::Resize(utils::ImageSize {
+                                    width: new_inner_size.width.max(1),
+                                    height: new_inner_size.height.max(1),
+                                }));
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -221,14 +261,15 @@ fn App() -> Element {
             if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =
                 (MIDI_MANAGER.get(), BLACKBOARD.get(), MIDI_LEARN.get())
             {
-                if let (Ok(mut midi), Ok(mut learn), Ok(mut bb)) =
-                    (midi_arc.try_lock(), learn_arc.try_lock(), blackboard_arc.try_lock())
-                {
+                if let (Ok(mut midi), Ok(mut learn), Ok(mut bb)) = (
+                    midi_arc.try_lock(),
+                    learn_arc.try_lock(),
+                    blackboard_arc.try_lock(),
+                ) {
                     let _ = midi.refresh_ports_if_changed();
                     let events = midi.drain_events();
                     if !events.is_empty() {
-                        let remaining =
-                            midi_mappings::process_learn(events, &mut learn, &mut midi);
+                        let remaining = midi_mappings::process_learn(events, &mut learn, &mut midi);
                         if !remaining.is_empty() {
                             midi.apply_events(&remaining, &mut *bb);
                         }
@@ -260,6 +301,20 @@ fn App() -> Element {
     let mut preview_width = use_signal(|| 400.0f64);
     let mut dragging_splitter = use_signal(|| false);
     let mut splitter_drag_start = use_signal(|| (0.0f64, 0.0f64));
+
+    // Track the preview div's actual size for the render thread
+    let mut preview_element = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_future(move || async move {
+        loop {
+            if let Some(element) = preview_element.peek().as_ref() {
+                if let Ok(rect) = element.get_client_rect().await {
+                    PREVIEW_WIDTH.store(rect.size.width as u32, Ordering::Relaxed);
+                    PREVIEW_HEIGHT.store(rect.size.height as u32, Ordering::Relaxed);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    });
 
     let on_drag_start = move |(id, screen_x, screen_y): (usize, f64, f64)| {
         dragging_node.set(Some(id));
@@ -310,8 +365,12 @@ fn App() -> Element {
                 style: "flex: 1; position: relative; overflow: hidden; background: #1a1a1a;",
 
                 onmousedown: move |event: MouseEvent| {
-                    if event.held_buttons().contains(dioxus::html::input_data::MouseButton::Auxiliary)
-                        || (event.held_buttons().contains(dioxus::html::input_data::MouseButton::Primary)
+                    if event
+                        .held_buttons()
+                        .contains(dioxus::html::input_data::MouseButton::Auxiliary)
+                        || (event
+                            .held_buttons()
+                            .contains(dioxus::html::input_data::MouseButton::Primary)
                             && event.modifiers().ctrl())
                     {
                         panning.set(true);
@@ -370,15 +429,11 @@ fn App() -> Element {
                 {grid_svg(current_pan, current_zoom)}
 
                 // Transformed container for connections + nodes
-                div {
-                    style: "{transform_style}",
+                div { style: "{transform_style}",
 
-                    SvgLayer {
-                        connections: graph.connections.clone(),
-                        positions: positions,
-                    }
+                    SvgLayer { connections: graph.connections.clone(), positions }
 
-                    for (i, node) in graph.nodes.iter().enumerate() {
+                    for (i , node) in graph.nodes.iter().enumerate() {
                         NodeWidget {
                             key: "{node.id}",
                             id: node.id,
@@ -387,22 +442,18 @@ fn App() -> Element {
                             inputs: node.inputs.clone(),
                             outputs: node.outputs.clone(),
                             position: positions.peek()[i],
-                            on_drag_start: on_drag_start,
+                            on_drag_start,
                         }
                     }
 
                     // Switcher widget (scene row)
-                    div {
-                        style: "position: relative; margin-top: 20px; margin-left: 20px;",
-                        SwitcherWidget {
-                            switcher_state,
-                        }
+                    div { style: "position: relative; margin-top: 20px; margin-left: 20px;",
+                        SwitcherWidget { switcher_state }
                     }
                 }
 
                 // Zoom indicator
-                div {
-                    style: "position: absolute; bottom: 12px; right: 16px; color: #666; font-size: 12px; \
+                div { style: "position: absolute; bottom: 12px; right: 16px; color: #666; font-size: 12px; \
                             font-family: monospace; pointer-events: none;",
                     "{zoom_label}"
                 }
@@ -419,36 +470,40 @@ fn App() -> Element {
             }
 
             // Right pane: preview on top, panels below
-            div {
-                style: "width: {current_preview_width}px; height: 100%; flex-shrink: 0; display: flex; flex-direction: column;",
+            div { style: "width: {current_preview_width}px; height: 100%; flex-shrink: 0; display: flex; flex-direction: column;",
 
                 // Preview (transparent — wgpu shows through from behind)
                 div {
                     id: "preview-window",
                     style: "flex: 1; background: transparent; pointer-events: none;",
+                    onmounted: move |event: MountedEvent| {
+                        // Store the mounted element so we can poll its size
+                        preview_element.set(Some(event.data()));
+                    },
+                }
+
+                // Output settings
+                div { style: "border-top: 1px solid #333; background: #1a1a1a;",
+                    output_settings::OutputSettings {}
                 }
 
                 // Message console
-                div {
-                    style: "height: 100px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
+                div { style: "height: 100px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
                     MessageConsole {}
                 }
 
                 // Audio device selector
-                div {
-                    style: "border-top: 1px solid #333; background: #1a1a1a;",
+                div { style: "border-top: 1px solid #333; background: #1a1a1a;",
                     audio_settings::AudioSettings {}
                 }
 
                 // MIDI settings
-                div {
-                    style: "border-top: 1px solid #333; background: #1a1a1a;",
+                div { style: "border-top: 1px solid #333; background: #1a1a1a;",
                     midi_settings::MidiSettings {}
                 }
 
                 // Blackboard (variable editor)
-                div {
-                    style: "height: 200px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
+                div { style: "height: 200px; overflow: auto; border-top: 1px solid #333; background: #1a1a1a;",
                     blackboard::Blackboard {}
                 }
             }
@@ -463,8 +518,7 @@ fn grid_svg(pan: (f64, f64), zoom: f64) -> Element {
     let offset_y = pan.1 % pattern_size;
 
     rsx! {
-        svg {
-            style: "position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;",
+        svg { style: "position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;",
 
             defs {
                 pattern {
@@ -492,4 +546,162 @@ fn grid_svg(pan: (f64, f64), zoom: f64) -> Element {
             }
         }
     }
+}
+
+/// Compares OUTPUT_CONFIGS against live output windows and creates/destroys as needed.
+fn reconcile_output_windows<T: 'static>(
+    output_windows: &Rc<RefCell<Vec<OutputWindow>>>,
+    event_loop_target: &dioxus_desktop::tao::event_loop::EventLoopWindowTarget<T>,
+    instance: &Arc<wgpu::Instance>,
+    runtime: &Arc<Mutex<Runtime>>,
+    blackboard: &Arc<Mutex<Blackboard>>,
+    preview_surface: &Rc<RefCell<Option<PreviewSurface>>>,
+) {
+    // Refresh the available monitors list for the UI
+    if let Some(monitors_arc) = AVAILABLE_MONITORS.get() {
+        let mut monitors = monitors_arc.lock().unwrap_or_else(|e| e.into_inner());
+        *monitors = event_loop_target
+            .available_monitors()
+            .map(|m| {
+                let size = m.size();
+                let pos = m.position();
+                MonitorInfo {
+                    id: MonitorId {
+                        name: m.name(),
+                        position: (pos.x, pos.y),
+                    },
+                    width: size.width,
+                    height: size.height,
+                }
+            })
+            .collect();
+    }
+
+    let Some(configs_arc) = OUTPUT_CONFIGS.get() else {
+        return;
+    };
+    let configs = configs_arc.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut windows = output_windows.borrow_mut();
+
+    // Remove windows whose output_id no longer exists in configs
+    let removed: Vec<_> = windows
+        .iter()
+        .filter(|w| !configs.iter().any(|c| c.id == w.output_id()))
+        .map(|w| w.output_id())
+        .collect();
+    for id in &removed {
+        if let Some(pos) = windows.iter().position(|w| w.output_id() == *id) {
+            windows[pos].close();
+            windows.remove(pos);
+        }
+    }
+
+    // Create windows for new configs that need a window
+    for (index, config) in configs.iter().enumerate() {
+        if windows.iter().any(|w| w.output_id() == config.id) {
+            continue;
+        }
+        let is_time_driver = index == 0;
+
+        match &config.kind {
+            OutputKind::Window => {
+                let window = OutputWindow::new(
+                    event_loop_target,
+                    instance,
+                    runtime.clone(),
+                    blackboard.clone(),
+                    config.id,
+                    &config.name,
+                    is_time_driver,
+                    None,
+                );
+                // When the first output is created, attach preview to it
+                if windows.is_empty() {
+                    if let Some(pv) = preview_surface.borrow().as_ref() {
+                        pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
+                    }
+                }
+                windows.push(window);
+            }
+            OutputKind::Screen { monitor } => {
+                let monitor_handle = find_monitor(event_loop_target, monitor);
+                let window = OutputWindow::new(
+                    event_loop_target,
+                    instance,
+                    runtime.clone(),
+                    blackboard.clone(),
+                    config.id,
+                    &config.name,
+                    is_time_driver,
+                    monitor_handle,
+                );
+                if windows.is_empty() {
+                    if let Some(pv) = preview_surface.borrow().as_ref() {
+                        pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
+                    }
+                }
+                windows.push(window);
+            }
+            OutputKind::Ndi => {
+                // TODO: NDI output not yet implemented
+            }
+        }
+    }
+
+    // Apply live config changes (name, always on top, cursor, etc.)
+    // and ensure time driver is correct: the first window drives time.
+    for (index, window) in windows.iter_mut().enumerate() {
+        window.set_time_driver(index == 0);
+        if let Some(config) = configs.iter().find(|c| c.id == window.output_id()) {
+            window.apply_config(config);
+        }
+    }
+
+    // If all outputs were removed, detach the preview so it renders directly
+    if windows.is_empty() && !removed.is_empty() {
+        if let Some(pv) = preview_surface.borrow().as_ref() {
+            pv.send(PreviewMessage::Detach);
+        }
+    }
+}
+
+/// Find a monitor matching the given MonitorId, with fallbacks.
+fn find_monitor<T>(
+    event_loop_target: &dioxus_desktop::tao::event_loop::EventLoopWindowTarget<T>,
+    monitor_id: &MonitorId,
+) -> Option<dioxus_desktop::tao::monitor::MonitorHandle> {
+    let monitors: Vec<_> = event_loop_target.available_monitors().collect();
+
+    // Try exact match: name + position
+    if let Some(name) = &monitor_id.name {
+        for m in &monitors {
+            if m.name().as_deref() == Some(name) {
+                let pos = m.position();
+                if (pos.x, pos.y) == monitor_id.position {
+                    return Some(m.clone());
+                }
+            }
+        }
+    }
+
+    // Fallback: name only
+    if let Some(name) = &monitor_id.name {
+        for m in &monitors {
+            if m.name().as_deref() == Some(name) {
+                return Some(m.clone());
+            }
+        }
+    }
+
+    // Fallback: position only
+    for m in &monitors {
+        let pos = m.position();
+        if (pos.x, pos.y) == monitor_id.position {
+            return Some(m.clone());
+        }
+    }
+
+    // No match found, use primary monitor
+    event_loop_target.primary_monitor()
 }

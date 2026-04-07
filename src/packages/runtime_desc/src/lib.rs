@@ -1,4 +1,5 @@
 mod gpu_desc;
+pub mod output_configuration;
 pub mod prelude;
 pub mod print_runtime_graph_desc;
 mod resize;

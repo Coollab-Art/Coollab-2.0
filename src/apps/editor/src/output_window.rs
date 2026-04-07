@@ -1,50 +1,68 @@
-// See `wgpu Integration in Dioxus Desktop.md`
+// See `wgpu Integration in Dioxus Desktop.md` and `Output System Implementation.md`
 
+use runtime_desc::output_configuration::{OutputConfig, OutputId};
 use dioxus_desktop::LogicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
-use dioxus_desktop::tao::window::{Window, WindowBuilder, WindowId};
+use dioxus_desktop::tao::monitor::MonitorHandle;
+use dioxus_desktop::tao::window::{Fullscreen, Window, WindowBuilder, WindowId};
 use runtime::Runtime;
 use runtime::gpu::texture_blitter::TextureBlitter;
+use runtime::ImageData;
+use runtime::render_loop::{RenderLoop, RenderLoopConfig, RenderMessage};
 use runtime::prefer_non_srgb_surface_format;
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use utils::ImageSize;
 use variables::prelude::Blackboard;
 
-/// Messages sent from the main thread to the render thread.
-enum RenderMessage {
-    Resize(ImageSize),
-}
+const DOUBLE_CLICK_THRESHOLD_MS: u128 = 400;
 
-/// Handle kept on the main thread to forward events.
+/// Handle kept on the main thread to forward events and manage the window.
+/// Thin wrapper: delegates rendering to `RenderLoop` in the runtime package.
 pub struct OutputWindow {
-    window_id: WindowId,
-    sender: mpsc::Sender<RenderMessage>,
+    output_id: OutputId,
+    window: Arc<Window>,
+    render_loop: RenderLoop,
+    last_frame: Arc<Mutex<Option<ImageData>>>,
+    /// Whether this output drives time (only one output should).
+    is_time_driver: bool,
+    /// For manual double-click detection (tao doesn't provide it).
+    last_left_click: Option<Instant>,
+    is_fullscreen: bool,
 }
 
 impl OutputWindow {
-    /// Creates the output window on the given event loop, creates a wgpu surface
-    /// using the shared instance and device, and spawns a dedicated render thread.
+    /// Creates an output window on the given event loop and spawns a render thread.
     pub fn new<T: 'static>(
         event_loop_target: &EventLoopWindowTarget<T>,
         instance: &wgpu::Instance,
         runtime: Arc<Mutex<Runtime>>,
         blackboard: Arc<Mutex<Blackboard>>,
+        output_id: OutputId,
+        name: &str,
+        is_time_driver: bool,
+        fullscreen_monitor: Option<MonitorHandle>,
     ) -> Self {
+        let fullscreen = fullscreen_monitor.map(|m| Fullscreen::Borderless(Some(m)));
         let window: Arc<Window> = Arc::new(
             WindowBuilder::new()
-                .with_title("Output")
+                .with_title(name)
+                .with_decorations(false)
                 .with_inner_size(LogicalSize::new(800.0, 600.0))
+                .with_fullscreen(fullscreen.clone())
                 .build(event_loop_target)
-                .unwrap(),
+                // TODO: return Result instead of panicking
+                .expect("Failed to create output window"),
         );
-        let window_id = window.id();
 
         let (surface, surface_config, blitter) = {
             let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
             let wgpu = rt.wgpu();
 
-            let surface = instance.create_surface(window.clone()).unwrap();
+            // TODO: return Result instead of panicking
+            let surface = instance
+                .create_surface(window.clone())
+                .expect("Failed to create wgpu surface for output window");
 
             let surface_caps = surface.get_capabilities(&wgpu.adapter);
             let surface_format = prefer_non_srgb_surface_format(&surface_caps.formats);
@@ -65,124 +83,119 @@ impl OutputWindow {
             (surface, surface_config, blitter)
         };
 
-        let (sender, receiver) = mpsc::channel();
+        let last_frame = Arc::new(Mutex::new(None));
+        let render_loop = RenderLoop::new(
+            surface,
+            surface_config,
+            blitter,
+            runtime,
+            blackboard,
+            RenderLoopConfig {
+                is_time_driver,
+                last_frame: Some(last_frame.clone()),
+                viewport_size_fn: None,
+                clear_before_blit: false,
+            },
+        );
 
-        std::thread::spawn(move || {
-            render_loop(
-                surface,
-                surface_config,
-                blitter,
-                runtime,
-                blackboard,
-                receiver,
-            );
-        });
+        Self {
+            output_id,
+            window,
+            render_loop,
+            last_frame,
+            is_time_driver,
+            last_left_click: None,
+            is_fullscreen: fullscreen.is_some(),
+        }
+    }
 
-        Self { window_id, sender }
+    pub fn output_id(&self) -> OutputId {
+        self.output_id
     }
 
     pub fn window_id(&self) -> WindowId {
-        self.window_id
+        self.window.id()
     }
 
-    pub fn handle_event(&self, event: &dioxus_desktop::tao::event::WindowEvent) {
-        use dioxus_desktop::tao::event::WindowEvent;
-        if let WindowEvent::Resized(size) = event {
-            let _ = self.sender.send(RenderMessage::Resize(ImageSize {
-                width: size.width.max(1),
-                height: size.height.max(1),
-            }));
-        }
+    pub fn last_frame(&self) -> &Arc<Mutex<Option<ImageData>>> {
+        &self.last_frame
     }
-}
 
-fn render_loop(
-    surface: wgpu::Surface<'static>,
-    mut surface_config: wgpu::SurfaceConfiguration,
-    blitter: TextureBlitter,
-    runtime: Arc<Mutex<Runtime>>,
-    blackboard: Arc<Mutex<Blackboard>>,
-    receiver: mpsc::Receiver<RenderMessage>,
-) {
-    loop {
-        while let Ok(message) = receiver.try_recv() {
-            match message {
-                RenderMessage::Resize(size) => {
-                    surface_config.width = size.width;
-                    surface_config.height = size.height;
-                    let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
-                    surface.configure(&rt.wgpu().device, &surface_config);
+    pub fn set_time_driver(&mut self, value: bool) {
+        self.is_time_driver = value;
+        // TODO: communicate this to the render thread if needed at runtime
+    }
+
+    pub fn close(&self) {
+        self.render_loop.send(RenderMessage::Close);
+    }
+
+    /// Apply config changes that can be updated on a live window.
+    pub fn apply_config(&self, config: &OutputConfig) {
+        self.window.set_title(&config.name);
+        self.window
+            .set_always_on_top(config.window_options.always_on_top);
+        self.window
+            .set_cursor_visible(config.window_options.cursor_visible);
+    }
+
+    pub fn handle_event(&mut self, event: &dioxus_desktop::tao::event::WindowEvent) {
+        use dioxus_desktop::tao::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+        use dioxus_desktop::tao::keyboard::Key;
+
+        match event {
+            WindowEvent::Resized(size) => {
+                self.render_loop.send(RenderMessage::Resize(ImageSize {
+                    width: size.width.max(1),
+                    height: size.height.max(1),
+                }));
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                // Double-click detection
+                let now = Instant::now();
+                if let Some(last) = self.last_left_click {
+                    if now.duration_since(last).as_millis() < DOUBLE_CLICK_THRESHOLD_MS {
+                        self.toggle_fullscreen();
+                        self.last_left_click = None;
+                        return;
+                    }
+                }
+                self.last_left_click = Some(now);
+
+                // Drag from anywhere (only when not fullscreen)
+                if !self.is_fullscreen {
+                    let _ = self.window.drag_window();
                 }
             }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Escape,
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => {
+                if self.is_fullscreen {
+                    self.toggle_fullscreen();
+                }
+            }
+            _ => {}
         }
-
-        render_frame(&surface, &surface_config, &blitter, &runtime, &blackboard);
     }
-}
 
-fn render_frame(
-    surface: &wgpu::Surface<'_>,
-    surface_config: &wgpu::SurfaceConfiguration,
-    blitter: &TextureBlitter,
-    runtime: &Arc<Mutex<Runtime>>,
-    blackboard: &Arc<Mutex<Blackboard>>,
-) {
-    // Lock ordering: Runtime first, then Blackboard. See `Editor architecture` in CLAUDE.md.
-    let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
-
-    // Update all system variables (time, date) and snapshot Blackboard.
-    // The lock is held only briefly for the update + clone.
-    // See `Lock Contention and Image Preloading.md`.
-    let bb_snapshot = {
-        let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-        runtime.update_variables(&mut *bb);
-        bb.clone()
-    };
-
-    let size = ImageSize {
-        width: surface_config.width,
-        height: surface_config.height,
-    };
-
-    let image_data = match runtime.render(&bb_snapshot, size) {
-        Ok(data) => data,
-        Err(error) => {
-            tracing::error!("Output window render error: {error}");
-            return;
+    fn toggle_fullscreen(&mut self) {
+        self.is_fullscreen = !self.is_fullscreen;
+        if self.is_fullscreen {
+            let monitor = self.window.current_monitor();
+            self.window
+                .set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+        } else {
+            self.window.set_fullscreen(None);
         }
-    };
-
-    let src_view = match image_data.first_gpu_texture_view() {
-        Some(view) => view,
-        None => return,
-    };
-
-    // get_current_texture() blocks here with Fifo until vsync
-    let surface_texture = match surface.get_current_texture() {
-        Ok(tex) => tex,
-        Err(_) => return,
-    };
-    let dst_view = surface_texture
-        .texture
-        .create_view(&wgpu::TextureViewDescriptor::default());
-
-    let mut encoder =
-        runtime
-            .wgpu()
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("OutputWindow blit"),
-            });
-    blitter.blit(
-        &runtime.wgpu().device,
-        &mut encoder,
-        &src_view,
-        &dst_view,
-        None,
-        true, // Shaders output sRGB
-    );
-    runtime.wgpu().queue.submit([encoder.finish()]);
-    drop(runtime);
-
-    surface_texture.present();
+    }
 }
