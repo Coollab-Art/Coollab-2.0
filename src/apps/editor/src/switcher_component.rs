@@ -105,10 +105,11 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
                             let mut switcher_state = switcher_state;
                             let mut popup_open = popup_open;
                             EventHandler::new(move |compiled: CompiledNode| {
-                                {
+                                let new_scene_index = {
                                     let mut state = switcher_state.write();
                                     state.add_scene(compiled.name, compiled.graph_desc, compiled.variables);
-                                }
+                                    state.scenes.len() - 1
+                                };
                                 // Rebuild and apply
                                 let state = switcher_state.read();
                                 let runtime = crate::RUNTIME.get().unwrap().clone();
@@ -116,6 +117,17 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
                                 if let Err(error) = state.apply_to_runtime(&runtime, &blackboard) {
                                     // TODO report error to messages
                                     tracing::error!("Failed to apply switcher state: {error}");
+                                }
+                                // Make the newly added scene the active one
+                                {
+                                    let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+                                    if let Some(NamedVariable {
+                                        variable: Variable::Int(data, _),
+                                        ..
+                                    }) = bb.get_mut(&state.active_subgraph_variable_id)
+                                    {
+                                        data.0 = new_scene_index as i32;
+                                    }
                                 }
                                 popup_open.set(false);
                             })
