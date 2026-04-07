@@ -1,3 +1,5 @@
+// See `Lock Contention and Image Preloading.md`
+
 use crate::prelude::*;
 
 #[derive(Debug)]

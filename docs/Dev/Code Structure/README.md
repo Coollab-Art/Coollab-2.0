@@ -50,7 +50,7 @@ A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serializa
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
 - `message_console.rs` — Displays compilation errors and messages
 
-State is shared via globals: `RUNTIME`, `BLACKBOARD`, `MIDI_MANAGER`, and `MIDI_LEARN` (all `OnceLock<Arc<Mutex<...>>>`). MidiManager has its own lock independent of Runtime to avoid contention with the render thread. Lock ordering: always lock Blackboard before Runtime. See `Variable System Refactor.md` and `MIDI Controller Support.md`.
+State is shared via globals: `RUNTIME`, `BLACKBOARD`, `MIDI_MANAGER`, and `MIDI_LEARN` (all `OnceLock<Arc<Mutex<...>>>`). MidiManager has its own lock independent of Runtime to avoid contention with the render thread. Lock ordering invariant: never hold Blackboard while blocking on Runtime. Render threads clone the Blackboard snapshot before rendering (holds the lock for microseconds). In async contexts (`use_future`), always use `try_lock()` for Blackboard. See `Lock Contention and Image Preloading.md`, `Variable System Refactor.md` and `MIDI Controller Support.md`.
 
 ### Editor — Dioxus Desktop (`src/apps/editor`)
 
@@ -206,6 +206,8 @@ Subgraphs share the parent's `WgpuContext`, `TexturePool`, `ImageLibrary`, `Mipm
 
 The `RuntimeGraphDesc` now includes an `output_node_id: Option<RuntimeNodeId>` field, so each subgraph knows its own output node. `RtnSwitcherDesc` contains a `Vec<RuntimeGraphDesc>` (the subgraphs) and a `VariableId` pointing to the scene selection variable.
 
+**Preloading:** `RuntimeNode` has a `preload()` method (default no-op) called on all nodes at graph creation time. `RtnLoadImage` uses it to eagerly load images and cache them in the node; `RtnSwitcher` delegates to all subgraphs (not just the active one). This ensures instant scene switching — images are loaded once and kept alive by the node's cached reference. See `Lock Contention and Image Preloading.md`.
+
 See `Switcher Node Architecture.md` for design decisions.
 
 ### Command Encoder Batching
@@ -360,7 +362,7 @@ MIDI input allows users to map physical controllers (knobs, faders, buttons, pad
 
 - **Learn mode** -- toggle button in MIDI settings panel. While active: green outline = mapped, dashed = mappable, gold = current target, blue fade = just triggered. Click an item to target it, next MIDI event creates the mapping. Mode stays active for quick multi-mapping. Action type auto-detected from MIDI message.
 
-- **Polling** -- `use_future` loop at 5ms in the editor's `App` component. Flow: refresh ports if changed -> drain events -> process learn -> apply mappings to Blackboard.
+- **Polling** -- `use_future` loop at 5ms in the editor's `App` component. All three locks (MIDI, LEARN, BLACKBOARD) acquired with `try_lock()` together to avoid blocking the async runtime. Flow: refresh ports if changed -> drain events -> process learn -> apply mappings to Blackboard. See `Lock Contention and Image Preloading.md`.
 
 **Key files:**
 - `runtime/src/midi.rs` -- `MidiManager`, `MidiEvent`, `MidiEventId`, `MidiAction`, event parsing and application

@@ -70,7 +70,7 @@ The `NodesMenu` component was refactored to take an `on_node_selected: EventHand
 - **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution)
 - **Scene removal UI**: `remove_scene()` is implemented but no UI button yet
 - **Nested switchers**: Works naturally since `RuntimeGraphDesc` can contain a Switcher node
-- **Preload**: All subgraphs are compiled upfront, but GPU resources (pipelines etc.) are only created when the scene first executes. May need explicit preload pass
+- **Preload**: Implemented — see `Lock Contention and Image Preloading.md`. `RtnLoadImage` caches images and `preload()` is called at graph creation. GPU pipelines are also created at graph creation time (in `RtnRenderPass::new()`)
 - **Layers**: Scenes should stack via layers (columns in the Resolume sense). Each layer is a Switcher row
 - **Scene-local time**: Each scene may want its own local time that restarts on switch. See `Time.md` in Obsidian
 - **Snapshot Tests**: should evolve to allow to test not only ISFs, but any project / runtime graph, to allow testing the Switcher feature

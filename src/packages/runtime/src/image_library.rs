@@ -1,30 +1,18 @@
 use crate::prelude::*;
-use std::time::{Duration, Instant};
 use tracing::debug;
-
-const CLEANUP_INTERVAL: Duration = Duration::from_secs(1);
-const EVICTION_DELAY: Duration = Duration::from_secs(10);
 
 // TODO Also we can store the whole BindGroup, not just the texture, since the BindGroup will also have a uniform buffer with the width and height, which everyone will need (But they might use different samplers, we probably should create one BindGroup per sampler)
 
 struct ImageEntry {
     image_data: ImageData,
-    last_accessed: Instant,
     version: u64,
-}
-
-#[derive(Debug)]
-struct FlatColorEntry {
-    image_data: ImageData,
-    last_accessed: Instant,
 }
 
 #[derive(Debug)]
 pub struct ImageLibrary {
     entries: HashMap<PathBuf, ImageEntry>,
     /// Cache of 1x1 flat-color textures, keyed by RGBA bit patterns.
-    flat_colors: HashMap<[u32; 4], FlatColorEntry>,
-    last_cleanup: Instant,
+    flat_colors: HashMap<[u32; 4], ImageData>,
 }
 
 impl Default for ImageLibrary {
@@ -32,7 +20,6 @@ impl Default for ImageLibrary {
         Self {
             entries: HashMap::new(),
             flat_colors: HashMap::new(),
-            last_cleanup: Instant::now(),
         }
     }
 }
@@ -43,10 +30,7 @@ impl ImageLibrary {
         let canonical = std::fs::canonicalize(path)
             .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()))?;
 
-        let now = Instant::now();
-
-        if let Some(entry) = self.entries.get_mut(&canonical) {
-            entry.last_accessed = now;
+        if let Some(entry) = self.entries.get(&canonical) {
             return Ok(entry.image_data.clone());
         }
 
@@ -58,7 +42,6 @@ impl ImageLibrary {
             ImageEntry {
                 image_data: image_data.clone(),
                 version: 0,
-                last_accessed: now,
             },
         );
         Ok(image_data)
@@ -67,10 +50,8 @@ impl ImageLibrary {
     /// Returns a 1x1 flat-color image with the given RGBA values (0.0-1.0, sRGB, straight alpha). // TODO use a custom color type which supports all color spaces and alpha spaces
     pub fn get_flat_color(&mut self, r: f32, g: f32, b: f32, a: f32) -> ImageData {
         let key = [r.to_bits(), g.to_bits(), b.to_bits(), a.to_bits()];
-        let now = Instant::now();
         self.flat_colors
             .entry(key)
-            .and_modify(|entry| entry.last_accessed = now)
             .or_insert_with(|| {
                 let pixel = image::Rgba([
                     (r * 255.).clamp(0., 255.) as u8,
@@ -78,18 +59,14 @@ impl ImageLibrary {
                     (b * 255.).clamp(0., 255.) as u8,
                     (a * 255.).clamp(0., 255.) as u8,
                 ]);
-                FlatColorEntry {
-                    image_data: ImageData::from_cpu(
-                        CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
-                            image::RgbaImage::from_pixel(1, 1, pixel),
-                        ))),
-                        ColorSpace::Srgb,
-                        DataOwnership::WontChange,
-                    ),
-                    last_accessed: now,
-                }
+                ImageData::from_cpu(
+                    CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
+                        image::RgbaImage::from_pixel(1, 1, pixel),
+                    ))),
+                    ColorSpace::Srgb,
+                    DataOwnership::WontChange,
+                )
             })
-            .image_data
             .clone()
     }
 
@@ -106,29 +83,20 @@ impl ImageLibrary {
         )
     }
 
-    /// Should be called every frame. Only actually runs eviction logic
-    /// every CLEANUP_INTERVAL to avoid unnecessary work.
+    /// Evict entries that no one else references (ref_count == 1 means only the library holds it).
+    /// Nodes that need their images to stay alive hold their own clone (e.g. `RtnLoadImage::cached_image`).
+    /// See `Lock Contention and Image Preloading.md`.
     pub fn maybe_cleanup(&mut self) {
-        let now = Instant::now();
-        if now.duration_since(self.last_cleanup) < CLEANUP_INTERVAL {
-            return;
-        }
-        self.last_cleanup = now;
-
-        let should_evict = |last_accessed: Instant, image_data: &ImageData| {
-            now.duration_since(last_accessed) > EVICTION_DELAY && image_data.ref_count() == 1
-        };
-
         self.entries.retain(|path, entry| {
-            if should_evict(entry.last_accessed, &entry.image_data) {
+            if entry.image_data.ref_count() == 1 {
                 debug!("Evicting image from library: {}", path.display());
                 return false;
             }
             true
         });
 
-        self.flat_colors.retain(|key, entry| {
-            if should_evict(entry.last_accessed, &entry.image_data) {
+        self.flat_colors.retain(|key, image_data| {
+            if image_data.ref_count() == 1 {
                 debug!("Evicting flat color from library: {:?}", key);
                 return false;
             }
@@ -149,7 +117,6 @@ impl std::fmt::Debug for ImageEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ImageEntry")
             .field("version", &self.version)
-            .field("last_accessed", &self.last_accessed)
             .field("ref_count", &self.image_data.ref_count())
             .finish()
     }

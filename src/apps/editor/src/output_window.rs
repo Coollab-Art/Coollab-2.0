@@ -129,6 +129,7 @@ fn render_frame(
 ) {
     // Snapshot Blackboard (cheap clone) so the lock is held only briefly.
     // This prevents the render thread from blocking the UI while rendering.
+    // See `Lock Contention and Image Preloading.md`.
     let bb_snapshot = blackboard.lock().unwrap_or_else(|e| e.into_inner()).clone();
 
     let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());

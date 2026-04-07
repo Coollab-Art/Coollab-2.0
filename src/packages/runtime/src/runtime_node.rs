@@ -37,5 +37,6 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
 
     /// Preload resources (images, etc.) so they're ready before first execute.
     /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.
+    /// See `Lock Contention and Image Preloading.md`.
     fn preload(&mut self, _image_library: &mut ImageLibrary) {}
 }
