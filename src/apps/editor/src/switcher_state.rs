@@ -82,28 +82,32 @@ impl SwitcherState {
     ) -> Result<(), String> {
         let graph_desc = self.build_runtime_graph_desc();
 
-        let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-        let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
+        // Update Blackboard variables (fast), then release the lock before the slow
+        // set_runtime_graph() call so the UI and render threads aren't blocked.
+        {
+            let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
 
-        // Preserve system variables, clear the rest
-        blackboard.clear_non_system_variables();
+            // Preserve system variables, clear the rest
+            blackboard.clear_non_system_variables();
 
-        // Register active subgraph variable
-        let active_var = self.build_active_subgraph_variable();
-        if blackboard.get(&self.active_subgraph_variable_id).is_none() {
-            blackboard.register(self.active_subgraph_variable_id.clone(), active_var);
-        }
+            // Register active subgraph variable
+            let active_var = self.build_active_subgraph_variable();
+            if blackboard.get(&self.active_subgraph_variable_id).is_none() {
+                blackboard.register(self.active_subgraph_variable_id.clone(), active_var);
+            }
 
-        // Register variables from all scenes
-        for scene in &self.scenes {
-            for (id, variable) in &scene.variables {
-                if blackboard.get(id).is_some() {
-                    continue; // Shared variable or already registered
+            // Register variables from all scenes
+            for scene in &self.scenes {
+                for (id, variable) in &scene.variables {
+                    if blackboard.get(id).is_some() {
+                        continue; // Shared variable or already registered
+                    }
+                    blackboard.register(id.clone(), variable.clone());
                 }
-                blackboard.register(id.clone(), variable.clone());
             }
         }
 
+        let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
         runtime
             .set_runtime_graph(&graph_desc)
             .map_err(|e| e.to_string())

@@ -34,4 +34,8 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Hash of all inputs that affect this node's output.
     /// Includes dependency output versions, variable versions, render_size, etc.
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
+
+    /// Preload resources (images, etc.) so they're ready before first execute.
+    /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.
+    fn preload(&mut self, _image_library: &mut ImageLibrary) {}
 }

@@ -123,11 +123,13 @@ fn render_loop(
             height: (viewport.h as u32).max(1),
         };
 
-        // Lock blackboard first, then runtime, to maintain consistent lock ordering
-        let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+        // Snapshot Blackboard (cheap clone) so the lock is held only briefly.
+        // This prevents the render thread from blocking the UI while rendering.
+        let bb_snapshot = blackboard.lock().unwrap_or_else(|e| e.into_inner()).clone();
+
         let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
 
-        let image_data = match rt.render(&*blackboard, render_size) {
+        let image_data = match rt.render(&bb_snapshot, render_size) {
             Ok(data) => data,
             Err(error) => {
                 tracing::error!("Preview render error: {error}");
@@ -182,9 +184,11 @@ fn render_loop(
         );
         rt.wgpu().queue.submit([encoder.finish()]);
 
-        rt.update_variables(&mut *blackboard);
+        {
+            let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+            rt.update_variables(&mut *bb);
+        }
         drop(rt);
-        drop(blackboard);
 
         surface_texture.present();
     }

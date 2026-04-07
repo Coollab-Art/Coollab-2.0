@@ -127,8 +127,10 @@ fn render_frame(
     runtime: &Arc<Mutex<Runtime>>,
     blackboard: &Arc<Mutex<Blackboard>>,
 ) {
-    // Lock blackboard first, then runtime, to maintain consistent lock ordering
-    let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+    // Snapshot Blackboard (cheap clone) so the lock is held only briefly.
+    // This prevents the render thread from blocking the UI while rendering.
+    let bb_snapshot = blackboard.lock().unwrap_or_else(|e| e.into_inner()).clone();
+
     let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
 
     let size = ImageSize {
@@ -136,7 +138,7 @@ fn render_frame(
         height: surface_config.height,
     };
 
-    let image_data = match runtime.render(&*blackboard, size) {
+    let image_data = match runtime.render(&bb_snapshot, size) {
         Ok(data) => data,
         Err(error) => {
             tracing::error!("Output window render error: {error}");
@@ -175,9 +177,11 @@ fn render_frame(
     );
     runtime.wgpu().queue.submit([encoder.finish()]);
 
-    runtime.update_variables(&mut *blackboard);
+    {
+        let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+        runtime.update_variables(&mut *bb);
+    }
     drop(runtime);
-    drop(blackboard);
 
     surface_texture.present();
 }

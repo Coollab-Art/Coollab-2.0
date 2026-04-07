@@ -27,13 +27,14 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
     });
     let _ = frame();
 
-    // Read the active scene index from the blackboard
+    // Read the active scene index from the blackboard.
+    // Uses try_lock() to avoid blocking the UI if the render thread holds the lock.
     let active_index = {
         let state = switcher_state.read();
         let blackboard_arc = crate::BLACKBOARD.get();
         blackboard_arc
             .and_then(|arc| {
-                let bb = arc.lock().unwrap_or_else(|e| e.into_inner());
+                let bb = arc.try_lock().ok()?;
                 if let Some(NamedVariable {
                     variable: Variable::Int(data, _),
                     ..

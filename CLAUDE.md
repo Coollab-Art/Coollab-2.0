@@ -94,9 +94,9 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
 
-### Editor-Dioxus Architecture
+### Editor architecture
 
-The Dioxus editor uses a **wrapping shell**: `CoollabApp` owns the winit event loop and wraps `DioxusNativeApplication` (for the UI window) + raw wgpu `OutputWindow`s (for preview/projectors). Output windows render from `about_to_wait()`, not `request_redraw()`. Shared `Runtime` and `Blackboard` via separate `OnceLock<Arc<Mutex<...>>>` statics (lock Blackboard before Runtime to avoid deadlocks).
+The Dioxus editor is a `dioxus_desktop` app launched via `LaunchBuilder` with a `Config` that sets up a transparent child webview. Preview and OutputWindow each spawn their own render threads with dedicated `loop`s. Shared `Runtime` and `Blackboard` via separate `OnceLock<Arc<Mutex<...>>>` statics. **Lock ordering invariant: never hold Blackboard while blocking on Runtime.** The render threads briefly hold both (Runtime first, then Blackboard for `update_variables`), so acquiring them in the opposite order would deadlock. UI code should only lock Blackboard; if both are needed (e.g. `apply_to_runtime`), release Blackboard before acquiring Runtime. In async contexts (Dioxus `use_future`), always use `try_lock()` for Blackboard to avoid blocking the tokio runtime.
 
 ### Desc Pattern
 

@@ -45,6 +45,12 @@ impl RuntimeNode for RtnSwitcher {
         &self.label // TODO should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
     }
 
+    fn preload(&mut self, image_library: &mut ImageLibrary) {
+        for subgraph in &mut self.subgraphs {
+            subgraph.preload(image_library);
+        }
+    }
+
     fn kind(&self) -> NodeKind {
         NodeKind::Gpu
     }

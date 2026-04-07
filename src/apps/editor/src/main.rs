@@ -213,16 +213,15 @@ fn App() -> Element {
 
     // MIDI polling loop: drain events, process learn, apply mappings.
     // MidiManager has its own lock, independent of Runtime -- no contention with the render thread.
+    // All locks use try_lock() to avoid blocking the main thread's async runtime
+    // (a blocking lock() here would freeze the entire Dioxus UI while waiting).
     use_future(|| async {
         loop {
             if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =
                 (MIDI_MANAGER.get(), BLACKBOARD.get(), MIDI_LEARN.get())
             {
-                // Drain + learn only need MIDI + LEARN locks (almost never contended).
-                // Blackboard lock is only needed for applying events, and uses blocking lock()
-                // since it's brief (just writing variable values).
-                if let (Ok(mut midi), Ok(mut learn)) =
-                    (midi_arc.try_lock(), learn_arc.try_lock())
+                if let (Ok(mut midi), Ok(mut learn), Ok(mut bb)) =
+                    (midi_arc.try_lock(), learn_arc.try_lock(), blackboard_arc.try_lock())
                 {
                     let _ = midi.refresh_ports_if_changed();
                     let events = midi.drain_events();
@@ -230,8 +229,6 @@ fn App() -> Element {
                         let remaining =
                             midi_mappings::process_learn(events, &mut learn, &mut midi);
                         if !remaining.is_empty() {
-                            let mut bb =
-                                blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
                             midi.apply_events(&remaining, &mut *bb);
                         }
                     }

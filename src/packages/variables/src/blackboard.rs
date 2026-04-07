@@ -11,7 +11,7 @@ pub trait VariableStore {
     fn register(&mut self, id: VariableId, variable: NamedVariable);
 }
 
-#[derive(Default, Debug, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct Blackboard {
     variables: HashMap<VariableId, NamedVariable>,
 }

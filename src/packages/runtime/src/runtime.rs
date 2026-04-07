@@ -152,7 +152,8 @@ impl Runtime {
 
     #[instrument]
     pub fn set_runtime_graph(&mut self, desc: &RuntimeGraphDesc) -> Result<()> {
-        let graph = RuntimeGraph::new(&self.wgpu, desc)?;
+        let mut graph = RuntimeGraph::new(&self.wgpu, desc)?;
+        graph.preload(&mut self.image_library);
         self.graph = graph;
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
 

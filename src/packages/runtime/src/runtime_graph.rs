@@ -55,6 +55,13 @@ impl RuntimeGraph {
         })
     }
 
+    /// Preload resources for all nodes in the graph (including subgraph nodes).
+    pub fn preload(&mut self, image_library: &mut ImageLibrary) {
+        for &node_idx in &self.execution_order {
+            self.graph[node_idx].preload(image_library);
+        }
+    }
+
     fn dependencies(&self, idx: NodeIndex) -> impl Iterator<Item = NodeIndex> + '_ {
         self.graph
             .neighbors_directed(idx, petgraph::Direction::Incoming)

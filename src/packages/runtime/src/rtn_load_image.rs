@@ -6,6 +6,7 @@ pub struct RtnLoadImage {
     path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
     // TODO if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
     is_hot_reloaded: bool,
+    cached_image: Option<ImageData>,
 }
 
 impl RtnLoadImage {
@@ -22,6 +23,7 @@ impl RtnLoadImage {
             },
             path: desc.path.clone(),
             is_hot_reloaded: desc.is_hot_reloaded,
+            cached_image: None,
         }
     }
     // fn on_file_change() {
@@ -37,8 +39,22 @@ impl RuntimeNode for RtnLoadImage {
 
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+        if let Some(image_data) = &self.cached_image {
+            return Ok(RuntimeData::Image(image_data.clone()));
+        }
         let image_data = ctx.image_library.get_from_file(&self.path)?;
+        self.cached_image = Some(image_data.clone());
         Ok(RuntimeData::Image(image_data))
+    }
+
+    fn preload(&mut self, image_library: &mut ImageLibrary) {
+        if self.cached_image.is_some() {
+            return;
+        }
+        match image_library.get_from_file(&self.path) {
+            Ok(image_data) => self.cached_image = Some(image_data),
+            Err(error) => tracing::warn!("Failed to preload image '{}': {error}", self.path.display()),
+        }
     }
 
     fn kind(&self) -> NodeKind {
