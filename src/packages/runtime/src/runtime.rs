@@ -31,6 +31,7 @@ pub struct Runtime {
     audio_duration: Option<Duration>,
     // TODO osc_manager
     last_render_time: f32,
+    has_rendered: bool,
 }
 
 impl Runtime {
@@ -79,6 +80,7 @@ impl Runtime {
             audio_capture: None,
             audio_duration: None,
             last_render_time: 0.,
+            has_rendered: false,
         }
     }
 
@@ -91,6 +93,7 @@ impl Runtime {
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
         self.internal_variables = InternalVariables::default();
         self.last_render_time = 0.;
+        self.has_rendered = false;
         if reset_gpu_caches {
             self.mipmap_generator = MipmapGenerator::default();
             self.texture_pool = TexturePool::default();
@@ -190,42 +193,6 @@ impl Runtime {
         Ok(())
     }
 
-    #[instrument(skip(variables))]
-    pub fn update(
-        &mut self,
-        variables: &mut dyn VariableStore,
-        preview_rect: &PreviewRect,
-    ) -> Result<()> {
-        // TODO update() should not be called by the app, we should handle our own update loops to serve each output whenever it needs, maybe on different schedules
-        let render_size = ImageSize {
-            width: preview_rect.w as u32,
-            height: preview_rect.h as u32,
-        };
-
-        self.update_date(variables);
-
-        // Render and present output
-        let image_data = self.render(variables, render_size)?;
-        if let Some(window_output) = &mut self.window_output {
-            let texture = image_data.as_gpu_texture(
-                &self.wgpu,
-                &mut self.texture_pool,
-                &mut self.mipmap_generator,
-            )?;
-            window_output.present(
-                &self.wgpu,
-                preview_rect,
-                texture.create_view(&Default::default()),
-            );
-        }
-
-        self.image_library.maybe_cleanup();
-
-        // Must update time after rendering, because on the first frame time and delta time should be 0 (as per the ISF spec)
-        self.update_variables(variables);
-        Ok(())
-    }
-
     /// Render the current graph and return the output image data.
     /// Does NOT present to a window or update time — the caller controls time explicitly  (e.g. by calling `update_variables()`).
     /// See `Device Loss Check in render().md`.
@@ -307,14 +274,23 @@ impl Runtime {
         Ok(self.graph.output_data())
     }
 
-    /// Update Time, Date, and Event type variables. Called each frame after rendering.
+    /// Update all system variables (time, date, events) for the current frame.
+    /// Called once per frame, before rendering.
     pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
         self.update_time(variables);
-        // TODO Date and Event
+        Self::update_date(variables);
+        // TODO Event
     }
 
     #[instrument(skip(variables))]
     fn update_time(&mut self, variables: &mut dyn VariableStore) {
+        // Skip the time increment before the first render so the first frame sees
+        // time=0 and delta_time=0 (as per the ISF spec).
+        if !self.has_rendered {
+            self.has_rendered = true;
+            return;
+        }
+
         let time_is_paused = matches!(
             variables.get(VariableIdRef::new("/Exposed/time_is_paused")),
             Some(NamedVariable {
@@ -354,7 +330,7 @@ impl Runtime {
     /// Update the DATE variable from the real wall clock.
     /// Called before each render so shaders always see the current date/time,
     /// regardless of whether simulation time is paused.
-    fn update_date(&self, variables: &mut dyn VariableStore) {
+    fn update_date(variables: &mut dyn VariableStore) {
         if let Some(NamedVariable {
             variable: Variable::Vec4(data, _),
             ..

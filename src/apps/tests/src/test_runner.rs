@@ -576,6 +576,7 @@ fn run_single_test_case(
 
         // Advance to the target frame by rendering intermediate frames
         while current_frame < target_frame {
+            runtime.update_variables(&mut blackboard);
             if let Err(e) = runtime.render(&blackboard, render_size) {
                 results.push(TestResult {
                     test_name,
@@ -588,11 +589,11 @@ fn run_single_test_case(
                 });
                 return results;
             }
-            runtime.update_variables(&mut blackboard);
             current_frame += 1;
         }
 
         // Render the target frame
+        runtime.update_variables(&mut blackboard);
         let start = if benchmark {
             Some(Instant::now())
         } else {
@@ -657,8 +658,6 @@ fn run_single_test_case(
             });
         }
 
-        // Advance past this frame for the next iteration
-        runtime.update_variables(&mut blackboard);
         current_frame = target_frame + 1;
     }
 

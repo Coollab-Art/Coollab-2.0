@@ -127,12 +127,17 @@ fn render_frame(
     runtime: &Arc<Mutex<Runtime>>,
     blackboard: &Arc<Mutex<Blackboard>>,
 ) {
-    // Snapshot Blackboard (cheap clone) so the lock is held only briefly.
-    // This prevents the render thread from blocking the UI while rendering.
-    // See `Lock Contention and Image Preloading.md`.
-    let bb_snapshot = blackboard.lock().unwrap_or_else(|e| e.into_inner()).clone();
-
+    // Lock ordering: Runtime first, then Blackboard. See `Editor architecture` in CLAUDE.md.
     let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Update all system variables (time, date) and snapshot Blackboard.
+    // The lock is held only briefly for the update + clone.
+    // See `Lock Contention and Image Preloading.md`.
+    let bb_snapshot = {
+        let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+        runtime.update_variables(&mut *bb);
+        bb.clone()
+    };
 
     let size = ImageSize {
         width: surface_config.width,
@@ -177,11 +182,6 @@ fn render_frame(
         true, // Shaders output sRGB
     );
     runtime.wgpu().queue.submit([encoder.finish()]);
-
-    {
-        let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-        runtime.update_variables(&mut *bb);
-    }
     drop(runtime);
 
     surface_texture.present();
