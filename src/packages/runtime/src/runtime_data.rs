@@ -18,6 +18,8 @@ pub enum RuntimeData {
     UniformBuffer(UniformBufferData),
     Buffer(Vec<f32>),
     MultiChannelBuffer(MultiChannelBufferData),
+    /// See `Volume Node and FloatNumber.md`.
+    FloatNumber(f32),
 }
 
 #[derive(Clone, Debug)]

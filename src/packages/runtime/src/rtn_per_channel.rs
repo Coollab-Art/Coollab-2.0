@@ -1,7 +1,7 @@
 use crate::multi_channel_buffer_data::MultiChannelBufferData;
 use crate::prelude::*;
 
-/// Applies an inner node (Buffer → Buffer) to each channel of a MultiChannelBuffer.
+/// Applies an inner node (Buffer → Buffer or Buffer → FloatNumber) to each channel of a MultiChannelBuffer.
 /// See `PerChannel Decorator Node.md`.
 /// Uses the "swap input" approach: temporarily replaces the input node's output
 /// with a single-channel Buffer, calls the inner node, then restores the original.
@@ -61,9 +61,10 @@ impl RuntimeNode for RtnPerChannel {
 
             match output {
                 RuntimeData::Buffer(buffer) => result_channels.push(buffer),
+                RuntimeData::FloatNumber(value) => result_channels.push(vec![value]),
                 _ => {
                     ctx.node_outputs[self.input_node_idx.0] = None;
-                    return Err("PerChannel: inner node must return Buffer".into());
+                    return Err("PerChannel: inner node must return Buffer or FloatNumber".into());
                 }
             }
         }

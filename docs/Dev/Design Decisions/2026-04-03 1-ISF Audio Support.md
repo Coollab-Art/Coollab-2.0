@@ -34,8 +34,10 @@ We use separate composable nodes instead of a monolithic "AudioTexture" node:
 
 - `RtnAudioInput` -- reads raw audio samples, downsamples to the requested output count
 - `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. Wrapped in `PerChannel` for multi-channel data (see `PerChannel Decorator Node.md`).
+- `RtnVolume` -- computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `Volume Node and FloatNumber.md`.
 
-Graph for `"audio"` input: `AudioInput` -> binds as texture.
+Graph for `"audio"` input with `MAX>1`: `AudioInput` -> binds as texture.
+Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `PerChannel(Volume)` -> binds as texture.
 Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as texture.
 
 Each audio input gets its own `AudioInput` node (no sharing at the graph level). In the future, each input may use a different audio source. Deduplication will happen at a higher level (like `ImageLibrary` caches loaded images).
@@ -44,7 +46,7 @@ Each audio input gets its own `AudioInput` node (no sharing at the graph level).
 
 `RtnAudioInputDesc` has two parameters:
 - `input_duration: Duration`: duration of the audio analysis window. Determines how many raw samples to read (`duration * sample_rate`). Longer window = smoother volume, better FFT frequency resolution.
-- `output_sample_count: Option<u32>`: how many samples to output (texture width), from the ISF `MAX` key. When smaller than the input, samples are averaged. `None` means output all samples from the input window (used when feeding into FFT).
+- `output_sample_count: Option<u32>`: how many samples to output (texture width), from the ISF `MAX` key. When smaller than the input, samples are averaged. `None` means output all samples from the input window (used when feeding into FFT or Volume).
 
 ## Downsampling Strategy (from VVISFKit Reference Implementation)
 

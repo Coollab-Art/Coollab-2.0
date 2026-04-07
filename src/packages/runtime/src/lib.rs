@@ -14,6 +14,7 @@ mod rtn_fft;
 mod rtn_load_image;
 mod rtn_per_channel;
 mod rtn_switcher;
+mod rtn_volume;
 mod runtime;
 mod runtime_data;
 mod runtime_graph;

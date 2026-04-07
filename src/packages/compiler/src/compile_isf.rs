@@ -1616,6 +1616,21 @@ fn add_audio_node(
                 output_sample_count,
             })),
         }))
+    } else if output_sample_count == 1 {
+        // MAX=1 means "give me the volume" (see `Volume Node and FloatNumber.md`). Use PerChannel(Volume) to compute RMS
+        // on each channel, producing a 1-pixel-wide texture with one row per channel.
+        let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+            label: Some(format!("Audio input for '{name}'")),
+            input_duration: default_input_duration,
+            output_sample_count: None, // Pass all samples to the Volume node
+        }));
+        graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
+            input_node: capture_idx,
+            inner_node: Box::new(RuntimeNodeDesc::Volume(RtnVolumeDesc {
+                label: Some(format!("Volume for '{name}'")),
+                input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+            })),
+        }))
     } else {
         graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
             label: Some(format!("Audio input for '{name}'")),
@@ -1630,9 +1645,12 @@ fn add_audio_node(
         },
         filter: wgpu::FilterMode::Linear,
     }));
-    if is_fft {
-        code_builder.add_texture_2d_audio_fft(name, SHARED_BIND_GROUP, *next_binding);
+    let is_volume = !is_fft && output_sample_count == 1;
+    if is_fft || is_volume {
+        // FFT and volume values are already in 0..1 range, no centering needed.
+        code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP, *next_binding);
     } else {
+        // Raw waveform oscillates between -1 and 1, center around 0.5.
         code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP, *next_binding);
     }
     *next_binding += 3;
@@ -1764,9 +1782,10 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         );
     }
 
-    /// Audio FFT: reads R channel, replicates to RGBA (no centering).
+    /// Audio data that is already in 0..1 range (FFT magnitudes, RMS volume):
+    /// reads R channel, replicates to RGBA, no centering.
     /// See `ISF Audio Support.md`.
-    fn add_texture_2d_audio_fft(&mut self, name: &str, group_index: u32, binding_start: u32) {
+    fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
             r"

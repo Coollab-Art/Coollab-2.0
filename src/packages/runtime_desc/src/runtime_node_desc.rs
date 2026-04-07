@@ -56,6 +56,7 @@ pub enum RuntimeNodeDesc {
     Switcher(RtnSwitcherDesc),
     AudioInput(RtnAudioInputDesc),
     FFT(RtnFFTDesc),
+    Volume(RtnVolumeDesc),
     PerChannel(RtnPerChannelDesc),
 }
 
@@ -79,6 +80,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::Switcher(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::AudioInput(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::FFT(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::Volume(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::PerChannel(desc) => desc.inner_node.label(),
         }
     }
@@ -94,6 +96,7 @@ impl RuntimeNodeDesc {
             | RuntimeNodeDesc::ResizeToRenderSize(_)
             | RuntimeNodeDesc::AudioInput(_)
             | RuntimeNodeDesc::FFT(_)
+            | RuntimeNodeDesc::Volume(_)
             | RuntimeNodeDesc::PerChannel(_) => &[],
         }
     }
@@ -121,6 +124,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::Switcher(_) => vec![],
             RuntimeNodeDesc::AudioInput(_) => vec![],
             RuntimeNodeDesc::FFT(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::Volume(desc) => vec![desc.input_node],
             RuntimeNodeDesc::PerChannel(desc) => vec![desc.input_node],
         }
     }
@@ -163,7 +167,16 @@ pub struct RtnFFTDesc {
     pub output_sample_count: u32,
 }
 
-/// Applies an inner node (Buffer → Buffer) to each channel of a MultiChannelBuffer.
+/// Computes the RMS (Root Mean Square) volume of a single-channel Buffer.
+/// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
+/// See `Volume Node and FloatNumber.md`.
+#[derive(Debug, Clone)]
+pub struct RtnVolumeDesc {
+    pub label: Option<String>,
+    pub input_node: RuntimeNodeIndex,
+}
+
+/// Applies an inner node (Buffer → Buffer or Buffer → FloatNumber) to each channel of a MultiChannelBuffer.
 /// Outputs a MultiChannelBuffer with the same number of channels.
 /// See `PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]

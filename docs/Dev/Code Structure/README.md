@@ -297,6 +297,7 @@ See `Surface Color Space Handling.md` for the design rationale.
 - `UniformBuffer(UniformBufferData)` — a GPU uniform buffer (produced by `RtnUniformBuffer`)
 - `Buffer(Vec<f32>)` — single-channel float buffer, used as intermediate data inside `PerChannel`
 - `MultiChannelBuffer(MultiChannelBufferData)` — multi-channel float buffer with lazy GPU conversion as `R32Float` (produced by audio nodes)
+- `FloatNumber(f32)` — a single scalar value (e.g. RMS volume). `PerChannel` converts these to single-element channels in the output `MultiChannelBuffer`. See `Volume Node and FloatNumber.md`
 
 `ImageData` holds an optional CPU image, a `ColorSpace` (Srgb or LinearRgb), and a shared GPU cache. The `cpu` field is private — all access goes through the public API. The GPU cache (`Arc<Mutex<Vec<PooledTexture>>>`) stores converted textures per format. Since it's behind an `Arc<Mutex>`, clones of the same `ImageData` share the cache: converting to GPU in one clone makes the result available to all others (interior mutability pattern).
 
@@ -334,9 +335,13 @@ ISF `audio` and `audioFFT` input types pass live audio data to shaders as 2D tex
 - **RuntimeNodes:**
   - `RtnAudioInput` — reads from `AudioCapture` for a given `input_duration`, downsamples (by averaging) to `output_sample_count`, outputs `MultiChannelBufferData`
   - `RtnFFT` — operates on single-channel `Buffer`, applies Hann window + real FFT (via `realfft`), max-downsamples to `output_sample_count`, outputs `Buffer`
-  - `RtnPerChannel` — decorator that applies an inner single-channel node (like FFT) to each channel of a `MultiChannelBuffer`. See `PerChannel Decorator Node.md`
+  - `RtnVolume` — computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `Volume Node and FloatNumber.md`
+  - `RtnPerChannel` — decorator that applies an inner single-channel node (like FFT or Volume) to each channel of a `MultiChannelBuffer`. Accepts both `Buffer` and `FloatNumber` from inner nodes. See `PerChannel Decorator Node.md`
 
-The compiler wires `audio` inputs as `AudioInput -> texture` and `audioFFT` inputs as `AudioInput -> PerChannel(FFT) -> texture`. The shader sampling functions differ: waveform functions center values around 0.5, FFT functions pass through raw magnitudes.
+The compiler wires audio inputs as follows:
+- `audio` with `MAX=1`: `AudioInput -> PerChannel(Volume) -> texture` (raw sampling, no centering)
+- `audio` with `MAX>1`: `AudioInput -> texture` (waveform sampling, centered around 0.5)
+- `audioFFT`: `AudioInput -> PerChannel(FFT) -> texture` (raw sampling, no centering)
 
 `AudioCapture` is lazily activated when `set_runtime_graph()` detects `AudioInput` nodes (recursive search through subgraphs). Dropped when the graph doesn't need audio. The user's device preference is stored by the editor UI, not the Runtime.
 

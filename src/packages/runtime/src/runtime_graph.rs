@@ -3,6 +3,7 @@ use crate::prelude::*;
 use crate::rtn_audio_input::RtnAudioInput;
 use crate::rtn_fft::RtnFFT;
 use crate::rtn_per_channel::RtnPerChannel;
+use crate::rtn_volume::RtnVolume;
 use crate::version_context::VersionContext;
 use crate::{
     gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeToRenderSize,
@@ -173,6 +174,7 @@ fn create_runtime_node(
         RuntimeNodeDesc::Switcher(desc) => Box::new(RtnSwitcher::new(wgpu, desc)?),
         RuntimeNodeDesc::AudioInput(desc) => Box::new(RtnAudioInput::new(desc)),
         RuntimeNodeDesc::FFT(desc) => Box::new(RtnFFT::new(desc)),
+        RuntimeNodeDesc::Volume(desc) => Box::new(RtnVolume::new(desc)),
         RuntimeNodeDesc::PerChannel(desc) => {
             let inner = create_runtime_node(wgpu, &desc.inner_node)?;
             Box::new(RtnPerChannel::new(desc, inner))
