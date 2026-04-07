@@ -1,10 +1,11 @@
 // See `wgpu Integration in Dioxus Desktop.md` and `Output System Implementation.md`
 
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
-use dioxus_desktop::LogicalSize;
+use dioxus_desktop::tao::dpi::PhysicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::monitor::MonitorHandle;
 use dioxus_desktop::tao::window::{Fullscreen, Window, WindowBuilder, WindowId};
+use dioxus_desktop::LogicalSize;
 use runtime::Runtime;
 use runtime::gpu::texture_blitter::TextureBlitter;
 use runtime::ImageData;
@@ -44,11 +45,16 @@ impl OutputWindow {
         fullscreen_monitor: Option<MonitorHandle>,
     ) -> Self {
         let fullscreen = fullscreen_monitor.map(|m| Fullscreen::Borderless(Some(m)));
+        // Override Windows OS default that caps borderless windows to the screen dimensions.
+        // tao's WM_GETMINMAXINFO handler falls back to SM_CXMAXTRACK (screen size) when no
+        // explicit max is set, so we set one large enough to never be a real constraint.
+        let no_size_cap = PhysicalSize::new(i32::MAX as u32, i32::MAX as u32);
         let window: Arc<Window> = Arc::new(
             WindowBuilder::new()
                 .with_title(name)
                 .with_decorations(false)
                 .with_inner_size(LogicalSize::new(800.0, 600.0))
+                .with_max_inner_size(no_size_cap)
                 .with_fullscreen(fullscreen.clone())
                 .build(event_loop_target)
                 // TODO: return Result instead of panicking
