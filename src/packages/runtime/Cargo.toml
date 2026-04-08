@@ -12,6 +12,7 @@ bytemuck = {workspace = true, features = ["derive"]}
 chrono = {workspace = true}
 cpal = {workspace = true}
 derivative = {workspace = true}
+ffmpeg-next = {workspace = true}
 image = {workspace = true}
 libloading = {workspace = true}
 meval = {workspace = true}

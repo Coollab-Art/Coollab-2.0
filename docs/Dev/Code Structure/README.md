@@ -39,7 +39,9 @@ The `render_loop` module provides a reusable `RenderLoop` that spawns a render t
 
 The `ndi` module provides NDI (Network Device Interface) output via dynamic loading of the NDI runtime DLL. No SDK needed at build time — the DLL is discovered at runtime by searching known install locations, with a manual path fallback in the UI. `ImageData` supports async pipelined GPU readback via `submit_readback()` / `PendingReadback`, enabling the NDI thread to send frame N-1 while submitting readback for frame N. See `NDI Output.md`.
 
-In the future the Runtime will also run Lua/Python scripts, open webcams, play videos, etc.
+In the future the Runtime will also run Lua/Python scripts, open webcams, etc.
+
+Video playback is supported via `RtnVideoPlayer`, which uses `ffmpeg-next` (Rust FFmpeg bindings) to decode video files frame-by-frame. Pre-built FFmpeg shared DLLs live in `lib/ffmpeg/`, pointed to by `src/.cargo/config.toml`. The editor's `build.rs` copies the DLLs to `target/` automatically. See `Video Playback Node.md`.
 
 ### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
 
@@ -76,8 +78,8 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard. Each scene stores its `node_path` for project save/restore
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
-- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy. Exposes `compile_node()` for ISF compilation, `compile_node_from_path()` for recompilation from saved paths, and `on_node_selected` callback. Used inside the Switcher's "+" popup
-- `project_file.rs` — Project save/load: serializes scene paths, blackboard, and output configs to a single JSON5 file next to the executable. Auto-saves on close (`CloseRequested`), auto-loads on startup. See `Project Save-Load.md`
+- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy and a "Video" tab for opening video files via `rfd` file picker. Exposes `compile_node()` for ISF compilation, `compile_node_from_path()` for recompilation from saved paths, `create_video_node()` for video scenes, and `on_node_selected` callback. Used inside the Switcher's "+" popup. See `Video Playback Node.md`
+- `project_file.rs` — Project save/load: serializes scene paths, blackboard, and output configs to a single JSON5 file next to the executable. Auto-saves on close (`CloseRequested`), auto-loads on startup. Video scenes are stored with a `"video:{path}"` prefix in `scene_paths`. See `Project Save-Load.md` and `Video Playback Node.md`
 - `midi_mappings.rs` — MIDI learn state machine and learn completion logic
 - `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
@@ -153,7 +155,7 @@ The `RuntimeNode` trait requires `label()`, `execute()`, `kind()` (Cpu or Gpu), 
 ### Graph Construction
 
 When `set_runtime_graph()` is called:
-1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` via `create_runtime_node()` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnUniformBuffer`, `RtnResize`, `RtnSwitcher`, `RtnAudioInput`, `RtnFFT`, `RtnPerChannel`)
+1. Each `RuntimeNodeDesc` is converted into a concrete `RuntimeNode` via `create_runtime_node()` (e.g. `RtnRenderPass`, `RtnLoadImage`, `RtnVideoPlayer`, `RtnUniformBuffer`, `RtnResize`, `RtnSwitcher`, `RtnAudioInput`, `RtnFFT`, `RtnPerChannel`)
 2. `RuntimeNodeDesc::nodes_we_depend_on()` extracts edges from the descriptors (by inspecting bind groups for references to other nodes, and uniform sources for references to other nodes)
 3. `petgraph::algo::toposort()` computes the execution order and detects cycles
 
@@ -284,7 +286,7 @@ See `Mipmap Generation and LOD Bias.md` for the full design rationale.
 
 ### TextureBlitter
 
-`TextureBlitter` (in `runtime/src/gpu/texture_blitter/`) copies one texture to another via a fullscreen triangle render pass. Used for final presentation (blit to surface), image resizing, and GPU texture download.
+`TextureBlitter` (in `runtime/src/gpu/texture_blitter/`) copies one texture to another via a fullscreen triangle render pass. Used for final presentation (blit to surface), image resizing, and GPU texture download. The default sampler filter is `Linear` (mag, min, and mipmap). Use `TextureBlitterBuilder::sample_type()` to override.
 
 The `blit()` method takes a `src_is_srgb` parameter to handle color space mismatches at the surface. When the source contains sRGB data and the destination format is sRGB (hardware applies linear→sRGB encoding), the blitter uses an alternate fragment entry point (`fs_main_srgb_to_linear`) that converts sRGB→linear first, so the hardware encoding cancels out. This second pipeline is only created when the destination format is sRGB. Surface format is chosen by `prefer_non_srgb_surface_format()` to avoid the conversion when possible.
 

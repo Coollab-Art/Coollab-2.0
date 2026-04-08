@@ -11,12 +11,16 @@
     }
   ],
   "cSpell.words": [
+    "AVUNERROR",
     "BGRA",
     "bufferless",
     "convgraph",
     "cpal",
     "DEVPKEY",
+    "EAGAIN",
     "Emitable",
+    "errno",
+    "ERRNO",
     "euclid",
     "Fifo",
     "foldwatch",

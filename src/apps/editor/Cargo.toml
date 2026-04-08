@@ -14,6 +14,7 @@ dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-desktop = { version = "0.7", features = ["transparent"] }
 # External
 json5 = {workspace = true}
+rfd = {workspace = true}
 pollster = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 tokio = {workspace = true}

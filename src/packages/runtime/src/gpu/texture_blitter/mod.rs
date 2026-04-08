@@ -3,7 +3,7 @@ use utils::Rect;
 use wgpu::{
     AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, BlendState, ColorTargetState, ColorWrites, CommandEncoder,
-    Device, FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState,
+    Device, FilterMode, FragmentState, FrontFace, LoadOp, MipmapFilterMode, MultisampleState,
     PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
     RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
     SamplerDescriptor, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView,
@@ -29,7 +29,7 @@ impl<'a> TextureBlitterBuilder<'a> {
         Self {
             device,
             format,
-            sample_type: FilterMode::Nearest,
+            sample_type: FilterMode::Linear,
             blend_state: None,
         }
     }
@@ -47,6 +47,11 @@ impl<'a> TextureBlitterBuilder<'a> {
             address_mode_v: AddressMode::ClampToEdge,
             address_mode_w: AddressMode::ClampToEdge,
             mag_filter: self.sample_type,
+            min_filter: self.sample_type,
+            mipmap_filter: match self.sample_type {
+                FilterMode::Nearest => MipmapFilterMode::Nearest,
+                FilterMode::Linear => MipmapFilterMode::Linear,
+            },
             ..Default::default()
         });
 

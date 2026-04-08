@@ -164,6 +164,18 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 )
                 .unwrap();
             }
+            RuntimeNodeDesc::VideoPlayer(video_desc) => {
+                let filename = video_desc
+                    .path
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+                    .unwrap_or_else(|| video_desc.path.display().to_string());
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] VideoPlayer(\"{filename}\"){output_marker}"
+                )
+                .unwrap();
+            }
         }
         writeln!(out).unwrap();
     }

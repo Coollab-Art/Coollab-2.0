@@ -72,6 +72,7 @@ pub enum RuntimeNodeDesc {
     FFT(RtnFFTDesc),
     Volume(RtnVolumeDesc),
     PerChannel(RtnPerChannelDesc),
+    VideoPlayer(RtnVideoPlayerDesc),
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +97,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::FFT(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Volume(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::PerChannel(desc) => desc.inner_node.label(),
+            RuntimeNodeDesc::VideoPlayer(desc) => desc.label.as_deref(),
         }
     }
 
@@ -111,7 +113,8 @@ impl RuntimeNodeDesc {
             | RuntimeNodeDesc::AudioInput(_)
             | RuntimeNodeDesc::FFT(_)
             | RuntimeNodeDesc::Volume(_)
-            | RuntimeNodeDesc::PerChannel(_) => &[],
+            | RuntimeNodeDesc::PerChannel(_)
+            | RuntimeNodeDesc::VideoPlayer(_) => &[],
         }
     }
 
@@ -140,6 +143,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::FFT(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Volume(desc) => vec![desc.input_node],
             RuntimeNodeDesc::PerChannel(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::VideoPlayer(_) => vec![],
         }
     }
 }
@@ -197,4 +201,15 @@ pub struct RtnVolumeDesc {
 pub struct RtnPerChannelDesc {
     pub input_node: RuntimeNodeIndex,
     pub inner_node: Box<RuntimeNodeDesc>, // Box is needed because RuntimeNodeDesc → RtnPerChannelDesc → RuntimeNodeDesc is recursive, we would have an infinite size type.
+}
+
+/// Plays back a video file, decoding frames sequentially with looping.
+/// Outputs RuntimeData::Image (one frame per execution).
+/// See `Video Playback Node.md`.
+#[derive(Debug, Clone)]
+pub struct RtnVideoPlayerDesc {
+    pub label: Option<String>,
+    pub path: PathBuf,
+    /// The Time variable this video syncs to. Created by the editor specifically for this video node.
+    pub time_variable_id: VariableId,
 }

@@ -187,5 +187,8 @@ fn create_runtime_node(
             let inner = create_runtime_node(wgpu, &desc.inner_node)?;
             Box::new(RtnPerChannel::new(desc, inner))
         }
+        RuntimeNodeDesc::VideoPlayer(desc) => {
+            Box::new(crate::rtn_video_player::RtnVideoPlayer::new(desc))
+        }
     })
 }

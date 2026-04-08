@@ -2,6 +2,7 @@
 use runtime::ndi::{NdiLibrary, NdiSender};
 use runtime::{ImageData, PendingReadback, ReadbackData, Runtime};
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
+use runtime_desc::prelude::{ResizeBehaviour, ResizeFilter, ResizePlacement};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::ImageSize;
@@ -23,6 +24,9 @@ pub struct NdiOutput {
     output_id: OutputId,
     sender: mpsc::Sender<NdiMessage>,
     last_frame: Arc<Mutex<Option<ImageData>>>,
+    last_name: String,
+    last_render_size: ImageSize,
+    last_framerate: f64,
 }
 
 impl NdiOutput {
@@ -38,20 +42,25 @@ impl NdiOutput {
     ) -> utils::Result<Self> {
         // NDI always uses clock_video = true: NDI handles frame pacing internally.
         let ndi_sender = ndi_library.create_sender(name, true)?;
+        let ndi_library = ndi_library.clone();
         let last_frame = Arc::new(Mutex::new(None));
         let (sender, receiver) = mpsc::channel();
+        let name = name.to_owned();
+        let thread_name = name.clone();
 
         let thread_last_frame = last_frame.clone();
         std::thread::Builder::new()
             .name(format!("NDI output '{name}'"))
             .spawn(move || {
                 run_ndi_thread(
+                    ndi_library,
                     ndi_sender,
                     runtime,
                     blackboard,
                     receiver,
                     is_time_driver,
                     thread_last_frame,
+                    thread_name,
                     render_size,
                     framerate,
                 );
@@ -61,6 +70,9 @@ impl NdiOutput {
             output_id,
             sender,
             last_frame,
+            last_name: name,
+            last_render_size: render_size,
+            last_framerate: framerate,
         })
     }
 
@@ -76,10 +88,19 @@ impl NdiOutput {
         let _ = self.sender.send(NdiMessage::Close);
     }
 
-    pub fn apply_config(&self, config: &OutputConfig) {
+    pub fn apply_config(&mut self, config: &OutputConfig) {
         let OutputKind::Ndi { size, framerate } = &config.kind else {
             return;
         };
+        if config.name == self.last_name
+            && *size == self.last_render_size
+            && (*framerate - self.last_framerate).abs() < 0.001
+        {
+            return;
+        }
+        self.last_name = config.name.clone();
+        self.last_render_size = *size;
+        self.last_framerate = *framerate;
         let _ = self.sender.send(NdiMessage::UpdateConfig {
             name: config.name.clone(),
             render_size: *size,
@@ -89,15 +110,18 @@ impl NdiOutput {
 }
 
 fn run_ndi_thread(
+    ndi_library: NdiLibrary,
     mut ndi_sender: NdiSender,
     runtime: Arc<Mutex<Runtime>>,
     blackboard: Arc<Mutex<Blackboard>>,
     receiver: mpsc::Receiver<NdiMessage>,
     is_time_driver: bool,
     last_frame: Arc<Mutex<Option<ImageData>>>,
+    initial_name: String,
     initial_render_size: ImageSize,
     initial_framerate: f64,
 ) {
+    let mut name = initial_name;
     let mut render_size = initial_render_size;
     let mut framerate = initial_framerate;
     let mut pending_readback: Option<PendingReadback> = None;
@@ -109,18 +133,25 @@ fn run_ndi_thread(
         while let Ok(message) = receiver.try_recv() {
             match message {
                 NdiMessage::UpdateConfig {
-                    name: _name,
+                    name: new_name,
                     render_size: new_size,
                     framerate: new_framerate,
                 } => {
-                    // TODO: NDI sender name change requires recreating the sender
-                    // TODO: Framerate change requires recreating the sender (clock_video uses the
-                    //       declared rate set at creation time)
                     render_size = new_size;
-                    if (framerate - new_framerate).abs() > 0.001 {
+                    // Recreate the sender when name or framerate changes, because
+                    // NDI caches the rate internally from the first send_video call.
+                    let name_changed = new_name != name;
+                    let framerate_changed = (framerate - new_framerate).abs() > 0.001;
+                    if name_changed || framerate_changed {
+                        name = new_name;
                         framerate = new_framerate;
-                        (frame_rate_numerator, frame_rate_denominator) =
-                            fps_to_fraction(framerate);
+                        (frame_rate_numerator, frame_rate_denominator) = fps_to_fraction(framerate);
+                        match ndi_library.create_sender(&name, true) {
+                            Ok(new_sender) => ndi_sender = new_sender,
+                            Err(error) => {
+                                tracing::error!("Failed to recreate NDI sender: {error}")
+                            }
+                        }
                     }
                 }
                 NdiMessage::Close => return,
@@ -128,8 +159,6 @@ fn run_ndi_thread(
         }
 
         // 2. Wait for previous frame's readback and send to NDI.
-        // send_video_frame blocks until it's time for the next frame (clock_video = true),
-        // so no manual frame pacing is needed.
         if let Some(readback) = pending_readback.take() {
             let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
             let result: utils::Result<ReadbackData> = readback.wait_and_read(&rt.wgpu().device);
@@ -169,6 +198,33 @@ fn run_ndi_thread(
                 drop(rt);
                 continue;
             }
+        };
+
+        // TODO this should already be at the right resolution when we call runtime.render(resolution)
+        // Resize to the target NDI resolution if the rendered image differs
+        // (e.g. CPU nodes like VideoPlayer produce at their native resolution).
+        // Upload to GPU first so resized() takes the fast GPU blit path
+        // instead of the slow CPU image::imageops::resize path.
+        // The upload would happen anyway during submit_image_readback.
+        let image_data = match image_data.size() {
+            Ok(size) if size != render_size => {
+                let resize_behaviour = ResizeBehaviour {
+                    placement: ResizePlacement::Fit,
+                    filter: ResizeFilter::Linear,
+                };
+                match rt.as_gpu_texture(&image_data) {
+                    Ok(_) => {}
+                    Err(error) => tracing::error!("NDI GPU upload error: {error}"),
+                }
+                match rt.resize_image(&image_data, render_size, resize_behaviour) {
+                    Ok(resized) => resized,
+                    Err(error) => {
+                        tracing::error!("NDI resize error: {error}");
+                        image_data
+                    }
+                }
+            }
+            _ => image_data,
         };
 
         // 4. Store frame for preview reuse

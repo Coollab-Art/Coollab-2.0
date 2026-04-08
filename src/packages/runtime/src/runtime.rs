@@ -146,6 +146,22 @@ impl Runtime {
         )
     }
 
+    /// Resize an image to the target size, using `Fit` placement (letterboxing) and linear filtering.
+    pub fn resize_image(
+        &mut self,
+        image_data: &ImageData,
+        target_size: ImageSize,
+        behaviour: runtime_desc::prelude::ResizeBehaviour,
+    ) -> Result<ImageData> {
+        image_data.resized(
+            target_size,
+            behaviour,
+            &self.wgpu,
+            &mut self.texture_pool,
+            &mut self.mipmap_generator,
+        )
+    }
+
     /// Submit a non-blocking GPU readback for the given ImageData.
     /// Returns a `PendingReadback` that can be waited on later.
     pub fn submit_image_readback(

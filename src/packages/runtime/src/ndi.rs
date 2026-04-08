@@ -12,6 +12,8 @@ use std::path::Path;
 use std::ptr;
 
 /// Loaded NDI runtime library. Created once, used to spawn senders.
+/// Cheap to clone (wraps an Arc).
+#[derive(Clone)]
 pub struct NdiLibrary {
     inner: Arc<NdiLibraryInner>,
 }

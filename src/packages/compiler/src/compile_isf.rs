@@ -1618,7 +1618,7 @@ fn add_image_node(
         filter: wgpu::FilterMode::Linear,
     }));
 
-    code_builder.add_texture_2d(name, SHARED_BIND_GROUP, *next_binding);
+    code_builder.add_texture_2d_letterboxed(name, SHARED_BIND_GROUP, *next_binding);
     *next_binding += 3;
 }
 
@@ -1772,6 +1772,8 @@ layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}Coollab
         self.image_names.push(name.to_owned());
     }
 
+    /// Sampling functions for PASSES buffers and other textures rendered at a known size.
+    /// No letterboxing — UVs map 1:1 to the texture.
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
@@ -1790,6 +1792,47 @@ vec4 _coollab_img_pixel_{name}(vec2 coord) {{
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias);
+}}
+"
+        );
+    }
+
+    /// Sampling functions for external image/video inputs.
+    /// Letterboxes when the image aspect ratio differs from RENDERSIZE.
+    /// See `Video Playback Node.md`.
+    fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32, binding_start: u32) {
+        self.add_texture_2d_declarations(name, group_index, binding_start);
+        self.image_functions += &format!(
+            r"
+vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
+    float img_aspect = {name}CoollabSize.x / {name}CoollabSize.y;
+    float rdr_aspect = RENDERSIZE.x / RENDERSIZE.y;
+    vec2 scale;
+    vec2 offset;
+    if (img_aspect > rdr_aspect) {{
+        scale = vec2(1.0, rdr_aspect / img_aspect);
+        offset = vec2(0.0, (1.0 - scale.y) * 0.5);
+    }} else {{
+        scale = vec2(img_aspect / rdr_aspect, 1.0);
+        offset = vec2((1.0 - scale.x) * 0.5, 0.0);
+    }}
+    return (norm_coord - offset) / scale;
+}}
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
+    vec2 uv = _coollab_letterbox_uv_{name}(coord);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(uv.x, 1.0 - uv.y));
+}}
+vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
+    vec2 uv = _coollab_letterbox_uv_{name}(coord);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(uv.x, 1.0 - uv.y), bias);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord) {{
+    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE);
+}}
+vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
+    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE, bias);
 }}
 "
         );

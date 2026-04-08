@@ -352,7 +352,12 @@ fn App() -> Element {
         if let Some(paths_arc) = SCENE_PATHS.get() {
             if let Ok(paths) = paths_arc.lock() {
                 for node_path in paths.iter() {
-                    match nodes_menu::compile_node_from_path(node_path) {
+                    let result = if let Some(video_path) = node_path.strip_prefix("video:") {
+                        nodes_menu::create_video_node(std::path::Path::new(video_path))
+                    } else {
+                        nodes_menu::compile_node_from_path(node_path)
+                    };
+                    match result {
                         Ok(compiled) => {
                             state.add_scene(
                                 compiled.name,
@@ -872,7 +877,7 @@ fn reconcile_output_windows<T: 'static>(
             window.apply_config(config);
         }
     }
-    for ndi_out in ndi_outs.iter() {
+    for ndi_out in ndi_outs.iter_mut() {
         if let Some(config) = configs.iter().find(|c| c.id == ndi_out.output_id()) {
             ndi_out.apply_config(config);
         }

@@ -171,7 +171,8 @@ fn run(
                         {
                             *frame = Some(data.clone());
                         }
-                        (data, viewport.clone())
+                        let rect = viewport.as_ref().map(|vp| letterbox_rect(&data, vp));
+                        (data, rect)
                     }
                     Err(error) => {
                         tracing::error!("Render error: {error}");
@@ -192,10 +193,19 @@ fn run(
             }
         };
 
-        let src_view = match image_data.first_gpu_texture_view() {
-            Some(view) => view,
-            None => continue,
+        // Get (or upload) the GPU texture for blitting to the surface.
+        // CPU-only nodes like VideoPlayer need the upload path. See `Video Playback Node.md`.
+        let src_texture = {
+            let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
+            match rt.as_gpu_texture(&image_data) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    tracing::error!("Failed to get GPU texture: {error}");
+                    continue;
+                }
+            }
         };
+        let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         // get_current_texture() blocks on Fifo until vsync
         let surface_texture = match surface.get_current_texture() {
@@ -319,7 +329,10 @@ fn letterbox_rect_from_size(image_size: ImageSize, surface_size: ImageSize) -> R
         w: surface_size.width as f32,
         h: surface_size.height as f32,
     };
-    letterbox(image_size.width as f32 / image_size.height as f32, &destination)
+    letterbox(
+        image_size.width as f32 / image_size.height as f32,
+        &destination,
+    )
 }
 
 /// Compute a centered rect inside `viewport` that preserves the image's aspect ratio.

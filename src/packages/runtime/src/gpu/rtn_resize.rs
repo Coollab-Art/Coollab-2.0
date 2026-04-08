@@ -44,6 +44,12 @@ impl RuntimeNode for RtnResizeToRenderSize {
         // Clone to release the borrow on ctx so we can pass ctx fields to resized().
         let input_image = input_image.clone();
 
+        // TODO benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize
+        // TODO should'nt do this as_gpu_texture hack here, resized() should now what the fastest is and use that
+        // Ensure GPU texture exists so resized() takes the fast GPU blit path
+        // instead of the slow CPU resize path (important for large video frames).
+        input_image.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)?;
+
         let resized = input_image.resized(
             ctx.render_size,
             self.behaviour,
