@@ -29,7 +29,7 @@ pub enum MidiEventKind {
 
 /// Identity of a MIDI event, excluding the value.
 /// Used as the key in the mapping table.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MidiEventId {
     NoteOn {
         device_name: String,
@@ -100,6 +100,7 @@ impl MidiEvent {
 }
 
 /// What happens when we receive a matching event.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum MidiAction {
     /// Set variable to a fixed value
     SetValue {
@@ -114,7 +115,7 @@ pub enum MidiAction {
 pub struct MidiManager {
     connections: Vec<midir::MidiInputConnection<()>>,
     event_queue: Arc<Mutex<VecDeque<MidiEvent>>>,
-    // TODO: save/load mappings for project persistence, and support remapping to a different controller
+    // TODO: support remapping to a different controller
     mappings: HashMap<MidiEventId, MidiAction>,
     last_port_check: Instant,
 }
@@ -242,6 +243,11 @@ impl MidiManager {
         &self.mappings
     }
 
+    /// Replace all mappings (used by project load). See `Project Save-Load.md`.
+    pub fn set_mappings(&mut self, mappings: HashMap<MidiEventId, MidiAction>) {
+        self.mappings = mappings;
+    }
+
     /// Check if any mapping targets a given variable.
     pub fn has_mapping_for_variable(&self, variable_id: &VariableId) -> bool {
         self.mappings.values().any(|action| match action {
@@ -312,7 +318,7 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
         Variable::Vec2(_, _) => {}  // TODO log an error?
         Variable::Vec4(_, _) => {}  // TODO log an error?
         Variable::Color(_, _) => {} // TODO log an error?
-        Variable::Date(_, _) => {}  // TODO log an error?
+        Variable::Date(_, _) => {}       // TODO log an error?
         Variable::Time(_, _) => {}       // TODO log an error?
         Variable::FrameIndex(_, _) => {} // TODO log an error?
     }

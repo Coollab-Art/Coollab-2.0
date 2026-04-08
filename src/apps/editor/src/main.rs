@@ -118,21 +118,27 @@ fn main() {
     let gpu = create_shared_gpu();
 
     // Load saved project (or use defaults if no save file / load error)
-    let (loaded_scene_paths, loaded_blackboard, loaded_output_configs) = match project_file::load()
-    {
-        Ok(Some(data)) => {
-            tracing::info!("Loaded project from {:?}", project_file::file_path());
-            (data.scene_paths, Some(data.blackboard), data.output_configs)
-        }
-        Ok(None) => {
-            tracing::info!("No save file found at {:?}", project_file::file_path());
-            (Vec::new(), None, Vec::new())
-        }
-        Err(error) => {
-            tracing::warn!("Failed to load project: {error}");
-            (Vec::new(), None, Vec::new())
-        }
-    };
+    let (loaded_scene_paths, loaded_blackboard, loaded_output_configs, loaded_midi_mappings) =
+        match project_file::load() {
+            Ok(Some(data)) => {
+                tracing::info!("Loaded project from {:?}", project_file::file_path());
+                let midi_mappings = data.midi_mappings_as_hashmap();
+                (
+                    data.scene_paths,
+                    Some(data.blackboard),
+                    data.output_configs,
+                    midi_mappings,
+                )
+            }
+            Ok(None) => {
+                tracing::info!("No save file found at {:?}", project_file::file_path());
+                (Vec::new(), None, Vec::new(), Default::default())
+            }
+            Err(error) => {
+                tracing::warn!("Failed to load project: {error}");
+                (Vec::new(), None, Vec::new(), Default::default())
+            }
+        };
 
     // Set global statics so UI components can access Runtime and Blackboard
     RUNTIME.set(gpu.runtime.clone()).ok();
@@ -152,7 +158,11 @@ fn main() {
         .ok();
     // MidiManager lives outside the Runtime -- it has its own lock, no contention with rendering.
     match runtime::midi::MidiManager::new() {
-        Ok(manager) => {
+        Ok(mut manager) => {
+            println!("[project] Loaded {} MIDI mappings", loaded_midi_mappings.len());
+            if !loaded_midi_mappings.is_empty() {
+                manager.set_mappings(loaded_midi_mappings);
+            }
             MIDI_MANAGER.set(Arc::new(Mutex::new(manager))).ok();
         }
         Err(error) => tracing::warn!("Failed to initialize MIDI: {error}"),
@@ -232,8 +242,13 @@ fn main() {
                 if !is_output_window {
                     match event {
                         dioxus_desktop::tao::event::WindowEvent::CloseRequested => {
+                            if let Some(midi_arc) = MIDI_MANAGER.get() {
+                                if let Ok(midi) = midi_arc.lock() {
+                                    println!("[project] Saving {} MIDI mappings", midi.mappings().len());
+                                }
+                            }
                             if let Err(error) = project_file::save_from_globals() {
-                                tracing::warn!("Failed to save project: {error}");
+                                println!("[project] Failed to save project: {error}");
                             }
                         }
                         dioxus_desktop::tao::event::WindowEvent::Resized(size) => {

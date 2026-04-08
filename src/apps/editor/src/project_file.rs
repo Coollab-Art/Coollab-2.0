@@ -1,7 +1,9 @@
 // See `Project Save-Load.md`
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
+use runtime::midi::{MidiAction, MidiEventId};
 use runtime_desc::output_configuration::OutputConfig;
 use serde::{Deserialize, Serialize};
 use variables::prelude::Blackboard;
@@ -9,25 +11,48 @@ use variables::prelude::Blackboard;
 const FILE_NAME: &str = "coollab_project.json5";
 const VERSION: u32 = 1;
 
+/// A single MIDI mapping entry (JSON-friendly representation of `HashMap<MidiEventId, MidiAction>`).
+#[derive(Serialize, Deserialize)]
+struct MidiMappingEntry {
+    event: MidiEventId,
+    action: MidiAction,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct ProjectData {
     pub version: u32,
     pub scene_paths: Vec<String>,
     pub blackboard: Blackboard,
     pub output_configs: Vec<OutputConfig>,
+    #[serde(default)]
+    midi_mappings: Vec<MidiMappingEntry>,
+}
+
+impl ProjectData {
+    pub fn midi_mappings_as_hashmap(&self) -> HashMap<MidiEventId, MidiAction> {
+        self.midi_mappings
+            .iter()
+            .map(|entry| (entry.event.clone(), entry.action.clone()))
+            .collect()
+    }
 }
 
 /// Saves the project state to disk.
-pub fn save(
-    scene_paths: &[String],
-    blackboard: &Blackboard,
-    output_configs: &[OutputConfig],
+fn save(
+    scene_paths: Vec<String>,
+    blackboard: Blackboard,
+    output_configs: Vec<OutputConfig>,
+    midi_mappings: HashMap<MidiEventId, MidiAction>,
 ) -> utils::Result<()> {
     let data = ProjectData {
         version: VERSION,
-        scene_paths: scene_paths.to_vec(),
-        blackboard: blackboard.clone(),
-        output_configs: output_configs.to_vec(),
+        scene_paths,
+        blackboard,
+        output_configs,
+        midi_mappings: midi_mappings
+            .into_iter()
+            .map(|(event, action)| MidiMappingEntry { event, action })
+            .collect(),
     };
     let json = json5::to_string(&data)?;
     std::fs::write(file_path(), json)?;
@@ -55,7 +80,14 @@ pub fn save_from_globals() -> utils::Result<()> {
         .lock()
         .map_err(|error| format!("Failed to lock OUTPUT_CONFIGS: {error}"))?
         .clone();
-    save(&scene_paths, &blackboard, &output_configs)
+    let midi_manager = crate::MIDI_MANAGER
+        .get()
+        .ok_or("MIDI_MANAGER not initialized")?
+        .lock()
+        .map_err(|error| format!("Failed to lock MIDI_MANAGER: {error}"))?;
+    let midi_mappings = midi_manager.mappings().clone();
+    drop(midi_manager);
+    save(scene_paths, blackboard, output_configs, midi_mappings)
 }
 
 /// Loads the project from disk. Returns `Ok(None)` if the file does not exist.
