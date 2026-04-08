@@ -6,8 +6,23 @@ use variables::prelude::{NamedVariable, VariableId};
 /// Result of compiling a node from the nodes library.
 pub struct CompiledNode {
     pub name: String,
+    /// Path used to compile this node (e.g. "2D/Test ISF/coco_lasers"), for project save/restore.
+    pub node_path: String,
     pub graph_desc: RuntimeGraphDesc,
     pub variables: Vec<(VariableId, NamedVariable)>,
+}
+
+/// Compile a node from its path (e.g. "2D/Test ISF/black_hole_sun.fs") by reading the file from disk.
+pub fn compile_node_from_path(node_path: &str) -> Result<CompiledNode, String> {
+    let nodes_base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+    let file_path = nodes_base.join(node_path);
+    let content =
+        std::fs::read_to_string(&file_path).map_err(|error| format!("Failed to read {file_path:?}: {error}"))?;
+    let name = std::path::Path::new(node_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(node_path);
+    compile_node(&content, node_path, name)
 }
 
 /// Compile an ISF node from the nodes library into a RuntimeGraphDesc.
@@ -34,6 +49,7 @@ pub fn compile_node(
     let variables = graph_desc.variables.clone();
     Ok(CompiledNode {
         name: node_name.to_owned(),
+        node_path: node_path.to_owned(),
         graph_desc,
         variables,
     })

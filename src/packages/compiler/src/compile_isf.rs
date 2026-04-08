@@ -14,7 +14,7 @@ const PER_PASS_BIND_GROUP: u32 = 1;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
-use utils::format_base36;
+use utils::{format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
 #[instrument]
@@ -93,6 +93,7 @@ pub fn compile_isf(
             custom_vertex_code.as_deref(),
             &named_buffers,
             &mut graph_desc,
+            isf_name,
         )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
@@ -273,6 +274,7 @@ fn build_shader_code(
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     graph_desc: &mut RuntimeGraphDesc,
+    isf_name: &str,
 ) -> Result<(
     ShaderCodeBuilder,
     Vec<UniformDesc>,
@@ -350,7 +352,7 @@ fn build_shader_code(
                 | super::isf::Metadata::AudioFFT { .. }
         ) {
             let (name_in_code, variable_id) =
-                add_blackboard_variable(&mut code_builder, input, &mut uniforms, graph_desc);
+                add_blackboard_variable(&mut code_builder, input, &mut uniforms, graph_desc, isf_name);
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
@@ -1657,16 +1659,19 @@ fn add_audio_node(
 }
 
 /// Returns `(name_in_code, variable_id)` — the shader uses NAME in the code,
-/// but the Blackboard uses a human-readable ID based on LABEL with a unique suffix.
+/// but the Blackboard uses a human-readable ID based on LABEL with a deterministic suffix
+/// derived from the node name + variable name (so IDs are stable across recompilations).
+/// See `Project Save-Load.md`.
 fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut Vec<UniformDesc>,
     rtgraph_desc: &mut RuntimeGraphDesc,
+    isf_name: &str,
 ) -> (String, VariableId) {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
-    let unique_suffix = format_base36(rand::random::<u64>());
-    let variable_id = VariableId(format!("{display_name}@{unique_suffix}"));
+    let deterministic_suffix = format_base36(stable_hash_two_strings(isf_name, &input.NAME));
+    let variable_id = VariableId(format!("{display_name}@{deterministic_suffix}"));
 
     let variable = conv(&input.metadata);
     let data_ref = variable.data();

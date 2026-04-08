@@ -14,6 +14,7 @@ mod nodes_menu;
 mod output_settings;
 mod output_window;
 mod preview;
+mod project_file;
 mod switcher_component;
 mod switcher_state;
 
@@ -51,6 +52,14 @@ pub static BLACKBOARD: OnceLock<Arc<Mutex<Blackboard>>> = OnceLock::new();
 pub static MIDI_MANAGER: OnceLock<Arc<Mutex<runtime::midi::MidiManager>>> = OnceLock::new();
 /// Shared MIDI learn state for the editor UI.
 pub static MIDI_LEARN: OnceLock<Arc<Mutex<midi_mappings::MidiLearnState>>> = OnceLock::new();
+/// Shared node graph, modified by the UI and saved on close.
+pub static GRAPH: OnceLock<Arc<Mutex<graph::Graph>>> = OnceLock::new();
+/// Scene node paths for project save/restore (e.g. ["2D/Test ISF/coco_lasers", ...]).
+pub static SCENE_PATHS: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
+/// Saved blackboard snapshot for restoring variable values after scene recompilation.
+/// Consumed once on startup, then left empty.
+pub static SAVED_BLACKBOARD: OnceLock<Mutex<Option<variables::prelude::Blackboard>>> =
+    OnceLock::new();
 /// Output configurations, modified by the UI and reconciled by the event handler.
 pub static OUTPUT_CONFIGS: OnceLock<Arc<Mutex<Vec<OutputConfig>>>> = OnceLock::new();
 /// Counter for generating unique output IDs.
@@ -108,9 +117,36 @@ fn main() {
     // Create shared GPU: one instance, one device, one Runtime for all windows
     let gpu = create_shared_gpu();
 
+    // Load saved project (or use defaults if no save file / load error)
+    let (loaded_scene_paths, loaded_blackboard, loaded_output_configs) = match project_file::load()
+    {
+        Ok(Some(data)) => {
+            tracing::info!("Loaded project from {:?}", project_file::file_path());
+            (data.scene_paths, Some(data.blackboard), data.output_configs)
+        }
+        Ok(None) => {
+            tracing::info!("No save file found at {:?}", project_file::file_path());
+            (Vec::new(), None, Vec::new())
+        }
+        Err(error) => {
+            tracing::warn!("Failed to load project: {error}");
+            (Vec::new(), None, Vec::new())
+        }
+    };
+
     // Set global statics so UI components can access Runtime and Blackboard
     RUNTIME.set(gpu.runtime.clone()).ok();
     BLACKBOARD.set(gpu.blackboard.clone()).ok();
+    // Store the saved blackboard for restoring after scene recompilation
+    SAVED_BLACKBOARD
+        .set(Mutex::new(loaded_blackboard))
+        .ok();
+    GRAPH
+        .set(Arc::new(Mutex::new(demo_graph())))
+        .ok();
+    SCENE_PATHS
+        .set(Arc::new(Mutex::new(loaded_scene_paths.clone())))
+        .ok();
     MIDI_LEARN
         .set(Arc::new(Mutex::new(midi_mappings::MidiLearnState::new())))
         .ok();
@@ -122,7 +158,17 @@ fn main() {
         Err(error) => tracing::warn!("Failed to initialize MIDI: {error}"),
     }
 
-    OUTPUT_CONFIGS.set(Arc::new(Mutex::new(Vec::new()))).ok();
+    // Set NEXT_OUTPUT_ID past the max loaded output ID to avoid collisions
+    let max_loaded_id = loaded_output_configs.iter().map(|c| c.id).max().unwrap_or(0);
+    NEXT_OUTPUT_ID.store(max_loaded_id + 1, Ordering::Relaxed);
+    let has_loaded_configs = !loaded_output_configs.is_empty();
+    OUTPUT_CONFIGS
+        .set(Arc::new(Mutex::new(loaded_output_configs)))
+        .ok();
+    // Bump version so the event handler reconciles loaded configs into actual windows
+    if has_loaded_configs {
+        OUTPUT_CONFIG_VERSION.fetch_add(1, Ordering::Relaxed);
+    }
     AVAILABLE_MONITORS
         .set(Arc::new(Mutex::new(Vec::new())))
         .ok();
@@ -185,6 +231,11 @@ fn main() {
                 let is_output_window = windows.iter().any(|w| *window_id == w.window_id());
                 if !is_output_window {
                     match event {
+                        dioxus_desktop::tao::event::WindowEvent::CloseRequested => {
+                            if let Err(error) = project_file::save_from_globals() {
+                                tracing::warn!("Failed to save project: {error}");
+                            }
+                        }
                         dioxus_desktop::tao::event::WindowEvent::Resized(size) => {
                             if let Some(pv) = pv.borrow().as_ref() {
                                 pv.send(PreviewMessage::Resize(utils::ImageSize {
@@ -280,7 +331,49 @@ fn App() -> Element {
     // Shared state for editor panels
     let nodes_library = use_signal(|| compiler::nodeslib::NodesLibrary::default());
     let messages: Signal<Vec<LogMessage>> = use_signal(Vec::new);
-    let switcher_state = use_signal(SwitcherState::new);
+    let switcher_state = use_signal(|| {
+        let mut state = SwitcherState::new();
+        // Recompile scenes from saved paths
+        if let Some(paths_arc) = SCENE_PATHS.get() {
+            if let Ok(paths) = paths_arc.lock() {
+                for node_path in paths.iter() {
+                    match nodes_menu::compile_node_from_path(node_path) {
+                        Ok(compiled) => {
+                            state.add_scene(
+                                compiled.name,
+                                compiled.node_path,
+                                compiled.graph_desc,
+                                compiled.variables,
+                            );
+                        }
+                        Err(error) => {
+                            tracing::warn!("Failed to recompile scene \"{node_path}\": {error}");
+                        }
+                    }
+                }
+                if !state.scenes.is_empty() {
+                    if let (Some(runtime), Some(blackboard_arc)) =
+                        (RUNTIME.get(), BLACKBOARD.get())
+                    {
+                        if let Err(error) = state.apply_to_runtime(runtime, blackboard_arc) {
+                            tracing::warn!("Failed to apply loaded scenes: {error}");
+                        }
+                        // Restore saved variable values (apply_to_runtime registers defaults)
+                        if let Some(saved_lock) = SAVED_BLACKBOARD.get() {
+                            if let Ok(mut saved_opt) = saved_lock.lock() {
+                                if let Some(saved) = saved_opt.take() {
+                                    if let Ok(mut blackboard) = blackboard_arc.lock() {
+                                        blackboard.restore_values_from(&saved);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        state
+    });
     use_context_provider(|| nodes_library);
     use_context_provider(|| messages);
     hot_reload::use_hot_reload_nodes(nodes_library);
@@ -314,8 +407,14 @@ fn App() -> Element {
         }
     });
 
-    // Node graph state
-    let graph = use_hook(|| Rc::new(demo_graph()));
+    // Node graph state (loaded from the global GRAPH static)
+    let graph = use_hook(|| {
+        let graph = GRAPH
+            .get()
+            .and_then(|arc| arc.lock().ok().map(|g| g.clone()))
+            .unwrap_or_else(demo_graph);
+        Rc::new(graph)
+    });
     let positions = use_signal(|| {
         graph
             .nodes
@@ -430,6 +529,14 @@ fn App() -> Element {
                         let graph_y = (coords.y - pan_y) / current_zoom - offset_y;
                         let mut position_signal = positions.peek()[id];
                         position_signal.set((graph_x, graph_y));
+                        // Sync position back to the global GRAPH for save-on-close
+                        if let Some(graph_arc) = GRAPH.get() {
+                            if let Ok(mut graph) = graph_arc.try_lock() {
+                                if id < graph.nodes.len() {
+                                    graph.nodes[id].position = (graph_x, graph_y);
+                                }
+                            }
+                        }
                         return;
                     }
 

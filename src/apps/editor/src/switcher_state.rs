@@ -10,6 +10,8 @@ pub struct SwitcherState {
 
 pub struct SceneState {
     pub name: String,
+    /// Path used to compile this scene (e.g. "2D/Test ISF/coco_lasers"), for project save/restore.
+    pub node_path: String,
     pub graph_desc: RuntimeGraphDesc,
     /// Variables declared by this scene's subgraph (for Blackboard registration).
     pub variables: Vec<(VariableId, NamedVariable)>,
@@ -23,9 +25,10 @@ impl SwitcherState {
         }
     }
 
-    pub fn add_scene(&mut self, name: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, NamedVariable)>) {
+    pub fn add_scene(&mut self, name: String, node_path: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, NamedVariable)>) {
         self.scenes.push(SceneState {
             name,
+            node_path,
             graph_desc,
             variables,
         });

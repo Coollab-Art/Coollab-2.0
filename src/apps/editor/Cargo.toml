@@ -13,7 +13,9 @@ variables = {path = "../../packages/variables"}
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-desktop = { version = "0.7", features = ["transparent"] }
 # External
+json5 = {workspace = true}
 pollster = {workspace = true}
+serde = {workspace = true, features = ["derive"]}
 tokio = {workspace = true}
 tracing = {workspace = true}
 tracing-subscriber = {workspace = true}

@@ -68,15 +68,16 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 
 **Key files:**
 
-- `main.rs` — Creates shared GPU resources, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget. Manages output window lifecycle via reconciliation (comparing `OUTPUT_CONFIGS` vs live windows)
+- `main.rs` — Creates shared GPU resources, loads saved project, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget. Manages output window lifecycle via reconciliation (comparing `OUTPUT_CONFIGS` vs live windows). Global statics include `RUNTIME`, `BLACKBOARD`, `GRAPH`, `SCENE_PATHS`, `SAVED_BLACKBOARD`, `OUTPUT_CONFIGS`, etc.
 - `output_window.rs` — Thin tao wrapper for output windows: borderless, drag-from-anywhere, double-click fullscreen. Delegates rendering to `runtime::render_loop::RenderLoop`
 - `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Delegates rendering to `runtime::render_loop::RenderLoop` with a viewport size closure. Can attach to an output's last frame to avoid re-rendering
 - `ndi_output.rs` — NDI output manager: spawns a dedicated render thread with pipelined GPU readback. Parallel to `OutputWindow` but without a wgpu surface — renders, reads back to CPU, and sends via NDI. Frame pacing is timer-based (no VSync). See `NDI Output.md`
 - `output_settings.rs` — Dioxus UI panel for managing outputs: add/remove, type selector (Window/Screen/NDI), per-kind settings. NDI shows runtime detection status with install links and manual path input fallback
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
-- `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard
+- `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard. Each scene stores its `node_path` for project save/restore
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
-- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy. Exposes `compile_node()` for ISF compilation and `on_node_selected` callback. Used inside the Switcher's "+" popup
+- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy. Exposes `compile_node()` for ISF compilation, `compile_node_from_path()` for recompilation from saved paths, and `on_node_selected` callback. Used inside the Switcher's "+" popup
+- `project_file.rs` — Project save/load: serializes scene paths, blackboard, and output configs to a single JSON5 file next to the executable. Auto-saves on close (`CloseRequested`), auto-loads on startup. See `Project Save-Load.md`
 - `midi_mappings.rs` — MIDI learn state machine and learn completion logic
 - `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
@@ -91,7 +92,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 ## Supporting Packages
 
 - **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below). Also contains output configuration types (`OutputConfig`, `OutputKind`, `MonitorId`, etc.) shared across apps.
-- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`, internal variables use `VariableData` directly). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
+- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`, internal variables use `VariableData` directly). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. `Blackboard::restore_values_from()` overwrites matching variable values from a saved snapshot (used by project load, see `Project Save-Load.md`). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Variable IDs use a deterministic FNV-1a hash suffix (not random) so they are stable across recompilations. Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 
 ## The Desc Pattern

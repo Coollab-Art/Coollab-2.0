@@ -107,7 +107,14 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
                             EventHandler::new(move |compiled: CompiledNode| {
                                 let new_scene_index = {
                                     let mut state = switcher_state.write();
-                                    state.add_scene(compiled.name, compiled.graph_desc, compiled.variables);
+                                    let node_path = compiled.node_path.clone();
+                                    state.add_scene(compiled.name, compiled.node_path, compiled.graph_desc, compiled.variables);
+                                    // Update global scene paths for project save
+                                    if let Some(paths_arc) = crate::SCENE_PATHS.get() {
+                                        if let Ok(mut paths) = paths_arc.try_lock() {
+                                            paths.push(node_path);
+                                        }
+                                    }
                                     state.scenes.len() - 1
                                 };
                                 // Rebuild and apply

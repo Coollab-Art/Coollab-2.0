@@ -1,5 +1,6 @@
 // See `NDI Output.md`
 
+use serde::{Deserialize, Serialize};
 use utils::ImageSize;
 
 /// Info about an available monitor, for display in the UI.
@@ -23,7 +24,7 @@ impl MonitorInfo {
 
 pub type OutputId = u64;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum OutputKind {
     Window {
         size: SizeConstraint,
@@ -46,27 +47,27 @@ pub enum OutputKind {
 /// Identifies a monitor by name + position, since tao has no stable monitor ID.
 /// Matching: first try name+position, fallback to name only, fallback to position only.
 /// UI displays: name (or "Unknown") + resolution (e.g. "DELL U2723QE — 3840x2160").
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct MonitorId {
     pub name: Option<String>,
     pub position: (i32, i32),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum SizeConstraint {
     None,
     ForceSize(ImageSize),
     ForceAspectRatio(f32),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum FramerateMode {
     VSync,
     Custom(f64),
     AsFastAsPossible,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct WindowOptions {
     pub always_on_top: bool,
     pub cursor_visible: bool,
@@ -81,7 +82,7 @@ impl Default for WindowOptions {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct OutputConfig {
     pub id: OutputId,
     pub name: String,

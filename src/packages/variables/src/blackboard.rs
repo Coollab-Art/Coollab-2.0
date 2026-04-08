@@ -53,4 +53,14 @@ impl Blackboard {
     pub fn clear_non_system_variables(&mut self) {
         self.retain(|id, _| id.0.starts_with("/Exposed/"));
     }
+
+    /// Restore variable values from a saved blackboard snapshot. See `Project Save-Load.md`.
+    /// Only updates variables that exist in both `self` and `saved` (by ID).
+    pub fn restore_values_from(&mut self, saved: &Blackboard) {
+        for (id, saved_variable) in &saved.variables {
+            if let Some(current_variable) = self.variables.get_mut(id) {
+                *current_variable = saved_variable.clone();
+            }
+        }
+    }
 }

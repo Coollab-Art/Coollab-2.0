@@ -1,10 +1,12 @@
-#[derive(Clone, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
     pub id: usize,
     pub label: String,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: usize,
     pub position: (f64, f64),
@@ -14,7 +16,7 @@ pub struct Node {
     pub outputs: Vec<Pin>,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Connection {
     pub from_node: usize,
     pub from_pin: usize,
@@ -22,7 +24,7 @@ pub struct Connection {
     pub to_pin: usize,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub connections: Vec<Connection>,

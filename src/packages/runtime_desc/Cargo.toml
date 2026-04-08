@@ -7,4 +7,5 @@ name = "runtime_desc"
 utils = {path = "../utils"}
 variables = {path = "../variables"}
 # External
+serde = {workspace = true, features = ["derive"]}
 wgpu = {workspace = true, features = ["naga-ir"]}
