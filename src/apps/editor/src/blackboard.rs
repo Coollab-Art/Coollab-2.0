@@ -55,7 +55,11 @@ fn render_variable(id: &VariableId, name: &str, variable: &Variable) -> Element 
         .and_then(|learn_arc| learn_arc.try_lock().ok())
         .map(|learn| {
             let target = learn.active && learn.is_target(&id_owned);
-            let opacity = if learn.active { learn.trigger_opacity(&id_owned) } else { 0.0 };
+            let opacity = if learn.active {
+                learn.trigger_opacity(&id_owned)
+            } else {
+                0.0
+            };
             let mapped = crate::MIDI_MANAGER
                 .get()
                 .and_then(|m| m.try_lock().ok())
@@ -90,10 +94,11 @@ fn render_variable(id: &VariableId, name: &str, variable: &Variable) -> Element 
                     }
                     if let Some(learn_arc) = crate::MIDI_LEARN.get() {
                         let mut learn = learn_arc.lock().unwrap_or_else(|e| e.into_inner());
-                        learn.set_target(crate::midi_mappings::LearnTarget {
-                            variable_id: id_owned.clone(),
-                            value_to_set: None,
-                        });
+                        learn
+                            .set_target(crate::midi_mappings::LearnTarget {
+                                variable_id: id_owned.clone(),
+                                value_to_set: None,
+                            });
                     }
                 }
             },
@@ -271,6 +276,47 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
+        Variable::Time(data, metadata) => {
+            let time = data.time_in_seconds_f64();
+            let delta = data.delta_time_in_seconds_f64();
+            let paused = metadata.is_paused;
+            let speed = metadata.speed;
+            let pause_label = if paused { "Play" } else { "Pause" };
+            let id_pause = id_owned.clone();
+            rsx! {
+                div { style: "display: flex; flex-direction: column; gap: 2px;",
+                    span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                        "{name}"
+                    }
+                    div { style: "display: flex; align-items: center; gap: 8px; padding-left: 8px;",
+                        span { style: "font-size: 11px; color: gray;", "t={time:.3} dt={delta:.4}" }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 8px; padding-left: 8px;",
+                        div {
+                            style: "padding: 2px 8px; border: 1px solid gray; cursor: pointer; user-select: none;",
+                            onclick: move |_| toggle_time_pause(&id_pause),
+                            "{pause_label}"
+                        }
+                        span { style: "font-size: 11px;", "speed:" }
+                        input {
+                            r#type: "text",
+                            style: "width: 50px; padding: 2px 4px;",
+                            value: format!("{speed:.2}"),
+                            oninput: move |event| set_time_speed(&id_owned, &event.value()),
+                        }
+                    }
+                }
+            }
+        }
+        Variable::FrameIndex(data, _) => {
+            let frame = data.frame_index();
+            rsx! {
+                div { style: "display: flex; align-items: center; gap: 8px; color: gray;",
+                    span { style: "width: 100px;", "{name}" }
+                    span { "{frame}" }
+                }
+            }
+        }
     }
 }
 
@@ -399,5 +445,34 @@ fn set_vec4_component(id: &VariableId, component: usize, value: &str) {
             3 => data.0.w = value,
             _ => {}
         }
+    }
+}
+
+fn toggle_time_pause(id: &VariableId) {
+    let Some(blackboard) = crate::BLACKBOARD.get() else {
+        return;
+    };
+    let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(named_var) = blackboard.get_mut(id) else {
+        return;
+    };
+    if let Variable::Time(_, metadata) = &mut named_var.variable {
+        metadata.is_paused = !metadata.is_paused;
+    }
+}
+
+fn set_time_speed(id: &VariableId, value: &str) {
+    let Ok(speed) = value.parse::<f32>() else {
+        return;
+    };
+    let Some(blackboard) = crate::BLACKBOARD.get() else {
+        return;
+    };
+    let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(named_var) = blackboard.get_mut(id) else {
+        return;
+    };
+    if let Variable::Time(_, metadata) = &mut named_var.variable {
+        metadata.speed = speed;
     }
 }

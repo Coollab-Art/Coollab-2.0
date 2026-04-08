@@ -113,5 +113,7 @@ fn variable_as_f64(variable: &Variable) -> Option<f64> {
         Variable::Vec4(_, _) => None,
         Variable::Color(_, _) => None,
         Variable::Date(_, _) => None,
+        Variable::Time(data, _) => Some(data.time_in_seconds_f64()),
+        Variable::FrameIndex(data, _) => Some(data.frame_index() as f64),
     }
 }

@@ -1,7 +1,6 @@
 use crate::audio_capture::AudioCapture;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
-use crate::internal_variables::InternalVariables;
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
@@ -9,7 +8,6 @@ use variables::prelude::VariableStore;
 pub struct SharedContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
-    pub internal_variables: &'a InternalVariables,
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     pub texture_pool: &'a mut TexturePool,
@@ -25,7 +23,6 @@ impl<'a> SharedContext<'a> {
         SharedContext {
             wgpu: self.wgpu,
             variables: self.variables,
-            internal_variables: self.internal_variables,
             render_size: self.render_size,
             encoder: self.encoder,
             texture_pool: self.texture_pool,
@@ -41,7 +38,6 @@ impl<'a> SharedContext<'a> {
 pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
-    pub internal_variables: &'a InternalVariables,
     pub render_size: ImageSize,
     /// Shared command encoder for GPU nodes. Created lazily when a GPU node
     /// needs it, flushed when a CPU node needs GPU results or at end of frame.
@@ -65,7 +61,6 @@ impl<'a> ExecutionContext<'a> {
         Self {
             wgpu: shared.wgpu,
             variables: shared.variables,
-            internal_variables: shared.internal_variables,
             render_size: shared.render_size,
             encoder: shared.encoder,
             texture_pool: shared.texture_pool,
@@ -94,7 +89,6 @@ impl<'a> ExecutionContext<'a> {
         SharedContext {
             wgpu: self.wgpu,
             variables: self.variables,
-            internal_variables: self.internal_variables,
             render_size: self.render_size,
             encoder: self.encoder,
             texture_pool: self.texture_pool,

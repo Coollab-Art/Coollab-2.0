@@ -4434,6 +4434,7 @@ dependencies = [
  "raw-window-handle 0.6.2",
  "realfft",
  "runtime_desc",
+ "serde",
  "tokio",
  "tracing",
  "utils",

@@ -1,0 +1,48 @@
+// See `Time and FrameIndex Variable Types.md`
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct FrameIndexData {
+    frame_index: i32,
+    /// Tracks whether this variable has been updated at least once.
+    /// Used to skip the first increment so the first frame sees frame_index=0 (ISF spec).
+    /// Also reset to false by Switcher on scene change.
+    pub has_been_updated: bool,
+}
+
+impl FrameIndexData {
+    pub const ZERO: Self = Self {
+        frame_index: 0,
+        has_been_updated: false,
+    };
+
+    pub fn frame_index(&self) -> i32 {
+        self.frame_index
+    }
+
+    pub fn set_frame_index(&mut self, value: i32) {
+        self.frame_index = value;
+    }
+
+    pub fn increment(&mut self) {
+        self.frame_index += 1;
+    }
+
+    /// Reset frame index to zero (used by Switcher on scene change).
+    pub fn reset(&mut self) {
+        self.frame_index = 0;
+        self.has_been_updated = false;
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct FrameIndexMetadata {
+    pub is_paused: bool,
+}
+
+impl Default for FrameIndexMetadata {
+    fn default() -> Self {
+        Self { is_paused: false }
+    }
+}

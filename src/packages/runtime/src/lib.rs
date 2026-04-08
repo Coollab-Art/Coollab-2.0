@@ -3,7 +3,6 @@ mod execution_context;
 pub mod gpu;
 mod image_data;
 mod image_library;
-mod internal_variables;
 pub mod midi;
 mod multi_channel_buffer_data;
 pub mod ndi;

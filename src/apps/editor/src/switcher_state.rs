@@ -6,6 +6,7 @@ use variables::prelude::*;
 pub struct SwitcherState {
     pub scenes: Vec<SceneState>,
     pub active_subgraph_variable_id: VariableId,
+    pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
 pub struct SceneState {
@@ -22,6 +23,9 @@ impl SwitcherState {
         Self {
             scenes: Vec::new(),
             active_subgraph_variable_id: VariableId("/Switcher/active_scene".to_owned()),
+            reset_time_on_scene_change_variable_id: VariableId(
+                "/Switcher/reset_time_on_scene_change".to_owned(),
+            ),
         }
     }
 
@@ -50,10 +54,20 @@ impl SwitcherState {
             .map(|scene| scene.graph_desc.clone())
             .collect();
 
+        let variables_per_subgraph: Vec<Vec<VariableId>> = self
+            .scenes
+            .iter()
+            .map(|scene| scene.variables.iter().map(|(id, _)| id.clone()).collect())
+            .collect();
+
         let switcher_desc = RtnSwitcherDesc {
             label: Some("Switcher".to_owned()),
             subgraphs,
             active_subgraph_variable_id: self.active_subgraph_variable_id.clone(),
+            variables_per_subgraph,
+            reset_time_on_scene_change_variable_id: self
+                .reset_time_on_scene_change_variable_id
+                .clone(),
         };
 
         let switcher_node_id = graph_desc.add_node(RuntimeNodeDesc::Switcher(switcher_desc));
@@ -98,6 +112,26 @@ impl SwitcherState {
             let active_var = self.build_active_subgraph_variable();
             if blackboard.get(&self.active_subgraph_variable_id).is_none() {
                 blackboard.register(self.active_subgraph_variable_id.clone(), active_var);
+            }
+
+            // Register reset_time_on_scene_change variable
+            if blackboard
+                .get(&self.reset_time_on_scene_change_variable_id)
+                .is_none()
+            {
+                blackboard.register(
+                    self.reset_time_on_scene_change_variable_id.clone(),
+                    NamedVariable {
+                        name: "Reset Time on Scene Change".to_owned(),
+                        variable: Variable::Bool(
+                            BoolData(true),
+                            BoolMetadata {
+                                default: true,
+                                identity: None,
+                            },
+                        ),
+                    },
+                );
             }
 
             // Register variables from all scenes

@@ -92,7 +92,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 ## Supporting Packages
 
 - **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below). Also contains output configuration types (`OutputConfig`, `OutputKind`, `MonitorId`, etc.) shared across apps.
-- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`, internal variables use `VariableData` directly). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. `Blackboard::restore_values_from()` overwrites matching variable values from a saved snapshot (used by project load, see `Project Save-Load.md`). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Variable IDs use a deterministic FNV-1a hash suffix (not random) so they are stable across recompilations. Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
+- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. Types include Float, Int, Enum, Bool, Event, Vec2, Vec4, Color, Date, Time, and FrameIndex. `Time` and `FrameIndex` are auto-updating types: the runtime increments them each frame based on their metadata (speed, timestep, pause state). Time stores `i64` nanoseconds for precision, converting to `f32` only at the GPU boundary. Each ISF gets its own Time and FrameIndex variables (not global). See `Time and FrameIndex Variable Types.md`. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. `Blackboard::restore_values_from()` overwrites matching variable values from a saved snapshot (used by project load, see `Project Save-Load.md`). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Variable IDs use a deterministic FNV-1a hash suffix (not random) so they are stable across recompilations. Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 
 ## The Desc Pattern
@@ -136,7 +136,7 @@ See `Online ISF Shader Browser.md` for the full design rationale.
 
 1. `Runtime::update()` runs
 2. For each node in topological order, the Runtime checks `version()` against the cached version — if unchanged, the node is skipped
-3. Nodes that execute receive an `ExecutionContext` with access to GPU resources, upstream node outputs, the variable store, and internal variables (delta_time, frame_index)
+3. Nodes that execute receive an `ExecutionContext` with access to GPU resources, upstream node outputs, and the variable store
 4. Each node produces a `RuntimeData` (currently a GPU texture) that downstream nodes can consume
 5. The final output is presented to the window
 
@@ -144,14 +144,7 @@ See `Online ISF Shader Browser.md` for the full design rationale.
 
 The `RuntimeGraph` is a petgraph `DiGraph<Box<dyn RuntimeNode>, ()>`. Each node implements the `RuntimeNode` trait:
 
-```rust
-pub trait RuntimeNode {
-    fn label(&self) -> &str;
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData>;
-    fn kind(&self) -> NodeKind; // Cpu or Gpu
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
-}
-```
+The `RuntimeNode` trait requires `label()`, `execute()`, `kind()` (Cpu or Gpu), and `version()`. Optional methods include `preload()` for image preloading and `on_before_frame()` for pre-frame logic with mutable variable access (used by `RtnSwitcher` to detect scene changes and reset Time/FrameIndex variables).
 
 `label()` returns a human-readable name for debugging, error messages, and GPU resource labeling. Each node stores a `String` built from a type-based default (e.g. `"RenderPass"`, `"LoadImage (file.png)"`) plus an optional desc-provided label. The runtime wraps execute errors with the label: `Operation "{label}" failed: {error}`.
 
@@ -207,7 +200,7 @@ See `Wgpu Error Handling.md` for the full design rationale.
 
 ### Switcher Node (Subgraph Execution)
 
-`RtnSwitcher` is a RuntimeNode that holds multiple sub-`RuntimeGraph`s (one per subgraph/scene). Each frame it reads an Int variable from the Blackboard to select the active subgraph, then runs a mini `execute_graph` loop for that subgraph only.
+`RtnSwitcher` is a RuntimeNode that holds multiple sub-`RuntimeGraph`s (one per subgraph/scene). Each frame it reads an Int variable from the Blackboard to select the active subgraph, then runs a mini `execute_graph` loop for that subgraph only. On scene change, `on_before_frame()` resets Time and FrameIndex variables in the newly-active subgraph (controlled by a `reset_time_on_scene_change` Bool variable). See `Time and FrameIndex Variable Types.md`.
 
 Subgraphs share the parent's `WgpuContext`, `TexturePool`, `ImageLibrary`, `MipmapGenerator`, and command encoder via `ExecutionContext`. Each subgraph has its own `node_caches` and `ResourceStore` to avoid NodeIndex/ResourceId collisions between independent petgraphs.
 
@@ -247,10 +240,10 @@ See `Node Output Caching.md` for the full design rationale.
 
 Two context structs are passed to nodes:
 
-- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, `&dyn VariableStore` (the Blackboard), `&InternalVariables`, node_caches, encoder, texture_pool, image_library, resource_store, mipmap_generator.
-- **`VersionContext`** — passed to `version()`. A read-only subset: `&dyn VariableStore`, `&InternalVariables`, node_caches, id_to_index, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
+- **`ExecutionContext`** — passed to `execute()`. Contains everything needed to produce output: wgpu, `&dyn VariableStore` (the Blackboard), node_caches, encoder, texture_pool, image_library, resource_store, mipmap_generator.
+- **`VersionContext`** — passed to `version()`. A read-only subset: `&dyn VariableStore`, node_caches, render_size, image_library, resource_store. No wgpu, encoder, or texture_pool.
 
-Both contexts take `&dyn VariableStore` (not `&Blackboard`) so the Runtime is agnostic of the concrete variable storage. `VersionContext` provides `variable_hash(id)` and `internal_variable_hash(var)` helpers alongside `node_version()` and `resource_version()`.
+Both contexts take `&dyn VariableStore` (not `&Blackboard`) so the Runtime is agnostic of the concrete variable storage. `VersionContext` provides `variable_hash(id)` alongside `node_version()` and `resource_version()`.
 
 The `encoder` field on `ExecutionContext` is `&mut Option<...>` so that GPU nodes can access the shared encoder while the Runtime controls its creation and flushing. Bind group creation reads from the other fields, while the render pass borrows the encoder — keeping them separate avoids borrow conflicts.
 
@@ -479,6 +472,8 @@ See `ISF Vertex Shader Support.md` for the full design rationale.
 
 The compiler only adds built-in uniforms that the shader actually uses. Since GLSL comments are already stripped at the start of the pipeline (see Compilation Flow step 2), it uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage without false positives from commented-out code. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
 
+TIME and TIMEDELTA create a per-ISF `Variable::Time` and use `VariableField::Time(TimeField::Time | TimeField::DeltaTime)` to extract the appropriate field. FRAMEINDEX creates a per-ISF `Variable::FrameIndex`. `UniformSourceDesc::BlackboardVariable` has an optional `VariableField` for this purpose. See `Time and FrameIndex Variable Types.md`.
+
 See `Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
 ### ISF Inputs as Unnamed UBO Members
@@ -583,7 +578,7 @@ See `ISF Render Size Expressions.md` for the full design rationale.
 
 ### RtnUniformBuffer Internals
 
-`RtnUniformBuffer` stores `Vec<Uniform>` where `Uniform` is a runtime pendant of `UniformDesc`. The `UniformSource` enum mirrors `UniformSourceDesc` but the `RenderSize` variant holds the `RenderSizeEvaluator` directly, avoiding a parallel vec. Each `Uniform` is self-contained with `version()`, `write_bytes()`, and `version_for_caching()` methods.
+`RtnUniformBuffer` stores `Vec<Uniform>` where `Uniform` is a runtime pendant of `UniformDesc`. The `UniformSource` enum mirrors `UniformSourceDesc` but the `RenderSize` variant holds the `RenderSizeEvaluator` directly, avoiding a parallel vec. Each `Uniform` is self-contained with `version()` and `write_bytes()` methods. The `BlackboardVariable` source carries an optional `VariableField` to extract specific fields from compound types (e.g. `TimeField::DeltaTime` from a Time variable).
 
 ## Non-Regression Test Infrastructure (`src-apps/tests`)
 
@@ -630,4 +625,4 @@ In compare mode, before running tests for an ISF file, the runner checks for ref
 
 ### Runtime::reset()
 
-`Runtime::reset(reset_gpu_caches: bool)` clears all state (blackboard, internal variables, node caches, time) while preserving the wgpu context and the current runtime graph. When `reset_gpu_caches` is true, also clears texture pool, image library, resource store, and mipmap generator.
+`Runtime::reset(reset_gpu_caches: bool)` clears all state (node caches, time tracking) while preserving the wgpu context. Time and FrameIndex state is per-variable in the Blackboard (not on Runtime), so a fresh Blackboard automatically starts at zero. When `reset_gpu_caches` is true, also clears texture pool, image library, resource store, and mipmap generator.

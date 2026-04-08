@@ -158,44 +158,30 @@ pub fn compile_isf(
     Ok(graph_desc)
 }
 
-/// Add system variables (/Exposed/time, /Exposed/time_is_paused, /Exposed/date)
-/// to the RuntimeGraphDesc. These are always present.
+/// Add system variables to the RuntimeGraphDesc.
+/// Time and FrameIndex are per-ISF (created in build_shader_code), only Date and global_time_speed are global.
 fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
-    // TODO time var should be of type Time
-    graph_desc.add_variable(
-        VariableId("/Exposed/time".to_owned()),
-        NamedVariable {
-            name: "Time".to_owned(),
-            variable: Variable::Float(
-                FloatData(0.0),
-                FloatMetadata {
-                    default: 0.0,
-                    identity: None,
-                    min: None,
-                    max: None,
-                    steps: None,
-                },
-            ),
-        },
-    );
-    graph_desc.add_variable(
-        VariableId("/Exposed/time_is_paused".to_owned()),
-        NamedVariable {
-            name: "Time is Paused".to_owned(),
-            variable: Variable::Bool(
-                BoolData(false),
-                BoolMetadata {
-                    default: false,
-                    identity: None,
-                },
-            ),
-        },
-    );
     graph_desc.add_variable(
         VariableId("/Exposed/date".to_owned()),
         NamedVariable {
             name: "Date".to_owned(),
             variable: Variable::Date(DateData::ZERO, DateMetadata::default()),
+        },
+    );
+    graph_desc.add_variable(
+        VariableId("/Exposed/global_time_speed".to_owned()),
+        NamedVariable {
+            name: "Global Time Speed".to_owned(),
+            variable: Variable::Float(
+                FloatData(1.0),
+                FloatMetadata {
+                    default: 1.0,
+                    identity: None,
+                    min: Some(0.0),
+                    max: Some(100.0),
+                    steps: None,
+                },
+            ),
         },
     );
 }
@@ -301,35 +287,76 @@ fn build_shader_code(
 
     // TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
     // implementation (VVISFKit) defines them for v1 too, so we do the same. See `ISF Version Support.md`
-    if contains_keyword(&combined_code, "TIMEDELTA") {
-        add_builtin_uniform(
-            &mut code_builder,
-            &mut uniforms,
-            "float",
-            "TIMEDELTA",
-            UniformSourceDesc::InternalVariable(InternalVariableId::DeltaTime),
+
+    // Per-ISF Time variable: shared between TIME and TIMEDELTA uniforms
+    let uses_time = contains_keyword(&combined_code, "TIME");
+    let uses_timedelta = contains_keyword(&combined_code, "TIMEDELTA");
+    if uses_time || uses_timedelta {
+        let time_var_id = VariableId(format!(
+            "Time@{}",
+            format_base36(stable_hash_two_strings(isf_name, "TIME"))
+        ));
+        graph_desc.add_variable(
+            time_var_id.clone(),
+            NamedVariable {
+                name: "Time".to_owned(),
+                variable: Variable::Time(TimeData::ZERO, TimeMetadata::default()),
+            },
         );
+        if uses_timedelta {
+            add_builtin_uniform(
+                &mut code_builder,
+                &mut uniforms,
+                "float",
+                "TIMEDELTA",
+                UniformSourceDesc::BlackboardVariable {
+                    id: time_var_id.clone(),
+                    field: Some(VariableField::Time(TimeField::DeltaTime)),
+                },
+            );
+        }
+        if uses_time {
+            add_builtin_uniform(
+                &mut code_builder,
+                &mut uniforms,
+                "float",
+                "TIME",
+                UniformSourceDesc::BlackboardVariable {
+                    id: time_var_id,
+                    field: Some(VariableField::Time(TimeField::Time)),
+                },
+            );
+        }
     }
+
+    // Per-ISF FrameIndex variable
     if contains_keyword(&combined_code, "FRAMEINDEX") {
+        let frame_index_var_id = VariableId(format!(
+            "FrameIndex@{}",
+            format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
+        ));
+        graph_desc.add_variable(
+            frame_index_var_id.clone(),
+            NamedVariable {
+                name: "Frame Index".to_owned(),
+                variable: Variable::FrameIndex(
+                    FrameIndexData::ZERO,
+                    FrameIndexMetadata::default(),
+                ),
+            },
+        );
         add_builtin_uniform(
             &mut code_builder,
             &mut uniforms,
             "int",
             "FRAMEINDEX",
-            UniformSourceDesc::InternalVariable(InternalVariableId::FrameIndex),
-        );
-    }
-    if contains_keyword(&combined_code, "TIME") {
-        add_builtin_uniform(
-            &mut code_builder,
-            &mut uniforms,
-            "float",
-            "TIME",
             UniformSourceDesc::BlackboardVariable {
-                id: VariableId("/Exposed/time".to_owned()),
+                id: frame_index_var_id,
+                field: None,
             },
         );
     }
+
     if contains_keyword(&combined_code, "DATE") {
         add_builtin_uniform(
             &mut code_builder,
@@ -338,6 +365,7 @@ fn build_shader_code(
             "DATE",
             UniformSourceDesc::BlackboardVariable {
                 id: VariableId("/Exposed/date".to_owned()),
+                field: None,
             },
         );
     }
@@ -351,8 +379,13 @@ fn build_shader_code(
                 | super::isf::Metadata::Audio { .. }
                 | super::isf::Metadata::AudioFFT { .. }
         ) {
-            let (name_in_code, variable_id) =
-                add_blackboard_variable(&mut code_builder, input, &mut uniforms, graph_desc, isf_name);
+            let (name_in_code, variable_id) = add_blackboard_variable(
+                &mut code_builder,
+                input,
+                &mut uniforms,
+                graph_desc,
+                isf_name,
+            );
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
@@ -1696,6 +1729,7 @@ fn add_blackboard_variable(
         offset: 0, // Will be set later once we have the full shader code
         source: UniformSourceDesc::BlackboardVariable {
             id: variable_id.clone(),
+            field: None,
         },
     });
 
@@ -1947,8 +1981,10 @@ fn ubo_layout(module: &naga::Module, ubo_name: &str) -> UboLayout {
 
 fn glsl_type(data: &VariableDataRef) -> &'static str {
     match data {
-        VariableDataRef::Float(_) => "float",
-        VariableDataRef::Int(_) | VariableDataRef::Enum(_) => "int",
+        VariableDataRef::Float(_) | VariableDataRef::Time(_) => "float",
+        VariableDataRef::Int(_) | VariableDataRef::Enum(_) | VariableDataRef::FrameIndex(_) => {
+            "int"
+        }
         VariableDataRef::Bool(_) | VariableDataRef::Event(_) => "bool",
         VariableDataRef::Vec2(_) => "vec2",
         VariableDataRef::Vec4(_) | VariableDataRef::Color(_) | VariableDataRef::Date(_) => "vec4",
@@ -1967,7 +2003,9 @@ fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'static s
         | VariableDataRef::Vec2(_)
         | VariableDataRef::Vec4(_)
         | VariableDataRef::Color(_)
-        | VariableDataRef::Date(_) => None,
+        | VariableDataRef::Date(_)
+        | VariableDataRef::Time(_)
+        | VariableDataRef::FrameIndex(_) => None,
     }
 }
 

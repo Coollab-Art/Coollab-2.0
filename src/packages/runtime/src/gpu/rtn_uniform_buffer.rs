@@ -111,19 +111,25 @@ struct Uniform {
 
 #[derive(Debug)]
 enum UniformSource {
-    BlackboardVariable { id: VariableId },
-    InternalVariable(InternalVariableId),
-    RuntimeNode { index: RuntimeNodeIndex },
+    BlackboardVariable {
+        id: VariableId,
+        field: Option<VariableField>,
+    },
+    RuntimeNode {
+        index: RuntimeNodeIndex,
+    },
     RenderSize(RenderSizeEvaluator),
 }
 
 impl Uniform {
     fn new(desc: &UniformDesc) -> Result<Self> {
         let source = match &desc.source {
-            UniformSourceDesc::BlackboardVariable { id } => {
-                UniformSource::BlackboardVariable { id: id.clone() }
+            UniformSourceDesc::BlackboardVariable { id, field } => {
+                UniformSource::BlackboardVariable {
+                    id: id.clone(),
+                    field: field.clone(),
+                }
             }
-            UniformSourceDesc::InternalVariable(var) => UniformSource::InternalVariable(*var),
             UniformSourceDesc::RuntimeNode { index } => {
                 UniformSource::RuntimeNode { index: *index }
             }
@@ -142,15 +148,30 @@ impl Uniform {
     fn write_bytes(&self, ctx: &ExecutionContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
         match &self.source {
-            UniformSource::BlackboardVariable { id } => {
+            UniformSource::BlackboardVariable { id, field } => {
                 let named_variable = ctx
                     .variables
                     .get(id)
                     .ok_or(format!("Variable {id} not found"))?;
-                write_ubo_bytes(&named_variable.variable, out);
-            }
-            UniformSource::InternalVariable(var) => {
-                write_var_data_ubo_bytes(&ctx.internal_variables.get(*var).into(), out);
+                match field {
+                    Some(VariableField::Time(time_field)) => {
+                        if let Variable::Time(data, _) = &named_variable.variable {
+                            let value = match time_field {
+                                TimeField::Time => data.time_in_seconds_f64() as f32,
+                                TimeField::DeltaTime => data.delta_time_in_seconds_f64() as f32,
+                            };
+                            out.extend_from_slice(bytemuck::bytes_of(&value));
+                        } else {
+                            debug_assert!(
+                                false,
+                                "VariableField::Time used on non-Time variable {id}"
+                            );
+                        }
+                    }
+                    None => {
+                        write_ubo_bytes(&named_variable.variable, out);
+                    }
+                }
             }
             UniformSource::RenderSize(evaluator) => {
                 let size = evaluator.evaluate(ctx.render_size, ctx.variables)?;
@@ -166,8 +187,7 @@ impl Uniform {
 
     fn version(&self, ctx: &VersionContext) -> u64 {
         match &self.source {
-            UniformSource::BlackboardVariable { id } => ctx.variable_hash(id),
-            UniformSource::InternalVariable(var) => ctx.internal_variable_hash(*var),
+            UniformSource::BlackboardVariable { id, .. } => ctx.variable_hash(id),
             UniformSource::RuntimeNode { index } => ctx.node_version(index),
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
@@ -214,5 +234,12 @@ fn write_var_data_ubo_bytes(data: &VariableDataRef, buffer: &mut Vec<u8>) {
         VariableDataRef::Vec4(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
         VariableDataRef::Color(data) => buffer.extend_from_slice(bytemuck::bytes_of(*data)),
         VariableDataRef::Date(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
+        VariableDataRef::Time(data) => {
+            let time = data.time_in_seconds_f64() as f32;
+            buffer.extend_from_slice(bytemuck::bytes_of(&time));
+        }
+        VariableDataRef::FrameIndex(data) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&data.frame_index()))
+        }
     }
 }

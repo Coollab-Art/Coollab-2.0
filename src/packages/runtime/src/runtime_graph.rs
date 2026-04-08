@@ -1,5 +1,6 @@
 use crate::execution_context::SharedContext;
 use crate::prelude::*;
+use variables::prelude::VariableStore;
 use crate::rtn_audio_input::RtnAudioInput;
 use crate::rtn_fft::RtnFFT;
 use crate::rtn_per_channel::RtnPerChannel;
@@ -63,6 +64,14 @@ impl RuntimeGraph {
         }
     }
 
+    /// Called once per frame before execute(), propagates to all nodes.
+    /// Used by the Switcher to detect scene changes and reset Time/FrameIndex variables.
+    pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
+        for &node_idx in &self.execution_order {
+            self.graph[node_idx].on_before_frame(variables);
+        }
+    }
+
     fn dependencies(&self, idx: NodeIndex) -> impl Iterator<Item = NodeIndex> + '_ {
         self.graph
             .neighbors_directed(idx, petgraph::Direction::Incoming)
@@ -83,7 +92,6 @@ impl RuntimeGraph {
                 let node = self.graph[node_idx].as_ref();
                 let version_ctx = VersionContext {
                     variables: shared.variables,
-                    internal_variables: shared.internal_variables,
                     node_outputs: &self.node_caches,
                     render_size: shared.render_size,
                     image_library: shared.image_library,

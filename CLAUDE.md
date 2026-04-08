@@ -10,7 +10,9 @@
 ### Naming and style
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `data`/`meta` not `d`/`m`)
 - Encode units in variable names when there's no dedicated type (e.g. `sample_rate_in_hertz` not `sample_rate`)
+- Include the return type in getter names when the type isn't obvious (e.g. `time_in_seconds_f64()` not `time_in_seconds()`)
 - Use dedicated Rust types for units when they exist (e.g. `std::time::Duration` not `f32` for durations)
+- Prefer `i64` over `f32`/`f64` for time accumulation — floats lose precision, integers don't. Store nanoseconds as `i64`, convert to float only at boundaries (e.g. GPU uniforms)
 - Never use unicode arrow `→` — always use ASCII `->`
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break

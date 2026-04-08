@@ -16,17 +16,27 @@ pub struct UniformDesc {
     pub source: UniformSourceDesc,
 }
 
-/// Internal variables managed by the Runtime (not exposed to the user).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum InternalVariableId {
+/// Selects a specific field from a compound variable type for GPU uniform reads.
+/// When `None` is used in `BlackboardVariable::field`, the whole variable data is written.
+/// See `Time and FrameIndex Variable Types.md`.
+#[derive(Debug, Clone)]
+pub enum VariableField {
+    Time(TimeField),
+    // Date(DateField), // future: extract year, month, etc.
+}
+
+#[derive(Debug, Clone)]
+pub enum TimeField {
+    Time,
     DeltaTime,
-    FrameIndex,
 }
 
 #[derive(Debug, Clone)]
 pub enum UniformSourceDesc {
-    BlackboardVariable { id: VariableId },
-    InternalVariable(InternalVariableId),
+    BlackboardVariable {
+        id: VariableId,
+        field: Option<VariableField>,
+    },
     RuntimeNode { index: RuntimeNodeIndex },
     RenderSize(RenderSizeDesc),
 }
@@ -45,6 +55,10 @@ pub struct RtnSwitcherDesc {
     pub label: Option<String>,
     pub subgraphs: Vec<RuntimeGraphDesc>,
     pub active_subgraph_variable_id: VariableId,
+    /// Variable IDs per subgraph, used to reset Time/FrameIndex on scene change.
+    pub variables_per_subgraph: Vec<Vec<VariableId>>,
+    /// Bool variable controlling whether Time/FrameIndex reset on scene change.
+    pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
 #[derive(Debug, Clone)]

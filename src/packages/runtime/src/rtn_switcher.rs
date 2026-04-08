@@ -9,6 +9,9 @@ pub struct RtnSwitcher {
     label: String,
     subgraphs: Vec<RuntimeGraph>,
     active_subgraph_variable_id: VariableId,
+    variables_per_subgraph: Vec<Vec<VariableId>>,
+    reset_time_on_scene_change_variable_id: VariableId,
+    previous_active_index: Option<usize>,
 }
 
 impl RtnSwitcher {
@@ -21,6 +24,11 @@ impl RtnSwitcher {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
             subgraphs,
             active_subgraph_variable_id: desc.active_subgraph_variable_id.clone(),
+            variables_per_subgraph: desc.variables_per_subgraph.clone(),
+            reset_time_on_scene_change_variable_id: desc
+                .reset_time_on_scene_change_variable_id
+                .clone(),
+            previous_active_index: None,
         })
     }
 
@@ -38,6 +46,36 @@ impl RtnSwitcher {
         let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i32);
         index as usize
     }
+
+    fn should_reset_time_on_scene_change(&self, variables: &dyn VariableStore) -> bool {
+        matches!(
+            variables.get(&self.reset_time_on_scene_change_variable_id),
+            Some(NamedVariable {
+                variable: Variable::Bool(BoolData(true), _),
+                ..
+            })
+        )
+    }
+
+    fn reset_subgraph_variables(&self, subgraph_index: usize, variables: &mut dyn VariableStore) {
+        let Some(var_ids) = self.variables_per_subgraph.get(subgraph_index) else {
+            return;
+        };
+        for var_id in var_ids {
+            let Some(named_variable) = variables.get_mut(var_id) else {
+                continue;
+            };
+            match &mut named_variable.variable {
+                Variable::Time(data, _) => {
+                    data.reset();
+                }
+                Variable::FrameIndex(data, _) => {
+                    data.reset();
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 impl RuntimeNode for RtnSwitcher {
@@ -48,6 +86,22 @@ impl RuntimeNode for RtnSwitcher {
     fn preload(&mut self, image_library: &mut ImageLibrary) {
         for subgraph in &mut self.subgraphs {
             subgraph.preload(image_library);
+        }
+    }
+
+    fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
+        let current_index = self.active_subgraph_index(variables);
+        let scene_changed = self.previous_active_index != Some(current_index);
+
+        if scene_changed && self.should_reset_time_on_scene_change(variables) {
+            self.reset_subgraph_variables(current_index, variables);
+        }
+
+        self.previous_active_index = Some(current_index);
+
+        // Recursively init the active subgraph (for nested Switchers)
+        if let Some(subgraph) = self.subgraphs.get_mut(current_index) {
+            subgraph.on_before_frame(variables);
         }
     }
 

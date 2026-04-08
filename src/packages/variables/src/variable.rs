@@ -5,7 +5,9 @@ use crate::var_date::*;
 use crate::var_enum::*;
 use crate::var_event::*;
 use crate::var_float::*;
+use crate::var_frame_index::*;
 use crate::var_int::*;
+use crate::var_time::*;
 use crate::var_vec2::*;
 use crate::var_vec4::*;
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,8 @@ pub enum Variable {
     Vec4(Vec4Data, Vec4Metadata),
     Color(ColorData, ColorMetadata),
     Date(DateData, DateMetadata),
+    Time(TimeData, TimeMetadata),
+    FrameIndex(FrameIndexData, FrameIndexMetadata),
 }
 
 /// A Variable with a display name. Used in the Blackboard and UI.
@@ -45,6 +49,8 @@ pub enum VariableData {
     Vec4(Vec4Data),
     Color(ColorData),
     Date(DateData),
+    Time(TimeData),
+    FrameIndex(FrameIndexData),
 }
 
 /// Just the metadata part, without data.
@@ -59,6 +65,8 @@ pub enum VariableMetadata {
     Vec4(Vec4Metadata),
     Color(ColorMetadata),
     Date(DateMetadata),
+    Time(TimeMetadata),
+    FrameIndex(FrameIndexMetadata),
 }
 
 /// Borrowed view of just the data part of a Variable.
@@ -72,6 +80,8 @@ pub enum VariableDataRef<'a> {
     Vec4(&'a Vec4Data),
     Color(&'a ColorData),
     Date(&'a DateData),
+    Time(&'a TimeData),
+    FrameIndex(&'a FrameIndexData),
 }
 
 impl VariableDataRef<'_> {
@@ -94,6 +104,8 @@ impl VariableDataRef<'_> {
             Self::Vec4(data) => hasher.write(bytemuck::bytes_of(&data.0)),
             Self::Color(data) => hasher.write(bytemuck::bytes_of(*data)),
             Self::Date(data) => hasher.write(bytemuck::bytes_of(&data.0)),
+            Self::Time(data) => hasher.write(bytemuck::bytes_of(&data.time_in_nanoseconds_i64())),
+            Self::FrameIndex(data) => hasher.write(bytemuck::bytes_of(&data.frame_index())),
         }
     }
 }
@@ -110,6 +122,8 @@ impl<'a> From<&'a VariableData> for VariableDataRef<'a> {
             VariableData::Vec4(data) => VariableDataRef::Vec4(data),
             VariableData::Color(data) => VariableDataRef::Color(data),
             VariableData::Date(data) => VariableDataRef::Date(data),
+            VariableData::Time(data) => VariableDataRef::Time(data),
+            VariableData::FrameIndex(data) => VariableDataRef::FrameIndex(data),
         }
     }
 }
@@ -125,6 +139,8 @@ pub enum VariableDataMutRef<'a> {
     Vec4(&'a mut Vec4Data),
     Color(&'a mut ColorData),
     Date(&'a mut DateData),
+    Time(&'a mut TimeData),
+    FrameIndex(&'a mut FrameIndexData),
 }
 
 impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
@@ -139,6 +155,8 @@ impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
             VariableDataMutRef::Vec4(data) => VariableDataRef::Vec4(data),
             VariableDataMutRef::Color(data) => VariableDataRef::Color(data),
             VariableDataMutRef::Date(data) => VariableDataRef::Date(data),
+            VariableDataMutRef::Time(data) => VariableDataRef::Time(data),
+            VariableDataMutRef::FrameIndex(data) => VariableDataRef::FrameIndex(data),
         }
     }
 }
@@ -155,6 +173,8 @@ impl<'a> From<&'a mut VariableData> for VariableDataMutRef<'a> {
             VariableData::Vec4(data) => VariableDataMutRef::Vec4(data),
             VariableData::Color(data) => VariableDataMutRef::Color(data),
             VariableData::Date(data) => VariableDataMutRef::Date(data),
+            VariableData::Time(data) => VariableDataMutRef::Time(data),
+            VariableData::FrameIndex(data) => VariableDataMutRef::FrameIndex(data),
         }
     }
 }
@@ -171,6 +191,8 @@ impl Variable {
             Self::Vec4(data, _) => VariableDataRef::Vec4(data),
             Self::Color(data, _) => VariableDataRef::Color(data),
             Self::Date(data, _) => VariableDataRef::Date(data),
+            Self::Time(data, _) => VariableDataRef::Time(data),
+            Self::FrameIndex(data, _) => VariableDataRef::FrameIndex(data),
         }
     }
 
@@ -186,6 +208,8 @@ impl Variable {
             (Self::Vec4(data, _), VariableData::Vec4(new)) => *data = new.clone(),
             (Self::Color(data, _), VariableData::Color(new)) => *data = *new,
             (Self::Date(data, _), VariableData::Date(new)) => *data = new.clone(),
+            (Self::Time(data, _), VariableData::Time(new)) => *data = new.clone(),
+            (Self::FrameIndex(data, _), VariableData::FrameIndex(new)) => *data = new.clone(),
             _ => {
                 debug_assert!(
                     false,
@@ -206,6 +230,8 @@ impl Variable {
             Self::Vec4(data, _) => VariableDataMutRef::Vec4(data),
             Self::Color(data, _) => VariableDataMutRef::Color(data),
             Self::Date(data, _) => VariableDataMutRef::Date(data),
+            Self::Time(data, _) => VariableDataMutRef::Time(data),
+            Self::FrameIndex(data, _) => VariableDataMutRef::FrameIndex(data),
         }
     }
 

@@ -200,8 +200,14 @@ fn naga_to_wgsl(source: &wgpu::ShaderSource<'static>) -> String {
 
 fn format_uniform_source(source: &UniformSourceDesc) -> String {
     match source {
-        UniformSourceDesc::BlackboardVariable { id } => format!("Blackboard(\"{id}\")"),
-        UniformSourceDesc::InternalVariable(var) => format!("Internal({var:?})"),
+        UniformSourceDesc::BlackboardVariable { id, field } => {
+            let field_str = match field {
+                Some(VariableField::Time(TimeField::Time)) => ".time",
+                Some(VariableField::Time(TimeField::DeltaTime)) => ".delta_time",
+                None => "",
+            };
+            format!("Blackboard(\"{id}\"{field_str})")
+        }
         UniformSourceDesc::RuntimeNode { index } => format!("Node(N{})", index.0),
         UniformSourceDesc::RenderSize(isf) => {
             let w = isf.width.as_deref().unwrap_or("render_size.width");

@@ -147,6 +147,19 @@ fn apply_json_value_to_variable(
             let seconds = arr[3].as_f64().ok_or("Date seconds is not a number")? as f32;
             data.0 = glam::Vec4::new(year, month, day, seconds);
         }
+        Variable::Time(data, _meta) => {
+            let seconds = json_value
+                .as_f64()
+                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?
+                as f32;
+            data.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
+        }
+        Variable::FrameIndex(data, _meta) => {
+            let value = json_value.as_i64().ok_or_else(|| {
+                format!("Expected an integer for FrameIndex variable, got {json_value}")
+            })? as i32;
+            data.set_frame_index(value);
+        }
     }
 
     Ok(())

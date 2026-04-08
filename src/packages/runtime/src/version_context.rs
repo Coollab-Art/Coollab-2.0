@@ -1,6 +1,4 @@
-use crate::internal_variables::InternalVariables;
 use crate::prelude::*;
-use runtime_desc::prelude::InternalVariableId;
 use std::hash::{DefaultHasher, Hasher};
 use variables::prelude::{VariableIdRef, VariableStore};
 
@@ -9,7 +7,6 @@ use variables::prelude::{VariableIdRef, VariableStore};
 pub struct VersionContext<'a> {
     pub render_size: ImageSize,
     pub variables: &'a dyn VariableStore,
-    pub internal_variables: &'a InternalVariables,
     pub node_outputs: &'a Vec<Option<NodeOutput>>,
     pub image_library: &'a ImageLibrary,
     pub resource_store: &'a ResourceStore,
@@ -20,7 +17,6 @@ impl<'a> VersionContext<'a> {
         Self {
             render_size: ctx.render_size,
             variables: ctx.variables,
-            internal_variables: ctx.internal_variables,
             node_outputs: ctx.node_outputs,
             image_library: ctx.image_library,
             resource_store: ctx.resource_store,
@@ -36,12 +32,6 @@ impl<'a> VersionContext<'a> {
         if let Some(named_variable) = self.variables.get(id) {
             named_variable.variable.hash_data(&mut hasher);
         }
-        hasher.finish()
-    }
-
-    pub fn internal_variable_hash(&self, var: InternalVariableId) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        self.internal_variables.get(var).hash_data(&mut hasher);
         hasher.finish()
     }
 

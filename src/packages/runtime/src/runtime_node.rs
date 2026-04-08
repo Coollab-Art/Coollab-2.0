@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use variables::prelude::VariableStore;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
@@ -39,4 +40,8 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.
     /// See `Lock Contention and Image Preloading.md`.
     fn preload(&mut self, _image_library: &mut ImageLibrary) {}
+
+    /// Called once per frame before execute(), with mutable variable access.
+    /// Used by the Switcher to detect scene changes and reset Time/FrameIndex variables.
+    fn on_before_frame(&mut self, _variables: &mut dyn VariableStore) {}
 }

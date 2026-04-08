@@ -4,7 +4,6 @@ use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::image_data::ImageData;
 use crate::image_library::ImageLibrary;
-use crate::internal_variables::InternalVariables;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_graph::*;
@@ -19,7 +18,6 @@ use variables::prelude::*;
 #[derivative(Debug)]
 pub struct Runtime {
     graph: RuntimeGraph,
-    internal_variables: InternalVariables,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     // TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
@@ -30,8 +28,7 @@ pub struct Runtime {
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
     // TODO osc_manager
-    last_render_time: f32,
-    has_rendered: bool,
+    last_update_instant: Option<std::time::Instant>,
 }
 
 impl Runtime {
@@ -71,7 +68,6 @@ impl Runtime {
 
         Self {
             graph,
-            internal_variables: InternalVariables::default(),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
@@ -79,8 +75,7 @@ impl Runtime {
             mipmap_generator: MipmapGenerator::default(),
             audio_capture: None,
             audio_duration: None,
-            last_render_time: 0.,
-            has_rendered: false,
+            last_update_instant: None,
         }
     }
 
@@ -91,9 +86,7 @@ impl Runtime {
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         let graph_desc = RuntimeGraphDesc::default();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
-        self.internal_variables = InternalVariables::default();
-        self.last_render_time = 0.;
-        self.has_rendered = false;
+        self.last_update_instant = None;
         if reset_gpu_caches {
             self.mipmap_generator = MipmapGenerator::default();
             self.texture_pool = TexturePool::default();
@@ -265,7 +258,6 @@ impl Runtime {
         let mut shared = SharedContext {
             wgpu: &self.wgpu,
             variables,
-            internal_variables: &self.internal_variables,
             render_size,
             encoder: &mut encoder,
             texture_pool: &mut self.texture_pool,
@@ -287,57 +279,85 @@ impl Runtime {
         Ok(self.graph.output_data())
     }
 
-    /// Update all system variables (time, date, events) for the current frame.
+    /// Update all system variables (time, frame_index, date) for the current frame.
     /// Called once per frame, before rendering.
+    /// See `Time and FrameIndex Variable Types.md`.
     pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
-        self.update_time(variables);
+        let real_delta_time = self.compute_real_delta_time();
+        Self::update_time(variables, real_delta_time);
+        Self::update_frame_index(variables);
         Self::update_date(variables);
+        self.graph.on_before_frame(variables);
         // TODO Event
     }
 
-    #[instrument(skip(variables))]
-    fn update_time(&mut self, variables: &mut dyn VariableStore) {
-        // Skip the time increment before the first render so the first frame sees
-        // time=0 and delta_time=0 (as per the ISF spec).
-        if !self.has_rendered {
-            self.has_rendered = true;
-            return;
-        }
-
-        let time_is_paused = matches!(
-            variables.get(VariableIdRef::new("/Exposed/time_is_paused")),
-            Some(NamedVariable {
-                variable: Variable::Bool(BoolData(true), _),
-                ..
-            })
-        );
-
-        if !time_is_paused {
-            if let Some(NamedVariable {
-                variable: Variable::Float(data, _),
-                ..
-            }) = variables.get_mut(VariableIdRef::new("/Exposed/time"))
-            {
-                data.0 += 0.016; // TODO use real delta time
-            }
-            if let VariableData::Int(int) = &mut self.internal_variables.frame_index {
-                int.0 += 1; // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
-            }
-            // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
-        }
-
-        let new_time = match variables.get(VariableIdRef::new("/Exposed/time")) {
-            Some(NamedVariable {
-                variable: Variable::Float(data, _),
-                ..
-            }) => data.0,
-            _ => 0.0,
+    /// Compute real elapsed time since last call as nanoseconds. Returns 0 on the first call.
+    fn compute_real_delta_time(&mut self) -> i64 {
+        let now = std::time::Instant::now();
+        let delta_nanos = match self.last_update_instant {
+            Some(prev) => (now - prev).as_nanos() as i64,
+            None => 0,
         };
-        let delta_time = new_time - self.last_render_time;
-        if let VariableData::Float(float) = &mut self.internal_variables.delta_time {
-            float.0 = delta_time;
-        }
-        self.last_render_time = new_time;
+        self.last_update_instant = Some(now);
+        delta_nanos
+    }
+
+    #[instrument(skip(variables))]
+    fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
+        // Read the global time speed multiplier (default 1.0 if not found)
+        let global_time_speed =
+            match variables.get(VariableIdRef::new("/Exposed/global_time_speed")) {
+                Some(NamedVariable {
+                    variable: Variable::Float(data, _),
+                    ..
+                }) => data.0,
+                _ => 1.0,
+            };
+
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let Variable::Time(data, metadata) = &mut named_variable.variable {
+                // Skip the first increment so the first frame sees time=0 (ISF spec).
+                // Also reset by Switcher on scene change.
+                if !data.has_been_updated {
+                    data.has_been_updated = true;
+                    return;
+                }
+                if metadata.is_paused {
+                    // set_time with same value produces delta_time=0
+                    let t = data.time_in_nanoseconds_i64();
+                    data.set_time_in_nanoseconds_i64(t);
+                    return;
+                }
+                let speed = (metadata.speed * global_time_speed) as f64;
+                let delta_nanos = match metadata.timestep {
+                    Timestep::Realtime => real_delta_time_in_nanoseconds,
+                    Timestep::FixedTimestep {
+                        nanoseconds_per_step,
+                    } => nanoseconds_per_step,
+                };
+                let scaled_delta_nanos = (delta_nanos as f64 * speed) as i64;
+                data.set_time_in_nanoseconds_i64(
+                    data.time_in_nanoseconds_i64() + scaled_delta_nanos,
+                );
+            }
+        });
+    }
+
+    fn update_frame_index(variables: &mut dyn VariableStore) {
+        // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
+        // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
+
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let Variable::FrameIndex(data, metadata) = &mut named_variable.variable {
+                if !data.has_been_updated {
+                    data.has_been_updated = true;
+                    return;
+                }
+                if !metadata.is_paused {
+                    data.increment();
+                }
+            }
+        });
     }
 
     /// Update all Date variables that have `auto_update` enabled, from the real wall clock.
