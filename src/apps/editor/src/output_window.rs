@@ -1,6 +1,6 @@
 // See `wgpu Integration in Dioxus Desktop.md` and `Output System Implementation.md`
 
-use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
+use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind, SizeConstraint};
 use dioxus_desktop::tao::dpi::PhysicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::monitor::MonitorHandle;
@@ -43,6 +43,7 @@ impl OutputWindow {
         name: &str,
         is_time_driver: bool,
         fullscreen_monitor: Option<MonitorHandle>,
+        size_constraint: SizeConstraint,
     ) -> Self {
         let fullscreen = fullscreen_monitor.map(|m| Fullscreen::Borderless(Some(m)));
         // Override Windows OS default that caps borderless windows to the screen dimensions.
@@ -103,6 +104,7 @@ impl OutputWindow {
                 clear_before_blit: false,
             },
         );
+        render_loop.send(RenderMessage::SetSizeConstraint(size_constraint));
 
         Self {
             output_id,
@@ -139,12 +141,16 @@ impl OutputWindow {
     /// Apply config changes that can be updated on a live window.
     pub fn apply_config(&self, config: &OutputConfig) {
         self.window.set_title(&config.name);
-        let options = match &config.kind {
-            OutputKind::Window { options, .. } | OutputKind::Screen { options, .. } => options,
+        let (size, options) = match &config.kind {
+            OutputKind::Window { size, options, .. } | OutputKind::Screen { size, options, .. } => {
+                (size, options)
+            }
             OutputKind::Ndi { .. } => return, // NDI outputs don't have window options
         };
         self.window.set_always_on_top(options.always_on_top);
         self.window.set_cursor_visible(options.cursor_visible);
+        self.render_loop
+            .send(RenderMessage::SetSizeConstraint(size.clone()));
     }
 
     pub fn handle_event(&mut self, event: &dioxus_desktop::tao::event::WindowEvent) {

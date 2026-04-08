@@ -6,6 +6,7 @@ use runtime_desc::output_configuration::{
 };
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use utils::ImageSize;
 
 /// Panel listing all output configurations with controls to add/remove/edit them.
 #[component]
@@ -283,12 +284,12 @@ fn monitor_option(
 fn size_constraint_row(id: OutputId, constraint: &SizeConstraint) -> Element {
     let mode = match constraint {
         SizeConstraint::None => "none",
-        SizeConstraint::ForceSize { .. } => "size",
+        SizeConstraint::ForceSize(_) => "size",
         SizeConstraint::ForceAspectRatio(_) => "ratio",
     };
-    let (current_width, current_height) = match constraint {
-        SizeConstraint::ForceSize { width, height } => (*width, *height),
-        _ => (1920, 1080),
+    let current_size = match constraint {
+        SizeConstraint::ForceSize(size) => *size,
+        _ => ImageSize { width: 1920, height: 1080 },
     };
     let current_ratio = match constraint {
         SizeConstraint::ForceAspectRatio(r) => *r,
@@ -308,10 +309,10 @@ fn size_constraint_row(id: OutputId, constraint: &SizeConstraint) -> Element {
                         |c| {
                             let new_size = match value.as_str() {
                                 "size" => {
-                                    SizeConstraint::ForceSize {
+                                    SizeConstraint::ForceSize(ImageSize {
                                         width: 1920,
                                         height: 1080,
-                                    }
+                                    })
                                 }
                                 "ratio" => SizeConstraint::ForceAspectRatio(16.0 / 9.0),
                                 _ => SizeConstraint::None,
@@ -320,26 +321,26 @@ fn size_constraint_row(id: OutputId, constraint: &SizeConstraint) -> Element {
                         },
                     );
                 },
-                option { value: "none", selected: mode == "none", "Window size" }
+                option { value: "none", selected: mode == "none", "Use window size" }
+                option { value: "ratio", selected: mode == "ratio", "Fixed aspect ratio" }
                 option { value: "size", selected: mode == "size", "Fixed size" }
-                option { value: "ratio", selected: mode == "ratio", "Aspect ratio" }
             }
 
             match mode {
                 "size" => rsx! {
                     input {
                         r#type: "number",
-                        value: "{current_width}",
+                        value: "{current_size.width}",
                         style: "width: 50px; {INPUT_STYLE}",
                         oninput: move |event: FormEvent| {
                             let w: u32 = event.value().parse().unwrap_or(1920);
                             with_config(
                                 id,
                                 |c| {
-                                    if let Some(SizeConstraint::ForceSize { width, .. }) = get_size_constraint_mut(
+                                    if let Some(SizeConstraint::ForceSize(size)) = get_size_constraint_mut(
                                         &mut c.kind,
                                     ) {
-                                        *width = w.max(1);
+                                        size.width = w.max(1);
                                     }
                                 },
                             );
@@ -348,17 +349,17 @@ fn size_constraint_row(id: OutputId, constraint: &SizeConstraint) -> Element {
                     span { style: "{LABEL_STYLE}", "x" }
                     input {
                         r#type: "number",
-                        value: "{current_height}",
+                        value: "{current_size.height}",
                         style: "width: 50px; {INPUT_STYLE}",
                         oninput: move |event: FormEvent| {
                             let h: u32 = event.value().parse().unwrap_or(1080);
                             with_config(
                                 id,
                                 |c| {
-                                    if let Some(SizeConstraint::ForceSize { height, .. }) = get_size_constraint_mut(
+                                    if let Some(SizeConstraint::ForceSize(size)) = get_size_constraint_mut(
                                         &mut c.kind,
                                     ) {
-                                        *height = h.max(1);
+                                        size.height = h.max(1);
                                     }
                                 },
                             );

@@ -3,6 +3,7 @@
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::image_data::ImageData;
 use crate::runtime::Runtime;
+use runtime_desc::output_configuration::SizeConstraint;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::{ImageSize, Rect};
@@ -11,6 +12,7 @@ use variables::prelude::Blackboard;
 /// Messages sent to the render thread.
 pub enum RenderMessage {
     Resize(ImageSize),
+    SetSizeConstraint(SizeConstraint),
     /// Attach to an output's rendered frame (stop rendering directly).
     AttachToOutput(Arc<Mutex<Option<ImageData>>>),
     /// Detach from output and resume rendering directly.
@@ -95,6 +97,7 @@ fn run(
     config: RenderLoopConfig,
 ) {
     let mut source = Source::Direct;
+    let mut size_constraint = SizeConstraint::None;
 
     loop {
         while let Ok(message) = receiver.try_recv() {
@@ -104,6 +107,9 @@ fn run(
                     surface_config.height = size.height;
                     let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
                     surface.configure(&rt.wgpu().device, &surface_config);
+                }
+                RenderMessage::SetSizeConstraint(constraint) => {
+                    size_constraint = constraint;
                 }
                 RenderMessage::AttachToOutput(frame_slot) => {
                     source = Source::Attached(frame_slot);
@@ -133,11 +139,11 @@ fn run(
                 (Some(viewport), size)
             }
             None => {
-                let size = ImageSize {
+                let surface_size = ImageSize {
                     width: surface_config.width,
                     height: surface_config.height,
                 };
-                (None, size)
+                apply_size_constraint(&size_constraint, surface_size)
             }
         };
 
@@ -209,7 +215,9 @@ fn run(
                     label: Some("Render blit"),
                 });
 
-        if config.clear_before_blit {
+        // Clear when the UI shows through (preview) or when letterboxing leaves bars.
+        let needs_clear = config.clear_before_blit || blit_rect.is_some();
+        if needs_clear {
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -240,31 +248,85 @@ fn run(
     }
 }
 
+/// Given a size constraint and the window's surface size, returns the render size
+/// and an optional letterbox blit rect.
+fn apply_size_constraint(
+    constraint: &SizeConstraint,
+    surface_size: ImageSize,
+) -> (Option<Rect<f32>>, ImageSize) {
+    match constraint {
+        SizeConstraint::None => (None, surface_size),
+        SizeConstraint::ForceSize(size) => {
+            let render_size = ImageSize {
+                width: size.width.max(1),
+                height: size.height.max(1),
+            };
+            let blit_rect = letterbox_rect_from_size(render_size, surface_size);
+            (Some(blit_rect), render_size)
+        }
+        SizeConstraint::ForceAspectRatio(ratio) => {
+            let surface_aspect = surface_size.width as f32 / surface_size.height as f32;
+            let render_size = if surface_aspect > *ratio {
+                // Surface is wider than desired: fit height, shrink width
+                ImageSize {
+                    width: (surface_size.height as f32 * ratio).round() as u32,
+                    height: surface_size.height,
+                }
+            } else {
+                // Surface is taller than desired: fit width, shrink height
+                ImageSize {
+                    width: surface_size.width,
+                    height: (surface_size.width as f32 / ratio).round() as u32,
+                }
+            };
+            let render_size = ImageSize {
+                width: render_size.width.max(1),
+                height: render_size.height.max(1),
+            };
+            let blit_rect = letterbox_rect_from_size(render_size, surface_size);
+            (Some(blit_rect), render_size)
+        }
+    }
+}
+
+/// Compute a centered rect inside `destination` that preserves `src_aspect`.
+fn letterbox(src_aspect: f32, destination: &Rect<f32>) -> Rect<f32> {
+    let dst_aspect = destination.w / destination.h;
+
+    if src_aspect > dst_aspect {
+        let fitted_height = destination.w / src_aspect;
+        Rect {
+            x: destination.x,
+            y: destination.y + (destination.h - fitted_height) / 2.0,
+            w: destination.w,
+            h: fitted_height,
+        }
+    } else {
+        let fitted_width = destination.h * src_aspect;
+        Rect {
+            x: destination.x + (destination.w - fitted_width) / 2.0,
+            y: destination.y,
+            w: fitted_width,
+            h: destination.h,
+        }
+    }
+}
+
+fn letterbox_rect_from_size(image_size: ImageSize, surface_size: ImageSize) -> Rect<f32> {
+    let destination = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: surface_size.width as f32,
+        h: surface_size.height as f32,
+    };
+    letterbox(image_size.width as f32 / image_size.height as f32, &destination)
+}
+
 /// Compute a centered rect inside `viewport` that preserves the image's aspect ratio.
 pub fn letterbox_rect(image_data: &ImageData, viewport: &Rect<f32>) -> Rect<f32> {
     let image_size = match image_data.size() {
         Ok(size) => size,
         Err(_) => return viewport.clone(),
     };
-
-    let src_aspect = image_size.width as f32 / image_size.height as f32;
-    let dst_aspect = viewport.w / viewport.h;
-
-    if src_aspect > dst_aspect {
-        let fitted_height = viewport.w / src_aspect;
-        Rect {
-            x: viewport.x,
-            y: viewport.y + (viewport.h - fitted_height) / 2.0,
-            w: viewport.w,
-            h: fitted_height,
-        }
-    } else {
-        let fitted_width = viewport.h * src_aspect;
-        Rect {
-            x: viewport.x + (viewport.w - fitted_width) / 2.0,
-            y: viewport.y,
-            w: fitted_width,
-            h: viewport.h,
-        }
-    }
+    letterbox(image_size.width as f32 / image_size.height as f32, viewport)
 }

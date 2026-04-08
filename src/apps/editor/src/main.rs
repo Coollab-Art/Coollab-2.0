@@ -674,7 +674,7 @@ fn reconcile_output_windows<T: 'static>(
         let is_first_output = !has_any_output && windows.is_empty() && ndi_outs.is_empty();
 
         match &config.kind {
-            OutputKind::Window { .. } | OutputKind::Screen { .. } => {
+            OutputKind::Window { size, .. } | OutputKind::Screen { size, .. } => {
                 let monitor_handle = match &config.kind {
                     OutputKind::Screen { monitor, .. } => find_monitor(event_loop_target, monitor),
                     _ => None,
@@ -688,6 +688,7 @@ fn reconcile_output_windows<T: 'static>(
                     &config.name,
                     is_time_driver,
                     monitor_handle,
+                    size.clone(),
                 );
                 // When the first output is created, attach preview to it
                 if is_first_output {

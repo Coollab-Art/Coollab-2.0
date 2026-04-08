@@ -55,7 +55,7 @@ pub struct MonitorId {
 #[derive(Clone)]
 pub enum SizeConstraint {
     None,
-    ForceSize { width: u32, height: u32 },
+    ForceSize(ImageSize),
     ForceAspectRatio(f32),
 }
 
