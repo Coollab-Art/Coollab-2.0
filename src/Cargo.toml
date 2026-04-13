@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "apps/editor",
+  "apps/editor-egui",
   "apps/tests",
   "packages/compiler",
   "packages/runtime",
@@ -37,7 +38,7 @@ tokio = "1.49"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 walkdir = "2.5"
-wgpu = "28.0"
+wgpu = "29.0"
 ffmpeg-next = "7"
 rfd = "0.15"
 wmidi = "4"

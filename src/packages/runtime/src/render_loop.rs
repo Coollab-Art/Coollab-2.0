@@ -209,8 +209,9 @@ fn run(
 
         // get_current_texture() blocks on Fifo until vsync
         let surface_texture = match surface.get_current_texture() {
-            Ok(tex) => tex,
-            Err(_) => continue,
+            wgpu::CurrentSurfaceTexture::Success(tex)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
+            _ => continue,
         };
         let dst_view = surface_texture
             .texture

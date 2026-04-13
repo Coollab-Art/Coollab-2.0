@@ -42,7 +42,8 @@ pub fn make_render_pipeline(
 
     let bind_group_layouts_refs = bind_group_layouts
         .iter()
-        .collect::<Vec<&wgpu::BindGroupLayout>>();
+        .map(Some)
+        .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
 
     let pipeline_layout = ctx
         .device

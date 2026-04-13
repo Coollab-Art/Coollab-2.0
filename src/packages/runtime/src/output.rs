@@ -54,7 +54,12 @@ impl Output for WindowOutput {
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
     ) -> Option<()> {
-        let frame = ctx.surface.as_ref()?.get_current_texture().ok()?; // Exit as early as possible if no texture is available for rendering
+        // Exit as early as possible if no texture is available for rendering
+        let frame = match ctx.surface.as_ref()?.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(tex)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
+            _ => return None,
+        };
         let mut encoder = ctx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
