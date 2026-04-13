@@ -280,6 +280,7 @@ impl Runtime {
             image_library: &mut self.image_library,
             mipmap_generator: &mut self.mipmap_generator,
             audio_capture: self.audio_capture.as_ref(),
+            input_pins: &[],
         };
 
         self.graph.execute(&mut shared)?;

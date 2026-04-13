@@ -96,6 +96,7 @@ impl RuntimeGraph {
                     render_size: shared.render_size,
                     image_library: shared.image_library,
                     resource_store: &self.resource_store,
+                    input_pins: shared.input_pins,
                 };
                 current_version = node.version(&version_ctx)?;
                 node_kind = node.kind();

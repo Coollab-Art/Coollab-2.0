@@ -41,7 +41,9 @@ pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
                             if let (Ok(node_path), Ok(content)) =
                                 (get_node_path(path, &nodes_path), get_node_content(path))
                             {
-                                library.add_or_replace_node(&node_path, content);
+                                if let Err(error) = library.add_or_replace_node(&node_path, content) {
+                                    tracing::warn!("Invalid node '{}': {error}", node_path.node);
+                                }
                             }
                         }
                         foldwatch::Event::Removed => {

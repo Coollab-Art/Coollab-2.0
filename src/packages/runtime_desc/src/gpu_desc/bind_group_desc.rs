@@ -23,6 +23,7 @@ pub enum Texture2dSourceDesc {
     RuntimeNode { index: RuntimeNodeIndex },
     PingPongRead { resource_index: ResourceIndex },
     FlatColor { r: f32, g: f32, b: f32, a: f32 },
+    InputPin { pin_index: usize },
 }
 
 impl Texture2dSourceDesc {
@@ -41,7 +42,8 @@ impl BindGroupDesc {
                 BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
                     Texture2dSourceDesc::RuntimeNode { index } => deps.push(*index),
                     Texture2dSourceDesc::PingPongRead { .. }
-                    | Texture2dSourceDesc::FlatColor { .. } => {}
+                    | Texture2dSourceDesc::FlatColor { .. }
+                    | Texture2dSourceDesc::InputPin { .. } => {}
                 },
             }
         }

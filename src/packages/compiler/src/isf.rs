@@ -94,13 +94,13 @@ fn split_isf(s: &str) -> Result<IsfStrings<'_>> {
     })
 }
 
-#[derive(Deserialize, PartialEq, Debug)]
+#[derive(Deserialize, PartialEq, Debug, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct ImportedImage {
     pub PATH: String,
 }
 
-#[derive(Deserialize, PartialEq, Debug, Default)]
+#[derive(Deserialize, PartialEq, Debug, Default, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct Meta {
     #[serde(default, deserialize_with = "deserialize_version_number")]
@@ -147,7 +147,7 @@ pub struct Pass {
     pub DESCRIPTION: Option<String>,
 }
 
-#[derive(Deserialize, PartialEq, Debug)]
+#[derive(Deserialize, PartialEq, Debug, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct VariableBlueprint {
     pub NAME: String, // TODO in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
@@ -156,7 +156,7 @@ pub struct VariableBlueprint {
     pub metadata: Metadata,
 }
 
-#[derive(Deserialize, PartialEq, Debug)]
+#[derive(Deserialize, PartialEq, Debug, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 #[serde(tag = "TYPE")]
 pub enum Metadata {

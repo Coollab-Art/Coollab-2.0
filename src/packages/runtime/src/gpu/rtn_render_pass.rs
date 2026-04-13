@@ -166,6 +166,9 @@ impl RuntimeNode for RtnRenderPass {
                         Texture2dSourceDesc::FlatColor { .. } => {
                             // Never changes — no contribution to the hash
                         }
+                        Texture2dSourceDesc::InputPin { pin_index } => {
+                            ctx.pin_version(*pin_index).hash(&mut hasher);
+                        }
                     },
                 }
             }

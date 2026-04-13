@@ -7,6 +7,12 @@
         {
             "NAME": "inputImage",
             "TYPE": "image"
+        },
+        {
+            "NAME": "speed",
+            "TYPE": "float",
+            "MIN": 1,
+            "MAX": 100
         }
     ],
     "PASSES": [
@@ -22,7 +28,7 @@ void main() {
 
   // Shift the buffer down by one row and write the input's center row at the
   // top
-  float row_height = 1.0 / RENDERSIZE.y;
+  float row_height = 1.0 / RENDERSIZE.y * speed;
   if (uv.y > 1.0 - row_height) {
     // Top row: sample the center row of the input image
     gl_FragColor = IMG_NORM_PIXEL(inputImage, vec2(uv.x, 0.5));

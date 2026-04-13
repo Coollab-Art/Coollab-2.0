@@ -10,6 +10,7 @@ pub struct VersionContext<'a> {
     pub node_outputs: &'a Vec<Option<NodeOutput>>,
     pub image_library: &'a ImageLibrary,
     pub resource_store: &'a ResourceStore,
+    pub input_pins: &'a [NodeOutput],
 }
 
 impl<'a> VersionContext<'a> {
@@ -20,6 +21,7 @@ impl<'a> VersionContext<'a> {
             node_outputs: ctx.node_outputs,
             image_library: ctx.image_library,
             resource_store: ctx.resource_store,
+            input_pins: ctx.input_pins,
         }
     }
 
@@ -41,5 +43,9 @@ impl<'a> VersionContext<'a> {
 
     pub fn image_library_version(&self, path: &Path) -> Result<u64> {
         self.image_library.version(path)
+    }
+
+    pub fn pin_version(&self, pin_index: usize) -> u64 {
+        self.input_pins.get(pin_index).map(|o| o.version).unwrap_or(0)
     }
 }

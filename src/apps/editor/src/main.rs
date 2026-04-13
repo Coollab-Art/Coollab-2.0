@@ -54,8 +54,17 @@ pub static MIDI_MANAGER: OnceLock<Arc<Mutex<runtime::midi::MidiManager>>> = Once
 pub static MIDI_LEARN: OnceLock<Arc<Mutex<midi_mappings::MidiLearnState>>> = OnceLock::new();
 /// Shared node graph, modified by the UI and saved on close.
 pub static GRAPH: OnceLock<Arc<Mutex<graph::Graph>>> = OnceLock::new();
-/// Scene node paths for project save/restore (e.g. ["2D/Test ISF/coco_lasers", ...]).
-pub static SCENE_PATHS: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
+/// Scene and layer paths for project save/restore.
+pub static SCENE_PATHS: OnceLock<Arc<Mutex<SavedScenePaths>>> = OnceLock::new();
+
+/// Stores scene layer paths + switcher-level post-process layer paths for save/restore.
+#[derive(Default, Clone)]
+pub struct SavedScenePaths {
+    /// Each scene is a list of layer paths (first = base, rest = post-process layers).
+    pub scenes: Vec<Vec<String>>,
+    /// Switcher-level post-process layers.
+    pub post_layers: Vec<String>,
+}
 /// Saved blackboard snapshot for restoring variable values after scene recompilation.
 /// Consumed once on startup, then left empty.
 pub static SAVED_BLACKBOARD: OnceLock<Mutex<Option<variables::prelude::Blackboard>>> =
@@ -123,8 +132,12 @@ fn main() {
             Ok(Some(data)) => {
                 tracing::info!("Loaded project from {:?}", project_file::file_path());
                 let midi_mappings = data.midi_mappings_as_hashmap();
+                let saved_paths = SavedScenePaths {
+                    scenes: data.scene_paths,
+                    post_layers: data.post_layer_paths,
+                };
                 (
-                    data.scene_paths,
+                    saved_paths,
                     Some(data.blackboard),
                     data.output_configs,
                     midi_mappings,
@@ -132,11 +145,11 @@ fn main() {
             }
             Ok(None) => {
                 tracing::info!("No save file found at {:?}", project_file::file_path());
-                (Vec::new(), None, Vec::new(), Default::default())
+                (SavedScenePaths::default(), None, Vec::new(), Default::default())
             }
             Err(error) => {
                 tracing::warn!("Failed to load project: {error}");
-                (Vec::new(), None, Vec::new(), Default::default())
+                (SavedScenePaths::default(), None, Vec::new(), Default::default())
             }
         };
 
@@ -341,6 +354,15 @@ pub enum LogLevel {
     Error,
 }
 
+/// Extract a display name from a saved node path.
+fn name_from_path(node_path: &str) -> String {
+    std::path::Path::new(node_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(node_path)
+        .to_owned()
+}
+
 #[component]
 fn App() -> Element {
     // Shared state for editor panels
@@ -348,28 +370,28 @@ fn App() -> Element {
     let messages: Signal<Vec<LogMessage>> = use_signal(Vec::new);
     let switcher_state = use_signal(|| {
         let mut state = SwitcherState::new();
-        // Recompile scenes from saved paths
+        // Restore scenes and layers from saved paths
         if let Some(paths_arc) = SCENE_PATHS.get() {
-            if let Ok(paths) = paths_arc.lock() {
-                for node_path in paths.iter() {
-                    let result = if let Some(video_path) = node_path.strip_prefix("video:") {
-                        nodes_menu::create_video_node(std::path::Path::new(video_path))
-                    } else {
-                        nodes_menu::compile_node_from_path(node_path)
-                    };
-                    match result {
-                        Ok(compiled) => {
-                            state.add_scene(
-                                compiled.name,
-                                compiled.node_path,
-                                compiled.graph_desc,
-                                compiled.variables,
-                            );
-                        }
-                        Err(error) => {
-                            tracing::warn!("Failed to recompile scene \"{node_path}\": {error}");
-                        }
+            if let Ok(saved) = paths_arc.lock() {
+                for scene_layer_paths in &saved.scenes {
+                    if scene_layer_paths.is_empty() {
+                        continue;
                     }
+                    let base_path = &scene_layer_paths[0];
+                    let scene_index = state.scenes.len();
+                    state.add_scene(name_from_path(base_path), base_path.clone());
+                    for layer_path in &scene_layer_paths[1..] {
+                        state.add_layer_to_scene(scene_index, switcher_state::LayerState {
+                            name: name_from_path(layer_path),
+                            node_path: layer_path.clone(),
+                        });
+                    }
+                }
+                for layer_path in &saved.post_layers {
+                    state.add_post_layer(switcher_state::LayerState {
+                        name: name_from_path(layer_path),
+                        node_path: layer_path.clone(),
+                    });
                 }
                 if !state.scenes.is_empty() {
                     if let (Some(runtime), Some(blackboard_arc)) =

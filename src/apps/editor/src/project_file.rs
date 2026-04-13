@@ -21,7 +21,12 @@ struct MidiMappingEntry {
 #[derive(Serialize, Deserialize)]
 pub struct ProjectData {
     pub version: u32,
-    pub scene_paths: Vec<String>,
+    /// Each scene is a list of layer paths (first = base generator, rest = post-process).
+    /// Single-element arrays are equivalent to the old `Vec<String>` format.
+    pub scene_paths: Vec<Vec<String>>,
+    /// Switcher-level post-process layers applied on top of the entire switcher output.
+    #[serde(default)]
+    pub post_layer_paths: Vec<String>,
     pub blackboard: Blackboard,
     pub output_configs: Vec<OutputConfig>,
     #[serde(default)]
@@ -39,7 +44,8 @@ impl ProjectData {
 
 /// Saves the project state to disk.
 fn save(
-    scene_paths: Vec<String>,
+    scene_paths: Vec<Vec<String>>,
+    post_layer_paths: Vec<String>,
     blackboard: Blackboard,
     output_configs: Vec<OutputConfig>,
     midi_mappings: HashMap<MidiEventId, MidiAction>,
@@ -47,6 +53,7 @@ fn save(
     let data = ProjectData {
         version: VERSION,
         scene_paths,
+        post_layer_paths,
         blackboard,
         output_configs,
         midi_mappings: midi_mappings
@@ -62,12 +69,14 @@ fn save(
 /// Saves the project by reading from the global statics.
 /// Clones all data under short-lived locks, then writes to disk without holding any lock.
 pub fn save_from_globals() -> utils::Result<()> {
-    let scene_paths = crate::SCENE_PATHS
+    let saved = crate::SCENE_PATHS
         .get()
         .ok_or("SCENE_PATHS not initialized")?
         .lock()
         .map_err(|error| format!("Failed to lock SCENE_PATHS: {error}"))?
         .clone();
+    let scene_paths = saved.scenes;
+    let post_layer_paths = saved.post_layers;
     let blackboard = crate::BLACKBOARD
         .get()
         .ok_or("BLACKBOARD not initialized")?
@@ -87,7 +96,7 @@ pub fn save_from_globals() -> utils::Result<()> {
         .map_err(|error| format!("Failed to lock MIDI_MANAGER: {error}"))?;
     let midi_mappings = midi_manager.mappings().clone();
     drop(midi_manager);
-    save(scene_paths, blackboard, output_configs, midi_mappings)
+    save(scene_paths, post_layer_paths, blackboard, output_configs, midi_mappings)
 }
 
 /// Loads the project from disk. Returns `Ok(None)` if the file does not exist.

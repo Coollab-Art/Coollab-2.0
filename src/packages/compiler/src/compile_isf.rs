@@ -17,15 +17,49 @@ use tracing::instrument;
 use utils::{format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
-#[instrument]
+/// Result of compiling a single ISF shader into a RuntimeGraphDesc.
+pub struct CompiledIsfInfo {
+    /// Index of the node whose output is this ISF's final image.
+    pub output_node_index: RuntimeNodeIndex,
+    /// Variables declared by this ISF (for Blackboard registration).
+    pub variables: Vec<(VariableId, NamedVariable)>,
+    /// Input pins declared by this ISF (e.g. "inputImage").
+    /// These are the ISF INPUTS of type "image" that became InputPin entries
+    /// in the graph's bind groups.
+    pub input_pins: Vec<InputPinDesc>,
+}
+
+/// Convenience wrapper that compiles an ISF into its own standalone RuntimeGraphDesc.
+/// Used when the caller doesn't need to merge into an existing graph.
+pub fn compile_isf_standalone(
+    path_to_folder_containing_node: &Path,
+    node_content: &str,
+    isf_name: &str,
+) -> Result<CompiledIsfInfo> {
+    let mut graph_desc = RuntimeGraphDesc::default();
+    let info = compile_isf(
+        path_to_folder_containing_node,
+        node_content,
+        isf_name,
+        &mut graph_desc,
+    )?;
+    graph_desc.set_output_node_index(info.output_node_index);
+    graph_desc.input_pins = info.input_pins.clone();
+    graph_desc.variables = info.variables.clone();
+    Ok(info)
+}
+
+/// Compile an ISF shader, adding all its nodes into the given `graph_desc`.
+/// Returns info about the compiled ISF (output node, variables, input pins)
+/// without setting the graph's output_node_index — the caller decides that.
+#[instrument(skip(graph_desc))]
 pub fn compile_isf(
     path_to_folder_containing_node: &Path,
     node_content: &str,
     isf_name: &str,
-    fallback_image_path: &Path,
-) -> Result<RuntimeGraphDesc> {
+    graph_desc: &mut RuntimeGraphDesc,
+) -> Result<CompiledIsfInfo> {
     let isf = isf::parse_isf(node_content)?;
-    let mut graph_desc = RuntimeGraphDesc::default();
 
     // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
@@ -79,20 +113,19 @@ pub fn compile_isf(
     }
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph_desc);
+    let named_buffers = collect_named_buffers(isf_name, &passes, graph_desc);
 
     // Always add system variables
-    add_system_variables(&mut graph_desc);
+    add_system_variables(graph_desc);
 
     let (code_builder, mut uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id) =
         build_shader_code(
             &isf,
             &fragment_code,
             path_to_folder_containing_node,
-            fallback_image_path,
             custom_vertex_code.as_deref(),
             &named_buffers,
-            &mut graph_desc,
+            graph_desc,
             isf_name,
         )?;
 
@@ -105,17 +138,13 @@ pub fn compile_isf(
             isf_name,
             &compiled_passes.fragment_modules[0],
             &mut uniforms,
-            &mut graph_desc,
+            graph_desc,
         ))
     } else {
         None
     };
-    let render_size_ubo_nodes = create_render_size_ubo_nodes(
-        isf_name,
-        &passes,
-        &var_name_in_code_to_var_id,
-        &mut graph_desc,
-    );
+    let render_size_ubo_nodes =
+        create_render_size_ubo_nodes(isf_name, &passes, &var_name_in_code_to_var_id, graph_desc);
     // Build bind group layouts:
     // Group 0 (shared): main UBO (if any) + imported/input images
     // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
@@ -150,12 +179,21 @@ pub fn compile_isf(
         ubo_node_idx.as_ref(),
         &render_size_ubo_nodes,
         &var_name_in_code_to_var_id,
-        &mut graph_desc,
+        graph_desc,
     )?;
 
-    graph_desc.set_output_node_index(output_node_index);
-    print_runtime_graph_desc(&graph_desc); // TODO debug option to choose if we show it or not
-    Ok(graph_desc)
+    // Collect variables and input pins that were added by this ISF compilation.
+    // (They were added to graph_desc during build_shader_code and add_system_variables.)
+    let variables = graph_desc.variables.clone();
+    let input_pins = graph_desc.input_pins.clone();
+
+    print_runtime_graph_desc(graph_desc); // TODO debug option to choose if we show it or not
+
+    Ok(CompiledIsfInfo {
+        output_node_index,
+        variables,
+        input_pins,
+    })
 }
 
 /// Add system variables to the RuntimeGraphDesc.
@@ -256,7 +294,6 @@ fn build_shader_code(
     isf: &isf::Isf,
     fragment_code: &str,
     path_to_folder_containing_node: &Path,
-    fallback_image_path: &Path,
     custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     graph_desc: &mut RuntimeGraphDesc,
@@ -339,10 +376,7 @@ fn build_shader_code(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),
-                variable: Variable::FrameIndex(
-                    FrameIndexData::ZERO,
-                    FrameIndexMetadata::default(),
-                ),
+                variable: Variable::FrameIndex(FrameIndexData::ZERO, FrameIndexMetadata::default()),
             },
         );
         add_builtin_uniform(
@@ -397,17 +431,24 @@ fn build_shader_code(
     // ISF image inputs
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
-            // TODO should be adding a texture 2D from a RuntimeNode instead of loading a placeholder image
-            let abs_path = fallback_image_path.to_path_buf();
-            add_image_node(
-                &mut code_builder,
-                &input.NAME,
-                format!("INPUT image '{}'", input.NAME),
-                abs_path,
-                &mut shared_next_binding,
-                &mut shared_image_entries,
-                graph_desc,
-            );
+            if input.NAME == "inputImage" {
+                // "inputImage" is the standard ISF convention for post-processing.
+                // Create an InputPin so the layer chaining logic can wire it to the previous layer's output.
+                let pin_index = graph_desc.add_input_pin(input.NAME.clone());
+                shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
+                    source: Texture2dSourceDesc::InputPin { pin_index },
+                    filter: wgpu::FilterMode::Linear,
+                }));
+            } else {
+                // Other image inputs get a magenta fallback.
+                // TODO: should have an image input UI
+                shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
+                    source: Texture2dSourceDesc::rgba(1., 0., 1., 1.),
+                    filter: wgpu::FilterMode::Linear,
+                }));
+            }
+            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, shared_next_binding);
+            shared_next_binding += 3;
         }
     }
 

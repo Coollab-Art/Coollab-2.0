@@ -4,12 +4,19 @@
 use crate::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
 
+/// Describes an external input pin that the graph expects to receive from its parent.
+#[derive(Debug, Clone)]
+pub struct InputPinDesc {
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeGraphDesc {
     pub output_node_index: Option<RuntimeNodeIndex>,
     pub nodes: Vec<RuntimeNodeDesc>,
     pub resources: Vec<ResourceDesc>,
     pub variables: Vec<(VariableId, NamedVariable)>,
+    pub input_pins: Vec<InputPinDesc>,
 }
 
 impl RuntimeGraphDesc {
@@ -31,5 +38,11 @@ impl RuntimeGraphDesc {
 
     pub fn set_output_node_index(&mut self, index: RuntimeNodeIndex) {
         self.output_node_index = Some(index);
+    }
+
+    pub fn add_input_pin(&mut self, label: String) -> usize {
+        let index = self.input_pins.len();
+        self.input_pins.push(InputPinDesc { label });
+        index
     }
 }

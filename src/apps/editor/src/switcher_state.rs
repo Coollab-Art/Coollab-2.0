@@ -1,27 +1,32 @@
 // See `Switcher Node Architecture.md`
 
-use runtime_desc::prelude::*;
+use compiler::compile_switcher;
 use variables::prelude::*;
 
 pub struct SwitcherState {
     pub scenes: Vec<SceneState>,
+    /// Post-process layers applied on top of the entire switcher output.
+    pub post_layers: Vec<LayerState>,
     pub active_subgraph_variable_id: VariableId,
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
 pub struct SceneState {
     pub name: String,
-    /// Path used to compile this scene (e.g. "2D/Test ISF/coco_lasers"), for project save/restore.
+    pub layers: Vec<LayerState>,
+}
+
+pub struct LayerState {
+    pub name: String,
+    /// Path used to compile this layer (e.g. "2D/Test ISF/coco_lasers.fs"), for project save/restore.
     pub node_path: String,
-    pub graph_desc: RuntimeGraphDesc,
-    /// Variables declared by this scene's subgraph (for Blackboard registration).
-    pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl SwitcherState {
     pub fn new() -> Self {
         Self {
             scenes: Vec::new(),
+            post_layers: Vec::new(),
             active_subgraph_variable_id: VariableId("/Switcher/active_scene".to_owned()),
             reset_time_on_scene_change_variable_id: VariableId(
                 "/Switcher/reset_time_on_scene_change".to_owned(),
@@ -29,13 +34,27 @@ impl SwitcherState {
         }
     }
 
-    pub fn add_scene(&mut self, name: String, node_path: String, graph_desc: RuntimeGraphDesc, variables: Vec<(VariableId, NamedVariable)>) {
+    /// Add a new scene with a single base layer.
+    pub fn add_scene(&mut self, name: String, node_path: String) {
         self.scenes.push(SceneState {
-            name,
-            node_path,
-            graph_desc,
-            variables,
+            name: name.clone(),
+            layers: vec![LayerState {
+                name,
+                node_path,
+            }],
         });
+    }
+
+    /// Add a post-process layer on top of an existing scene.
+    pub fn add_layer_to_scene(&mut self, scene_index: usize, layer: LayerState) {
+        if let Some(scene) = self.scenes.get_mut(scene_index) {
+            scene.layers.push(layer);
+        }
+    }
+
+    /// Add a post-process layer on top of the entire switcher output.
+    pub fn add_post_layer(&mut self, layer: LayerState) {
+        self.post_layers.push(layer);
     }
 
     pub fn remove_scene(&mut self, index: usize) {
@@ -44,35 +63,55 @@ impl SwitcherState {
         }
     }
 
-    /// Build the top-level RuntimeGraphDesc containing a single Switcher node.
-    pub fn build_runtime_graph_desc(&self) -> RuntimeGraphDesc {
-        let mut graph_desc = RuntimeGraphDesc::default();
+    pub fn remove_layer(&mut self, scene_index: usize, layer_index: usize) {
+        if let Some(scene) = self.scenes.get_mut(scene_index) {
+            if layer_index < scene.layers.len() {
+                scene.layers.remove(layer_index);
+            }
+            // If removing the last layer, remove the scene
+            if scene.layers.is_empty() {
+                self.scenes.remove(scene_index);
+            }
+        }
+    }
 
-        let subgraphs: Vec<RuntimeGraphDesc> = self
-            .scenes
-            .iter()
-            .map(|scene| scene.graph_desc.clone())
-            .collect();
+    pub fn remove_post_layer(&mut self, layer_index: usize) {
+        if layer_index < self.post_layers.len() {
+            self.post_layers.remove(layer_index);
+        }
+    }
 
-        let variables_per_subgraph: Vec<Vec<VariableId>> = self
-            .scenes
-            .iter()
-            .map(|scene| scene.variables.iter().map(|(id, _)| id.clone()).collect())
-            .collect();
-
-        let switcher_desc = RtnSwitcherDesc {
-            label: Some("Switcher".to_owned()),
-            subgraphs,
+    /// Build the compiler source description from the current UI state.
+    fn switcher_source(&self) -> compile_switcher::SwitcherSource {
+        compile_switcher::SwitcherSource {
+            scenes: self
+                .scenes
+                .iter()
+                .map(|scene| compile_switcher::Scene {
+                    name: scene.name.clone(),
+                    layers: scene
+                        .layers
+                        .iter()
+                        .map(|layer| compile_switcher::Layer {
+                            name: layer.name.clone(),
+                            node_path: layer.node_path.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            post_layers: self
+                .post_layers
+                .iter()
+                .map(|layer| compile_switcher::Layer {
+                    name: layer.name.clone(),
+                    node_path: layer.node_path.clone(),
+                })
+                .collect(),
             active_subgraph_variable_id: self.active_subgraph_variable_id.clone(),
-            variables_per_subgraph,
             reset_time_on_scene_change_variable_id: self
                 .reset_time_on_scene_change_variable_id
                 .clone(),
-        };
-
-        let switcher_node_id = graph_desc.add_node(RuntimeNodeDesc::Switcher(switcher_desc));
-        graph_desc.set_output_node_index(switcher_node_id);
-        graph_desc
+        }
     }
 
     /// Build the Int variable that controls which subgraph is active.
@@ -97,7 +136,9 @@ impl SwitcherState {
         runtime: &std::sync::Arc<std::sync::Mutex<runtime::Runtime>>,
         blackboard: &std::sync::Arc<std::sync::Mutex<Blackboard>>,
     ) -> Result<(), String> {
-        let graph_desc = self.build_runtime_graph_desc();
+        let nodes_base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+        let compiled = compile_switcher::compile_switcher(&self.switcher_source(), &nodes_base)
+            .map_err(|error| error.to_string())?;
 
         // Update Blackboard variables (fast), then release the lock before the slow
         // set_runtime_graph() call so the UI and render threads aren't blocked.
@@ -134,20 +175,18 @@ impl SwitcherState {
                 );
             }
 
-            // Register variables from all scenes
-            for scene in &self.scenes {
-                for (id, variable) in &scene.variables {
-                    if blackboard.get(id).is_some() {
-                        continue; // Shared variable or already registered
-                    }
-                    blackboard.register(id.clone(), variable.clone());
+            // Register variables from compilation
+            for (id, variable) in &compiled.variables {
+                if blackboard.get(id).is_some() {
+                    continue; // Shared variable or already registered
                 }
+                blackboard.register(id.clone(), variable.clone());
             }
         }
 
         let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
         runtime
-            .set_runtime_graph(&graph_desc)
+            .set_runtime_graph(&compiled.graph_desc)
             .map_err(|e| e.to_string())
     }
 }

@@ -272,6 +272,9 @@ fn format_bind_group_entry(
             Texture2dSourceDesc::FlatColor { r, g, b, a } => {
                 format!("Texture2d(FlatColor({r}, {g}, {b}, {a}))")
             }
+            Texture2dSourceDesc::InputPin { pin_index } => {
+                format!("Texture2d(InputPin({pin_index}))")
+            }
         },
     }
 }

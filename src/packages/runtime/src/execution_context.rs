@@ -14,6 +14,7 @@ pub struct SharedContext<'a> {
     pub image_library: &'a mut ImageLibrary,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub audio_capture: Option<&'a AudioCapture>,
+    pub input_pins: &'a [NodeOutput],
 }
 
 impl<'a> SharedContext<'a> {
@@ -29,6 +30,7 @@ impl<'a> SharedContext<'a> {
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
             audio_capture: self.audio_capture,
+            input_pins: self.input_pins,
         }
     }
 }
@@ -50,6 +52,7 @@ pub struct ExecutionContext<'a> {
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub node_outputs: &'a mut Vec<Option<NodeOutput>>,
     pub audio_capture: Option<&'a AudioCapture>,
+    pub input_pins: &'a [NodeOutput],
 }
 
 impl<'a> ExecutionContext<'a> {
@@ -69,6 +72,7 @@ impl<'a> ExecutionContext<'a> {
             node_outputs,
             resource_store,
             audio_capture: shared.audio_capture,
+            input_pins: shared.input_pins,
         }
     }
 
@@ -95,6 +99,7 @@ impl<'a> ExecutionContext<'a> {
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
             audio_capture: self.audio_capture,
+            input_pins: self.input_pins,
         }
     }
 }

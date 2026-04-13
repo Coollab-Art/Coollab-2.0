@@ -40,7 +40,11 @@ pub fn make_bind_group(
                 wgpu::FilterMode::Nearest => wgpu::MipmapFilterMode::Nearest,
                 wgpu::FilterMode::Linear => wgpu::MipmapFilterMode::Linear,
             },
-            anisotropy_clamp: if filter == wgpu::FilterMode::Nearest { 1 } else { 16 },
+            anisotropy_clamp: if filter == wgpu::FilterMode::Nearest {
+                1
+            } else {
+                16
+            },
             ..Default::default()
         }));
         // TODO we probably shouldn't recreate these buffers all the time
@@ -124,8 +128,7 @@ fn resolve_texture_source(
 ) -> Result<PooledTexture> {
     match source {
         Texture2dSourceDesc::RuntimeNode { index } => {
-            let node_output = ctx
-                .node_outputs[index.0]
+            let node_output = ctx.node_outputs[index.0]
                 .as_mut()
                 .ok_or_else(|| format!("Output for node {index:?} not found in cache"))?;
             match &mut node_output.data {
@@ -157,6 +160,24 @@ fn resolve_texture_source(
             .image_library
             .get_flat_color(*r, *g, *b, *a)
             .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator),
+        Texture2dSourceDesc::InputPin { pin_index } => {
+            let pin = ctx.input_pins.get(*pin_index).ok_or_else(|| {
+                format!(
+                    "InputPin {pin_index} not provided (graph has {} pins).",
+                    ctx.input_pins.len()
+                )
+            })?;
+            match &pin.data {
+                RuntimeData::Image(image_data) => {
+                    // Clone to get mutable access for lazy GPU upload
+                    let mut image_data = image_data.clone();
+                    image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
+                }
+                other => {
+                    Err(format!("InputPin {pin_index} expects Image data, got {other:?}").into())
+                }
+            }
+        }
     }
 }
 
@@ -164,10 +185,9 @@ fn get_uniform_buffer<'a>(
     ctx: &'a ExecutionContext,
     node_index: &RuntimeNodeIndex,
 ) -> Result<&'a wgpu::Buffer> {
-    let node_output = ctx
-        .node_outputs[node_index.0]
-        .as_ref()
-        .ok_or_else(|| format!("Output for uniform buffer node {node_index:?} not found in cache"))?;
+    let node_output = ctx.node_outputs[node_index.0].as_ref().ok_or_else(|| {
+        format!("Output for uniform buffer node {node_index:?} not found in cache")
+    })?;
     let RuntimeData::UniformBuffer(uniform_buffer_data) = &node_output.data else {
         return Err(
             format!("Uniform buffer node {node_index:?} output is not a UniformBuffer").into(),

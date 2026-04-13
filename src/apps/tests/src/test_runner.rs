@@ -4,6 +4,7 @@ use crate::test_config_json::{TestCase, load_test_cases};
 use colored::Colorize;
 use compiler::compile_isf::compile_isf;
 use runtime::Runtime;
+use runtime_desc::prelude::RuntimeGraphDesc;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use utils::ImageSize;
@@ -416,19 +417,17 @@ fn run_isf_tests(
 
     // Compile the ISF file once for all test cases
 
-    let fallback_image = isf_folder
-        .join("../test_image.png")
-        .canonicalize()
-        .expect("test_image.png should exist in test-files/isf/");
+    let mut graph_desc = RuntimeGraphDesc::default();
     let compilation_result = compile_isf(
         isf_folder,
         &isf_content,
         &format!("{isf_stem}.fs"),
-        &fallback_image,
+        &mut graph_desc,
     );
 
-    let graph_desc = match compilation_result {
-        Ok(result) => result,
+    match compilation_result {
+        Ok(info) => { graph_desc.set_output_node_index(info.output_node_index); }
+
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
