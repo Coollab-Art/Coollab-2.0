@@ -1,14 +1,60 @@
+mod gradient_editor;
+mod node_graph;
+mod nodes_menu;
+mod theme;
+
+use egui_demo_lib::View as _;
 use std::sync::Arc;
+use variables::prelude::ColorGradient;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
+use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
+use std::path::Path;
+use std::time::Duration;
+use utils::foldwatch;
+
+use crate::node_graph::NodeGraphState;
+use crate::nodes_menu::nodes_menu;
+
+fn get_node_content(path: &Path) -> utils::Result<String> {
+    std::fs::read_to_string(path).map_err(|err| err.into())
+}
+
+fn get_node_definition_id(
+    path: &Path,
+    nodes_root_path: &Path,
+) -> utils::Result<NodeDefinitionId> {
+    // Get relative path
+    let relative = path
+        .strip_prefix(nodes_root_path)
+        .expect("target is not inside base");
+
+    // Split into components
+    let components: Vec<&str> = relative
+        .components()
+        .map(|c| c.as_os_str().to_str().unwrap())
+        .collect();
+
+    if components.len() != 3 {
+        return Err("Wrong nb folders".into()); // TODO nicer error
+    }
+
+    Ok(NodeDefinitionId {
+        tab: components[0].into(),
+        category: components[1].into(),
+        name: components[2].into(), // TODO do we need to remove the extension?
+    })
+}
+
 fn main() {
     tracing_subscriber::fmt::init();
 
-    let event_loop = EventLoop::new().expect("Failed to create event loop");
     let mut app = App::default();
+    let event_loop = EventLoop::new().expect("Failed to create event loop");
+
     event_loop.run_app(&mut app).expect("Event loop failed");
 }
 
@@ -18,6 +64,8 @@ struct App {
 }
 
 struct AppState {
+    nodes_lib: NodesLibrary,
+    node_graph: NodeGraphState,
     window: Arc<Window>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -26,11 +74,7 @@ struct AppState {
     egui_ctx: egui::Context,
     egui_winit_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
-    // Test UI state
-    name: String,
-    slider_value: f32,
-    checkbox_value: bool,
-    counter: i64,
+    dock_state: egui_dock::DockState<Tab>,
 }
 
 impl AppState {
@@ -47,14 +91,12 @@ impl AppState {
         }))
         .expect("Failed to find a suitable GPU adapter");
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("editor-egui device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: adapter.limits(),
-                ..Default::default()
-            },
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("editor-egui device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
         .expect("Failed to create GPU device");
 
         let surface_caps = surface.get_capabilities(&adapter);
@@ -78,6 +120,8 @@ impl AppState {
         surface.configure(&device, &surface_config);
 
         let egui_ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&egui_ctx);
+        theme::apply(&egui_ctx, &theme::Palette::dark());
         let egui_winit_state = egui_winit::State::new(
             egui_ctx.clone(),
             egui_ctx.viewport_id(),
@@ -92,8 +136,49 @@ impl AppState {
             egui_wgpu::RendererOptions::default(),
         );
 
+        let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+        let mut watcher = match foldwatch::Watcher::new([nodes_path.clone()], ["fs"]) {
+            Ok(watcher) => watcher,
+            Err(error) => {
+                tracing::error!("Failed to start node watcher: {error}");
+                panic!("sdfs");
+                // return;
+            }
+        };
+
+        if let Err(error) = watcher.poll() {
+            tracing::error!("Node watcher poll failed: {error}");
+        }
+        let mut nodes_lib = NodesLibrary::default();
+        {
+            let mut has_changed = false;
+            watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
+                has_changed = true;
+                match event {
+                    foldwatch::Event::Added | foldwatch::Event::Changed => {
+                        if let (Ok(id), Ok(content)) =
+                            (get_node_definition_id(path, &nodes_path), get_node_content(path))
+                        {
+                            if let Err(error) = nodes_lib.add_or_replace_node(&id, content) {
+                                tracing::warn!("Invalid node '{}': {error}", id.name);
+                            }
+                        }
+                    }
+                    foldwatch::Event::Removed => {
+                        if let Ok(id) = get_node_definition_id(path, &nodes_path) {
+                            nodes_lib.remove_node(&id);
+                        }
+                    }
+                }
+            });
+        }
+
+        let node_graph = NodeGraphState::new_with_demo(&nodes_lib);
+
         Self {
             window,
+            nodes_lib,
+            node_graph,
             device,
             queue,
             surface,
@@ -101,10 +186,7 @@ impl AppState {
             egui_ctx,
             egui_winit_state,
             egui_renderer,
-            name: "World".to_owned(),
-            slider_value: 0.5,
-            checkbox_value: false,
-            counter: 0,
+            dock_state: create_dock_state(),
         }
     }
 
@@ -119,13 +201,18 @@ impl AppState {
     fn render(&mut self) {
         let raw_input = self.egui_winit_state.take_egui_input(&self.window);
 
-        // Run egui, building the UI with local state references to avoid borrow conflicts.
-        let name = &mut self.name;
-        let slider_value = &mut self.slider_value;
-        let checkbox_value = &mut self.checkbox_value;
-        let counter = &mut self.counter;
+        let dock_state = &mut self.dock_state;
+        let nodes_lib = &self.nodes_lib;
+        let node_graph = &mut self.node_graph;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
-            build_ui(ui, name, slider_value, checkbox_value, counter);
+            let style = egui_dock::Style::from_egui(ui.style());
+            let mut viewer = TabViewerImpl {
+                nodes_lib,
+                node_graph,
+            };
+            egui_dock::DockArea::new(dock_state)
+                .style(style)
+                .show_inside(ui, &mut viewer);
         });
 
         self.egui_winit_state
@@ -169,23 +256,20 @@ impl AppState {
             .create_view(&wgpu::TextureViewDescriptor::default());
 
         // Render egui
-        let mut render_encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("egui render"),
-            });
+        let mut render_encoder =
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("egui render"),
+                });
         let render_pass = render_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("egui render pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.1,
-                        g: 0.1,
-                        b: 0.1,
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(theme::to_wgpu_color(
+                        theme::Palette::dark().background,
+                    )),
                     store: wgpu::StoreOp::Store,
                 },
                 depth_slice: None,
@@ -213,41 +297,87 @@ impl AppState {
     }
 }
 
-fn build_ui(
-    ui: &mut egui::Ui,
-    name: &mut String,
-    slider_value: &mut f32,
-    checkbox_value: &mut bool,
-    counter: &mut i64,
-) {
-    ui.heading("Coollab Editor - egui Experiment");
-    ui.separator();
+enum Tab {
+    Preview,
+    NodeGraph,
+    NodesLibrary,
+    Properties,
+    WidgetGallery(egui_demo_lib::WidgetGallery),
+    GradientEditor(ColorGradient),
+}
 
-    ui.horizontal(|ui| {
-        ui.label("Your name:");
-        ui.text_edit_singleline(name);
-    });
-    ui.label(format!("Hello '{}'!", name));
+struct TabViewerImpl<'a> {
+    nodes_lib: &'a NodesLibrary,
+    node_graph: &'a mut NodeGraphState,
+}
 
-    ui.separator();
+impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
+    type Tab = Tab;
 
-    ui.add(egui::Slider::new(slider_value, 0.0..=1.0).text("slider"));
-    ui.checkbox(checkbox_value, "Enable feature");
-
-    ui.separator();
-
-    ui.horizontal(|ui| {
-        if ui.button("Increment").clicked() {
-            *counter += 1;
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        match tab {
+            Tab::Preview => "Preview".into(),
+            Tab::NodeGraph => "Node Graph".into(),
+            Tab::NodesLibrary => "Nodes Library".into(),
+            Tab::Properties => "Properties".into(),
+            Tab::WidgetGallery(_) => "Widget Gallery".into(),
+            Tab::GradientEditor(_) => "Gradient Editor".into(),
         }
-        if ui.button("Decrement").clicked() {
-            *counter -= 1;
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        match tab {
+            Tab::Preview => {
+                ui.centered_and_justified(|ui| {
+                    ui.label("Preview (wgpu render target will go here)");
+                });
+            }
+            Tab::NodeGraph => {
+                self.node_graph.show(ui, self.nodes_lib);
+            }
+            Tab::NodesLibrary => {
+                // Standalone library tab just shows the generator nodes for now;
+                // it doesn't act on selection.
+                let _ = nodes_menu(ui, self.nodes_lib, crate::nodes_menu::NodeKind::Generator);
+            }
+            Tab::Properties => {
+                ui.label("Properties");
+                ui.separator();
+                ui.label("Select a node to see its properties.");
+            }
+            Tab::WidgetGallery(gallery) => {
+                gallery.ui(ui);
+            }
+            Tab::GradientEditor(gradient) => {
+                gradient_editor::gradient_editor_ui(ui, gradient);
+            }
         }
-        if ui.button("Reset").clicked() {
-            *counter = 0;
-        }
-        ui.label(format!("Counter: {}", counter));
-    });
+    }
+
+    fn closeable(&mut self, _tab: &mut Tab) -> bool {
+        false
+    }
+}
+
+fn create_dock_state() -> egui_dock::DockState<Tab> {
+    // Layout: [Preview | Node Graph | Library/Properties/Gallery/GradientEditor tabs]
+    let mut dock_state = egui_dock::DockState::new(vec![Tab::Preview]);
+    let surface = dock_state.main_surface_mut();
+
+    let [_left, center] =
+        surface.split_right(egui_dock::NodeIndex::root(), 0.33, vec![Tab::NodeGraph]);
+    let [_center, _right_tabs] = surface.split_right(
+        center,
+        0.5,
+        vec![
+            Tab::NodesLibrary,
+            Tab::Properties,
+            Tab::WidgetGallery(egui_demo_lib::WidgetGallery::default()),
+            Tab::GradientEditor(ColorGradient::default()),
+        ],
+    );
+
+    dock_state
 }
 
 impl ApplicationHandler for App {
@@ -272,7 +402,9 @@ impl ApplicationHandler for App {
             return;
         };
 
-        let response = state.egui_winit_state.on_window_event(&state.window, &event);
+        let response = state
+            .egui_winit_state
+            .on_window_event(&state.window, &event);
         if response.repaint {
             state.window.request_redraw();
         }

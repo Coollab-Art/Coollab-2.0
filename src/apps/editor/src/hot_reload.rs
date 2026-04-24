@@ -1,4 +1,4 @@
-use compiler::nodeslib::{NodePath, NodesLibrary};
+use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
 use dioxus::prelude::*;
 use std::path::Path;
 use std::time::Duration;
@@ -38,17 +38,17 @@ pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
                     has_changed = true;
                     match event {
                         foldwatch::Event::Added | foldwatch::Event::Changed => {
-                            if let (Ok(node_path), Ok(content)) =
-                                (get_node_path(path, &nodes_path), get_node_content(path))
+                            if let (Ok(id), Ok(content)) =
+                                (get_node_definition_id(path, &nodes_path), get_node_content(path))
                             {
-                                if let Err(error) = library.add_or_replace_node(&node_path, content) {
-                                    tracing::warn!("Invalid node '{}': {error}", node_path.node);
+                                if let Err(error) = library.add_or_replace_node(&id, content) {
+                                    tracing::warn!("Invalid node '{}': {error}", id.name);
                                 }
                             }
                         }
                         foldwatch::Event::Removed => {
-                            if let Ok(node_path) = get_node_path(path, &nodes_path) {
-                                library.remove_node(&node_path);
+                            if let Ok(id) = get_node_definition_id(path, &nodes_path) {
+                                library.remove_node(&id);
                             }
                         }
                     }
@@ -67,7 +67,10 @@ fn get_node_content(path: &Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
 
-fn get_node_path(path: &Path, nodes_root_path: &Path) -> utils::Result<NodePath> {
+fn get_node_definition_id(
+    path: &Path,
+    nodes_root_path: &Path,
+) -> utils::Result<NodeDefinitionId> {
     // Get relative path
     let relative = path
         .strip_prefix(nodes_root_path)
@@ -83,9 +86,9 @@ fn get_node_path(path: &Path, nodes_root_path: &Path) -> utils::Result<NodePath>
         return Err("Wrong nb folders".into()); // TODO nicer error
     }
 
-    Ok(NodePath {
+    Ok(NodeDefinitionId {
         tab: components[0].into(),
         category: components[1].into(),
-        node: components[2].into(), // TODO do we need to remove the extension?
+        name: components[2].into(), // TODO do we need to remove the extension?
     })
 }

@@ -1,6 +1,7 @@
 pub use crate::blackboard::{Blackboard, VariableStore};
 pub use crate::var_bool::*;
 pub use crate::var_color::*;
+pub use crate::var_color_gradient::*;
 pub use crate::var_date::*;
 pub use crate::var_enum::*;
 pub use crate::var_event::*;

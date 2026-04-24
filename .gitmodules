@@ -4,3 +4,6 @@
 [submodule "src-external/wgpu"]
 	path = src-external/wgpu
 	url = https://github.com/Coollab-Art/wgpu
+[submodule "src-external/egui-snarl"]
+	path = src-external/egui-snarl
+	url = https://github.com/Coollab-Art/egui-snarl

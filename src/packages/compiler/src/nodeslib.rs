@@ -28,37 +28,49 @@ pub struct Node {
     pub is_post_process: bool,
 }
 
-pub struct NodePath {
+/// Stable identifier for a node definition in the library.
+/// Used to look up the `Node` definition from instance-side code (e.g. a node placed in
+/// a graph) without holding a reference or index that would go stale when the library
+/// is mutated (hot-reload, add/remove).
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub struct NodeDefinitionId {
     pub tab: String,
     pub category: String,
-    pub node: String,
+    pub name: String,
 }
 
 impl NodesLibrary {
     pub fn add_or_replace_node(
         &mut self,
-        path: &NodePath,
+        id: &NodeDefinitionId,
         content: String,
     ) -> crate::error::Result<()> {
         // Remove from both lists first (in case it switched from generator to post-process)
-        remove_node_from_tabs(&mut self.generators, path);
-        remove_node_from_tabs(&mut self.post_process, path);
+        remove_node_from_tabs(&mut self.generators, id);
+        remove_node_from_tabs(&mut self.post_process, id);
 
-        let node = Node::new(path.node.clone(), content)?;
+        let node = Node::new(id.name.clone(), content)?;
         let tabs = if node.is_post_process {
             &mut self.post_process
         } else {
             &mut self.generators
         };
-        get_or_create_tab_mut(tabs, &path.tab)
-            .get_or_create_category_mut(&path.category)
+        get_or_create_tab_mut(tabs, &id.tab)
+            .get_or_create_category_mut(&id.category)
             .add_or_replace_node(node);
         Ok(())
     }
 
-    pub fn remove_node(&mut self, path: &NodePath) {
-        remove_node_from_tabs(&mut self.generators, path);
-        remove_node_from_tabs(&mut self.post_process, path);
+    pub fn remove_node(&mut self, id: &NodeDefinitionId) {
+        remove_node_from_tabs(&mut self.generators, id);
+        remove_node_from_tabs(&mut self.post_process, id);
+    }
+
+    /// Resolve a `NodeDefinitionId` to its `Node` definition, searching both
+    /// generator and post-process tabs. Returns `None` if no node matches
+    /// (e.g. the library was hot-reloaded and the node was removed/renamed).
+    pub fn find(&self, id: &NodeDefinitionId) -> Option<&Node> {
+        find_node_in_tabs(&self.generators, id).or_else(|| find_node_in_tabs(&self.post_process, id))
     }
 }
 
@@ -73,16 +85,27 @@ fn get_or_create_tab_mut<'a>(tabs: &'a mut Vec<Tab>, tab_name: &str) -> &'a mut 
     }
 }
 
-fn remove_node_from_tabs(tabs: &mut Vec<Tab>, path: &NodePath) {
+fn remove_node_from_tabs(tabs: &mut Vec<Tab>, id: &NodeDefinitionId) {
     for tab in tabs.iter_mut() {
-        if tab.name == path.tab {
+        if tab.name == id.tab {
             for category in &mut tab.categories {
-                if category.name == path.category {
-                    category.remove_node(&path.node);
+                if category.name == id.category {
+                    category.remove_node(&id.name);
                 }
             }
         }
     }
+}
+
+fn find_node_in_tabs<'a>(tabs: &'a [Tab], id: &NodeDefinitionId) -> Option<&'a Node> {
+    tabs.iter()
+        .find(|tab| tab.name == id.tab)?
+        .categories
+        .iter()
+        .find(|category| category.name == id.category)?
+        .nodes
+        .iter()
+        .find(|node| node.name == id.name)
 }
 
 impl Tab {
