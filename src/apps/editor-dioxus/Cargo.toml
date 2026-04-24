@@ -1,0 +1,23 @@
+[package]
+edition = "2024"
+name = "editor-dioxus"
+
+[dependencies]
+# Internal
+compiler = {path = "../../packages/compiler"}
+runtime = {path = "../../packages/runtime"}
+runtime_desc = {path = "../../packages/runtime_desc"}
+utils = {path = "../../packages/utils"}
+variables = {path = "../../packages/variables"}
+# Dioxus Desktop
+dioxus = { version = "0.7", features = ["desktop"] }
+dioxus-desktop = { version = "0.7", features = ["transparent"] }
+# External
+json5 = {workspace = true}
+rfd = {workspace = true}
+pollster = {workspace = true}
+serde = {workspace = true, features = ["derive"]}
+tokio = {workspace = true}
+tracing = {workspace = true}
+tracing-subscriber = {workspace = true}
+wgpu = {workspace = true}

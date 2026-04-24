@@ -1,7 +1,7 @@
 [workspace]
 members = [
   "apps/editor",
-  "apps/editor-egui",
+  "apps/editor-dioxus",
   "apps/tests",
   "packages/compiler",
   "packages/runtime",

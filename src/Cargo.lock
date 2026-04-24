@@ -1959,27 +1959,6 @@ name = "editor"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "dioxus",
- "dioxus-desktop",
- "json5",
- "pollster",
- "rfd 0.15.4",
- "runtime",
- "runtime_desc",
- "serde",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "utils",
- "variables",
- "wgpu",
-]
-
-[[package]]
-name = "editor-egui"
-version = "0.0.0"
-dependencies = [
- "compiler",
  "egui",
  "egui-snarl",
  "egui-wgpu",
@@ -1996,6 +1975,27 @@ dependencies = [
  "variables",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "editor-dioxus"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "dioxus",
+ "dioxus-desktop",
+ "json5",
+ "pollster",
+ "rfd 0.15.4",
+ "runtime",
+ "runtime_desc",
+ "serde",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "utils",
+ "variables",
+ "wgpu",
 ]
 
 [[package]]
