@@ -13,10 +13,7 @@ pub struct RtnPerChannel {
 }
 
 impl RtnPerChannel {
-    pub fn new(
-        desc: &RtnPerChannelDesc,
-        inner_node: Box<dyn RuntimeNode>,
-    ) -> Self {
+    pub fn new(desc: &RtnPerChannelDesc, inner_node: Box<dyn RuntimeNode>) -> Self {
         Self {
             label: format!("PerChannel({})", inner_node.label()),
             input_node_idx: desc.input_node,

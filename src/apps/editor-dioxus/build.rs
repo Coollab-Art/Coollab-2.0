@@ -6,8 +6,7 @@ fn main() {
 
 /// Copies FFmpeg shared libraries (.dll) next to the built executable so they're found at runtime.
 fn copy_ffmpeg_dlls() {
-    let ffmpeg_bin = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../lib/ffmpeg/bin");
+    let ffmpeg_bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lib/ffmpeg/bin");
     let out_dir = std::env::var("OUT_DIR").unwrap();
     // OUT_DIR is something like target/debug/build/editor-xxxxx/out
     // The executable lands in target/debug/, so go up 3 levels.

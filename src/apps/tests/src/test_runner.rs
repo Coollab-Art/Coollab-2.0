@@ -175,9 +175,7 @@ pub fn discover_isf_files(
         if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
             if let Some(paths) = stems.get(stem) {
                 if paths.len() > 1 {
-                    eprintln!(
-                        "ERROR: Multiple test files with stem '{stem}', please rename them:"
-                    );
+                    eprintln!("ERROR: Multiple test files with stem '{stem}', please rename them:");
                     for path in paths {
                         eprintln!("  {}", path.display());
                     }
@@ -426,7 +424,9 @@ fn run_isf_tests(
     );
 
     match compilation_result {
-        Ok(info) => { graph_desc.set_output_node_index(info.output_node_index); }
+        Ok(info) => {
+            graph_desc.set_output_node_index(info.output_node_index);
+        }
 
         Err(e) => {
             results.push(TestResult {
@@ -535,8 +535,9 @@ fn run_single_test_case(
     blackboard.for_each_mut(&mut |_, named_variable| {
         match &mut named_variable.variable {
             Variable::Date(data, metadata) => {
-                *data =
-                    DateData(glam::Vec4::new(2026.0, 1.0, 15.0, 43200.0 /* noon (12 * 3600) */));
+                *data = DateData(glam::Vec4::new(
+                    2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
+                ));
                 metadata.auto_update = false;
             }
             Variable::Time(_, metadata) => {
@@ -553,9 +554,7 @@ fn run_single_test_case(
         results.push(TestResult {
             test_name,
             test_case_index: Some(test_case_index),
-            outcome: TestOutcome::Failed(format!(
-                "Failed to apply variable overrides: {e}"
-            )),
+            outcome: TestOutcome::Failed(format!("Failed to apply variable overrides: {e}")),
             ..Default::default()
         });
         return results;

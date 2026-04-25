@@ -315,9 +315,9 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
         Variable::Event(data, _) => {
             data.trigger_on_next_frame();
         }
-        Variable::Vec2(_, _) => {}  // TODO log an error?
-        Variable::Vec4(_, _) => {}  // TODO log an error?
-        Variable::Color(_, _) => {} // TODO log an error?
+        Variable::Vec2(_, _) => {}       // TODO log an error?
+        Variable::Vec4(_, _) => {}       // TODO log an error?
+        Variable::Color(_, _) => {}      // TODO log an error?
         Variable::Date(_, _) => {}       // TODO log an error?
         Variable::Time(_, _) => {}       // TODO log an error?
         Variable::FrameIndex(_, _) => {} // TODO log an error?

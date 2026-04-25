@@ -30,11 +30,7 @@ impl RuntimeNode for RtnVolume {
 
         let samples = match &input.data {
             RuntimeData::Buffer(samples) => samples,
-            other => {
-                return Err(
-                    format!("Volume node expects Buffer input, got {other:?}").into(),
-                )
-            }
+            other => return Err(format!("Volume node expects Buffer input, got {other:?}").into()),
         };
 
         let rms = if samples.is_empty() {

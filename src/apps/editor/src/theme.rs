@@ -208,19 +208,27 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         "Satoshi".to_owned(),
-        Arc::new(FontData::from_static(include_bytes!("../res/fonts/Satoshi-Regular.otf"))),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../res/fonts/Satoshi-Regular.otf"
+        ))),
     );
     fonts.font_data.insert(
         "SatoshiBold".to_owned(),
-        Arc::new(FontData::from_static(include_bytes!("../res/fonts/Satoshi-Bold.otf"))),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../res/fonts/Satoshi-Bold.otf"
+        ))),
     );
     fonts.font_data.insert(
         "SatoshiItalic".to_owned(),
-        Arc::new(FontData::from_static(include_bytes!("../res/fonts/Satoshi-Italic.otf"))),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../res/fonts/Satoshi-Italic.otf"
+        ))),
     );
     fonts.font_data.insert(
         "RobotoMono".to_owned(),
-        Arc::new(FontData::from_static(include_bytes!("../res/fonts/RobotoMono-Regular.ttf"))),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../res/fonts/RobotoMono-Regular.ttf"
+        ))),
     );
     // Satoshi as primary proportional font, with egui's default as fallback for missing glyphs
     fonts

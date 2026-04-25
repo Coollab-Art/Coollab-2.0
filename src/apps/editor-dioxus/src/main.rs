@@ -145,11 +145,21 @@ fn main() {
             }
             Ok(None) => {
                 tracing::info!("No save file found at {:?}", project_file::file_path());
-                (SavedScenePaths::default(), None, Vec::new(), Default::default())
+                (
+                    SavedScenePaths::default(),
+                    None,
+                    Vec::new(),
+                    Default::default(),
+                )
             }
             Err(error) => {
                 tracing::warn!("Failed to load project: {error}");
-                (SavedScenePaths::default(), None, Vec::new(), Default::default())
+                (
+                    SavedScenePaths::default(),
+                    None,
+                    Vec::new(),
+                    Default::default(),
+                )
             }
         };
 
@@ -157,12 +167,8 @@ fn main() {
     RUNTIME.set(gpu.runtime.clone()).ok();
     BLACKBOARD.set(gpu.blackboard.clone()).ok();
     // Store the saved blackboard for restoring after scene recompilation
-    SAVED_BLACKBOARD
-        .set(Mutex::new(loaded_blackboard))
-        .ok();
-    GRAPH
-        .set(Arc::new(Mutex::new(demo_graph())))
-        .ok();
+    SAVED_BLACKBOARD.set(Mutex::new(loaded_blackboard)).ok();
+    GRAPH.set(Arc::new(Mutex::new(demo_graph()))).ok();
     SCENE_PATHS
         .set(Arc::new(Mutex::new(loaded_scene_paths.clone())))
         .ok();
@@ -172,7 +178,10 @@ fn main() {
     // MidiManager lives outside the Runtime -- it has its own lock, no contention with rendering.
     match runtime::midi::MidiManager::new() {
         Ok(mut manager) => {
-            println!("[project] Loaded {} MIDI mappings", loaded_midi_mappings.len());
+            println!(
+                "[project] Loaded {} MIDI mappings",
+                loaded_midi_mappings.len()
+            );
             if !loaded_midi_mappings.is_empty() {
                 manager.set_mappings(loaded_midi_mappings);
             }
@@ -182,7 +191,11 @@ fn main() {
     }
 
     // Set NEXT_OUTPUT_ID past the max loaded output ID to avoid collisions
-    let max_loaded_id = loaded_output_configs.iter().map(|c| c.id).max().unwrap_or(0);
+    let max_loaded_id = loaded_output_configs
+        .iter()
+        .map(|c| c.id)
+        .max()
+        .unwrap_or(0);
     NEXT_OUTPUT_ID.store(max_loaded_id + 1, Ordering::Relaxed);
     let has_loaded_configs = !loaded_output_configs.is_empty();
     OUTPUT_CONFIGS
@@ -257,7 +270,10 @@ fn main() {
                         dioxus_desktop::tao::event::WindowEvent::CloseRequested => {
                             if let Some(midi_arc) = MIDI_MANAGER.get() {
                                 if let Ok(midi) = midi_arc.lock() {
-                                    println!("[project] Saving {} MIDI mappings", midi.mappings().len());
+                                    println!(
+                                        "[project] Saving {} MIDI mappings",
+                                        midi.mappings().len()
+                                    );
                                 }
                             }
                             if let Err(error) = project_file::save_from_globals() {
@@ -381,10 +397,13 @@ fn App() -> Element {
                     let scene_index = state.scenes.len();
                     state.add_scene(name_from_path(base_path), base_path.clone());
                     for layer_path in &scene_layer_paths[1..] {
-                        state.add_layer_to_scene(scene_index, switcher_state::LayerState {
-                            name: name_from_path(layer_path),
-                            node_path: layer_path.clone(),
-                        });
+                        state.add_layer_to_scene(
+                            scene_index,
+                            switcher_state::LayerState {
+                                name: name_from_path(layer_path),
+                                node_path: layer_path.clone(),
+                            },
+                        );
                     }
                 }
                 for layer_path in &saved.post_layers {
@@ -394,8 +413,7 @@ fn App() -> Element {
                     });
                 }
                 if !state.scenes.is_empty() {
-                    if let (Some(runtime), Some(blackboard_arc)) =
-                        (RUNTIME.get(), BLACKBOARD.get())
+                    if let (Some(runtime), Some(blackboard_arc)) = (RUNTIME.get(), BLACKBOARD.get())
                     {
                         if let Err(error) = state.apply_to_runtime(runtime, blackboard_arc) {
                             tracing::warn!("Failed to apply loaded scenes: {error}");

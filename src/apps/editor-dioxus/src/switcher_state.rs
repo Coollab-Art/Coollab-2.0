@@ -38,10 +38,7 @@ impl SwitcherState {
     pub fn add_scene(&mut self, name: String, node_path: String) {
         self.scenes.push(SceneState {
             name: name.clone(),
-            layers: vec![LayerState {
-                name,
-                node_path,
-            }],
+            layers: vec![LayerState { name, node_path }],
         });
     }
 

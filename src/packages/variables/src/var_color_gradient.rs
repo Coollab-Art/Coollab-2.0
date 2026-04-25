@@ -41,8 +41,11 @@ impl Default for ColorGradient {
 
 impl ColorGradient {
     pub fn sort_stops(&mut self) {
-        self.stops
-            .sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap_or(std::cmp::Ordering::Equal));
+        self.stops.sort_by(|a, b| {
+            a.position
+                .partial_cmp(&b.position)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
     }
 
     /// Returns the interpolated color at the given position (0.0 to 1.0).

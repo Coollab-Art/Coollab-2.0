@@ -55,7 +55,9 @@ impl RuntimeNode for RtnLoadImage {
         }
         match image_library.get_from_file(&self.path) {
             Ok(image_data) => self.cached_image = Some(image_data),
-            Err(error) => tracing::warn!("Failed to preload image '{}': {error}", self.path.display()),
+            Err(error) => {
+                tracing::warn!("Failed to preload image '{}': {error}", self.path.display())
+            }
         }
     }
 

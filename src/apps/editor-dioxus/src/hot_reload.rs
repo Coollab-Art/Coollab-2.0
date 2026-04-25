@@ -7,8 +7,7 @@ use utils::foldwatch;
 /// Start a coroutine that watches `res/Nodes/` for file changes and updates the nodes library signal.
 pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
     use_coroutine(move |_: UnboundedReceiver<()>| async move {
-        let nodes_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+        let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
         // TODO: proper path in release:
         //             let nodes_path = if cfg!(debug_assertions) {
         //     Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
@@ -38,9 +37,10 @@ pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
                     has_changed = true;
                     match event {
                         foldwatch::Event::Added | foldwatch::Event::Changed => {
-                            if let (Ok(id), Ok(content)) =
-                                (get_node_definition_id(path, &nodes_path), get_node_content(path))
-                            {
+                            if let (Ok(id), Ok(content)) = (
+                                get_node_definition_id(path, &nodes_path),
+                                get_node_content(path),
+                            ) {
                                 if let Err(error) = library.add_or_replace_node(&id, content) {
                                     tracing::warn!("Invalid node '{}': {error}", id.name);
                                 }
@@ -67,10 +67,7 @@ fn get_node_content(path: &Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
 
-fn get_node_definition_id(
-    path: &Path,
-    nodes_root_path: &Path,
-) -> utils::Result<NodeDefinitionId> {
+fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<NodeDefinitionId> {
     // Get relative path
     let relative = path
         .strip_prefix(nodes_root_path)

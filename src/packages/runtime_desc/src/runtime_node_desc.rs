@@ -37,7 +37,9 @@ pub enum UniformSourceDesc {
         id: VariableId,
         field: Option<VariableField>,
     },
-    RuntimeNode { index: RuntimeNodeIndex },
+    RuntimeNode {
+        index: RuntimeNodeIndex,
+    },
     RenderSize(RenderSizeDesc),
 }
 

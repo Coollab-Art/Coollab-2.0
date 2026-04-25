@@ -39,7 +39,10 @@ impl NodeGraphState {
         let demo_ids = first_two_node_ids(library);
         for (i, id) in demo_ids.into_iter().enumerate() {
             let x = 40.0 + (i as f32) * 240.0;
-            snarl.insert_node(Pos2::new(x, 40.0), GraphNode::Classical(ClassicalNode { definition: id }));
+            snarl.insert_node(
+                Pos2::new(x, 40.0),
+                GraphNode::Classical(ClassicalNode { definition: id }),
+            );
         }
 
         // One switcher with a handful of placeholder cards.
@@ -407,28 +410,22 @@ fn draw_switcher_body(
     // The outer row is given a hover sense so we can reliably detect the
     // pointer being over it (transform-aware, which a raw
     // `ui.rect_contains_pointer` on snarl's sublayer is not).
-    let row = ui.scope_builder(
-        egui::UiBuilder::new().sense(egui::Sense::hover()),
-        |ui| {
-            ui.horizontal(|ui| {
-                for (index, card) in switcher.cards.iter().enumerate() {
-                    draw_switcher_card(
-                        ui,
-                        card,
-                        index == switcher.active_index,
-                        |clicked_index| switcher.active_index = clicked_index,
-                        index,
-                    );
-                }
-                if switcher.cards.is_empty() {
-                    ui.allocate_exact_size(
-                        egui::vec2(CARD_SIZE, CARD_SIZE),
-                        egui::Sense::hover(),
-                    );
-                }
-            });
-        },
-    );
+    let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
+        ui.horizontal(|ui| {
+            for (index, card) in switcher.cards.iter().enumerate() {
+                draw_switcher_card(
+                    ui,
+                    card,
+                    index == switcher.active_index,
+                    |clicked_index| switcher.active_index = clicked_index,
+                    index,
+                );
+            }
+            if switcher.cards.is_empty() {
+                ui.allocate_exact_size(egui::vec2(CARD_SIZE, CARD_SIZE), egui::Sense::hover());
+            }
+        });
+    });
     let body_rect = row.response.rect;
 
     // Visibility: always when empty, otherwise only while the pointer is over
@@ -475,11 +472,9 @@ fn draw_switcher_body(
     egui::Popup::from_toggle_button_response(&plus_response)
         .id(popup_id)
         .show(|ui| {
-            if let Some(id) = crate::nodes_menu::nodes_menu(
-                ui,
-                library,
-                crate::nodes_menu::NodeKind::Generator,
-            ) {
+            if let Some(id) =
+                crate::nodes_menu::nodes_menu(ui, library, crate::nodes_menu::NodeKind::Generator)
+            {
                 switcher.cards.push(SwitcherCard {
                     title: id.name.clone(),
                     accent_color: CARD_COLORS[switcher.cards.len() % CARD_COLORS.len()],
@@ -506,14 +501,11 @@ fn draw_switcher_card(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, Color32::from_rgb(30, 30, 30));
 
-    let header_rect =
-        egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), HEADER_HEIGHT));
+    let header_rect = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), HEADER_HEIGHT));
     painter.rect_filled(header_rect, 4.0, card.accent_color);
 
-    let thumb_rect = egui::Rect::from_min_max(
-        egui::pos2(rect.min.x, rect.min.y + HEADER_HEIGHT),
-        rect.max,
-    );
+    let thumb_rect =
+        egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.min.y + HEADER_HEIGHT), rect.max);
     match &card.thumbnail {
         Some(texture) => {
             let image = egui::Image::from_texture((texture.id(), texture.size_vec2()));

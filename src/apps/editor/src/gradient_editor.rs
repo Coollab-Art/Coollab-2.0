@@ -18,10 +18,8 @@ struct GradientEditorState {
 
 pub fn gradient_editor_ui(ui: &mut egui::Ui, gradient: &mut ColorGradient) {
     let id = ui.next_auto_id();
-    let mut state: GradientEditorState = ui
-        .ctx()
-        .data(|data| data.get_temp(id))
-        .unwrap_or_default();
+    let mut state: GradientEditorState =
+        ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
 
     // Ensure stop_ids are in sync with gradient stops
     sync_stop_ids(&mut state, gradient);
@@ -131,7 +129,8 @@ fn draw_stop_markers(
     // Handle click on markers (select or start drag)
     if response.clicked() || response.drag_started() {
         if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
-            let clicked_index = find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
+            let clicked_index =
+                find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
             if let Some(index) = clicked_index {
                 state.selected_stop_index = Some(index);
                 if response.drag_started() {
@@ -144,7 +143,8 @@ fn draw_stop_markers(
     // Handle right-click to remove stop
     if response.secondary_clicked() {
         if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
-            let clicked_index = find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
+            let clicked_index =
+                find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
             if let Some(index) = clicked_index {
                 gradient.remove_stop(index);
                 state.stop_ids.remove(index);
@@ -170,7 +170,11 @@ fn handle_add_stop(
     bar_rect: Rect,
 ) {
     // Double-click on the gradient bar to add a stop
-    if ui.input(|input| input.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+    if ui.input(|input| {
+        input
+            .pointer
+            .button_double_clicked(egui::PointerButton::Primary)
+    }) {
         if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
             if bar_rect.contains(pointer_pos) {
                 let position =
@@ -250,7 +254,9 @@ fn sort_stops_and_ids(gradient: &mut ColorGradient, stop_ids: &mut Vec<u64>) {
     gradient.stops.clear();
     stop_ids.clear();
     for (color, position, id) in paired {
-        gradient.stops.push(variables::prelude::ColorStop { position, color });
+        gradient
+            .stops
+            .push(variables::prelude::ColorStop { position, color });
         stop_ids.push(id);
     }
 }

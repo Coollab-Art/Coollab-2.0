@@ -1,6 +1,5 @@
 use crate::execution_context::SharedContext;
 use crate::prelude::*;
-use variables::prelude::VariableStore;
 use crate::rtn_audio_input::RtnAudioInput;
 use crate::rtn_fft::RtnFFT;
 use crate::rtn_per_channel::RtnPerChannel;
@@ -12,6 +11,7 @@ use crate::{
     rtn_switcher::RtnSwitcher, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
+use variables::prelude::VariableStore;
 
 // TODO make a folder with all the RuntimeGraph stuff, and keep image_exporter and Output out of it
 
@@ -171,10 +171,7 @@ impl RuntimeGraph {
     }
 }
 
-fn create_runtime_node(
-    wgpu: &WgpuContext,
-    desc: &RuntimeNodeDesc,
-) -> Result<Box<dyn RuntimeNode>> {
+fn create_runtime_node(wgpu: &WgpuContext, desc: &RuntimeNodeDesc) -> Result<Box<dyn RuntimeNode>> {
     Ok(match desc {
         RuntimeNodeDesc::RenderPass(desc) => Box::new(RtnRenderPass::new(wgpu, desc)?),
         RuntimeNodeDesc::LoadImage(desc) => Box::new(RtnLoadImage::new(desc)),

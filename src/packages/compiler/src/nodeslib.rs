@@ -70,7 +70,8 @@ impl NodesLibrary {
     /// generator and post-process tabs. Returns `None` if no node matches
     /// (e.g. the library was hot-reloaded and the node was removed/renamed).
     pub fn find(&self, id: &NodeDefinitionId) -> Option<&Node> {
-        find_node_in_tabs(&self.generators, id).or_else(|| find_node_in_tabs(&self.post_process, id))
+        find_node_in_tabs(&self.generators, id)
+            .or_else(|| find_node_in_tabs(&self.post_process, id))
     }
 }
 
@@ -163,8 +164,7 @@ impl Node {
         let code = isf.code.to_owned();
         let meta = isf.meta;
         let is_post_process = meta.INPUTS.iter().any(|input| {
-            input.NAME == "inputImage"
-                && matches!(input.metadata, crate::isf::Metadata::Image {})
+            input.NAME == "inputImage" && matches!(input.metadata, crate::isf::Metadata::Image {})
         });
         // `isf` is now fully destructured, releasing the borrow on `content`.
         Ok(Self {

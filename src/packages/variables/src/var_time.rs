@@ -61,7 +61,9 @@ pub enum Timestep {
     Realtime,
     /// Fixed timestep stored as nanoseconds for precise integer accumulation.
     /// Use `Timestep::fixed_timestep_from_seconds()` to create from an f32 seconds value.
-    FixedTimestep { nanoseconds_per_step: i64 },
+    FixedTimestep {
+        nanoseconds_per_step: i64,
+    },
 }
 
 impl Timestep {

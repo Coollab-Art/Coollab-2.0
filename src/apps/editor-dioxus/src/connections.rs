@@ -43,8 +43,7 @@ fn ConnectionPath(
     let (to_base_x, to_base_y) = *to_position.read();
 
     let from_x = from_base_x + NODE_WIDTH;
-    let from_y =
-        from_base_y + NODE_HEADER_HEIGHT + PIN_ROW_HEIGHT * (from_pin_index as f64 + 0.5);
+    let from_y = from_base_y + NODE_HEADER_HEIGHT + PIN_ROW_HEIGHT * (from_pin_index as f64 + 0.5);
 
     let to_x = to_base_x;
     let to_y = to_base_y + NODE_HEADER_HEIGHT + PIN_ROW_HEIGHT * (to_pin_index as f64 + 0.5);

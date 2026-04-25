@@ -96,7 +96,13 @@ pub fn save_from_globals() -> utils::Result<()> {
         .map_err(|error| format!("Failed to lock MIDI_MANAGER: {error}"))?;
     let midi_mappings = midi_manager.mappings().clone();
     drop(midi_manager);
-    save(scene_paths, post_layer_paths, blackboard, output_configs, midi_mappings)
+    save(
+        scene_paths,
+        post_layer_paths,
+        blackboard,
+        output_configs,
+        midi_mappings,
+    )
 }
 
 /// Loads the project from disk. Returns `Ok(None)` if the file does not exist.

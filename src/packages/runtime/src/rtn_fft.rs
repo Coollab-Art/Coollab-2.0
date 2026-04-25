@@ -37,11 +37,7 @@ impl RuntimeNode for RtnFFT {
 
         let samples = match &input.data {
             RuntimeData::Buffer(samples) => samples,
-            other => {
-                return Err(
-                    format!("FFT node expects Buffer input, got {other:?}").into(),
-                )
-            }
+            other => return Err(format!("FFT node expects Buffer input, got {other:?}").into()),
         };
 
         if samples.is_empty() {

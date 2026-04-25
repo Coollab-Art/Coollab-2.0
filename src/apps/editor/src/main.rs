@@ -23,10 +23,7 @@ fn get_node_content(path: &Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
 
-fn get_node_definition_id(
-    path: &Path,
-    nodes_root_path: &Path,
-) -> utils::Result<NodeDefinitionId> {
+fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<NodeDefinitionId> {
     // Get relative path
     let relative = path
         .strip_prefix(nodes_root_path)
@@ -156,9 +153,10 @@ impl AppState {
                 has_changed = true;
                 match event {
                     foldwatch::Event::Added | foldwatch::Event::Changed => {
-                        if let (Ok(id), Ok(content)) =
-                            (get_node_definition_id(path, &nodes_path), get_node_content(path))
-                        {
+                        if let (Ok(id), Ok(content)) = (
+                            get_node_definition_id(path, &nodes_path),
+                            get_node_content(path),
+                        ) {
                             if let Err(error) = nodes_lib.add_or_replace_node(&id, content) {
                                 tracing::warn!("Invalid node '{}': {error}", id.name);
                             }

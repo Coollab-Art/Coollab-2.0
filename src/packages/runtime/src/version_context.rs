@@ -26,7 +26,10 @@ impl<'a> VersionContext<'a> {
     }
 
     pub fn node_version(&self, id: &RuntimeNodeIndex) -> u64 {
-        self.node_outputs[id.0].as_ref().map(|o| o.version).unwrap_or(0)
+        self.node_outputs[id.0]
+            .as_ref()
+            .map(|o| o.version)
+            .unwrap_or(0)
     }
 
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
@@ -46,6 +49,9 @@ impl<'a> VersionContext<'a> {
     }
 
     pub fn pin_version(&self, pin_index: usize) -> u64 {
-        self.input_pins.get(pin_index).map(|o| o.version).unwrap_or(0)
+        self.input_pins
+            .get(pin_index)
+            .map(|o| o.version)
+            .unwrap_or(0)
     }
 }

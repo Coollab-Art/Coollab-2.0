@@ -17,7 +17,6 @@ pub fn MidiSettings() -> Element {
     });
     let _ = refresh_trigger();
 
-
     let (port_count, mappings) = crate::MIDI_MANAGER
         .get()
         .and_then(|midi| midi.try_lock().ok())
@@ -99,12 +98,24 @@ pub fn MidiSettings() -> Element {
 
 fn format_mapping(event_id: &MidiEventId, action: &MidiAction) -> String {
     let source = match event_id {
-        MidiEventId::NoteOn { note_id, channel, .. } => format!("Note {note_id} ch{channel}"),
-        MidiEventId::NoteOff { note_id, channel, .. } => format!("NoteOff {note_id} ch{channel}"),
-        MidiEventId::ProgramChange { program_id, channel, .. } => {
+        MidiEventId::NoteOn {
+            note_id, channel, ..
+        } => format!("Note {note_id} ch{channel}"),
+        MidiEventId::NoteOff {
+            note_id, channel, ..
+        } => format!("NoteOff {note_id} ch{channel}"),
+        MidiEventId::ProgramChange {
+            program_id,
+            channel,
+            ..
+        } => {
             format!("Prog {program_id} ch{channel}")
         }
-        MidiEventId::ControlChange { control_id, channel, .. } => {
+        MidiEventId::ControlChange {
+            control_id,
+            channel,
+            ..
+        } => {
             format!("CC {control_id} ch{channel}")
         }
         MidiEventId::PitchBend { channel, .. } => format!("PitchBend ch{channel}"),

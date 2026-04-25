@@ -28,7 +28,10 @@ enum ContextMenuTarget {
     /// Right-clicked on a scene card.
     Scene(usize),
     /// Right-clicked on a specific layer strip within a scene.
-    Layer { scene_index: usize, layer_index: usize },
+    Layer {
+        scene_index: usize,
+        layer_index: usize,
+    },
     /// Right-clicked on a switcher-level post-process layer.
     PostLayer(usize),
 }
@@ -353,7 +356,12 @@ fn SceneCard(
     let scene = &state.scenes[index];
     let name = scene.name.clone();
     let layer_count = scene.layers.len();
-    let layer_names: Vec<String> = scene.layers.iter().skip(1).map(|l| l.name.clone()).collect();
+    let layer_names: Vec<String> = scene
+        .layers
+        .iter()
+        .skip(1)
+        .map(|l| l.name.clone())
+        .collect();
     drop(state);
 
     let border = if is_active {
@@ -371,7 +379,11 @@ fn SceneCard(
         .map(|learn| {
             let var_id = &switcher_state.read().active_subgraph_variable_id;
             let target = learn.active && learn.is_target(var_id);
-            let opacity = if learn.active { learn.trigger_opacity(var_id) } else { 0.0 };
+            let opacity = if learn.active {
+                learn.trigger_opacity(var_id)
+            } else {
+                0.0
+            };
             let mapped = crate::MIDI_MANAGER
                 .get()
                 .and_then(|m| m.try_lock().ok())

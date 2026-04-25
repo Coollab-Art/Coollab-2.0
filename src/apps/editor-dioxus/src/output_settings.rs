@@ -289,7 +289,10 @@ fn size_constraint_row(id: OutputId, constraint: &SizeConstraint) -> Element {
     };
     let current_size = match constraint {
         SizeConstraint::ForceSize(size) => *size,
-        _ => ImageSize { width: 1920, height: 1080 },
+        _ => ImageSize {
+            width: 1920,
+            height: 1080,
+        },
     };
     let current_ratio = match constraint {
         SizeConstraint::ForceAspectRatio(r) => *r,
@@ -471,7 +474,7 @@ fn set_framerate(kind: &mut OutputKind, new_framerate: FramerateMode) {
         OutputKind::Window { framerate, .. } | OutputKind::Screen { framerate, .. } => {
             *framerate = new_framerate;
         }
-        OutputKind::Ndi { .. } => unreachable!() // NDI uses ndi_framerate_row, not framerate_row
+        OutputKind::Ndi { .. } => unreachable!(), // NDI uses ndi_framerate_row, not framerate_row
     }
 }
 
