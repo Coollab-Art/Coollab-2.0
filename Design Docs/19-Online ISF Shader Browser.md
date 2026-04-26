@@ -46,25 +46,6 @@ Alternatives considered:
 
 For IMPORTED images (GitHub shaders only): download to a temp directory so `compile_isf` can resolve relative paths. Community shaders from editor.isf.video don't have associated image files in the API.
 
-## compile_isf refactoring
+## Image fallback for remote shaders
 
-The signature was extended to support both local and remote shaders:
-- `path_to_folder_containing_node` changed from `&Path` to `Option<&Path>`
-- New `vertex_shader_code: Option<&str>` -- when `Some`, uses provided code instead of disk lookup
-- New `fallback_image_path: &Path` -- used for INPUT images when no node folder is available
-
-User's input on image handling: "in the case of INPUT Image, we can always use the testpattern image even if we don't know path_to_folder_containing_node". IMPORTED images also fall back to the test pattern when no folder is available.
-
-## UI: "Online" Tab in NodesMenu
-
-Hard-coded "Online" tab appended after local library tabs. Lazy-loads on first click. Search bar filters by name. Each shader tile has: click to preview, download button (copies to `res/Nodes/Online/Online/`), source badge.
-
-## Notes for Later
-
-- **Category extraction**: Background-fetch all shader metadata to extract ISF CATEGORIES and group shaders. Low priority since search works well
-- **Shader content caching**: Currently re-fetches on each click. Could add in-memory cache
-- **ETag / conditional requests**: Use HTTP ETags for the GitHub tree API
-- **Thumbnail generation**: Complex, low priority
-- **ISF editor category filtering**: Could use `?category=NAME` parameter to let users filter by category
-- **ISF editor featured/starred sorting**: API supports `?featured=true` and `?sort=stars`
-- **ISF v1 compatibility** (`vv_` prefixes): Some older shaders use `vv_FragNormCoord` and `vv_vertShaderInit` instead of `isf_` prefixes. These are ISF v1 shaders that don't appear on editor.isf.video but exist in the GitHub repo. Proper support deferred -- will need `#define` aliases or text replacements
+When a remote shader has no folder on disk (no `path_to_folder_containing_node`), `INPUT Image` and `IMPORTED` images fall back to the bundled test-pattern image rather than failing. User: "in the case of INPUT Image, we can always use the testpattern image even if we don't know path_to_folder_containing_node". This keeps the preview path simple — remote shaders always render something rather than erroring on missing images.

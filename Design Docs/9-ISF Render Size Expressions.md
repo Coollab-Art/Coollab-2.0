@@ -72,8 +72,3 @@ Currently both are `input.NAME`, but they will diverge when variable IDs start b
 
 **Why**: The parallel vec was fragile — required indexing both in sync. The runtime pendant pattern makes each uniform self-contained with its own version/write methods.
 
-## Code practices established
-
-- **No default trait implementations for classification methods**: `as_f64()` on `VariableContent` has no default — each variable type must explicitly return `Some(value)` or `None`
-- **Return `Result` instead of `unwrap_or`**: `evaluate_expression()` returns `Result<f64>` so callers can handle errors explicitly
-- **No `unsafe` or `Box::leak`**: When a library's API doesn't fit our constraints (Send+Sync, lifetimes), prefer the simpler approach (parse each frame) over unsafe workarounds

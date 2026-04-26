@@ -48,8 +48,3 @@ strip_dead_code_after_return()  // cleans up both existing dead code and dead re
 ```
 
 A single strip pass after `add_default_returns` is sufficient — it handles both original dead code and unnecessary default returns in one go.
-
-## Future Work
-
-- Support user-defined struct return types (would need a way to construct a zero-value, e.g. `TypeName(0)`)
-- The same-line `} else if (x) return y;` pattern detection could be more robust for deeply nested cases

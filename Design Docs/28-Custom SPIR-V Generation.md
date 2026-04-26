@@ -26,12 +26,3 @@ Added `spv-out` feature to naga, generate SPIR-V ourselves via `naga_module_to_s
 ### 3. Upgrading wgpu/naga to 28.0
 **Blocked** - wgpu 28.0 has a dependency conflict on Windows: `wgpu-hal 28.0.1` uses `windows 0.62` but `gpu-allocator 0.28.0` uses `windows 0.61` (pinned by Tauri 2.10's dependency tree). No Tauri release with `windows 0.62` exists yet.
 
-## Remaining Options (not yet tried)
-
-1. **Validate SPIR-V with `spirv-val`** - Dump the generated SPIR-V and run `spirv-val` from spirv-tools. This would tell us if it's invalid SPIR-V (naga bug) or valid SPIR-V that NVIDIA rejects (driver bug).
-
-2. **Use `shaderc`/glslang instead of naga for GLSL->SPIR-V** - Google's glslang wrapper produces NVIDIA-compatible SPIR-V (same path as the reference ISF implementation). Adds a C++ dependency but would definitively fix the issue.
-
-3. **File a naga bug** with minimal repro: nested for loop + any built-in function = NVIDIA SPIR-V rejection.
-
-4. **Wait for wgpu 28+ / Tauri update** - Once Tauri updates to `windows 0.62`, we can try wgpu 28 which may have different SPIR-V codegen.

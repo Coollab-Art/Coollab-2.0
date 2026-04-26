@@ -1,4 +1,4 @@
-# Mipmap Generation and LOD Bias Support
+# Mipmap Generation and LOD Bias
 
 *2026-03-08*
 
@@ -30,17 +30,10 @@ The existing `TwoArg` expansion already captures everything after the first comm
 
 **Chosen: Shared resource.** Recreating it in leaf functions wastes the lazy pipeline cache. Lives on `Runtime`, passed through `ExecutionContext` and as a parameter to `as_gpu_texture()`.
 
-### Mipmap safety contract: comment + TODO for typestate
-
-Only 2 write paths need mipmap generation: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. Rather than a compile-time enforcement now, we added:
-- A doc comment on `TextureSpec` explaining the contract
-- A TODO suggesting a typestate pattern (`DirtyTexture` -> `PooledTexture` via `generate_mipmaps()`) for future compile-time safety
-
 ### Convenience method on ExecutionContext
 
 `generate_mipmaps(&mut self, texture)` on `ExecutionContext` solves the split borrow problem (needs both `encoder` and `mipmap_generator` from the same struct). Returns `Result<()>` — no panics.
 
-## Notes for Later
+### Mipmap safety contract: comment instead of typestate
 
-- The typestate pattern for mipmap safety (TODO in `texture_pool.rs`) could be implemented if we find bugs from forgotten mipmap generation
-- Sampler configuration (address mode, filter mode) is still hardcoded — marked with existing TODO in `bind_group.rs`
+Only 2 write paths need mipmap generation: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. Considered a typestate pattern (`DirtyTexture` -> `PooledTexture` via `generate_mipmaps()`) for compile-time enforcement. Chose a doc comment on `TextureSpec` instead — the surface area is small enough that runtime discipline is cheaper than the type-level machinery.

@@ -70,109 +70,22 @@ fn update_rate(&self) -> UpdateRate { UpdateRate::EveryFrame }
 - Between ticks: runtime skips the node entirely, returns cached output
 - When tick fires: runtime bumps tick count -> `version()` hash changes -> `execute()` runs -> node reads from ping-pong read side, writes to write side -> cached output updated
 
-## Decision 3: Resource System
+## Decision 3: Resource System for persistent cross-frame data
 
-Persistent, cross-frame data owned by the Runtime, referenced by nodes via `ResourceId`.
+Persistent, cross-frame data (like ping-pong textures for Game of Life) lives in a Runtime-owned `ResourceStore`, referenced by nodes via `ResourceId`. Resources are created from descriptors at graph build time, persist across frames, and are cleared on `set_runtime_graph()`.
 
-### Descriptor side (compiler output, no wgpu coupling)
+Considered hanging persistent state directly off nodes (now possible thanks to `&mut self`). Rejected for this case: ping-pong is shared between read and write sides of a multipass setup, where multiple nodes need access. A central store keyed by `ResourceId` decouples lifetime from any single node.
 
-```rust
-pub struct ResourceId(pub String);
+## Decision 4: PingPongTexture via output-target descriptor
 
-pub enum ResourceDesc {
-    PingPongTexture(PingPongTextureDesc),
-    // Future: PersistentBuffer, RingBufferTexture(N), etc.
-}
+The shader stays generic — it doesn't know about ping-pong. The descriptor encodes the destination via an `OutputTargetDesc` enum (`NewTexture` for the normal pool path, `PingPongWrite { resource_id }` to grab the write side of a ping-pong resource). `RtnFullscreenShader::execute()` dispatches on it.
 
-pub struct PingPongTextureDesc {
-    pub size: ImageSize,
-    pub format: TextureFormatDesc,
-}
-```
+The alternative — exposing `PingPongRead`/`PingPongWrite` as first-class concepts inside the shader node — was rejected because it specializes the generic shader for one resource pattern. Future resource types (ring buffers, etc.) would each need their own coupling.
 
-`RuntimeGraphDesc` gains a new field:
-```rust
-pub struct RuntimeGraphDesc {
-    pub nodes: Vec<(RuntimeNodeId, RuntimeNodeDesc)>,
-    pub resources: Vec<(ResourceId, ResourceDesc)>,
-}
-```
+## Decision 5: Cross-frame caching beats intra-frame memory optimization
 
-### Runtime side
+Considered frame-graph-style intra-frame lifetime management: dropping intermediate textures as soon as their last consumer finishes, so the TexturePool can reclaim them earlier. Example: V-blur -> H-blur, where V-blur's texture could be freed right after H-blur runs.
 
-```rust
-pub struct ResourceStore {
-    resources: HashMap<ResourceId, Resource>,
-}
+Rejected in favor of cross-frame caching. The two are in tension: caching keeps textures alive across frames; intra-frame lifetime optimization frees them. Generative art has mostly static graphs (`LoadImage -> Blur` should never recompute when the image hasn't changed), and when time is paused the app should consume zero GPU resources. Cross-frame caching delivers that; intra-frame lifetime saves at most one texture.
 
-pub enum Resource {
-    PingPongTexture(PingPongTexture),
-}
-```
-
-Resources are created from descriptors when building the `RuntimeGraph`. They persist across frames. Cleared on `set_runtime_graph()`.
-
-### Version tracking
-
-Resources have versions, queryable via `VersionContext::resource_version(id)`. For PingPongTexture, the version bumps every time `acquire_for_write()` is called.
-NB: I think this part is not necessary
-
-## Decision 4: PingPongTexture via Output Target Descriptor (Option B)
-
-The shader doesn't know about ping-pong. The descriptor encodes it.
-
-### PingPongTexture
-
-```rust
-pub struct PingPongTexture {
-    textures: [PooledTexture; 2],
-    current_read_index: usize,
-    version: u64,
-}
-```
-
-- `read_texture()` -> returns the current read side
-- `acquire_for_write()` -> returns the current write side, swaps for next time, bumps version
-
-### Shader integration
-
-Input binding:
-```rust
-pub enum Texture2dSourceDesc {
-    RuntimeNode { id: RuntimeNodeId },
-    PingPongRead { resource_id: ResourceId },
-}
-```
-NB: I think this is not necessary, we can always read from the output data of a node, which might be the read/write texture of the ping-pong, but it's fine (the data will be marked persistent so nodes know that it might change next frame)
-
-Output target:
-```rust
-pub enum OutputTargetDesc {
-    NewTexture,                                // Acquire from pool (current behavior, default)
-    PingPongWrite { resource_id: ResourceId }, // Use write side of ping-pong resource
-}
-```
-
-`RtnFullscreenShaderDesc` gets a new field:
-```rust
-pub struct RtnFullscreenShaderDesc {
-    pub pipeline: FullscreenPipelineDesc,
-    pub bind_groups: Vec<BindGroupDesc>,
-    pub output_target: OutputTargetDesc,
-}
-```
-
-`RtnFullscreenShader::execute()` dispatches on `output_target`:
-- `NewTexture` -> `texture_pool.acquire(...)` (current behavior)
-- `PingPongWrite { resource_id }` -> `resource_store.ping_pong_mut(id).acquire_for_write()`
-
-The shader is generic. It just renders into whatever texture the descriptor points to.
-
-### `game_of_life.fs` end-to-end
-
-1. Compiler generates: one `PingPongTexture` resource + one `RtnFullscreenShader` with `output_target: PingPongWrite(id)` and one bind group with `RuntimeNode(id)` + `UpdateRate::FixedInterval(1sec)`
-2. Frame 1 (execute): shader reads texture A (read side), writes texture B (write side). `acquire_for_write()` swaps -> now read=B, write=A. Returns texture B. Runtime caches it
-3. Frames 2–59 (cached): runtime returns cached texture B. Shader doesn't execute. No swap
-4. Frame 60 (tick elapses): runtime bumps tick -> `version()` changes -> execute. Shader reads B (read side), writes A (write side). Swap -> read=A, write=B. Returns A. Runtime caches it
-
-The two textures stay alive because the `PingPongTexture` resource holds them. The runtime cache holds an Arc/clone of whichever was last returned.
+The compiler can also tell the runtime that some node outputs don't need to be cached — e.g. for a separated blur, if the V-pass needs to rerun, the H-pass also reruns, so caching the V-pass output is wasted. A flag on the descriptor handles this without changing the caching model.

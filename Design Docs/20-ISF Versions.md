@@ -45,7 +45,3 @@ ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shad
 ### Real-world usage of PERSISTENT_BUFFERS
 
 We searched GitHub and found zero ISF shaders using `PERSISTENT_BUFFERS`. The reference ISF runtime (VVISFKit) implements it but marks it as "ISF v1, deprecated and no longer in use now". All real-world persistent-buffer shaders use v2 per-pass syntax. Our support is purely defensive.
-
-## Notes for Later
-
-- **ISF v3**: A v3 spec is "proposed" (would add 3D geometry support) but doesn't exist yet. Our future-version handling (warn + treat as V2) is ready for it

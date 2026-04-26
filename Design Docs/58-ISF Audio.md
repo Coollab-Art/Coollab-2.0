@@ -44,12 +44,6 @@ Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as text
 
 Each audio input gets its own `AudioInput` node (no sharing at the graph level). In the future, each input may use a different audio source. Deduplication will happen at a higher level (like `ImageLibrary` caches loaded images).
 
-### AudioInput Parameters
-
-`RtnAudioInputDesc` has two parameters:
-- `input_duration: Duration`: duration of the audio analysis window. Determines how many raw samples to read (`duration * sample_rate`). Longer window = smoother volume, better FFT frequency resolution.
-- `output_sample_count: Option<u32>`: how many samples to output (texture width), from the ISF `MAX` key. When smaller than the input, samples are averaged. `None` means output all samples from the input window (used when feeding into FFT or Volume).
-
 ## Downsampling Strategy (from VVISFKit Reference Implementation)
 
 We checked the VVISFKit source code (`mrRay/vvopensource` on GitHub, `AudioController.m`) to understand how the reference ISF host handles audio downsampling. The strategies differ between audio and audioFFT:
@@ -88,21 +82,10 @@ cpal has no device change notification API (open issue since 2020). Our approach
 
 The user can select an audio device via the editor UI. The Runtime provides `set_audio_device()` which only has effect if the current graph needs audio (a capture is active). The user's device preference is stored by the editor, not the Runtime — the Runtime is a simple executor.
 
-## Lazy Activation
+## Lazy activation
 
-`AudioCapture` is only created when `set_runtime_graph()` receives a graph containing `AudioInput` nodes. The search is recursive through `RuntimeNodeDesc::subgraphs()` since audio nodes may be inside Switcher subgraphs. When a graph doesn't need audio, the capture is dropped.
-
-## Ring Buffer Sizing
-
-The ring buffer is preallocated at graph setup time using the max `input_duration` across all audio nodes and the actual device sample rate. `ensure_buffer_duration()` grows the buffer while preserving existing data. `latest_samples()` also grows on demand as a safety net.
+`AudioCapture` is only created when `set_runtime_graph()` receives a graph containing `AudioInput` nodes (search recursive through Switcher subgraphs). When the graph doesn't need audio, the capture is dropped — no idle microphone access.
 
 ## Device Name Display
 
 On Windows, cpal's `DeviceDescription::name()` returns generic names like "Microphone". The actual product name (e.g. "Microphone (G433 Gaming Headset)") is in the `extended` field, from Windows' `DEVPKEY_Device_FriendlyName`. We prefer `extended().first()` when available, falling back to `description.to_string()`. This works on all platforms: macOS and Linux already return good names in `name()`.
-
-## Future Work
-
-- **Audio library** (like `ImageLibrary`) for deduplication when multiple ISF inputs share a source
-- **Audio from files** -- the `RtnAudioInput` node name is deliberately source-agnostic
-- make sure multibuffer data is cheap to copy ? or at least that we reuse buffer/memory nicely
-- test with 2 channel audio, the audio.fs shader should show the two waveforms

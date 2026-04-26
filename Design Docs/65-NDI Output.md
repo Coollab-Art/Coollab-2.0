@@ -43,9 +43,3 @@ We chose a separate `NdiOutput` struct (parallel to `OutputWindow`) with its own
 Added `submit_readback()` on `ImageData` that returns a `PendingReadback` without blocking. The NDI thread pipelines this: send frame N-1 to NDI while submitting readback for frame N. One frame of latency, no GPU stalls.
 
 This lives on `ImageData` (not a separate struct) because GPU→CPU conversion is a general capability needed throughout the runtime graph.
-
-## Future Work / TODOs
-
-- NDI sender name change requires recreating the sender (currently ignored in `UpdateConfig`)
-- The macOS and Linux NDI discovery paths are untested
-- Double-buffered async readback could further reduce latency (submit copy for frame N, read frame N-1's result concurrently with rendering frame N+1)

@@ -46,7 +46,3 @@ We considered adding extra naga checks before creating `RtnRenderPassDesc`. Howe
 - Pro: seamless recovery, user doesn't need to reload
 - Con: Unlikely that the same RuntimeGraphDesc would succeed the second time. This likely indicates a bug somewhere that needs fixing by the devs.
 - Con: `RuntimeGraphDesc` doesn't derive Clone, and cloning naga modules is expensive. Would need to change the API or add Clone derives across many types in `runtime_desc`.
-
-## Future Work
-
-- Investigate specific ISF shaders that trip NVVM (e.g., SpaceIsThePlace.fs has a stray `.6;` expression statement that might confuse the NVIDIA compiler)

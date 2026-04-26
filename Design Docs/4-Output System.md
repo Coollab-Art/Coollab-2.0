@@ -1,4 +1,4 @@
-# Output System Design
+# Output System
 
 *2026-02-27*
 

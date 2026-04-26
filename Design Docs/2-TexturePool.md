@@ -81,54 +81,20 @@ Separate newtype wrappers for write access (`WriteTexture`) and persistent read 
 
 Must use `Arc` because `Runtime` is stored as `tauri::State<Mutex<Runtime>>`, and `Mutex<T>: Sync` requires `T: Send`. `Rc` is not `Send`.
 
-## Implementation Details
+## Pool clearing strategy
 
-### Key Types
+- **On resize**: `pool.clear()` after invalidating the cache. Textures held by others survive via Arc but the pool stops tracking them — correct, since they're the wrong size now.
+- **On Switcher subgraph change**: don't clear. Worst-case VRAM is what we must support; textures may be reused when switching back.
 
-- `TexturePool` — owns `Vec<PooledTexture>`, has `acquire()` and `clear()`
-- `PooledTexture` — newtype `Arc<wgpu::Texture>`, implements `Deref` to `wgpu::Texture`
-- `TextureSpec` — `(ImageSize, format, usage)` for pool matching
-- `ImageData` — holds `Option<CpuImage>` + `Option<PooledTexture>` + `DataOwnership`. CPU and GPU are two representations of the same image; `as_gpu_texture()` lazily converts and caches
-- `DataOwnership` — `WontChange` / `MightChange` flag on `ImageData` (for future Feedback nodes). Lives on `ImageData`, not on `PooledTexture`, because the pool manages texture resources and shouldn't know about ownership semantics
+## Eager vs lazy CPU->GPU conversion
 
-### Pool Clearing Strategy
+Considered eagerly converting CPU outputs to GPU right after node execution (would let `node_outputs` stay `&HashMap` in `ExecutionContext`, simpler borrow story).
 
-- **Resize**: `pool.clear()` after invalidating cache. Empties pool entirely. Textures held by others survive via Arc but pool stops tracking them — correct because they're the wrong size
-- **Switcher subgraph change**: Don't clear. Worst-case VRAM is what we must support; textures may be reused when switching back
+Chose lazy conversion via `as_gpu_texture()`: in the future we'll have CPU nodes whose outputs are only consumed by other CPU nodes, and creating a GPU texture nobody uses is wasteful. Cost: `node_outputs` becomes `&mut HashMap` to allow `as_gpu_texture()` to mutate entries — slightly more permissive than ideal, but acceptable for internal code.
 
-### RuntimeData Refactor: ImageData with Lazy CPU->GPU Conversion
+## Naming
 
-Previously `RuntimeData` was an enum with two variants (`GpuTexture2d(GpuTexture2d)`, `CpuImage(CpuImage)`). A separate `GpuTexture2d` struct held `PooledTexture` + `TextureOwnership`. CPU->GPU conversion (`convert_cpu_image_to_gpu_texture_2d`) created a new texture outside the pool every time it was called.
-
-Now `RuntimeData` has a single `Image(ImageData)` variant. CPU and GPU are two representations of the same image data:
-
-```rust
-pub struct ImageData {
-    pub cpu: Option<CpuImage>,
-    pub gpu: Option<PooledTexture>,
-    pub ownership: DataOwnership,
-}
-```
-
-`as_gpu_texture()` lazily converts CPU->GPU via the pool and caches the result. The `GpuTexture2d` struct was dropped — `PooledTexture` and `DataOwnership` now live directly on `ImageData`.
-
-#### Alternatives for lazy conversion
-
-**Eager conversion** (convert right after node execution, before inserting into `node_outputs`): Would keep `node_outputs` as `&HashMap` (immutable) in `ExecutionContext`. Simpler borrow story. But wasteful if a CPU node's output is only consumed by other CPU nodes.
-
-**Why we chose lazy**: "In the future we might have a few nodes that want CPU images and it would be a waste to create a GPU texture that no one uses." `node_outputs` is `&mut HashMap` in `ExecutionContext` to allow `as_gpu_texture()` to mutate entries. This is slightly more permissive than ideal (allows structural changes to the map, not just value mutations), but acceptable for internal code.
-
-#### Naming decisions
-
-- `DataOwnership` (not `TextureOwnership`): ownership is about the node's output semantics, not specific to GPU textures. A CPU image from a persistent buffer is also "might change."
-- `WontChange` / `MightChange` (not `Transient` / `Persistent`): describes what the consumer needs to know — will this data change or not?
-- `ImageData` (not `Texture2dData`): "image" is the right abstraction level. CPU images aren't textures.
-- `as_gpu_texture()` (not `ensure_gpu()`, `gpu_texture()`, etc.): follows Rust `as_*` convention for type conversions.
-
-## Future Work
-
-1. **Persistent node_outputs** (next): Keep node outputs alive across frames, only recompute when inputs change. The pool already supports this.
-2. **Feedback node**: Hold `PooledTexture` across frames. Check `DataOwnership` to decide blit vs claim. Need to solve `RuntimeNode::execute(&self)` mutability (currently immutable).
-3. **Persistent buffers (ISF "buffer")**: Node holds `PooledTexture` permanently, outputs with `MightChange`. On resize: drop and re-acquire.
-4. **Pre-allocation**: `pool.preallocate(specs)` called at graph creation. Compiler computes budgets.
-5. **CPU->GPU conversion caching**: Done — `ImageData::as_gpu_texture()` lazily converts and caches via the pool.
+- `DataOwnership` (not `TextureOwnership`) — ownership is about the node's output semantics, not specific to GPU textures. A CPU image from a persistent buffer is also "might change".
+- `WontChange` / `MightChange` (not `Transient` / `Persistent`) — describes what the consumer needs to know.
+- `ImageData` (not `Texture2dData`) — "image" is the right abstraction level. CPU images aren't textures.
+- `as_gpu_texture()` follows the Rust `as_*` convention for type conversions.

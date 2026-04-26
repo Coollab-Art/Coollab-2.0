@@ -41,13 +41,6 @@ With per-window render threads, each thread independently blocks on its own moni
 
 If we rendered all windows sequentially on the main thread, the slowest Fifo would block everything — including the Dioxus UI.
 
-### Communication
-
-The main thread sends messages to render threads via `mpsc::channel`:
-- `Resize(ImageSize)` — forwarded from tao `WindowEvent::Resized`
-
-The render thread processes messages non-blockingly (`try_recv`) at the top of each frame.
-
 ## Shared wgpu device
 
 All windows share a single `wgpu::Instance`, adapter, device, and `Runtime`. This means:
@@ -83,24 +76,6 @@ Write a full custom shell owning the tao event loop, managing both the wry webvi
 - Con: requires replicating Dioxus Desktop's internal webview↔DOM bridge (IPC, JavaScript interop, devtools, hot reload). Very complex.
 - Not needed: Dioxus 0.7's `with_custom_event_handler` + `with_as_child_window` gives us everything without reimplementing the shell.
 
-## Status and remaining work
+## Splitter design
 
-### Done
-- Upgraded Dioxus 0.6 → 0.7
-- Separate output window with dedicated render thread, rendering an ISF shader at vsync
-- Shared wgpu device across all windows
-- Preview surface scaffolding (wgpu behind transparent webview)
-
-### Done (transparent overlay)
-- Transparent overlay ("tauri trick") fully working: `with_as_child_window()` + `with_background_color((0,0,0,0))` makes the webview a transparent child HWND; wgpu renders behind it
-- Split layout: opaque node graph (left, `background: #1a1a1a`) + transparent preview panel (right, `background: transparent`)
-- The preview render thread renders at the viewport size and blits to the exact preview rect using `TextureBlitter`'s viewport parameter
-- The surface is cleared to `TRANSPARENT` each frame so opaque webview areas remain clean
-- Viewport rect computed each frame by the render thread from a shared `AtomicU32` (preview width in CSS pixels) + DPI scale factor
-- Resizable splitter: delta-based drag (stores start mouse X + start width, computes offset). No JavaScript, no window-width dependency — works across DPI scales and is portable to dioxus-native (Blitz) later
-- No position sync via JavaScript/ResizeObserver needed: the render thread reads the atomic each frame
-
-### Notes for later
-- **Surface compatibility on multi-GPU systems**: the adapter is chosen with `compatible_surface: None`, which may pick the wrong GPU on systems with integrated + discrete. Should check `surface.get_capabilities(&adapter)` after creating each surface and fall back to a separate device if incompatible.
-- **Render thread serialization**: both render threads lock the same `Arc<Mutex<Runtime>>`, so they serialize. In production, consider per-window Runtimes or a lock-free rendering approach.
-- **Resize lag on output window**: resize events go main thread → channel → render thread, and the render thread may be blocked on Fifo when the message arrives. Acceptable for now.
+The resizable splitter uses delta-based drag (store start mouse X + start width, compute offset on drag) rather than absolute X positions. This avoids window-width dependence, works across DPI scales, and is portable to dioxus-native (Blitz) later. No JavaScript / ResizeObserver needed — the render thread reads a shared `AtomicU32` each frame for the viewport rect.

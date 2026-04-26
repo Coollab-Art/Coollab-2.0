@@ -1,4 +1,4 @@
-# ISF Image Sampling: Rust-side Macro Expansion
+# ISF Image Sampling Macro Expansion
 
 *2026-03-06*
 

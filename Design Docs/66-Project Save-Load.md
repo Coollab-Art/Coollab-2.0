@@ -56,11 +56,3 @@ All three locks (`SCENE_PATHS`, `BLACKBOARD`, `OUTPUT_CONFIGS`) are acquired, cl
 ## File Location
 
 `coollab_project.json5` next to the executable (`current_exe()` parent directory). Simple and predictable for a desktop app. Falls back to current working directory if the exe path is unavailable.
-
-## Future Work
-
-- **Scene removal**: `SCENE_PATHS` is updated on add but there's no removal UI yet. When implemented, it must sync `SCENE_PATHS`.
-- **Multiple project files / "Save As"**: Currently hardcoded to one file. Could add file picker later.
-- **Graph persistence**: The visual node graph (`Graph` struct) isn't saved because it has no content yet. Will need saving when the node editor is populated.
-- **Error reporting**: Load failures (missing ISF files, corrupt save) are logged via `tracing::warn` but not shown in the UI message console.
-- **Version migration**: `ProjectData.version` is checked on load. Future schema changes can add migration logic keyed on version number.

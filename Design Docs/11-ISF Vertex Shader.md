@@ -76,9 +76,3 @@ This way `gl_Position` is only ever written (by the wrapper), never read. The us
 ### ISF image sampling
 
 Moved to its own document: [14-ISF Image Sampling.md](14-ISF%20Image%20Sampling.md).
-
-## Notes for Later
-
-- **Hot-reload for `.vs` files**: Currently only `.fs` files are watched. When a `.vs` changes, the user must also touch the `.fs` to trigger recompilation
-- **Vertex shader testing**: `3d_rotate.fs` and `vertex_manipulator.fs` added as test nodes. bloom.vs, edges.vs, sharpen_luminance.vs, soft_blur.vs, multi_pass_gaussian_blur.vs downloaded from VDVX ISF-Files repo. All compile successfully. `gl_Position` workaround applied but visual testing of position-modifying shaders not yet confirmed
-- **Y-flip consistency**: `isf_FragNormCoord` currently has Vulkan Y convention (y=0 at top). `IMG_THIS_PIXEL` now uses the varying instead of `gl_FragCoord`, so the Y-flip hack is no longer involved in texture sampling. The remaining `gl_FragCoord` Y-flip hack is only used for standalone `gl_FragCoord` references in user code

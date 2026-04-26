@@ -79,22 +79,6 @@ We bump `delta_time`'s version whenever it's non-zero (time is advancing). When 
 | **In-place `self.node_caches` (chosen)**                   | No allocation, no copy, lazy mutations (CPU->GPU) persist automatically | —                                                                                  | Simpler              |
 | Separate `node_outputs` map, assigned back at end of frame | Clearer separation of "this frame" vs "cached"                          | Extra HashMap, clone for every cache hit, `self.node_caches = node_outputs` at end | Unnecessary overhead |
 
-## Implementation Details
+## Cache clearing on resize
 
-### Per-node version() implementations
-
-- **RtnTransparent**: `NeverChanges` — output is always a 1x1 transparent pixel
-- **RtnLoadImage**: `DependsOn(image_library.version(path))` — changes when image is hot-reloaded
-- **RtnFullscreenShader**: `DependsOn(hash)` — walks all bind group descriptors, hashing variable versions, dependency versions, and render_size
-
-### Cache clearing
-
-- `set_runtime_graph()` clears `node_caches` (new graph = new node indices)
-- `resize()` clears `texture_pool` but NOT `node_caches` — render_size is hashed, so nodes that depend on it will naturally re-execute
-
-## Future Work
-
-- **Compiler dependency analysis**: The compiler should analyze which uniforms an ISF shader actually uses (TIME, TIMEDELTA, RENDERSIZE) to only hash the ones that matter. Currently all declared uniforms are hashed.
-- **Bind group caching**: Cache GPU bind groups across frames when inputs haven't changed (separate from node output caching). The uniform buffer itself is now persistent (see `6-Uniform Buffer as RuntimeNode.md`), but the `wgpu::BindGroup` objects are still recreated each frame.
-- **Resource system**: For persistent buffers (ISF multipass) and Feedback nodes. Nodes would reference resources by `ResourceId`. The Resource system would own the data externally, and `version()` would hash the resource's version. Ring-buffer pattern for N-frame history (Feedback keeping last 10 frames). See `7-Runtime Caching and Resource System.md` for the full design (PingPongTexture, OutputTargetDesc, etc.).
-- **Image hot-reload**: `ImageLibrary` already has `version` per entry. When a file watcher detects a change, bump the version — `RtnLoadImage::version()` will see the change and re-execute.
+`set_runtime_graph()` clears `node_caches` (new graph = new node indices). `resize()` deliberately does NOT clear `node_caches` — render_size is hashed in `version()`, so nodes that depend on it re-execute naturally on the next frame; nodes that don't (e.g. `RtnLoadImage`) keep their cached output.

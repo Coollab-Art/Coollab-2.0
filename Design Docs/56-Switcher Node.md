@@ -61,19 +61,3 @@ If two scenes define the same variable name (e.g. `/Exposed/speed`), they share 
 
 For now, `RtnSwitcher::version()` returns `NodeVersion::AlwaysChanges` — the active subgraph is re-rendered every frame. This avoids the complexity of tracking version changes across subgraph boundaries.
 
-## NodesMenu Refactoring
-
-The `NodesMenu` component was refactored to take an `on_node_selected: EventHandler<CompiledNode>` callback instead of directly setting the runtime graph. The compilation logic was extracted into `compile_node()`. The standalone NodesMenu in the right panel was removed; it now only appears inside the Switcher's "+" popup.
-
-## Notes for Later
-
-- **Version optimization**: Hash `active_subgraph_index + active scene's output version` instead of `AlwaysChanges`
-- **Transitions**: Currently cut-only. Transition effects (hardware blending or shader-based) need a transition subgraph that takes two Images and a Percentage
-- **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution)
-- **Scene removal UI**: `remove_scene()` is implemented but no UI button yet
-- **Nested switchers**: Works naturally since `RuntimeGraphDesc` can contain a Switcher node
-- **Preload**: Implemented — see `62-Lock Contention and Image Preloading.md`. `RtnLoadImage` caches images and `preload()` is called at graph creation. GPU pipelines are also created at graph creation time (in `RtnRenderPass::new()`)
-- **Layers**: Scenes should stack via layers (columns in the Resolume sense). Each layer is a Switcher row
-- **Scene-local time**: Each scene may want its own local time that restarts on switch. See `Time.md` in Obsidian
-- **Snapshot Tests**: should evolve to allow to test not only ISFs, but any project / runtime graph, to allow testing the Switcher feature
-- **Graph outputs are not settled**: Currently `output_node_id` lives inside `RuntimeGraphDesc` and `execute_graph()` returns `Option<RuntimeData>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current case), or multiple outputs (e.g. a graph producing both an image and a depth buffer, or feeding multiple output windows). This points toward decoupling outputs from the graph: `output_node_id` should probably live outside `RuntimeGraphDesc`, with the caller specifying which node(s) to read from after execution. The graph itself is just a DAG of nodes that gets executed; what you do with the results is a separate concern

@@ -69,9 +69,3 @@ Evolution: `RtnTransparent` (RuntimeNode) -> `Texture2dSourceDesc::Transparent` 
 `RtnTransparent` was a full RuntimeNode that existed only to produce a 1x1 texture. Replacing it with a descriptor-level `FlatColor` variant resolved at runtime via `ImageLibrary::get_flat_color()` keeps a persistent reference (pool ref_count >= 2), preventing the original texture reclamation bug.
 
 Placeholder color is magenta (1, 0, 1, 1) to make uninitialized buffer reads visually obvious. Also simplified runtime startup: no more initial dummy graph, just `output_node_id: None` and an empty graph. The multi-output `Vec<(Box<dyn Output>, RuntimeNodeId)>` was replaced with a single `window_output` field (the Vec only ever had one element).
-
-## Notes for later
-
-- ColorSpace should eventually be attached to the CPU image data directly (currently on ImageData), because we might have several CPU representations in different color spaces
-- GPU->GPU format conversion (via a blit render pass) is not yet implemented — `as_gpu_texture_with_format` has a TODO for this
-- `convert_image_to_format` still uses `panic!` for unsupported formats — acceptable since it's a private function only called with known formats, but could be converted to `Result` for consistency

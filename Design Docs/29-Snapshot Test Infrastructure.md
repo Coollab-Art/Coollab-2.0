@@ -50,11 +50,4 @@ DATE had to moved as a regular blackboard variable to allow tests to set it, all
 
 ### Benchmark limitation: image loading included in timing
 
-In benchmark mode, the render time for each test is measured with `Instant::now()` around the `runtime.render()` call. However, for ISF shaders that use imported images (via `IMG_PIXEL`/`IMG_NORM_PIXEL`), the first render triggers lazy image loading from disk into GPU memory. This means the benchmark timing for such shaders includes I/O time, making them appear slower than they actually are for pure rendering.
-
-**Future improvement:** add a preload step that forces all images to be loaded before the timed render call. This would require either a `runtime.preload_images()` method (which will be nice anyways to make sure there will be no lag spike at runtime during a show) or a dummy render pass whose timing is discarded.
-
-## Notes for Later
-
-- Tests are ISF-only for now; expand to all compiler/runtime features later.
-- Tests currently rely on the runtime using a fixed framerate (fixed delta time). When the runtime switches to real-time delta time by default, tests (and video export) will need to explicitly request fixed framerate mode to stay deterministic.
+In benchmark mode, render time is measured with `Instant::now()` around the `runtime.render()` call. For ISF shaders that use imported images, the first render triggers lazy image loading from disk into GPU memory, biasing the timing for those shaders. We accepted this for now — the bias is consistent and the alternative (preload pass) isn't worth the complexity until the timings become misleading.

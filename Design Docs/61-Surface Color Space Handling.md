@@ -41,9 +41,3 @@ The same `TextureBlitter` instance may blit different sources (some sRGB, some l
 ### The second pipeline is only created when needed
 
 If the destination format is non-sRGB, `srgb_to_linear_pipeline` is `None` — no wasted GPU resources. If `src_is_srgb` is true but the pipeline is `None`, it falls back to the normal pipeline (correct behavior: non-sRGB dest doesn't need conversion).
-
-## Future work
-
-- **Per-node color space tracking**: when we add nodes that work in linear space, `RtnRenderPassDesc` should carry a `ColorSpace` field so the runtime can tag `ImageData` correctly and the blit can auto-detect instead of relying on a hardcoded `true`.
-- **The `ColorSpace` enum currently lives in `runtime::image_data`**: it should eventually move to `runtime_desc` so the compiler can set it on descriptors.
-- **Loaded images**: they use `Rgba8UnormSrgb` which hardware-decodes to linear on read. If ISF shaders expect sRGB inputs, this is incorrect — but that's a separate issue from surface display.

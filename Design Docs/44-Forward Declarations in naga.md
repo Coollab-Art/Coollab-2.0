@@ -21,10 +21,6 @@ After phase 2, a topological sort reorders functions in the module's arena so ca
 
 The WGSL frontend uses a three-phase pipeline: parse to AST with unresolved dependencies, topological sort via DFS, then lower to IR in dependency order. This is the ideal architecture but would be a massive rewrite of the GLSL frontend, which builds IR inline during parsing (no intermediate AST).
 
-### Single-pass with deferred function call resolution
-
-Parse everything in one pass but defer resolving function calls — validate after parsing. Rejected because naga builds IR inline during parsing: `Statement::Call` needs a `Handle<Function>` immediately, which requires the callee to already be registered.
-
 ### Collect function body tokens in phase 1, replay in phase 2
 
 Instead of re-lexing the source, buffer all tokens of each function body during phase 1 and replay them in phase 2. Would avoid re-lexing overhead, but requires either changing `ParsingContext` to accept a token iterator or creating a fake `Lexer` from saved tokens. More infrastructure changes for marginal benefit.
@@ -32,6 +28,10 @@ Instead of re-lexing the source, buffer all tokens of each function body during 
 ### Relax the naga IR validator's topological ordering constraint
 
 Remove the `check_dep` check for functions in the validator. Rejected because some backends may rely on topological ordering when iterating functions in arena order. The topological sort is cheap (DFS + arena rebuild) and keeps the IR invariant intact.
+
+### Single-pass with deferred function call resolution
+
+Parse everything in one pass but defer resolving function calls — validate after parsing. Rejected because naga builds IR inline during parsing: `Statement::Call` needs a `Handle<Function>` immediately, which requires the callee to already be registered.
 
 ## Key decisions
 

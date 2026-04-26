@@ -40,18 +40,4 @@ naga's validator already catches overlapping locations for both arrays and matri
 
 ## Coollab simplification
 
-### Removed
-
-- `matrix_column_info()`, `DecomposedMatrixVarying`, `matrix_column_varying_name()`, `VaryingLocationResult`
-- `matrix_global_declarations()`, `matrix_reconstructions()`, `matrix_decompositions()`
-- `parse_array_varying()`, `parse_scalar_varying()` (merged into single `parse_varying()`)
-- Array flattening logic in `assign_varying_locations()` (naga already handles it)
-- Matrix decomposition logic in `assign_varying_locations()`
-- Fragment shader wrapper `main()` (only existed for matrix reconstruction)
-- Matrix globals/reconstruction/decomposition in vertex shader assembly
-
-### Simplified
-
-- `assign_varying_locations()` now only prepends `layout(location=N)` — no flattening or decomposition. Uses `matrix_location_count()` to advance the counter correctly for matrix types.
-- `parse_varying()` replaces both `parse_array_varying()` and `parse_scalar_varying()` — handles scalars, arrays, and matrices uniformly.
-- `ShaderCodeBuilder::build()` no longer threads matrix data through the shader assembly.
+With the naga fix, all matrix-decomposition machinery in `compile_isf.rs` was deleted (~120 lines: matrix column info, reconstructions, decompositions, fragment-shader wrapper main). `assign_varying_locations()` now just prepends `layout(location=N)` and uses `matrix_location_count()` to advance the counter correctly. `parse_varying()` handles scalars, arrays, and matrices uniformly.

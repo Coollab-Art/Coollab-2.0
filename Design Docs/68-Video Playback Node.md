@@ -62,10 +62,3 @@ Changed from `Nearest` to `Linear`. All three sampler filters (`mag_filter`, `mi
 ### ffmpeg-next EAGAIN handling
 
 `ffmpeg_next::Error::Other { errno }` stores the **positive** POSIX error code (the Rust wrapper calls `AVUNERROR` internally). Match against `ffmpeg_next::ffi::EAGAIN` (positive), NOT `AVERROR(EAGAIN)` (negative).
-
-## Future Work
-
-- Seeking support (currently only sequential decoding with seek-to-start for looping)
-- Hot reload on file change
-- Audio track extraction
-- Hardware-accelerated decoding

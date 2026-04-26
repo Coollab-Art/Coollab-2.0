@@ -31,18 +31,3 @@ This is explicitly temporary. The concern with the version counter approach was 
 ## Blitz input limitations
 
 Blitz doesn't support `<input type="range">`, `<input type="color">`, or `<select>`. We use text inputs and clickable divs as workarounds. Revisit when Blitz adds support or when we build custom widgets.
-
-## Future: Runtime-agnostic variable system
-
-The current architecture (Runtime owns the Blackboard) creates friction:
-1. Dioxus can't observe changes reactively without hacks
-2. MapGyver and Chataigne have their own variable/parameter systems — the Runtime should work with any of them
-
-The planned direction: Runtime accepts a trait/interface for reading variable values instead of owning a concrete `Blackboard`. Each host app plugs in its own variable system.
-
-## Notes for later
-
-- The blackboard reactivity hack should be replaced when the variable system is redesigned
-- Color picker currently only edits RGB, no alpha slider
-- No drag-based number editing (like ImGui) — just text inputs for now
-- Enum uses click-to-cycle; should become a proper dropdown when Blitz supports `<select>`

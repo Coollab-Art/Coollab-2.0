@@ -32,12 +32,6 @@ The uniform buffer has the same lifecycle as any other node: it has dependencies
 - `RtnFullscreenShader.version()` -> buffer node version changed -> execute
 - Shader creates bind group from the (reused) buffer, renders
 
-### Descriptor changes
-
-- `BindGroupDesc::UniformBuffer` now holds a `node_id: RuntimeNodeId` (reference to the buffer node) instead of embedding all uniform data inline
-- New `RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc)` variant
-- The compiler creates the uniform buffer node first, then passes its ID to the shader node's bind groups
-
 ## Alternatives Considered
 
 ### Where to put persistent state (buffer + version snapshot)
@@ -62,11 +56,3 @@ Solution (three parts):
 > "When a single variable changes, we shouldn't rebuild the whole buffer but just the few bytes that changed. This means we need to know exactly which of the dependencies changed."
 
 The node stores a `Vec<u64>` of per-uniform version snapshots. On each execute, it compares current versions against the snapshot and only calls `queue.write_buffer()` for the uniforms whose version changed. First-time creation uses `create_buffer_init` with the full buffer contents.
-
-## Future Work
-
-- **Compiler buffer splitting**: The compiler could split uniforms into multiple buffers — shared buffer for frequently-changing data (time, delta_time) used by all shaders, per-shader buffers for variables only that shader uses. This is a pure compiler optimization enabled by uniform buffers being separate nodes.
-
-- **Node-managed caching**: Now that `execute` is `&mut self`, each node could manage its own output cache internally. The runtime would always call `execute()` and let the node decide whether to recompute. This simplifies the runtime loop (no version check phase = fewer borrow conflicts).
-
-- **Bind group caching**: The GPU buffer itself is reused, but the `wgpu::BindGroup` object referencing it is still recreated each frame. Could be cached when the buffer handle hasn't changed.

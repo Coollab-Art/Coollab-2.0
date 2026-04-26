@@ -39,8 +39,3 @@ We use `group_index` in the compiler to refer to the bind group number, matching
 2. **Phase 2 (build GPU entries):** With all textures resolved, create views, samplers, and size buffers, and build the `wgpu::BindGroupEntry` array. Only needs immutable access.
 
 This avoids borrow checker issues with holding mutable references during bind group construction.
-
-## Notes for Later
-
-- **Reuse Group 0 bind group across passes:** Since Group 0 is identical for all passes of the same ISF, we could create it once and reuse it. Currently recreated each frame per pass.
-- **Bind group caching across frames:** Both groups could be cached when inputs haven't changed (version tracking already exists).

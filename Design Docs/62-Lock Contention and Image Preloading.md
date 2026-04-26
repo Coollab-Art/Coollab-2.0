@@ -41,9 +41,3 @@ Also: in async contexts (Dioxus `use_future`), always use `try_lock()` for Black
 ### apply_to_runtime
 
 `apply_to_runtime()` was also holding both locks during the slow `set_runtime_graph()` call. Fixed by releasing Blackboard before acquiring Runtime (the variable registration is fast, the graph compilation is slow).
-
-## Notes for Later
-
-- **Hot-reloaded images**: `RtnLoadImage` has an `is_hot_reloaded` flag but it's not wired up yet. When it is, the node cache should be invalidated on file change (via a file watcher + version bump)
-- **Blackboard writes during render**: Currently `render()` takes `&dyn VariableStore` (read-only), so the clone approach works. If render ever needs to write variables, we'd need a different strategy (but the compiler would catch the signature change)
-- **Background graph creation**: `set_runtime_graph()` still holds the Runtime lock during graph creation (shader compilation, pipeline creation, and image preloading all happen there). For truly non-blocking scene addition, graph creation could happen in a background thread with the result swapped in atomically

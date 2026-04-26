@@ -2,8 +2,6 @@
 
 *2026-03-11*
 
-**Date:** 2026-03-11 (updated 2026-03-12)
-
 ## Context
 
 ISF shaders (`.fs`/`.vs`) embed a JSON metadata block inside a `/*{...}*/` comment, followed by GLSL code. Without a dedicated extension, VS Code provides no autocomplete or schema validation for the JSON header, and ISF builtins like `RENDERSIZE` and `TIME` are unknown to GLSL extensions.
@@ -115,31 +113,8 @@ When `/*` and `{` are on the same line, `/*` is replaced with two spaces (same w
 
 ---
 
-### Per-file INPUT/IMPORTED/PASSES declarations
+### Format-on-save race
 
-The shadow file header includes `uniform` declarations generated from the ISF JSON header. Type mapping: `float→float`, `bool→bool`, `long→int`, `point2D→vec2`, `color→vec4`, `image/audio/audioFFT→sampler2D`, `event→bool`.
-
----
-
-### Format-on-save race condition mitigation
-
-The formatter parses fresh from `document.getText()` (not the region cache) and sets a `formattingInFlight` flag. `onDidChangeTextDocument` is debounced (50ms) and skipped while the flag is active (500ms).
-
-GLSL formatting uses a unique temp file each time (`openFreshShadowDocument`) so `openTextDocument` always reads fresh content. Format edits are filtered to body-only (`range.start.line >= headerLineCount`) to prevent preamble content from leaking into the GLSL body.
+Formatter writes can race with the file-watcher refresh. We debounce `onDidChangeTextDocument` (50ms) and skip while a `formattingInFlight` flag is active (500ms). GLSL formatting uses a unique temp file each time so `openTextDocument` always reads fresh content. Format edits are filtered to body-only to prevent the generated preamble from leaking into the GLSL body.
 
 ---
-
-### JSON schema with custom validation
-
-`schemas/isf-header.schema.json` provides standard JSON Schema validation. Additional per-input validation in `json-features.ts`:
-- Properties incompatible with the input's TYPE are flagged
-- Wrong value types are caught
-- LABELS and VALUES arrays must have matching lengths
-
----
-
-## Notes for Later
-
-- **Publish to Marketplace** — move to separate repo, add `LICENSE`, `README`, icon, publisher ID
-- **Formatter conflict** — our `DocumentFormattingEditProvider` for `isf` delegates GLSL formatting to whatever GLSL extension is installed. If no GLSL formatter is installed, only JSON formatting runs
-- **Extension-specific GLSL configuration** — `glsl-extension-config.ts` detects installed GLSL extensions and offers to configure them (e.g., webgl-glsl-editor's `codeInjectionSource`). Currently unused since shadow files handle the preamble injection

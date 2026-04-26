@@ -54,7 +54,3 @@ naga didn't support `sampler2D` as a function parameter ([wgpu#5256](https://git
 ## Y-flip Helper
 
 `_coollab_flip_y(vec2 coord)` wraps the coordinate instead of inlining `vec2(coord.x, 1.0 - coord.y)`. This avoids double-evaluation when `coord` is a complex expression. This was the original reason per-image helper functions were chosen over inline expansion (see `21-ISF Image Sampling Macro Expansion.md`), and we apply the same logic here.
-
-## Future Work
-
-- Consider removing the per-image `_coollab_img_norm_pixel_*` helper functions if the sampler alias + Y-flip approach can fully replace them (currently kept for `IMG_NORM_PIXEL` etc. expansions and `texture2DRect` which needs image size)

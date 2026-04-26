@@ -43,11 +43,3 @@ std::thread::spawn(move || {
 ## `DocumentConfig::default()`
 
 We skip setting up `DioxusNativeNetProvider` (private type in dioxus-native) and use `DocumentConfig::default()`. No network provider means net requests won't work, but we only load local files.
-
-## Notes for later
-
-- Add timer thread for guaranteed continuous rendering when idle
-- Dynamic output window creation/destruction via `BlitzShellEvent::Embedder` custom events
-- Per-monitor frame pacing (Mailbox present mode + per-window timing)
-- Triple-buffered shared textures for decoupled render thread
-- Blitz CSS Grid layout not fully working (nodes menu squished at larger window sizes) — monitor Blitz progress

@@ -32,7 +32,3 @@ We can't give Vello an owned `wgpu::Texture` from the Runtime because it stores 
 ### `FLOAT32_FILTERABLE` feature
 
 The Vello renderer must request `wgpu::Features::FLOAT32_FILTERABLE` because ISF shaders may use `Rgba32Float` textures.
-
-## Notes for later
-
-- The `OutputWindow` code is kept for projector output windows (fullscreen on separate monitors)

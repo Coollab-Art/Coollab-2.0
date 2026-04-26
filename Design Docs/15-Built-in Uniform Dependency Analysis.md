@@ -30,7 +30,3 @@ RENDERSIZE only changes on window resize (rare), unlike TIME which changes every
 - The RENDERSIZE UBO is structural (always at group 1 binding 0)
 
 The only scenario helped would be: "shader doesn't use RENDERSIZE, and the window gets resized" -- saving one re-render during a resize. Negligible benefit, medium complexity.
-
-## Notes for Later
-
-- Could extend to ISF INPUT variables too: if a shader declares an input but never uses it, skip adding it to the UBO. Lower priority since user variables change infrequently and it's unlikely that they declared an input and forgot to use it. (Maybe the only case is an INPUT that is just used in a WIDTH expression, but then when that variable changes the RENDERSIZE likely changes so we would rerender anyways)

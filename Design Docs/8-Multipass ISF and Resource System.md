@@ -74,10 +74,3 @@ During per-pass compilation, named buffer texture sources evolve:
 - After compiling each pass, if it writes to a buffer (persistent or transient), subsequent passes' source for that buffer is updated to `RuntimeNode { id }`
 
 **Why**: The `RuntimeNode` source creates a dependency edge in the runtime graph, ensuring correct topological execution order. Without it, a later pass reading a persistent buffer written by an earlier pass had no ordering guarantee, causing transparent first frames. See `32-Persistent Buffer Multipass Ordering.md`.
-
-## Notes for Later
-
-- **NoCaching optimization**: Transient intermediate pass outputs don't need cross-frame caching since all passes in a chain depend on the same UBO (they skip/execute together). Compiler could mark them to free textures earlier. Deferred — correctness-neutral, memory optimization only.
-- **Content-preserving resize**: When PingPongTextures resize, state is lost. Could optionally upscale/downscale to preserve content.
-- **UpdateRate integration**: `game_of_life.fs` needs `UpdateRate::FixedInterval` to limit execution to e.g. 1 update/sec. Planned in the previous design doc, not yet implemented.
-- **First-frame initialization**: On first use, the PingPongTexture read side is GPU-uninitialized. ISF shaders typically handle this via `if (FRAMEINDEX == 0)` guards. We may want to clear to transparent on allocation.

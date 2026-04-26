@@ -31,8 +31,3 @@ The compiler injects a Resize node only when the last pass has `WIDTH` or `HEIGH
 ### Default placement: Fit
 
 The Resize node defaults to `Fit` placement (preserves aspect ratio, transparent letterboxing) with `Linear` filtering. The placement/filter are stored in the descriptor (`ResizePlacementDesc`/`ResizeFilterDesc`) for future user configurability.
-
-## Future work
-
-- **Encoder sharing**: Rethink the CPU/GPU node distinction so that nodes like Resize can use the shared encoder when doing GPU work, without needing to be classified as either purely CPU or GPU
-- **User-configurable placement**: Each scene / high-level node that has a custom render size should have an option in the UI to let the user choose the resize behaviour

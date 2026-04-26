@@ -31,7 +31,3 @@ Audio waveform sampling centers values around 0.5 (`* 0.5 + 0.5`) because raw wa
 ### RMS formula
 
 `sqrt(sum(x^2) / n)` — standard RMS, captures audio energy correctly unlike arithmetic mean which cancels out for oscillating signals.
-
-## Future work
-
-- Uploading volume as a uniform buffer instead of a 1-pixel texture would be more efficient. The `FloatNumber` type enables this path without changing the Volume node itself.

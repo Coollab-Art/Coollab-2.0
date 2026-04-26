@@ -70,11 +70,3 @@ Currently the Runtime takes `&mut dyn VariableStore` because it updates Time, Da
 However, scripting graphs (Lua/Python nodes) will need to set variables too, and those run inside the Runtime. So the Runtime likely does need mutable access. The current `&mut dyn VariableStore` trait interface is the right abstraction — it keeps the Runtime agnostic of the concrete storage while allowing mutation.
 
 Long-term, Time/Date auto-update could move out of the Runtime into the app layer (or a "VariableManager" that wraps the Blackboard and handles auto-updates, MIDI, OSC, etc.). The Runtime would then only mutate variables when executing scripting nodes.
-
-## Future work
-
-- Time variable should be of type Time (with auto-incrementing, delta time tracking, pause)
-- Date variable should be a proper type too
-- Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names
-- Handle duplicate variable IDs properly (silently rename with unique suffix)
-- Clear variables when switching shader? (currently system vars are preserved, ISF vars are re-registered)

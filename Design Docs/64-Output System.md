@@ -26,13 +26,3 @@ Only one render thread calls `update_variables()` per frame. The first output is
 
 tao has no stable monitor ID. `MonitorId` stores `name: Option<String>` + `position: (i32, i32)`. Matching uses fallbacks: name+position first, then name only, then position only, then primary monitor. The available monitors list is refreshed in the reconciliation pass and exposed via `AVAILABLE_MONITORS` for the UI.
 
-## Not Yet Implemented
-
-- NDI output (placeholder in UI, `todo!()` in code)
-- Custom framerate / AsFastAsPossible (enum variants exist, not wired to present mode yet)
-- Size constraints (ForceSize / ForceAspectRatio — config exists, not applied to render size yet)
-- Right-click context menu on output windows
-- Multiple previews (one per output)
-- Suboutputs / "Mimic" (lightweight outputs reusing a parent's texture)
-- Display mapping (multiple outputs tiling a big image)
-- "Screen" output type (maybe this mode is a bad idea?)

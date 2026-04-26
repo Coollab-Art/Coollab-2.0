@@ -64,8 +64,3 @@ Both `TimeData` and `FrameIndexData` have `has_been_updated: bool`. On the first
 ### Test determinism
 
 Tests override all Time variables to use `FixedTimestep` at 1/60s. Date variables use a fixed date with `auto_update = false`. This ensures deterministic output across runs.
-
-## Future Work
-
-- `VariableField::Date(DateField::Year)` etc. for extracting date components
-- Timestep UI widget to switch between Realtime and FixedTimestep in the blackboard panel
