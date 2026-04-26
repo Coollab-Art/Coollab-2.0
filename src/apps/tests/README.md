@@ -1,8 +1,8 @@
-# ISF Non-Regression Tests
+# Snapshot Tests
 
 Renders ISF shaders and compares output images against reference images to catch visual regressions.
 
-See [Design Decisions](../../docs/Dev/Design%20Decisions/2026-03-11%201-ISF%20Non-Regression%20Test%20Infrastructure.md) for rationale behind the architecture choices.
+See [Design Decisions](../../docs/Dev/Design%20Decisions/2026-03-11%201-Snapshot%20Test%20Infrastructure.md) for rationale behind the architecture choices.
 
 ## Quick Start
 
@@ -108,4 +108,4 @@ All references live in a flat `refs/` folder. The test runner detects stale refe
 
 ## Benchmark Mode
 
-`--benchmark` measures the time spent in `runtime.render()` for each test frame and prints results sorted slowest-first. Note: for shaders that import images, the first render includes image loading time from disk which biases the results and needs to be fixed in the future (see `Non-Regression Test Infrastructure.md` for details).
+`--benchmark` measures the time spent in `runtime.render()` for each test frame and prints results sorted slowest-first. Note: for shaders that import images, the first render includes image loading time from disk which biases the results and needs to be fixed in the future (see `Snapshot Test Infrastructure.md` for details).

@@ -45,7 +45,7 @@ impl Runtime {
     }
 
     /// Create a headless Runtime without a window surface.
-    /// Used for offline rendering (e.g. non-regression tests, image export).
+    /// Used for offline rendering (e.g. snapshot tests, image export).
     pub fn new_headless() -> Self {
         let wgpu = pollster::block_on(WgpuContext::new_headless());
         Self::create(wgpu, None)
@@ -82,7 +82,7 @@ impl Runtime {
     /// Reset the runtime to a clean state, reusing the existing wgpu context.
     /// Clears the graph, variables, caches, and optionally the texture pool
     /// and image library (for fair benchmarking).
-    /// See `ISF Non-Regression Test Infrastructure.md`.
+    /// See `Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         let graph_desc = RuntimeGraphDesc::default();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None

@@ -1,8 +1,8 @@
-# ISF Non-Regression Test Infrastructure
+# Snapshot Test Infrastructure
 
 ## Context
 
-We need automated non-regression tests that render ISF shaders and compare output images against reference images. Tests should be fast, deterministic, and easy to maintain.
+We need automated snapshot tests that render ISF shaders and compare output images against reference images. Tests should be fast, deterministic, and easy to maintain.
 
 ## Key Decisions
 

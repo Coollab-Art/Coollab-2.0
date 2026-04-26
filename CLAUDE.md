@@ -48,7 +48,7 @@
 - **Compiler and Runtime must report all errors via `Result`** — never use `tracing`, `eprintln!`, or `println!` for error reporting. Errors must be machine-detectable so the test suite can catch them
 
 ### Testing
-- **Add ISF non-regression tests** when adding new compiler/runtime features or fixing rendering bugs
+- **Add snapshot tests** when adding new compiler/runtime features or fixing rendering bugs
 - **Run the test suite** (`cargo run --manifest-path src/Cargo.toml -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
 - **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` — just check that an error occurred, don't over-specify the message
 

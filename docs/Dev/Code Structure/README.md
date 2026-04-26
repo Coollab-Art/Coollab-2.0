@@ -582,11 +582,11 @@ See `ISF Render Size Expressions.md` for the full design rationale.
 
 `RtnUniformBuffer` stores `Vec<Uniform>` where `Uniform` is a runtime pendant of `UniformDesc`. The `UniformSource` enum mirrors `UniformSourceDesc` but the `RenderSize` variant holds the `RenderSizeEvaluator` directly, avoiding a parallel vec. Each `Uniform` is self-contained with `version()` and `write_bytes()` methods. The `BlackboardVariable` source carries an optional `VariableField` to extract specific fields from compound types (e.g. `TimeField::DeltaTime` from a Time variable).
 
-## Non-Regression Test Infrastructure (`src-apps/tests`)
+## Snapshot Test Infrastructure (`src-apps/tests`)
 
 Automated image comparison tests for ISF shaders. Renders shaders headlessly and compares output against reference PNGs.
 
-See `ISF Non-Regression Test Infrastructure.md` for design rationale.
+See `Snapshot Test Infrastructure.md` for design rationale.
 
 ### Structure
 

@@ -86,7 +86,7 @@ impl WgpuContext {
     }
 
     /// Create a headless GPU context without a window surface.
-    /// Used for offline rendering (e.g. non-regression tests, image export).
+    /// Used for offline rendering (e.g. snapshot tests, image export).
     pub async fn new_headless() -> Self {
         let instance = wgpu::Instance::default();
         Self::create(&instance, None).await
