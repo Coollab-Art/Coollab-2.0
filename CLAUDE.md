@@ -59,8 +59,8 @@ Cargo package names match directory names — no `coollab-` prefix:
 - `runtime_desc`, `utils`, `variables`, `tests`
 
 ### Conventions
-- Design decision documents go in `docs/Dev/Design Decisions/`, filename format: `YYYY-MM-DD 1-Topic.md`
-- When referencing a design doc, strip the date and number prefix (e.g. `Early Comment Stripping.md` not `2026-03-08 3-Early Comment Stripping.md`)
+- Design docs go in `Design Docs/` at the repo root. Filename format: `N-Topic.md` where N is the next sequential number across the whole folder. The date goes at the top of the document as an italic line under the H1 title, not in the filename.
+- Don't include filler words like "support", "implementation", "architecture", "refactoring" in design-doc names — name docs after the concrete thing worked on (e.g. `ISF Audio` not `ISF Audio Support`, `Switcher Node` not `Switcher Node Architecture`). Keep a suffix only when the prefix alone would be too generic (e.g. `UI Framework Evaluation` stays — `UI Framework` alone wouldn't say what the doc is for).
 
 ## Project Overview
 
@@ -69,7 +69,7 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
 Detailed plans and ideas live in `Obsidian-Vault/Coollab/`. Read it for context, but never edit it.
-The developer documentation is in `docs/Dev/Code Structure`, and many notes can be found in `docs/Dev/Design Decisions`
+The developer documentation is in `docs/Dev/Code Structure`, and many notes can be found in `Design Docs/` at the repo root.
 
 ## Architecture
 
@@ -119,13 +119,13 @@ Many objects have two versions:
 - **naga::FastHashMap** — naga uses its own HashMap type, must use `naga::FastHashMap` for naga API params (not `std::HashMap`)
 - **PingPongTexture ordering** — bind groups must be created BEFORE `acquire_for_write_and_swap_textures()`
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass)
-- **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `Early Comment Stripping.md`)
-- **wgpu doesn't return errors from GPU resource creation** — `create_render_pipeline()`, `create_shader_module()`, etc. return "invalid" objects on failure and report errors asynchronously. Use `push_error_scope()` / `pop_error_scope()` to catch them (see `make_render_pipeline()` and `Wgpu Error Handling.md`)
+- **`bytes[i] as char` corrupts non-ASCII** — byte-level text functions (`replace_keyword`, `expand_single_pattern`) use this pattern. It doubles non-ASCII bytes per pass, causing exponential growth. GLSL comments are stripped early to prevent this (see `26-Early Comment Stripping.md`)
+- **wgpu doesn't return errors from GPU resource creation** — `create_render_pipeline()`, `create_shader_module()`, etc. return "invalid" objects on failure and report errors asynchronously. Use `push_error_scope()` / `pop_error_scope()` to catch them (see `make_render_pipeline()` and `27-Wgpu Error Handling.md`)
 - **`create_buffer_init` panics on device loss** — `create_buffer_init` internally uses `mapped_at_creation: true` + `get_mapped_range_mut()`, which panics synchronously if the buffer is invalid (e.g. after device loss). The device loss check in `render()` prevents this in normal flow. If you need a panic-free alternative, use `create_buffer(mapped_at_creation: false)` + `queue.write_buffer()` which routes errors to the uncaptured handler instead (at the cost of an extra staging copy). For large buffers where zero-copy matters, you'd need `create_buffer(mapped_at_creation: true)` with an error scope + device loss check before calling `get_mapped_range_mut()`
-- **Mipmap contract** — any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `Mipmap Generation and LOD Bias.md`)
-- **winit `request_redraw()` ignored for unfocused windows on Windows** — render directly from `about_to_wait()` instead. See `Wrapping Shell Implementation.md`
+- **Mipmap contract** — any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `24-Mipmap Generation and LOD Bias.md`)
+- **winit `request_redraw()` ignored for unfocused windows on Windows** — render directly from `about_to_wait()` instead. See `49-Wrapping Shell.md`
 - **Dioxus hooks only work inside `#[component]` functions** — calling `use_signal`, `use_future`, etc. in a plain `fn() -> Element` causes an immediate panic. If you need state in a helper function, either convert it to a `#[component]` or lift the state to the parent component and pass it as a parameter
-- **Variable IDs must be deterministic** — `VariableId` suffixes use `stable_hash_two_strings(isf_name, variable_NAME)` (FNV-1a). Do NOT use `rand::random()` or `DefaultHasher` — random IDs break project save/restore, and `DefaultHasher` is not stable across Rust versions. See `Project Save-Load.md`
-- **`apply_to_runtime()` clears blackboard variables** — it calls `clear_non_system_variables()` then registers defaults. Any saved variable values must be restored *after* `apply_to_runtime()`, not before. See `Project Save-Load.md`
-- **ffmpeg-next EAGAIN matching** — `ffmpeg_next::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `ffmpeg_next::ffi::EAGAIN`, NOT `AVERROR(EAGAIN)`. See `Video Playback Node.md`
-- **CPU-only nodes need GPU upload for presentation** — nodes like `RtnVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `Video Playback Node.md`
+- **Variable IDs must be deterministic** — `VariableId` suffixes use `stable_hash_two_strings(isf_name, variable_NAME)` (FNV-1a). Do NOT use `rand::random()` or `DefaultHasher` — random IDs break project save/restore, and `DefaultHasher` is not stable across Rust versions. See `66-Project Save-Load.md`
+- **`apply_to_runtime()` clears blackboard variables** — it calls `clear_non_system_variables()` then registers defaults. Any saved variable values must be restored *after* `apply_to_runtime()`, not before. See `66-Project Save-Load.md`
+- **ffmpeg-next EAGAIN matching** — `ffmpeg_next::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `ffmpeg_next::ffi::EAGAIN`, NOT `AVERROR(EAGAIN)`. See `68-Video Playback Node.md`
+- **CPU-only nodes need GPU upload for presentation** — nodes like `RtnVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `68-Video Playback Node.md`

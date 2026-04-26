@@ -17,7 +17,7 @@ pub fn make_render_pipeline(
     // Capture GPU validation errors (e.g. NVIDIA NVVM compilation failures)
     // that wgpu reports asynchronously instead of returning as Result.
     // Without this, the default uncaptured error handler would panic.
-    // See `Wgpu Error Handling.md`
+    // See `27-Wgpu Error Handling.md`
     let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let frag_shader = ctx

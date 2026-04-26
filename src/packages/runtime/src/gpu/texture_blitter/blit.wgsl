@@ -32,7 +32,7 @@ fn fs_main(vs: VertexOutput) -> @location(0) vec4<f32> {
 // sRGB→linear conversion for when source data is sRGB but the destination
 // surface uses an sRGB format (which applies hardware linear→sRGB encoding).
 // Converting to linear first lets the hardware encoding cancel out, preserving
-// the original sRGB values. See `Surface Color Space Handling.md`.
+// the original sRGB values. See `61-Surface Color Space Handling.md`.
 fn srgb_to_linear(c: f32) -> f32 {
     if (c <= 0.04045) {
         return c / 12.92;

@@ -1,5 +1,5 @@
 //! NDI output support via dynamic loading.
-//! See `NDI Output.md`.
+//! See `65-NDI Output.md`.
 
 use crate::ndi_ffi::{
     NDILIB_SEND_TIMECODE_SYNTHESIZE, NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e,

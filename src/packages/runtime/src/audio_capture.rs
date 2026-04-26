@@ -7,7 +7,7 @@ use utils::Result;
 /// Captures audio from an input device.
 /// The capture runs on a separate high-priority thread managed by cpal.
 /// Audio data is stored in a ring buffer and can be read from the main thread.
-/// See `ISF Audio Support.md`.
+/// See `58-ISF Audio.md`.
 pub struct AudioCapture {
     /// None when the device is lost; rebuilt on reconnect.
     stream: Option<cpal::Stream>,

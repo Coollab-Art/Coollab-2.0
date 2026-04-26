@@ -1,4 +1,4 @@
-// See `Resize Node in RuntimeGraph.md`
+// See `34-Resize Node in RuntimeGraph.md`
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};

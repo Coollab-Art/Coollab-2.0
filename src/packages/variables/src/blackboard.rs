@@ -1,4 +1,4 @@
-// See `Variable System Refactor.md`
+// See `55-Variable System Refactor.md`
 use super::variable::NamedVariable;
 use super::variable_id::{VariableId, VariableIdRef};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ impl Blackboard {
         self.retain(|id, _| id.0.starts_with("/Exposed/"));
     }
 
-    /// Restore variable values from a saved blackboard snapshot. See `Project Save-Load.md`.
+    /// Restore variable values from a saved blackboard snapshot. See `66-Project Save-Load.md`.
     /// Only updates variables that exist in both `self` and `saved` (by ID).
     pub fn restore_values_from(&mut self, saved: &Blackboard) {
         for (id, saved_variable) in &saved.variables {

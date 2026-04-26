@@ -18,7 +18,7 @@ pub struct UniformDesc {
 
 /// Selects a specific field from a compound variable type for GPU uniform reads.
 /// When `None` is used in `BlackboardVariable::field`, the whole variable data is written.
-/// See `Time and FrameIndex Variable Types.md`.
+/// See `67-Time and FrameIndex Variable Types.md`.
 #[derive(Debug, Clone)]
 pub enum VariableField {
     Time(TimeField),
@@ -43,7 +43,7 @@ pub enum UniformSourceDesc {
     RenderSize(RenderSizeDesc),
 }
 
-/// See `Resize Node in RuntimeGraph.md`
+/// See `34-Resize Node in RuntimeGraph.md`
 #[derive(Debug, Clone)]
 pub struct RtnResizeToRenderSizeDesc {
     pub label: Option<String>,
@@ -51,7 +51,7 @@ pub struct RtnResizeToRenderSizeDesc {
     pub behaviour: ResizeBehaviour,
 }
 
-/// See `Switcher Node Architecture.md`
+/// See `56-Switcher Node.md`
 #[derive(Debug, Clone)]
 pub struct RtnSwitcherDesc {
     pub label: Option<String>,
@@ -160,7 +160,7 @@ pub struct RtnLoadImageDesc {
 
 /// Currently reads from the system audio input device; in the future may also read from files.
 /// Outputs RuntimeData::MultiChannelBuffer.
-/// See `ISF Audio Support.md`.
+/// See `58-ISF Audio.md`.
 #[derive(Debug, Clone)]
 pub struct RtnAudioInputDesc {
     pub label: Option<String>,
@@ -189,7 +189,7 @@ pub struct RtnFFTDesc {
 
 /// Computes the RMS (Root Mean Square) volume of a single-channel Buffer.
 /// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
-/// See `Volume Node and FloatNumber.md`.
+/// See `63-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone)]
 pub struct RtnVolumeDesc {
     pub label: Option<String>,
@@ -198,7 +198,7 @@ pub struct RtnVolumeDesc {
 
 /// Applies an inner node (Buffer → Buffer or Buffer → FloatNumber) to each channel of a MultiChannelBuffer.
 /// Outputs a MultiChannelBuffer with the same number of channels.
-/// See `PerChannel Decorator Node.md`.
+/// See `59-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnPerChannelDesc {
     pub input_node: RuntimeNodeIndex,
@@ -207,7 +207,7 @@ pub struct RtnPerChannelDesc {
 
 /// Plays back a video file, decoding frames sequentially with looping.
 /// Outputs RuntimeData::Image (one frame per execution).
-/// See `Video Playback Node.md`.
+/// See `68-Video Playback Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnVideoPlayerDesc {
     pub label: Option<String>,

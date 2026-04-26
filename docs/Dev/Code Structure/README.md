@@ -35,34 +35,34 @@ Receives a `RuntimeGraphDesc` and brings it to life. It creates actual GPU objec
 
 The Runtime should stay as simple as possible — "close to the metal". It doesn't know about ISF, user-facing node types, or high-level concepts. It only knows about concrete tasks: "run this shader", "load this image", "bind this texture to slot 3".
 
-The `render_loop` module provides a reusable `RenderLoop` that spawns a render thread for any wgpu surface (output windows, preview, etc.). It handles rendering, surface presentation, attach/detach for texture reuse, letterboxing, and optional transparent clear. Configured via `RenderLoopConfig`. See `Output System Implementation.md`.
+The `render_loop` module provides a reusable `RenderLoop` that spawns a render thread for any wgpu surface (output windows, preview, etc.). It handles rendering, surface presentation, attach/detach for texture reuse, letterboxing, and optional transparent clear. Configured via `RenderLoopConfig`. See `64-Output System.md`.
 
-The `ndi` module provides NDI (Network Device Interface) output via dynamic loading of the NDI runtime DLL. No SDK needed at build time — the DLL is discovered at runtime by searching known install locations, with a manual path fallback in the UI. `ImageData` supports async pipelined GPU readback via `submit_readback()` / `PendingReadback`, enabling the NDI thread to send frame N-1 while submitting readback for frame N. See `NDI Output.md`.
+The `ndi` module provides NDI (Network Device Interface) output via dynamic loading of the NDI runtime DLL. No SDK needed at build time — the DLL is discovered at runtime by searching known install locations, with a manual path fallback in the UI. `ImageData` supports async pipelined GPU readback via `submit_readback()` / `PendingReadback`, enabling the NDI thread to send frame N-1 while submitting readback for frame N. See `65-NDI Output.md`.
 
 In the future the Runtime will also run Lua/Python scripts, open webcams, etc.
 
-Video playback is supported via `RtnVideoPlayer`, which uses `ffmpeg-next` (Rust FFmpeg bindings) to decode video files frame-by-frame. Pre-built FFmpeg shared DLLs live in `lib/ffmpeg/`, pointed to by `src/.cargo/config.toml`. The editor's `build.rs` copies the DLLs to `target/` automatically. See `Video Playback Node.md`.
+Video playback is supported via `RtnVideoPlayer`, which uses `ffmpeg-next` (Rust FFmpeg bindings) to decode video files frame-by-frame. Pre-built FFmpeg shared DLLs live in `lib/ffmpeg/`, pointed to by `src/.cargo/config.toml`. The editor's `build.rs` copies the DLLs to `target/` automatically. See `68-Video Playback Node.md`.
 
 ### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
 
-A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serialization, no type duplication. Uses a **wrapping shell** architecture (see `Wrapping Shell Implementation.md` and `Multi-Window Architecture.md`):
+A Dioxus Native (Blitz) desktop app. Everything is Rust — no IPC, no serialization, no type duplication. Uses a **wrapping shell** architecture (see `49-Wrapping Shell.md` and `48-Multi-Window.md`):
 
 - `main.rs` — Sets up tracing, tokio runtime, winit event loop, Dioxus VirtualDom+Document, creates `CoollabApp`, runs event loop. Requests `FLOAT32_FILTERABLE` from Vello's renderer for ISF shader compatibility
 - `shell.rs` — `CoollabApp` wrapping `DioxusNativeApplication` + output windows. Routes window events by ID: output windows get direct dispatch, everything else goes to Dioxus/Blitz. Output window infrastructure is kept for future projector support but no output window is created at startup
 - `output_window.rs` — Raw wgpu window with surface + `TextureBlitter`. Renders directly from `about_to_wait()` (not `request_redraw()`, which is ignored for unfocused windows on Windows). Currently unused but kept for future projector outputs
-- `preview.rs` — Embeds the shader preview inside the Dioxus UI via Blitz's `CustomPaintSource` API. A `PreviewPaintSource` implements `CustomPaintSource`: creates the `Runtime` in `resume()` using Vello's wgpu device (shared device), renders each frame by blitting the runtime output to a Vello-registered texture. Double-buffered to avoid read/write conflicts. See `Embedded Preview.md`
-- `blackboard.rs` — Variable editor panel. Reads from a separate `BLACKBOARD` static (not the Runtime). Pattern-matches on `VariableData` variants to render per-type widgets. Uses a frame ticker hack for reactivity (temporary — see `Blackboard UI.md`)
+- `preview.rs` — Embeds the shader preview inside the Dioxus UI via Blitz's `CustomPaintSource` API. A `PreviewPaintSource` implements `CustomPaintSource`: creates the `Runtime` in `resume()` using Vello's wgpu device (shared device), renders each frame by blitting the runtime output to a Vello-registered texture. Double-buffered to avoid read/write conflicts. See `50-Embedded Preview.md`
+- `blackboard.rs` — Variable editor panel. Reads from a separate `BLACKBOARD` static (not the Runtime). Pattern-matches on `VariableData` variants to render per-type widgets. Uses a frame ticker hack for reactivity (temporary — see `51-Blackboard UI.md`)
 - `hot_reload.rs` — Watches `res/Nodes/` for changes, reloads nodes library into a Dioxus `Signal`
 - `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy
 - `message_console.rs` — Displays compilation errors and messages
 
-State is shared via globals: `RUNTIME`, `BLACKBOARD`, `MIDI_MANAGER`, and `MIDI_LEARN` (all `OnceLock<Arc<Mutex<...>>>`). MidiManager has its own lock independent of Runtime to avoid contention with the render thread. Lock ordering invariant: never hold Blackboard while blocking on Runtime. Render threads clone the Blackboard snapshot before rendering (holds the lock for microseconds). In async contexts (`use_future`), always use `try_lock()` for Blackboard. See `Lock Contention and Image Preloading.md`, `Variable System Refactor.md` and `MIDI Controller Support.md`.
+State is shared via globals: `RUNTIME`, `BLACKBOARD`, `MIDI_MANAGER`, and `MIDI_LEARN` (all `OnceLock<Arc<Mutex<...>>>`). MidiManager has its own lock independent of Runtime to avoid contention with the render thread. Lock ordering invariant: never hold Blackboard while blocking on Runtime. Render threads clone the Blackboard snapshot before rendering (holds the lock for microseconds). In async contexts (`use_future`), always use `try_lock()` for Blackboard. See `62-Lock Contention and Image Preloading.md`, `55-Variable System Refactor.md` and `60-MIDI Controller.md`.
 
 ### Editor — Dioxus Desktop (`src/apps/editor`)
 
 A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu preview. Uses HTML/CSS/SVG for the node graph and raw wgpu for shader preview.
 
-**wgpu integration** (see `wgpu Integration in Dioxus Desktop.md`):
+**wgpu integration** (see `54-wgpu Integration in Dioxus Desktop.md`):
 
 - Uses Dioxus 0.7's `Config::with_custom_event_handler()` to manage raw wgpu windows alongside the webview on the same tao event loop
 - All windows share a single wgpu instance, adapter, device, and `Runtime`
@@ -73,17 +73,17 @@ A Dioxus Desktop 0.7 (webview) app with the node graph UI, Switcher, and wgpu pr
 - `main.rs` — Creates shared GPU resources, loads saved project, configures Dioxus, holds `SwitcherState` signal, renders the node graph canvas with the Switcher widget. Manages output window lifecycle via reconciliation (comparing `OUTPUT_CONFIGS` vs live windows). Global statics include `RUNTIME`, `BLACKBOARD`, `GRAPH`, `SCENE_PATHS`, `SAVED_BLACKBOARD`, `OUTPUT_CONFIGS`, etc.
 - `output_window.rs` — Thin tao wrapper for output windows: borderless, drag-from-anywhere, double-click fullscreen. Delegates rendering to `runtime::render_loop::RenderLoop`
 - `preview.rs` — wgpu surface on the Dioxus window (behind the transparent webview). Delegates rendering to `runtime::render_loop::RenderLoop` with a viewport size closure. Can attach to an output's last frame to avoid re-rendering
-- `ndi_output.rs` — NDI output manager: spawns a dedicated render thread with pipelined GPU readback. Parallel to `OutputWindow` but without a wgpu surface — renders, reads back to CPU, and sends via NDI. Frame pacing is timer-based (no VSync). See `NDI Output.md`
+- `ndi_output.rs` — NDI output manager: spawns a dedicated render thread with pipelined GPU readback. Parallel to `OutputWindow` but without a wgpu surface — renders, reads back to CPU, and sends via NDI. Frame pacing is timer-based (no VSync). See `65-NDI Output.md`
 - `output_settings.rs` — Dioxus UI panel for managing outputs: add/remove, type selector (Window/Screen/NDI), per-kind settings. NDI shows runtime detection status with install links and manual path input fallback
 - `graph.rs`, `node_component.rs`, `connections.rs` — Node graph UI (HTML/CSS/SVG)
 - `switcher_state.rs` — Editor-side Switcher state: maps UI "scenes" to runtime "subgraphs", builds `RuntimeGraphDesc` with a single Switcher node, registers variables in the Blackboard. Each scene stores its `node_path` for project save/restore
 - `switcher_component.rs` — Dioxus UI for the Switcher: horizontal row of scene cards, active scene highlight, "+" button popup with NodesMenu. Right-click context menu for MIDI Learn
-- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy and a "Video" tab for opening video files via `rfd` file picker. Exposes `compile_node()` for ISF compilation, `compile_node_from_path()` for recompilation from saved paths, `create_video_node()` for video scenes, and `on_node_selected` callback. Used inside the Switcher's "+" popup. See `Video Playback Node.md`
-- `project_file.rs` — Project save/load: serializes scene paths, blackboard, and output configs to a single JSON5 file next to the executable. Auto-saves on close (`CloseRequested`), auto-loads on startup. Video scenes are stored with a `"video:{path}"` prefix in `scene_paths`. See `Project Save-Load.md` and `Video Playback Node.md`
+- `nodes_menu.rs` — Node browser UI with tab/category/node hierarchy and a "Video" tab for opening video files via `rfd` file picker. Exposes `compile_node()` for ISF compilation, `compile_node_from_path()` for recompilation from saved paths, `create_video_node()` for video scenes, and `on_node_selected` callback. Used inside the Switcher's "+" popup. See `68-Video Playback Node.md`
+- `project_file.rs` — Project save/load: serializes scene paths, blackboard, and output configs to a single JSON5 file next to the executable. Auto-saves on close (`CloseRequested`), auto-loads on startup. Video scenes are stored with a `"video:{path}"` prefix in `scene_paths`. See `66-Project Save-Load.md` and `68-Video Playback Node.md`
 - `midi_mappings.rs` — MIDI learn state machine and learn completion logic
 - `midi_settings.rs` — MIDI status panel: port count, learn indicator, mapping list
 
-See `Switcher Node Architecture.md`, `MIDI Controller Support.md`, `Output System Implementation.md`, and `NDI Output.md` for design decisions.
+See `56-Switcher Node.md`, `60-MIDI Controller.md`, `64-Output System.md`, and `65-NDI Output.md` for design decisions.
 
 ### Editor (`src/apps/editor`) — legacy, being replaced
 
@@ -94,7 +94,7 @@ Communication between frontend and backend uses Tauri's IPC: **commands** (front
 ## Supporting Packages
 
 - **runtime_desc** — GPU-agnostic descriptors that bridge Compiler and Runtime (see "The Desc Pattern" below). Also contains output configuration types (`OutputConfig`, `OutputKind`, `MonitorId`, etc.) shared across apps.
-- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. Types include Float, Int, Enum, Bool, Event, Vec2, Vec4, Color, Date, Time, and FrameIndex. `Time` and `FrameIndex` are auto-updating types: the runtime increments them each frame based on their metadata (speed, timestep, pause state). Time stores `i64` nanoseconds for precision, converting to `f32` only at the GPU boundary. Each ISF gets its own Time and FrameIndex variables (not global). See `Time and FrameIndex Variable Types.md`. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. `Blackboard::restore_values_from()` overwrites matching variable values from a saved snapshot (used by project load, see `Project Save-Load.md`). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Variable IDs use a deterministic FNV-1a hash suffix (not random) so they are stable across recompilations. Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `Variable System Refactor.md` and `MIDI Controller Support.md`.
+- **variables** — the `Variable` type system and `Blackboard`. `Variable` is an enum that pairs data and metadata by construction (e.g. `Variable::Float(FloatData, FloatMetadata)`) -- impossible to mismatch types. Types include Float, Int, Enum, Bool, Event, Vec2, Vec4, Color, Date, Time, and FrameIndex. `Time` and `FrameIndex` are auto-updating types: the runtime increments them each frame based on their metadata (speed, timestep, pause state). Time stores `i64` nanoseconds for precision, converting to `f32` only at the GPU boundary. Each ISF gets its own Time and FrameIndex variables (not global). See `67-Time and FrameIndex Variable Types.md`. `NamedVariable` wraps a `Variable` + display name for Blackboard storage. `VariableData` and `VariableMetadata` are separate enums for code that only needs one half (e.g. `MidiAction::SetValue` stores `VariableData`). `VariableDataRef`/`VariableDataMutRef` borrow from a `Variable` for code that needs just the data view. The `Blackboard` stores `NamedVariable`s and implements the `VariableStore` trait. `Blackboard::restore_values_from()` overwrites matching variable values from a saved snapshot (used by project load, see `66-Project Save-Load.md`). Variables are identified by `VariableId` (owned) / `VariableIdRef` (borrowed, zero-cost from `&str`). Variable IDs use a deterministic FNV-1a hash suffix (not random) so they are stable across recompilations. Enum possible values live in `EnumMetadata`, not `EnumData` (which only stores the index). See `55-Variable System Refactor.md` and `60-MIDI Controller.md`.
 - **utils** — shared types used across the whole project: custom `Error`/`Result`, `Id`, `Rect`, `ImageSize`, file watchers.
 
 ## The Desc Pattern
@@ -132,7 +132,7 @@ Three Tauri commands support this:
 
 The `compile_isf` function accepts `Option<&Path>` for the node folder, `Option<&str>` for vertex shader code, and a `&Path` fallback image. This allows remote shaders to compile without a local disk path -- vertex shader code is passed directly, and image inputs fall back to the test pattern.
 
-See `Online ISF Shader Browser.md` for the full design rationale.
+See `19-Online ISF Shader Browser.md` for the full design rationale.
 
 ### Every frame
 
@@ -182,7 +182,7 @@ The execution order is cloned before the loop to release the immutable borrow on
 
 After the loop: flush any remaining GPU work, then present outputs to each registered output.
 
-See `Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
+See `6-Uniform Buffer as RuntimeNode.md` for why `execute` takes `&mut self` and the borrow checker solution.
 
 ### GPU Error Handling
 
@@ -198,19 +198,19 @@ Three layers of defense prevent GPU errors from crashing the app:
 
 The error handler setup is extracted into `setup_device_error_handlers()` and `device_descriptor()` helpers (shared by `WgpuContext::new()` and `recreate_device()`).
 
-See `Wgpu Error Handling.md` for the full design rationale.
+See `27-Wgpu Error Handling.md` for the full design rationale.
 
 ### Switcher Node (Subgraph Execution)
 
-`RtnSwitcher` is a RuntimeNode that holds multiple sub-`RuntimeGraph`s (one per subgraph/scene). Each frame it reads an Int variable from the Blackboard to select the active subgraph, then runs a mini `execute_graph` loop for that subgraph only. On scene change, `on_before_frame()` resets Time and FrameIndex variables in the newly-active subgraph (controlled by a `reset_time_on_scene_change` Bool variable). See `Time and FrameIndex Variable Types.md`.
+`RtnSwitcher` is a RuntimeNode that holds multiple sub-`RuntimeGraph`s (one per subgraph/scene). Each frame it reads an Int variable from the Blackboard to select the active subgraph, then runs a mini `execute_graph` loop for that subgraph only. On scene change, `on_before_frame()` resets Time and FrameIndex variables in the newly-active subgraph (controlled by a `reset_time_on_scene_change` Bool variable). See `67-Time and FrameIndex Variable Types.md`.
 
 Subgraphs share the parent's `WgpuContext`, `TexturePool`, `ImageLibrary`, `MipmapGenerator`, and command encoder via `ExecutionContext`. Each subgraph has its own `node_caches` and `ResourceStore` to avoid NodeIndex/ResourceId collisions between independent petgraphs.
 
 The `RuntimeGraphDesc` now includes an `output_node_id: Option<RuntimeNodeId>` field, so each subgraph knows its own output node. `RtnSwitcherDesc` contains a `Vec<RuntimeGraphDesc>` (the subgraphs) and a `VariableId` pointing to the scene selection variable.
 
-**Preloading:** `RuntimeNode` has a `preload()` method (default no-op) called on all nodes at graph creation time. `RtnLoadImage` uses it to eagerly load images and cache them in the node; `RtnSwitcher` delegates to all subgraphs (not just the active one). This ensures instant scene switching — images are loaded once and kept alive by the node's cached reference. See `Lock Contention and Image Preloading.md`.
+**Preloading:** `RuntimeNode` has a `preload()` method (default no-op) called on all nodes at graph creation time. `RtnLoadImage` uses it to eagerly load images and cache them in the node; `RtnSwitcher` delegates to all subgraphs (not just the active one). This ensures instant scene switching — images are loaded once and kept alive by the node's cached reference. See `62-Lock Contention and Image Preloading.md`.
 
-See `Switcher Node Architecture.md` for design decisions.
+See `56-Switcher Node.md` for design decisions.
 
 ### Command Encoder Batching
 
@@ -234,9 +234,9 @@ enum NodeVersion {
 
 Each node is responsible for hashing ALL its inputs in `version()`, including dependency output versions, variable hashes, and render_size. The `VersionContext` provides helpers: `node_version(id)`, `variable_hash(id)`, `internal_variable_hash(var)`.
 
-Cache invalidation uses hashing instead of version counters — `VariableData::hash_data()` hashes the data bytes directly. No version field on Variable, no `bump_version()` on Blackboard. See `Variable System Refactor.md`.
+Cache invalidation uses hashing instead of version counters — `VariableData::hash_data()` hashes the data bytes directly. No version field on Variable, no `bump_version()` on Blackboard. See `55-Variable System Refactor.md`.
 
-See `Node Output Caching.md` for the full design rationale.
+See `5-Node Output Caching.md` for the full design rationale.
 
 ### ExecutionContext and VersionContext
 
@@ -282,7 +282,7 @@ The `PooledTexture` implements `Deref<Target = wgpu::Texture>`, so all `wgpu::Te
 
 Internally it maintains a `HashMap<TextureFormat, MipmapPipeline>`, lazily creating a render pipeline per texture format on first use. Lives on `Runtime` and is passed through `ExecutionContext`. The `generate_mipmaps()` convenience method on `ExecutionContext` handles the split borrow between `encoder` and `mipmap_generator`.
 
-See `Mipmap Generation and LOD Bias.md` for the full design rationale.
+See `24-Mipmap Generation and LOD Bias.md` for the full design rationale.
 
 ### TextureBlitter
 
@@ -290,7 +290,7 @@ See `Mipmap Generation and LOD Bias.md` for the full design rationale.
 
 The `blit()` method takes a `src_is_srgb` parameter to handle color space mismatches at the surface. When the source contains sRGB data and the destination format is sRGB (hardware applies linear→sRGB encoding), the blitter uses an alternate fragment entry point (`fs_main_srgb_to_linear`) that converts sRGB→linear first, so the hardware encoding cancels out. This second pipeline is only created when the destination format is sRGB. Surface format is chosen by `prefer_non_srgb_surface_format()` to avoid the conversion when possible.
 
-See `Surface Color Space Handling.md` for the design rationale.
+See `61-Surface Color Space Handling.md` for the design rationale.
 
 ### RuntimeData and ImageData
 
@@ -299,7 +299,7 @@ See `Surface Color Space Handling.md` for the design rationale.
 - `UniformBuffer(UniformBufferData)` — a GPU uniform buffer (produced by `RtnUniformBuffer`)
 - `Buffer(Vec<f32>)` — single-channel float buffer, used as intermediate data inside `PerChannel`
 - `MultiChannelBuffer(MultiChannelBufferData)` — multi-channel float buffer with lazy GPU conversion as `R32Float` (produced by audio nodes)
-- `FloatNumber(f32)` — a single scalar value (e.g. RMS volume). `PerChannel` converts these to single-element channels in the output `MultiChannelBuffer`. See `Volume Node and FloatNumber.md`
+- `FloatNumber(f32)` — a single scalar value (e.g. RMS volume). `PerChannel` converts these to single-element channels in the output `MultiChannelBuffer`. See `63-Volume Node and FloatNumber.md`
 
 `ImageData` holds an optional CPU image, a `ColorSpace` (Srgb or LinearRgb), and a shared GPU cache. The `cpu` field is private — all access goes through the public API. The GPU cache (`Arc<Mutex<Vec<PooledTexture>>>`) stores converted textures per format. Since it's behind an `Arc<Mutex>`, clones of the same `ImageData` share the cache: converting to GPU in one clone makes the result available to all others (interior mutability pattern).
 
@@ -307,13 +307,13 @@ Constructors: `from_cpu(image, color_space, ownership)` and `from_gpu(texture, c
 - `as_gpu_texture()` — format-agnostic, returns any cached texture or converts from CPU using the color space's default format (Srgb -> `Rgba8UnormSrgb`, LinearRgb -> `Rgba8Unorm`)
 - `as_gpu_texture_with_format(format)` — returns a texture in the exact requested format, converting from CPU if needed
 
-Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs currently use `ColorSpace::LinearRgb`, though ISF shaders actually output sRGB — this will be corrected when per-node color space tracking is added (see `Surface Color Space Handling.md`).
+Both return `Result<PooledTexture>` (no panics). File-loaded images use `ColorSpace::Srgb` (image files store sRGB bytes). Render pass outputs currently use `ColorSpace::LinearRgb`, though ISF shaders actually output sRGB — this will be corrected when per-node color space tracking is added (see `61-Surface Color Space Handling.md`).
 
 `DataOwnership` (`WontChange` / `MightChange`) signals downstream consumers (e.g. future Feedback nodes) whether the data can be safely held across frames or must be copied.
 
 `ref_count()` returns the number of `ImageData` clones sharing the same data, used by `ImageLibrary` for eviction (if only the library holds a reference, the image can be evicted). It counts via the `gpu_cache` Arc since it's always present and all Arcs clone together.
 
-See `TexturePool.md` and `ImageData and ImageLibrary Refactoring.md` for the full design rationale.
+See `2-TexturePool.md` and `23-ImageData and 3-ImageLibrary.md` for the full design rationale.
 
 ### ImageLibrary
 
@@ -324,7 +324,7 @@ See `TexturePool.md` and `ImageData and ImageLibrary Refactoring.md` for the ful
 - `maybe_cleanup()` is called every frame but only runs eviction every 1s. Both file entries and flat colors unused for 10s with `ref_count() == 1` are evicted.
 - A `version` field on each file entry is reserved for future hot-reload support.
 
-See `ImageLibrary.md` for the full design rationale.
+See `3-ImageLibrary.md` for the full design rationale.
 
 ### Audio Capture and ISF Audio Inputs
 
@@ -337,8 +337,8 @@ ISF `audio` and `audioFFT` input types pass live audio data to shaders as 2D tex
 - **RuntimeNodes:**
   - `RtnAudioInput` — reads from `AudioCapture` for a given `input_duration`, downsamples (by averaging) to `output_sample_count`, outputs `MultiChannelBufferData`
   - `RtnFFT` — operates on single-channel `Buffer`, applies Hann window + real FFT (via `realfft`), max-downsamples to `output_sample_count`, outputs `Buffer`
-  - `RtnVolume` — computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `Volume Node and FloatNumber.md`
-  - `RtnPerChannel` — decorator that applies an inner single-channel node (like FFT or Volume) to each channel of a `MultiChannelBuffer`. Accepts both `Buffer` and `FloatNumber` from inner nodes. See `PerChannel Decorator Node.md`
+  - `RtnVolume` — computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `63-Volume Node and FloatNumber.md`
+  - `RtnPerChannel` — decorator that applies an inner single-channel node (like FFT or Volume) to each channel of a `MultiChannelBuffer`. Accepts both `Buffer` and `FloatNumber` from inner nodes. See `59-PerChannel Decorator Node.md`
 
 The compiler wires audio inputs as follows:
 - `audio` with `MAX=1`: `AudioInput -> PerChannel(Volume) -> texture` (raw sampling, no centering)
@@ -349,7 +349,7 @@ The compiler wires audio inputs as follows:
 
 The `ExecutionContext` and `SharedContext` carry an `Option<&AudioCapture>` field so audio nodes can access the capture data.
 
-See `ISF Audio Support.md` and `PerChannel Decorator Node.md` for design rationale.
+See `58-ISF Audio.md` and `59-PerChannel Decorator Node.md` for design rationale.
 
 ### MIDI Controller Support
 
@@ -369,7 +369,7 @@ MIDI input allows users to map physical controllers (knobs, faders, buttons, pad
 
 - **Learn mode** -- toggle button in MIDI settings panel. While active: green outline = mapped, dashed = mappable, gold = current target, blue fade = just triggered. Click an item to target it, next MIDI event creates the mapping. Mode stays active for quick multi-mapping. Action type auto-detected from MIDI message.
 
-- **Polling** -- `use_future` loop at 5ms in the editor's `App` component. All three locks (MIDI, LEARN, BLACKBOARD) acquired with `try_lock()` together to avoid blocking the async runtime. Flow: refresh ports if changed -> drain events -> process learn -> apply mappings to Blackboard. See `Lock Contention and Image Preloading.md`.
+- **Polling** -- `use_future` loop at 5ms in the editor's `App` component. All three locks (MIDI, LEARN, BLACKBOARD) acquired with `try_lock()` together to avoid blocking the async runtime. Flow: refresh ports if changed -> drain events -> process learn -> apply mappings to Blackboard. See `62-Lock Contention and Image Preloading.md`.
 
 **Key files:**
 - `runtime/src/midi.rs` -- `MidiManager`, `MidiEvent`, `MidiEventId`, `MidiAction`, event parsing and application
@@ -378,7 +378,7 @@ MIDI input allows users to map physical controllers (knobs, faders, buttons, pad
 
 **Statics:** `MIDI_MANAGER: OnceLock<Arc<Mutex<MidiManager>>>` and `MIDI_LEARN: OnceLock<Arc<Mutex<MidiLearnState>>>` in the editor, alongside `RUNTIME` and `BLACKBOARD`.
 
-See `MIDI Controller Support.md` for design rationale.
+See `60-MIDI Controller.md` for design rationale.
 
 ### RtnUniformBuffer
 
@@ -391,7 +391,7 @@ See `MIDI Controller Support.md` for design rationale.
 
 The compiler creates this node and passes its `RuntimeNodeId` to the shader's `BindGroupDesc::UniformBuffer { node_id }`. The shader node then looks up the buffer from the uniform buffer node's output when creating bind groups.
 
-See `Uniform Buffer as RuntimeNode.md` for the full design rationale.
+See `6-Uniform Buffer as RuntimeNode.md` for the full design rationale.
 
 ### RtnResize
 
@@ -399,7 +399,7 @@ See `Uniform Buffer as RuntimeNode.md` for the full design rationale.
 
 It is a CPU-kind node that delegates to `ImageData::resized()`, which picks the optimal path (GPU resize if data is on GPU, CPU resize if only CPU data). The descriptor stores placement (`ResizePlacementDesc`) and filter (`ResizeFilterDesc`) for future user configurability; the compiler currently defaults to `Fit + Linear`.
 
-See `Resize Node in RuntimeGraph.md` for the full design rationale.
+See `34-Resize Node in RuntimeGraph.md` for the full design rationale.
 
 ### Resource System
 
@@ -451,7 +451,7 @@ For v1 shaders, the compiler applies automatic conversion before any other proce
 - v2-only builtins (`TIMEDELTA`, `DATE`, `FRAMEINDEX`) and the `IMG_SIZE` function are not generated, to prevent name conflicts with user-defined variables/functions
 - The v1 `PERSISTENT_BUFFERS` JSON field (array or dict syntax) is resolved into per-pass `PERSISTENT`/`FLOAT`/`WIDTH`/`HEIGHT` fields at parse time, so the compiler always sees v2-style passes
 
-See `ISF Version Support.md` for the full design rationale.
+See `20-ISF Versions.md` for the full design rationale.
 
 ### Vertex Shader Support
 
@@ -468,15 +468,15 @@ Several GLSL compatibility transformations are applied:
 - Fragment shaders that declare varyings without a corresponding `.vs` file get a clear error message.
 - `gl_Position` is write-only in Vulkan/WGSL, but ISF vertex shaders read it back after `isf_vertShaderInit()`. The compiler works around this by replacing `gl_Position` with a readable `_isf_gl_Position` intermediary in user code, renaming user's `main` to `_isf_user_main`, and appending a wrapper `main()` that copies to `gl_Position`.
 
-See `ISF Vertex Shader Support.md` for the full design rationale.
+See `11-ISF Vertex Shader.md` for the full design rationale.
 
 ### Built-in Uniform Dependency Analysis
 
 The compiler only adds built-in uniforms that the shader actually uses. Since GLSL comments are already stripped at the start of the pipeline (see Compilation Flow step 2), it uses word-boundary-aware keyword search (`contains_keyword()`) to detect usage without false positives from commented-out code. This avoids unnecessary cache invalidation -- e.g. a shader that doesn't use TIME won't re-render every frame. Additionally, v2-only builtins (TIMEDELTA, FRAMEINDEX, DATE) are skipped entirely for v1 shaders, to prevent name conflicts with user-defined variables. Similarly, `IMG_SIZE` expansion is only performed for v2+ shaders.
 
-TIME and TIMEDELTA create a per-ISF `Variable::Time` and use `VariableField::Time(TimeField::Time | TimeField::DeltaTime)` to extract the appropriate field. FRAMEINDEX creates a per-ISF `Variable::FrameIndex`. `UniformSourceDesc::BlackboardVariable` has an optional `VariableField` for this purpose. See `Time and FrameIndex Variable Types.md`.
+TIME and TIMEDELTA create a per-ISF `Variable::Time` and use `VariableField::Time(TimeField::Time | TimeField::DeltaTime)` to extract the appropriate field. FRAMEINDEX creates a per-ISF `Variable::FrameIndex`. `UniformSourceDesc::BlackboardVariable` has an optional `VariableField` for this purpose. See `67-Time and FrameIndex Variable Types.md`.
 
-See `Built-in Uniform Dependency Analysis.md` for the full design rationale.
+See `15-Built-in Uniform Dependency Analysis.md` for the full design rationale.
 
 ### ISF Inputs as Unnamed UBO Members
 
@@ -491,9 +491,9 @@ layout (set = 0, binding = 0) uniform _coollab_UniformBufferObject {
 
 Both the main UBO (set 0) and the per-pass RENDERSIZE UBO (set 1) are unnamed. Built-in uniforms use their ISF names directly as UBO member names (e.g. `TIME`, `RENDERSIZE`).
 
-**Bool handling**: GLSL UBOs can't reliably store `bool`, so bool ISF inputs are stored as `uint` in the UBO with a `_coollab_bool_` prefix (to avoid collision with user code). A global `bool {name} = (_coollab_bool_{name} != 0u);` is declared in the shared preamble, using a non-const global initializer (which naga handles correctly thanks to our fix — see `Non-const Global Initializers in naga.md`). The `is_bool()` trait method on `VariableContent` identifies which inputs need this treatment. See `Bool Input Global Variable.md`.
+**Bool handling**: GLSL UBOs can't reliably store `bool`, so bool ISF inputs are stored as `uint` in the UBO with a `_coollab_bool_` prefix (to avoid collision with user code). A global `bool {name} = (_coollab_bool_{name} != 0u);` is declared in the shared preamble, using a non-const global initializer (which naga handles correctly thanks to our fix — see `45-Non-const Global Initializers in naga.md`). The `is_bool()` trait method on `VariableContent` identifies which inputs need this treatment. See `41-Bool Input Global Variable.md`.
 
-See `Unnamed UBO for ISF Inputs.md` for the full design rationale.
+See `22-Unnamed UBO for ISF Inputs.md` for the full design rationale.
 
 ### ISF Image Sampling
 
@@ -505,13 +505,13 @@ ISF image sampling is handled by `expand_isf_image_calls()` in Rust before naga 
 
 E.g. `IMG_NORM_PIXEL(img, uv)` -> `_coollab_img_norm_pixel_img(uv)`, `IMG_SIZE(img)` -> `imgCoollabSize`.
 
-**Direct texture calls** (`texture2D`, `texture`): handled by sampler aliases + inline Y-flip. After ISF function expansion, standalone image name references are replaced with combined sampler constructors (`iChannel0` -> `sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)`). Then all `texture2D`/`texture` calls get their coordinate argument wrapped in `_coollab_flip_y(coord)` (a helper in the preamble that does `vec2(coord.x, 1.0 - coord.y)`). This approach supports both direct calls (`texture2D(iChannel0, uv)`) and indirect usage through function parameters (`texture2D(tex, uv)` where `tex` is a `sampler2D` parameter). See `Sampler Alias and Inline Y-Flip.md`.
+**Direct texture calls** (`texture2D`, `texture`): handled by sampler aliases + inline Y-flip. After ISF function expansion, standalone image name references are replaced with combined sampler constructors (`iChannel0` -> `sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)`). Then all `texture2D`/`texture` calls get their coordinate argument wrapped in `_coollab_flip_y(coord)` (a helper in the preamble that does `vec2(coord.x, 1.0 - coord.y)`). This approach supports both direct calls (`texture2D(iChannel0, uv)`) and indirect usage through function parameters (`texture2D(tex, uv)` where `tex` is a `sampler2D` parameter). See `42-Sampler Alias and Inline Y-Flip.md`.
 
 The expansion runs before `opengl_to_vulkan_compat()` and before `main` -> `_isf_user_main` renaming. It is applied to both fragment and vertex user code.
 
 After expansion, `check_unexpanded_image_calls()` flags any remaining ISF image function calls or `texture2DRect()` calls as errors (unknown image references). Direct `texture`/`texture2D` calls are not checked since the sampler alias + Y-flip handles them generically.
 
-See `ISF Image Sampling Macro Expansion.md` and `Sampler Alias and Inline Y-Flip.md` for the full design rationale.
+See `21-ISF Image Sampling Macro Expansion.md` and `42-Sampler Alias and Inline Y-Flip.md` for the full design rationale.
 
 ### Y-Coordinate Convention
 
@@ -525,21 +525,21 @@ ISF shaders expect OpenGL conventions (Y=0 at bottom), but wgpu textures have Y=
 
 This design ensures ping-pong texture feedback reads sample correctly: the shader computes in OpenGL coords, sampling flips to wgpu UV, and the rendered texture has wgpu convention. Next frame's read applies the same flip, preventing accumulating Y-flip artifacts.
 
-See `ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
+See `18-ISF Y-Flip Fix for Ping-Pong Textures.md` for the full analysis.
 
 ### Compilation Flow
 
 1. **Parse ISF metadata**: Extract `PASSES`, `INPUTS`, `IMPORTED`. Determine ISF version from `ISFVSN`. Resolve v1 `PERSISTENT_BUFFERS` into per-pass fields
-2. **Strip comments**: Remove all GLSL comments (`//` and `/* */`) from fragment and vertex code immediately after parsing, before any other text processing. This is critical because byte-level text functions (`replace_keyword`, `expand_single_pattern`) corrupt non-ASCII UTF-8 bytes in comments, causing exponential string growth. See `Early Comment Stripping.md`
+2. **Strip comments**: Remove all GLSL comments (`//` and `/* */`) from fragment and vertex code immediately after parsing, before any other text processing. This is critical because byte-level text functions (`replace_keyword`, `expand_single_pattern`) corrupt non-ASCII UTF-8 bytes in comments, causing exponential string growth. See `26-Early Comment Stripping.md`
 3. **v1 compatibility**: For v1 shaders, apply `vv_` -> `isf_` prefix replacements on fragment and vertex code
 3. **Check for custom vertex shader**: Look for a `.vs` file with the same base name
 3. **Collect named buffers**: For each pass with a `TARGET`, record the buffer name. For persistent buffers (`PERSISTENT: true`), create a `ResourceDesc::PingPongTexture` with the appropriate format
-4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, per-image helper functions, and named buffer texture declarations are identical across passes. A separate unnamed `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Bool inputs are declared as global `bool` variables and initialized in the wrapper `main()` (see `Bool Input Global Variable.md`). Function definitions are topologically reordered so callees appear before callers, and forward declarations are removed (naga doesn't support them). Overloaded functions (same name, different signatures) are grouped as a single node in the dependency graph — original order preserved within each group. See `Function Reordering for Forward Declarations.md`. Dead code after `return`/`discard`, missing returns in non-void functions, `sampler2D` as function parameters, and non-const global initializers referencing uniforms are all handled directly by our naga fork (see `Naga GLSL Fixes Upstreamed.md` and `Non-const Global Initializers in naga.md`). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
+4. **Build shared shader code**: All passes share the same GLSL source. Built-in uniforms are conditionally added based on actual usage (see Built-in Uniform Dependency Analysis above). UBO fields, per-image helper functions, and named buffer texture declarations are identical across passes. A separate unnamed `RenderSizeUBO` block is generated for per-pass render sizes. ISF image calls in user code are expanded to per-image function calls (see ISF Image Sampling above). Bool inputs are declared as global `bool` variables and initialized in the wrapper `main()` (see `41-Bool Input Global Variable.md`). Function definitions are topologically reordered so callees appear before callers, and forward declarations are removed (naga doesn't support them). Overloaded functions (same name, different signatures) are grouped as a single node in the dependency graph — original order preserved within each group. See `36-Function Reordering for Forward Declarations.md`. Dead code after `return`/`discard`, missing returns in non-void functions, `sampler2D` as function parameters, and non-const global initializers referencing uniforms are all handled directly by our naga fork (see `43-Naga GLSL Fixes Upstreamed.md` and `45-Non-const Global Initializers in naga.md`). Both vertex and fragment shader code are produced. The INPUTS loop is split: variable inputs are processed first (to determine if a UBO is needed), then image inputs (which need to know the starting binding index).
 5. **Compile per-pass naga modules**: Each pass gets `#define PASSINDEX <i>` and `#define __VERSION__ 450` via naga's defines parameter. Fragment modules are always per-pass. Vertex modules are per-pass for custom vertex shaders, or a single shared module cloned for all passes for the default vertex shader.
 6. **Create shared UBO node** (conditional): One `RtnUniformBuffer` for all passes (same layout, same variables). Skipped entirely if no uniforms exist (no built-in uniforms used + no variable inputs).
 7. **Create RENDERSIZE UBO nodes**: One per distinct `(WIDTH, HEIGHT)` expression pair. Passes sharing the same expressions reuse the same UBO node
 8. **Per-pass loop**: For each pass, build bind groups with the current named buffer sources, create the `RtnRenderPass` node, then update transient buffer sources for subsequent passes
-9. **Resize node injection** (conditional): If the output pass has a custom size (`WIDTH` or `HEIGHT` set), append a `RtnResize` node that depends on the output pass. This becomes the new output node, guaranteeing the graph outputs at the requested render size. See `Resize Node in RuntimeGraph.md`
+9. **Resize node injection** (conditional): If the output pass has a custom size (`WIDTH` or `HEIGHT` set), append a `RtnResize` node that depends on the output pass. This becomes the new output node, guaranteeing the graph outputs at the requested render size. See `34-Resize Node in RuntimeGraph.md`
 
 ### Named Buffer Source Evolution
 
@@ -560,7 +560,7 @@ Each texture occupies 3 consecutive bindings (texture view, sampler, size unifor
 
 At runtime, `make_bind_group` uses a two-phase approach: first resolve all texture sources to `PooledTexture` (needs mutable access for lazy CPU->GPU upload), then build the `wgpu::BindGroupEntry` array (immutable access).
 
-See `Multipass ISF and Resource System.md` and `Bind Group Packing.md` for the full design rationale.
+See `8-Multipass ISF and Resource System.md` and `12-Bind Group Packing.md` for the full design rationale.
 
 ### Per-Pass Render Size
 
@@ -572,7 +572,7 @@ ISF passes can specify `WIDTH` and/or `HEIGHT` as math expressions (e.g. `"$WIDT
 
 **Version tracking**: Smart dependency tracking avoids unnecessary re-renders. If no `$WIDTH`/`$HEIGHT` appear and no variables are referenced (fixed size like `500`), the render size never triggers cache invalidation.
 
-See `ISF Render Size Expressions.md` for the full design rationale.
+See `9-ISF Render Size Expressions.md` for the full design rationale.
 
 ### Debug Print
 
@@ -586,7 +586,7 @@ See `ISF Render Size Expressions.md` for the full design rationale.
 
 Automated image comparison tests for ISF shaders. Renders shaders headlessly and compares output against reference PNGs.
 
-See `Snapshot Test Infrastructure.md` for design rationale.
+See `29-Snapshot Test Infrastructure.md` for design rationale.
 
 ### Structure
 

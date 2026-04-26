@@ -1,4 +1,4 @@
-// See `Output System Implementation.md`
+// See `64-Output System.md`
 
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::image_data::ImageData;
@@ -154,7 +154,7 @@ fn run(
                 let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
                 // Update all system variables (time, date) and snapshot Blackboard.
                 // The lock is held only briefly for the update + clone.
-                // See `Lock Contention and Image Preloading.md`.
+                // See `62-Lock Contention and Image Preloading.md`.
                 let bb_snapshot = if config.is_time_driver {
                     let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
                     rt.update_variables(&mut *bb);
@@ -194,7 +194,7 @@ fn run(
         };
 
         // Get (or upload) the GPU texture for blitting to the surface.
-        // CPU-only nodes like VideoPlayer need the upload path. See `Video Playback Node.md`.
+        // CPU-only nodes like VideoPlayer need the upload path. See `68-Video Playback Node.md`.
         let src_texture = {
             let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
             match rt.as_gpu_texture(&image_data) {

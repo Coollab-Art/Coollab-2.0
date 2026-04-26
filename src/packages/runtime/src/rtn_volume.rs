@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 /// Computes the RMS (Root Mean Square) volume of a single-channel Buffer.
 /// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
-/// See `Volume Node and FloatNumber.md`.
+/// See `63-Volume Node and FloatNumber.md`.
 #[derive(Debug)]
 pub struct RtnVolume {
     label: String,

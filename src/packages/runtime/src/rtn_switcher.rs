@@ -1,4 +1,4 @@
-// See `Switcher Node Architecture.md`
+// See `56-Switcher Node.md`
 
 use crate::prelude::*;
 use crate::runtime_graph::RuntimeGraph;

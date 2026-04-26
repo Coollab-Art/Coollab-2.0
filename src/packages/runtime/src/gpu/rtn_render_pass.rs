@@ -128,7 +128,7 @@ impl RuntimeNode for RtnRenderPass {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
         };
-        // TODO color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `Surface Color Space Handling.md`)
+        // TODO color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `61-Surface Color Space Handling.md`)
         Ok(RuntimeData::Image(ImageData::from_gpu(
             texture,
             ColorSpace::Srgb,

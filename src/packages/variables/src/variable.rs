@@ -1,4 +1,4 @@
-// See `Variable System Refactor.md` and `MIDI Controller Support.md`
+// See `55-Variable System Refactor.md` and `60-MIDI Controller.md`
 use crate::var_bool::*;
 use crate::var_color::*;
 use crate::var_date::*;

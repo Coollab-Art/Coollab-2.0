@@ -1,4 +1,4 @@
-// See `MIDI Controller Support.md`
+// See `60-MIDI Controller.md`
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -243,7 +243,7 @@ impl MidiManager {
         &self.mappings
     }
 
-    /// Replace all mappings (used by project load). See `Project Save-Load.md`.
+    /// Replace all mappings (used by project load). See `66-Project Save-Load.md`.
     pub fn set_mappings(&mut self, mappings: HashMap<MidiEventId, MidiAction>) {
         self.mappings = mappings;
     }

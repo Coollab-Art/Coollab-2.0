@@ -34,7 +34,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor {
 }
 
 /// Set up error handlers on a newly created device.
-/// See `Wgpu Error Handling.md`
+/// See `27-Wgpu Error Handling.md`
 fn setup_device_error_handlers(
     device: &wgpu::Device,
     device_lost_message: &Arc<Mutex<Option<String>>>,
@@ -193,7 +193,7 @@ impl WgpuContext {
 
 /// Picks a non-sRGB surface format so that the shaders' sRGB output passes through
 /// unchanged. Falls back to the first available format if they are all sRGB.
-/// See `Surface Color Space Handling.md`.
+/// See `61-Surface Color Space Handling.md`.
 pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
     formats
         .iter()

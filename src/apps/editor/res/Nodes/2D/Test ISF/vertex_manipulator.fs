@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "The vertex shader is allowed to read and write the positions of the vertices set by isf_vertShaderInit(). cf `Vertex Shader Support.md`",
+    "DESCRIPTION": "The vertex shader is allowed to read and write the positions of the vertices set by isf_vertShaderInit(). cf `11-ISF Vertex Shader.md`",
     "CREDIT": "VIDVOX",
     "INPUTS": [
         {

@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "Contains non-ASCII character (en-dash –) in a GLSL comment, caused problems because our code assumed ascii when processing strings. cf `Early Comment Stripping.md`",
+    "DESCRIPTION": "Contains non-ASCII character (en-dash –) in a GLSL comment, caused problems because our code assumed ascii when processing strings. cf `26-Early Comment Stripping.md`",
     "CREDIT": "by VIDVOX",
     "ISFVSN": "2",
     "CATEGORIES": [

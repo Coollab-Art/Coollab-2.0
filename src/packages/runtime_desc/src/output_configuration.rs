@@ -1,4 +1,4 @@
-// See `NDI Output.md`
+// See `65-NDI Output.md`
 
 use serde::{Deserialize, Serialize};
 use utils::ImageSize;

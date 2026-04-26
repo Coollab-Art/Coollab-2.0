@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "With the wrong interpolation mode images get blurrier and blurrier in each cell of the snake, cf. `Choosing interpolation mode.md`. Also the inputImage is cropped because the shader uses IMG_PIXEL with RENDERSIZE-based coords, assuming inputImage size == RENDERSIZE (true in VDMX, not in Coollab). This is a bug of the shader, not of our implementation (doing a hack to make this isf work would break other ISFs, e.g. cursor.fs which does take the image size into account properly). // Makes a grid of frame delayed images",
+    "DESCRIPTION": "With the wrong interpolation mode images get blurrier and blurrier in each cell of the snake, cf. `25-Choosing interpolation mode.md`. Also the inputImage is cropped because the shader uses IMG_PIXEL with RENDERSIZE-based coords, assuming inputImage size == RENDERSIZE (true in VDMX, not in Coollab). This is a bug of the shader, not of our implementation (doing a hack to make this isf work would break other ISFs, e.g. cursor.fs which does take the image size into account properly). // Makes a grid of frame delayed images",
     "ISFVSN": "2",
     "CREDIT": "by VIDVOX",
     "CATEGORIES": [

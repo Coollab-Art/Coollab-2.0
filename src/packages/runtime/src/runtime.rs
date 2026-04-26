@@ -82,7 +82,7 @@ impl Runtime {
     /// Reset the runtime to a clean state, reusing the existing wgpu context.
     /// Clears the graph, variables, caches, and optionally the texture pool
     /// and image library (for fair benchmarking).
-    /// See `Snapshot Test Infrastructure.md`.
+    /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         let graph_desc = RuntimeGraphDesc::default();
         self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
@@ -202,7 +202,7 @@ impl Runtime {
         Ok(())
     }
 
-    // See `Wgpu Error Handling.md`
+    // See `27-Wgpu Error Handling.md`
     fn recover_from_device_loss(&mut self) -> Result<()> {
         self.wgpu.recreate_device()?;
         if self.wgpu.surface.is_some() {
@@ -217,7 +217,7 @@ impl Runtime {
 
     /// Render the current graph and return the output image data.
     /// Does NOT present to a window or update time — the caller controls time explicitly  (e.g. by calling `update_variables()`).
-    /// See `Device Loss Check in render().md`.
+    /// See `33-Device Loss Check in render().md`.
     pub fn render(
         &mut self,
         variables: &dyn VariableStore,
@@ -298,7 +298,7 @@ impl Runtime {
 
     /// Update all system variables (time, frame_index, date) for the current frame.
     /// Called once per frame, before rendering.
-    /// See `Time and FrameIndex Variable Types.md`.
+    /// See `67-Time and FrameIndex Variable Types.md`.
     pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
         let real_delta_time = self.compute_real_delta_time();
         Self::update_time(variables, real_delta_time);

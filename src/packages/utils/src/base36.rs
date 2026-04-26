@@ -1,5 +1,5 @@
 /// FNV-1a hash of two strings. Stable across Rust versions (unlike `DefaultHasher`).
-/// See `Project Save-Load.md`.
+/// See `66-Project Save-Load.md`.
 pub fn stable_hash_two_strings(a: &str, b: &str) -> u64 {
     const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;

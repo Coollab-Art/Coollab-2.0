@@ -14,7 +14,7 @@ pub enum ColorSpace {
 impl ColorSpace {
     /// Returns `Rgba8Unorm` for both color spaces — we store raw bytes without hardware
     /// encoding/decoding, because ISF shaders work in sRGB and expect to read raw sRGB
-    /// values from textures. See `Surface Color Space Handling.md`.
+    /// values from textures. See `61-Surface Color Space Handling.md`.
     // TODO when we have actual linear data, we need to convert linear→sRGB before storing
     // in Rgba8Unorm (e.g. via a GPU conversion pass), otherwise the values will look too dark.
     fn default_texture_format(self) -> wgpu::TextureFormat {
@@ -28,7 +28,7 @@ impl ColorSpace {
 /// Image data with optional CPU and GPU representations.
 /// GPU textures are cached per format via interior mutability — clones share the same cache,
 /// so converting to GPU in one clone makes it available to all others.
-/// See `ImageData and ImageLibrary Refactoring.md`.
+/// See `23-ImageData and 3-ImageLibrary.md`.
 #[derive(Clone)]
 pub struct ImageData {
     cpu: Option<CpuImage>,
@@ -374,7 +374,7 @@ impl ImageData {
 
 /// A GPU readback that has been submitted but not yet read.
 /// Call `wait_and_read()` to block until the data is available.
-/// See `NDI Output.md`.
+/// See `65-NDI Output.md`.
 /// This enables pipelined readback: submit for frame N while reading frame N-1.
 pub struct PendingReadback {
     buffer: wgpu::Buffer,

@@ -1,4 +1,4 @@
-// See `Switcher Node Architecture.md`
+// See `56-Switcher Node.md`
 
 use compiler::compile_switcher;
 use variables::prelude::*;
@@ -139,7 +139,7 @@ impl SwitcherState {
 
         // Update Blackboard variables (fast), then release the lock before the slow
         // set_runtime_graph() call so the UI and render threads aren't blocked.
-        // See `Lock Contention and Image Preloading.md`.
+        // See `62-Lock Contention and Image Preloading.md`.
         {
             let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
 

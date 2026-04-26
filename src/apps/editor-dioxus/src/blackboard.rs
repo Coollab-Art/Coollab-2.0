@@ -1,4 +1,4 @@
-// See `Blackboard UI.md`
+// See `51-Blackboard UI.md`
 // TODO: the whole variable system needs rethinking — the Runtime should be agnostic
 // of variable storage so it can be reused in MapGyver/Chataigne
 use dioxus::prelude::*;

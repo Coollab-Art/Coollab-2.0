@@ -80,7 +80,7 @@ pub fn compile_isf(
     // Strip comments early: comments can contain non-ASCII characters (e.g. en-dash)
     // that would be corrupted by byte-level text processing functions (replace_keyword,
     // expand_single_pattern), causing exponential string growth.
-    // See `Early Comment Stripping.md`
+    // See `26-Early Comment Stripping.md`
     let fragment_code = strip_glsl_comments(isf.code);
     let custom_vertex_code = raw_custom_vertex_code.map(|code| strip_glsl_comments(&code));
 
@@ -93,14 +93,14 @@ pub fn compile_isf(
     }
 
     // Convert vv_ prefixes to isf_ — some v2 shaders in the wild still use v1 naming.
-    // See `ISF Version Support.md`
+    // See `20-ISF Versions.md`
     let fragment_code = isf_v1_to_v2_compat(&fragment_code);
     let custom_vertex_code = custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
 
     // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
     // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes
     // declare them but nothing is ever passed to them, so we replace with plain globals.
-    // See `Bare Uniform Stripping.md`
+    // See `40-Bare Uniform Stripping.md`
     let fragment_code = strip_bare_uniforms(&fragment_code);
     let custom_vertex_code = custom_vertex_code.map(|code| strip_bare_uniforms(&code));
 
@@ -323,7 +323,7 @@ fn build_shader_code(
     };
 
     // TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
-    // implementation (VVISFKit) defines them for v1 too, so we do the same. See `ISF Version Support.md`
+    // implementation (VVISFKit) defines them for v1 too, so we do the same. See `20-ISF Versions.md`
 
     // Per-ISF Time variable: shared between TIME and TIMEDELTA uniforms
     let uses_time = contains_keyword(&combined_code, "TIME");
@@ -453,7 +453,7 @@ fn build_shader_code(
     }
 
     // ISF audio inputs: each gets its own AudioCapture node (+ FFT node for audioFFT).
-    // They bind as textures just like image inputs. See `ISF Audio Support.md`.
+    // They bind as textures just like image inputs. See `58-ISF Audio.md`.
     for input in isf.meta.INPUTS.iter() {
         match &input.metadata {
             super::isf::Metadata::Audio { MAX } => {
@@ -834,7 +834,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
 
     // ISF provides `_imageName_imgRect` (vec4: origin at .xy, size at .zw).
     // Origin is always (0,0), size comes from the CoollabSize uniform.
-    // See `ISF Image Sampling Macro Expansion.md`.
+    // See `21-ISF Image Sampling Macro Expansion.md`.
     for image_name in image_names {
         result = replace_keyword(
             &result,
@@ -846,7 +846,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
     // Replace remaining standalone image name references with combined sampler constructors,
     // so that the image name can be passed as a sampler2D value to user-defined functions
     // (e.g. `tex3D(iChannel0, ...)` where tex3D takes a `sampler2D` parameter).
-    // See `Sampler Alias and Inline Y-Flip.md`.
+    // See `42-Sampler Alias and Inline Y-Flip.md`.
     for image_name in image_names {
         result = replace_keyword(
             &result,
@@ -858,7 +858,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
     // Flip Y coordinate on all texture2D/texture calls for correct OpenGL -> Vulkan Y convention.
     // This runs after sampler aliases so both direct calls (texture2D(sampler2D(...), coord))
     // and indirect calls through function parameters (texture2D(tex, coord)) get the flip.
-    // See `Sampler Alias and Inline Y-Flip.md`.
+    // See `42-Sampler Alias and Inline Y-Flip.md`.
     for func_name in &["texture2D", "texture"] {
         result = flip_y_in_texture_calls(&result, func_name);
     }
@@ -1146,7 +1146,7 @@ fn strip_glsl_comments(code: &str) -> String {
 /// but the official implementation never passes data to them, so they always stay at zero.
 /// Does NOT strip uniform blocks (`uniform Name { ... };`).
 /// Handles declarations split across multiple lines (e.g. `uniform vec4\n    MOUSE;`).
-/// See `Bare Uniform Stripping.md`
+/// See `40-Bare Uniform Stripping.md`
 fn strip_bare_uniforms(code: &str) -> String {
     let mut result = String::with_capacity(code.len());
     // When a `uniform` line doesn't end with `;`, we accumulate the original lines
@@ -1239,7 +1239,7 @@ fn matrix_location_count(type_name: &str) -> Option<u32> {
 /// Assigns explicit locations to all varying declarations (`in`/`out`).
 /// Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns).
 /// prepend the location qualifier and advance the location counter by the right amount.
-/// See `Matrix Varying Decomposition in naga.md`
+/// See `46-Matrix Varying Decomposition in naga.md`
 /// Lines that already have a `layout(location` are left untouched.
 /// Duplicate declarations (e.g. in both `#if`/`#else` branches) get the same locations.
 fn assign_varying_locations(code: &str, start_location: u32) -> String {
@@ -1586,7 +1586,7 @@ fn create_pass_nodes(
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers use RuntimeNode here to create
         // a dependency edge ensuring correct execution order.
-        // See `Persistent Buffer Multipass Ordering.md`
+        // See `32-Persistent Buffer Multipass Ordering.md`
         if let Some(target) = &pass.TARGET {
             named_buffer_sources.insert(
                 target.clone(),
@@ -1601,7 +1601,7 @@ fn create_pass_nodes(
 
     // If the output pass has a custom render size, inject a Resize node to guarantee
     // the graph outputs an image at the requested render_size.
-    // See `Resize Node in RuntimeGraph.md`
+    // See `34-Resize Node in RuntimeGraph.md`
     let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
     let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
     if has_custom_output_size {
@@ -1623,7 +1623,7 @@ fn create_pass_nodes(
 
 // =====================================================================
 // ShaderCodeBuilder
-// See `Unnamed UBO for ISF Inputs.md`
+// See `22-Unnamed UBO for ISF Inputs.md`
 // =====================================================================
 
 fn add_builtin_uniform(
@@ -1693,7 +1693,7 @@ fn add_audio_node(
             })),
         }))
     } else if output_sample_count == 1 {
-        // MAX=1 means "give me the volume" (see `Volume Node and FloatNumber.md`). Use PerChannel(Volume) to compute RMS
+        // MAX=1 means "give me the volume" (see `63-Volume Node and FloatNumber.md`). Use PerChannel(Volume) to compute RMS
         // on each channel, producing a 1-pixel-wide texture with one row per channel.
         let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
             label: Some(format!("Audio input for '{name}'")),
@@ -1735,7 +1735,7 @@ fn add_audio_node(
 /// Returns `(name_in_code, variable_id)` — the shader uses NAME in the code,
 /// but the Blackboard uses a human-readable ID based on LABEL with a deterministic suffix
 /// derived from the node name + variable name (so IDs are stable across recompilations).
-/// See `Project Save-Load.md`.
+/// See `66-Project Save-Load.md`.
 fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
@@ -1750,7 +1750,7 @@ fn add_blackboard_variable(
     let variable = conv(&input.metadata);
     let data_ref = variable.data();
 
-    // See `Bool Input Global Variable.md`
+    // See `41-Bool Input Global Variable.md`
     let (ubo_glsl_type, ubo_field_name) =
         if let Some((ubo_type, conversion_code)) = ubo_type_override(&data_ref) {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
@@ -1791,7 +1791,7 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    ubo_type_conversions: String, // Declarations for types whose GLSL type differs from UBO representation (e.g. bool stored as uint). See `Bool Input Global Variable.md`
+    ubo_type_conversions: String, // Declarations for types whose GLSL type differs from UBO representation (e.g. bool stored as uint). See `41-Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
@@ -1840,7 +1840,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     /// Sampling functions for external image/video inputs.
     /// Letterboxes when the image aspect ratio differs from RENDERSIZE.
-    /// See `Video Playback Node.md`.
+    /// See `68-Video Playback Node.md`.
     fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
@@ -1880,7 +1880,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     }
 
     /// Audio waveform: reads R channel, centers around 0.5, replicates to RGBA.
-    /// See `ISF Audio Support.md`.
+    /// See `58-ISF Audio.md`.
     fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
@@ -1907,7 +1907,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     /// Audio data that is already in 0..1 range (FFT magnitudes, RMS volume):
     /// reads R channel, replicates to RGBA, no centering.
-    /// See `ISF Audio Support.md`.
+    /// See `58-ISF Audio.md`.
     fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(

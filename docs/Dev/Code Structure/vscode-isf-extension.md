@@ -2,7 +2,7 @@
 
 A VSCode extension providing IDE support for ISF (Interactive Shader Format) shader files.
 
-See `ISF VSCode Extension.md` for architecture decisions and design rationale.
+See `30-ISF VSCode Extension.md` for architecture decisions and design rationale.
 
 ## What ISF files look like
 

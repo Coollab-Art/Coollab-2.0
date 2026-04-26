@@ -11,7 +11,7 @@ use wgpu::{
 
 /// Generates mipmaps for a texture by progressively downsampling each mip level
 /// using bilinear filtering. Reuses the same blit shader as TextureBlitter.
-/// See `Mipmap Generation and LOD Bias.md`.
+/// See `24-Mipmap Generation and LOD Bias.md`.
 struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,

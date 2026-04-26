@@ -1,4 +1,4 @@
-// See `NDI Output.md`.
+// See `65-NDI Output.md`.
 use runtime::ndi::{NdiLibrary, NdiSender};
 use runtime::{ImageData, PendingReadback, ReadbackData, Runtime};
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
