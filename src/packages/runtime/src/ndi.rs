@@ -2,14 +2,14 @@
 //! See `65-NDI Output.md`.
 
 use crate::ndi_ffi::{
-    NDILIB_SEND_TIMECODE_SYNTHESIZE, NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e,
-    NDIlib_send_create_t, NDIlib_video_frame_v2_t, NdiFunctions,
+    NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e, NDIlib_send_create_t,
+    NDIlib_video_frame_v2_t, NdiFunctions, NDILIB_SEND_TIMECODE_SYNTHESIZE,
 };
 use crate::prelude::*;
-use PathBuf;
-use std::ffi::{CString, c_int};
+use std::ffi::{c_int, CString};
 use std::path::Path;
 use std::ptr;
+use PathBuf;
 
 /// Loaded NDI runtime library. Created once, used to spawn senders.
 /// Cheap to clone (wraps an Arc).
@@ -126,7 +126,7 @@ impl NdiSender {
         frame_rate_numerator: u32,
         frame_rate_denominator: u32,
     ) -> Result<()> {
-        let expected_size = size.width as usize * size.height as usize * 4;
+        let expected_size = size.pixels_count() * 4;
         debug_assert!(
             data.len() == expected_size,
             "NDI frame data size mismatch: expected {expected_size}, got {}",
@@ -147,7 +147,7 @@ impl NdiSender {
             four_cc: NDIlib_FourCC_video_type_e::RGBA,
             frame_rate_n: frame_rate_numerator as c_int,
             frame_rate_d: frame_rate_denominator as c_int,
-            picture_aspect_ratio: size.width as f32 / size.height as f32,
+            picture_aspect_ratio: size.aspect_ratio(),
             frame_format_type: NDIlib_frame_format_type_e::Progressive,
             timecode: NDILIB_SEND_TIMECODE_SYNTHESIZE,
             p_data: data.as_ptr(),

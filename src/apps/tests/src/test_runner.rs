@@ -707,7 +707,11 @@ fn compare_with_reference(
     };
     let reference_pixels = reference_image.to_rgba8();
 
-    let comparison = compare_pixels(cpu_image.as_raw(), reference_pixels.as_raw(), width, height);
+    let comparison = compare_pixels(
+        cpu_image.as_raw(),
+        reference_pixels.as_raw(),
+        ImageSize { width, height },
+    );
 
     if comparison.passed {
         TestOutcome::Passed

@@ -1,3 +1,5 @@
+use utils::ImageSize;
+
 /// Result of comparing two images pixel-by-pixel.
 pub struct ComparisonResult {
     pub passed: bool,
@@ -24,13 +26,8 @@ impl std::fmt::Display for ComparisonResult {
 /// Currently pixel-perfect: any difference is a failure.
 // TODO: add configurable per-pixel threshold and total-different-pixels threshold for cross-GPU tolerance and other invisible variations
 // TODO improve comparison by using Lab, or even better use an official smart method
-pub fn compare_pixels(
-    actual: &[u8],
-    reference: &[u8],
-    width: u32,
-    height: u32,
-) -> ComparisonResult {
-    let total_pixels = width * height;
+pub fn compare_pixels(actual: &[u8], reference: &[u8], size: ImageSize) -> ComparisonResult {
+    let total_pixels = size.pixels_count() as u32;
 
     assert_eq!(
         actual.len(),

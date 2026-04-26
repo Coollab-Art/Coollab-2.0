@@ -1,6 +1,6 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_blitter::{TextureBlitter, TextureBlitterBuilder};
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
@@ -411,7 +411,7 @@ impl PendingReadback {
 
         let data = buffer_slice.get_mapped_range();
         // Strip row padding
-        let mut pixels = Vec::with_capacity((self.size.width * self.size.height * 4) as usize);
+        let mut pixels = Vec::with_capacity(self.size.pixels_count() * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }

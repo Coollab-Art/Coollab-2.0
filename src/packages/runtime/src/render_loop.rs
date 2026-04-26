@@ -276,7 +276,7 @@ fn apply_size_constraint(
             (Some(blit_rect), render_size)
         }
         SizeConstraint::ForceAspectRatio(ratio) => {
-            let surface_aspect = surface_size.width as f32 / surface_size.height as f32;
+            let surface_aspect = surface_size.aspect_ratio();
             let render_size = if surface_aspect > *ratio {
                 // Surface is wider than desired: fit height, shrink width
                 ImageSize {
@@ -330,10 +330,7 @@ fn letterbox_rect_from_size(image_size: ImageSize, surface_size: ImageSize) -> R
         w: surface_size.width as f32,
         h: surface_size.height as f32,
     };
-    letterbox(
-        image_size.width as f32 / image_size.height as f32,
-        &destination,
-    )
+    letterbox(image_size.aspect_ratio(), &destination)
 }
 
 /// Compute a centered rect inside `viewport` that preserves the image's aspect ratio.
@@ -342,5 +339,5 @@ pub fn letterbox_rect(image_data: &ImageData, viewport: &Rect<f32>) -> Rect<f32>
         Ok(size) => size,
         Err(_) => return viewport.clone(),
     };
-    letterbox(image_size.width as f32 / image_size.height as f32, viewport)
+    letterbox(image_size.aspect_ratio(), viewport)
 }

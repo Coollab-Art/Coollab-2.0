@@ -187,8 +187,7 @@ struct VideoDecoder {
     frame_rate: f64,
     duration_seconds: f64,
     current_frame_index: u64,
-    width: u32,
-    height: u32,
+    size: ImageSize,
 }
 
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
@@ -281,8 +280,7 @@ impl VideoDecoder {
             frame_rate,
             duration_seconds,
             current_frame_index: 0,
-            width,
-            height,
+            size: ImageSize { width, height },
         })
     }
 
@@ -334,7 +332,7 @@ impl VideoDecoder {
         self.scaler
             .run(decoded_frame, &mut rgba_frame)
             .map_err(|error| format!("Pixel format conversion failed: {error}"))?;
-        let image = copy_frame_to_rgba_image(&rgba_frame, self.width, self.height)?;
+        let image = copy_frame_to_rgba_image(&rgba_frame, self.size)?;
         self.current_frame_index += 1;
         Ok(image)
     }
@@ -370,26 +368,25 @@ const EAGAIN_ERRNO: i32 = ffmpeg_next::ffi::EAGAIN;
 
 fn copy_frame_to_rgba_image(
     frame: &ffmpeg_next::frame::Video,
-    width: u32,
-    height: u32,
+    size: ImageSize,
 ) -> Result<image::RgbaImage> {
     let data = frame.data(0);
     let stride = frame.stride(0);
 
     // If stride matches width*4, data is contiguous
-    let expected_stride = width as usize * 4;
+    let expected_stride = size.width as usize * 4;
     let pixels = if stride == expected_stride {
-        data[..expected_stride * height as usize].to_vec()
+        data[..expected_stride * size.height as usize].to_vec()
     } else {
         // Copy row by row, skipping stride padding
-        let mut pixels = Vec::with_capacity(expected_stride * height as usize);
-        for y in 0..height as usize {
+        let mut pixels = Vec::with_capacity(expected_stride * size.height as usize);
+        for y in 0..size.height as usize {
             let row_start = y * stride;
             pixels.extend_from_slice(&data[row_start..row_start + expected_stride]);
         }
         pixels
     };
 
-    image::RgbaImage::from_raw(width, height, pixels)
+    image::RgbaImage::from_raw(size.width, size.height, pixels)
         .ok_or_else(|| "Failed to create RgbaImage from decoded video frame".into())
 }
