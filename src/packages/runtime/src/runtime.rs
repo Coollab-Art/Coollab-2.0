@@ -347,8 +347,8 @@ impl Runtime {
                 }
                 let speed = (metadata.speed * global_time_speed) as f64;
                 let delta_nanos = match metadata.timestep {
-                    Timestep::Realtime => real_delta_time_in_nanoseconds,
-                    Timestep::FixedTimestep {
+                    TimestepMode::Realtime => real_delta_time_in_nanoseconds,
+                    TimestepMode::Fixed {
                         nanoseconds_per_step,
                     } => nanoseconds_per_step,
                 };

@@ -57,24 +57,24 @@ pub fn seconds_to_nanoseconds(seconds: f32) -> i64 {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub enum Timestep {
+pub enum TimestepMode {
     Realtime,
     /// Fixed timestep stored as nanoseconds for precise integer accumulation.
-    /// Use `Timestep::fixed_timestep_from_seconds()` to create from an f32 seconds value.
-    FixedTimestep {
+    /// Use `TimestepMode::fixed_from_seconds()` to create from an f32 seconds value.
+    Fixed {
         nanoseconds_per_step: i64,
     },
 }
 
-impl Timestep {
-    pub fn fixed_timestep_from_seconds(seconds: f32) -> Self {
-        Self::FixedTimestep {
+impl TimestepMode {
+    pub fn fixed_from_seconds(seconds: f32) -> Self {
+        Self::Fixed {
             nanoseconds_per_step: seconds_to_nanoseconds(seconds),
         }
     }
 }
 
-impl Default for Timestep {
+impl Default for TimestepMode {
     fn default() -> Self {
         Self::Realtime
     }
@@ -84,7 +84,7 @@ impl Default for Timestep {
 pub struct TimeMetadata {
     pub is_paused: bool,
     pub speed: f32,
-    pub timestep: Timestep,
+    pub timestep: TimestepMode,
 }
 
 impl Default for TimeMetadata {
@@ -92,7 +92,7 @@ impl Default for TimeMetadata {
         Self {
             is_paused: false,
             speed: 1.0,
-            timestep: Timestep::default(),
+            timestep: TimestepMode::default(),
         }
     }
 }

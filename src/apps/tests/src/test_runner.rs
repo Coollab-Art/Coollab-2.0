@@ -541,7 +541,7 @@ fn run_single_test_case(
                 metadata.auto_update = false;
             }
             Variable::Time(_, metadata) => {
-                metadata.timestep = Timestep::fixed_timestep_from_seconds(1.0 / 60.0);
+                metadata.timestep = TimestepMode::fixed_from_seconds(1.0 / 60.0);
             }
             _ => {}
         }

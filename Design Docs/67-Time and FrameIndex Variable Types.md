@@ -31,9 +31,9 @@ Each ISF that uses `TIME`/`TIMEDELTA` gets its own `Variable::Time`, and each IS
 
 i64 nanoseconds gives ~292 years of range, supports negative time, and integer addition has zero rounding error.
 
-### FixedTimestep stores i64 nanoseconds internally
+### Fixed timestep stores i64 nanoseconds internally
 
-`Timestep::FixedTimestep { nanoseconds_per_step: i64 }` — the f32-to-i64 conversion happens once at construction via `Timestep::fixed_timestep_from_seconds()`. All subsequent accumulation is integer arithmetic.
+`TimestepMode::Fixed { nanoseconds_per_step: i64 }` — the f32-to-i64 conversion happens once at construction via `TimestepMode::fixed_from_seconds()`. All subsequent accumulation is integer arithmetic.
 
 ### `TimeData` fields are private
 
@@ -63,4 +63,4 @@ Both `TimeData` and `FrameIndexData` have `has_been_updated: bool`. On the first
 
 ### Test determinism
 
-Tests override all Time variables to use `FixedTimestep` at 1/60s. Date variables use a fixed date with `auto_update = false`. This ensures deterministic output across runs.
+Tests override all Time variables to use `TimestepMode::Fixed` at 1/60s. Date variables use a fixed date with `auto_update = false`. This ensures deterministic output across runs.
