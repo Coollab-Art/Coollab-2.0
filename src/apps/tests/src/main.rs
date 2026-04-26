@@ -177,6 +177,15 @@ fn main() {
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
 
+    if utils::dir_has_entries(&tmp_dir) {
+        println!(
+            "{}",
+            format!("Check differences in {}", tmp_dir.display())
+                .yellow()
+                .bold()
+        );
+    }
+
     if summary.failed > 0 || summary.missing_references > 0 {
         std::process::exit(1);
     }

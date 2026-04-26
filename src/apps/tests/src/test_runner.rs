@@ -728,10 +728,7 @@ fn compare_with_reference(
             )
         });
 
-        TestOutcome::Failed(format!(
-            "{comparison}. Images saved to {}",
-            tmp_dir.display()
-        ))
+        TestOutcome::Failed(comparison.to_string())
     }
 }
 
