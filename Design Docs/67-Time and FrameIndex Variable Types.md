@@ -1,6 +1,6 @@
 # Time and FrameIndex Variable Types
 
-*2026-04-08*
+*2026 April 8*
 
 ## Problem
 

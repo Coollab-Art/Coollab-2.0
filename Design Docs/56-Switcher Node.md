@@ -1,6 +1,6 @@
 # Switcher Node
 
-*2026-04-02*
+*2026 April 2*
 
 The Switcher is a RuntimeNode for VJing that holds multiple subgraphs (scenes) and renders the active one, selected via a Blackboard variable (controllable from UI, OSC, HTTP).
 

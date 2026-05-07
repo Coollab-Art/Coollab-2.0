@@ -1,6 +1,6 @@
 # Project Save/Load
 
-*2026-04-08*
+*2026 April 8*
 
 Auto-save project state on close, auto-load on open. Single file containing scenes, blackboard variables, and output configs.
 

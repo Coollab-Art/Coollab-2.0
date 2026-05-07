@@ -1,6 +1,6 @@
 # Lock Contention and Image Preloading
 
-*2026-04-07*
+*2026 April 7*
 
 The UI was freezing when switching scenes in the Switcher, and also when adding scenes with slow-to-compile shaders. Two related root causes.
 

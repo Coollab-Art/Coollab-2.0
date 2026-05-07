@@ -1,6 +1,6 @@
 # Empty UBO crash
 
-*2026-03-06*
+*2026 March 6*
 
 ISFs with no inputs AND no used built-in uniforms (e.g., `FragCoord.fs`) generate `uniform _coollab_UniformBufferObject { }` which naga rejects.
 

@@ -1,6 +1,6 @@
 # Bool Input Global Variable
 
-*2026-03-16*
+*2026 March 16*
 
 Supersedes the text-replacement approach described in `22-Unnamed UBO for ISF Inputs.md` (bool handling section) and makes `35-Bool Input Ifdef Conflict.md` obsolete.
 

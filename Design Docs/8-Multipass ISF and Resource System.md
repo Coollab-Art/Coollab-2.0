@@ -1,6 +1,6 @@
 # Multipass ISF Shaders and Resource System
 
-*2026-03-01*
+*2026 March 1*
 
 ## Problem
 

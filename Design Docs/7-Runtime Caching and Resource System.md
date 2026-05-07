@@ -1,6 +1,6 @@
 # Runtime Caching, Update Rate, and Resource System
 
-*2026-02-28*
+*2026 February 28*
 
 ## Problem
 

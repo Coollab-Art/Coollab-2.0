@@ -1,6 +1,6 @@
 # ISF Render Size Expressions
 
-*2026-03-02*
+*2026 March 2*
 
 ## Problem
 

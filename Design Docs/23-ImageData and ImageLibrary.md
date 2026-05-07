@@ -1,6 +1,6 @@
 # ImageData ColorSpace and GPU Cache
 
-*2026-03-07*
+*2026 March 7*
 
 ## Context
 

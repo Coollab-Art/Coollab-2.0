@@ -1,6 +1,6 @@
 # RuntimeGraph Index Types
 
-*2026-04-02*
+*2026 April 2*
 
 It was annoying to have to map IDs to petgraph's indices. We now use indices everywhere, so there is no need for a conversion anymore.
 

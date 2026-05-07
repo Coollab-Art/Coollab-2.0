@@ -1,6 +1,6 @@
 # Mipmap Generation and LOD Bias
 
-*2026-03-08*
+*2026 March 8*
 
 ## Context
 

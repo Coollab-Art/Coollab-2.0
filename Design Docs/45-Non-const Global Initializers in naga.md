@@ -1,6 +1,6 @@
 # Non-const Global Initializers in naga
 
-*2026-03-18*
+*2026 March 18*
 
 ## Context
 

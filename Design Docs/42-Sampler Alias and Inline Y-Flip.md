@@ -1,6 +1,6 @@
 # Sampler Alias and Inline Y-Flip
 
-*2026-03-16*
+*2026 March 16*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # ISF Image Sampling
 
-*2026-03-04*
+*2026 March 4*
 
 ## Context
 

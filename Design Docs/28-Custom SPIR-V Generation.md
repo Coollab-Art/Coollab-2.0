@@ -1,6 +1,6 @@
 # Custom SPIR-V Generation (WIP - naga nested loop bug)
 
-*2026-03-08*
+*2026 March 8*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Bare Uniform Stripping
 
-*2026-03-16*
+*2026 March 16*
 
 ## Problem
 

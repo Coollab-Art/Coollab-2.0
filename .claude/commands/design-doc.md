@@ -4,6 +4,8 @@ description: Rules and conventions for creating or editing files in `Design Docs
 
 You are about to create or edit a design doc. Follow these rules:
 
+IMPORTANT: First check if the conversation was compacted (look for a summary message mentioning compaction or a transcript file path). If so, read the full transcript JSONL file (path is in the summary message) using Read and Grep tools (NOT Python/Bash — the file is plain text, one JSON object per line). Use Grep to search for key discussion topics, alternatives, and our quotes (`"role":"user"` and `"role":"assistant"` lines). Read with offset/limit for context around matches. Compaction loses details that are critical for accurate design docs.
+
 ## Location and naming
 
 - Design docs live in `Design Docs/` at the repo root.

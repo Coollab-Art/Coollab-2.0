@@ -1,6 +1,6 @@
 # ISF Image Sampling Macro Expansion
 
-*2026-03-06*
+*2026 March 6*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Output System
 
-*2026-04-07*
+*2026 April 7*
 
 ## Context
 

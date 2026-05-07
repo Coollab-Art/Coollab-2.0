@@ -1,6 +1,6 @@
 # Resize Node in RuntimeGraph
 
-*2026-03-15*
+*2026 March 15*
 
 ## Problem
 

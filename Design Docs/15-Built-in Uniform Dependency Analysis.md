@@ -1,6 +1,6 @@
 # Built-in Uniform Dependency Analysis
 
-*2026-03-06*
+*2026 March 6*
 
 ## Context
 

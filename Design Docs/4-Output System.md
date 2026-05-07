@@ -1,6 +1,6 @@
 # Output System
 
-*2026-02-27*
+*2026 February 27*
 
 ## What is an Output?
 

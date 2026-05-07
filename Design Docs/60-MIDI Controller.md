@@ -1,6 +1,6 @@
 # MIDI Controller
 
-*2026-04-05*
+*2026 April 5*
 
 ## Goal
 

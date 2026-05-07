@@ -1,6 +1,6 @@
 # ISF Audio
 
-*2026-04-03*
+*2026 April 3*
 
 The ISF spec defines `audio` and `audioFFT` input types for passing audio data to shaders as textures.
 

@@ -1,6 +1,6 @@
 # Embedded Preview
 
-*2026-03-22*
+*2026 March 22*
 
 ## Context
 

@@ -1,6 +1,6 @@
 # ISF v1 and v2
 
-*2026-03-06*
+*2026 March 6*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Volume Node and FloatNumber Data Type
 
-*2026-04-07*
+*2026 April 7*
 
 ## Context
 

@@ -1,6 +1,6 @@
 # xtask Build Wrapper
 
-*2026-05-07*
+*2026 May 7*
 
 ## Context
 

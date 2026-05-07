@@ -1,6 +1,6 @@
 # Surface Color Space Handling
 
-*2026-04-06*
+*2026 April 6*
 
 ## Problem
 

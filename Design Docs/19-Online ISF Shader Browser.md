@@ -1,6 +1,6 @@
 # Online ISF Shader Browser
 
-*2026-03-06*
+*2026 March 6*
 
 Browse and use ISF shaders from the Vidvox/ISF-Files GitHub repository and from editor.isf.video community submissions, directly from the Coollab editor, without downloading them permanently.
 

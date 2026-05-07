@@ -1,6 +1,6 @@
 # Image Loading in GUI Frameworks
 
-*2026-03-23*
+*2026 March 23*
 
 Research into how different GUI frameworks handle image loading in scrollable lists (e.g. a nodes menu with thumbnails).
 

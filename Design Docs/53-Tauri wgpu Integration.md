@@ -1,6 +1,6 @@
 # Tauri + wgpu Integration
 
-*2026-03-23*
+*2026 March 23*
 
 ## Context
 

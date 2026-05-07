@@ -1,6 +1,6 @@
 # Early Comment Stripping in ISF Compilation
 
-*2026-03-08*
+*2026 March 8*
 
 ## Problem
 

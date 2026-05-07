@@ -1,6 +1,6 @@
 # NDI Output
 
-*2026-04-07*
+*2026 April 7*
 
 ## NDI SDK Loading: Dynamic (libloading) vs Static Linking
 

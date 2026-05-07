@@ -1,6 +1,6 @@
 # Bool Input #ifdef Conflict
 
-*2026-03-15*
+*2026 March 15*
 
 ## Problem (historical)
 

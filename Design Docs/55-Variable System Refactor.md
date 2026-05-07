@@ -1,6 +1,6 @@
 # Variable System Refactor
 
-*2026-04-01*
+*2026 April 1*
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Multi-Window
 
-*2026-03-19*
+*2026 March 19*
 
 ## Context
 

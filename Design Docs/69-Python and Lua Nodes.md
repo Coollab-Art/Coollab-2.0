@@ -1,6 +1,6 @@
 # Python and Lua Nodes
 
-*2026-04-25*
+*2026 April 25*
 
 ## Goal
 

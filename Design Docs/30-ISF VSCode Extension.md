@@ -1,6 +1,6 @@
 # ISF VSCode Extension
 
-*2026-03-11*
+*2026 March 11*
 
 ## Context
 

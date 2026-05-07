@@ -1,6 +1,6 @@
 # TexturePool — Arc-Based Texture Reuse
 
-*2026-02-27*
+*2026 February 27*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # ISF Input Name Conflicts
 
-*2026-03-06*
+*2026 March 6*
 
 Superseded by [22-Unnamed UBO for ISF Inputs](22-Unnamed%20UBO%20for%20ISF%20Inputs.md), which chose option B instead of option C.
 

@@ -1,6 +1,6 @@
 # RuntimeNode Labels and execute() -> Result
 
-*2026-03-03*
+*2026 March 3*
 
 ## Context
 

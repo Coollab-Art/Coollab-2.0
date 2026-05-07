@@ -1,6 +1,6 @@
 # Unnamed UBO for ISF Inputs
 
-*2026-03-07*
+*2026 March 7*
 
 Supersedes "ISF Input Name Conflicts" (2026-03-06 3), which chose option C. We now use option B instead.
 

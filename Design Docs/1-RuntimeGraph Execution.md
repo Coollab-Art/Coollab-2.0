@@ -1,6 +1,6 @@
 # RuntimeGraph Execution
 
-*2026-02-25*
+*2026 February 25*
 
 ## Context
 

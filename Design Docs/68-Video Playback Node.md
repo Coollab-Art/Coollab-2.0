@@ -1,6 +1,6 @@
 # Video Playback Node
 
-*2026-04-08*
+*2026 April 8*
 
 ## Goal
 

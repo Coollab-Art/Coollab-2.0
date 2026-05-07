@@ -1,6 +1,6 @@
 # Uniform Buffer as a RuntimeNode
 
-*2026-02-28*
+*2026 February 28*
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Default Returns for naga
 
-*2026-03-16*
+*2026 March 16*
 
 **Superseded:** This workaround was removed after fixing naga directly. See `43-Naga GLSL Fixes Upstreamed.md`.
 

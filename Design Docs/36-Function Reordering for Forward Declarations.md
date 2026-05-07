@@ -1,6 +1,6 @@
 # Function Reordering for Forward Declarations
 
-*2026-03-15*
+*2026 March 15*
 
 > **Superseded**: This workaround was removed after we fixed forward declarations directly in naga. See `44-Forward Declarations in naga.md`.
 

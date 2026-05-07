@@ -1,6 +1,6 @@
 # wgpu Integration in Dioxus Desktop
 
-*2026-03-23*
+*2026 March 23*
 
 ## Context
 
