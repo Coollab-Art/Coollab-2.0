@@ -59,10 +59,7 @@ Cargo package names match directory names — no `coollab-` prefix:
 - `runtime_desc`, `utils`, `variables`, `tests`
 
 ### Conventions
-- Design docs go in `Design Docs/` at the repo root. Filename format: `N-Topic.md` where N is the next sequential number across the whole folder. The date goes at the top of the document as an italic line under the H1 title, not in the filename.
-- Don't include filler words like "support", "implementation", "architecture", "refactoring" in design-doc names — name docs after the concrete thing worked on (e.g. `ISF Audio` not `ISF Audio Support`, `Switcher Node` not `Switcher Node Architecture`). Keep a suffix only when the prefix alone would be too generic (e.g. `UI Framework Evaluation` stays — `UI Framework` alone wouldn't say what the doc is for).
-- A design doc captures **hard decisions** (alternatives considered, pros and cons, why we chose what we chose), **research** (investigation findings that informed or may yet inform a decision, even when no choice was made), and **things we learned** (gotchas, lessons, surprising behavior of tools/libraries discovered during development). It is NOT a listing of everything that was built or changed. Don't restate what the code does — that's what the code is for. If a section is a feature inventory rather than a decision record, research note, or learning, drop it.
-- No TODOs or notes-for-later in design docs. Future work, ideas, and unfinished thoughts go in Obsidian (`Obsidian-Vault/`), not in design docs.
+- When creating or editing a design doc in `Design Docs/`, run the `/design-doc` command first to load the naming, structure, and content rules.
 
 ## Project Overview
 
