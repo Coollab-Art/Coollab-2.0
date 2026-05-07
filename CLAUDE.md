@@ -31,7 +31,6 @@
 - Prefer tuples over single-use wrapper structs for function return types
 - Avoid implicit boolean proxies — don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
 - Don't duplicate data across structs — if struct A produces struct B, don't copy fields to B that the caller can read from A directly
-- Split into helper functions as soon as a given function becomes too big
 
 ### Rust-specific
 - Prefer closures over free functions when the logic is only used in one place and benefits from capturing local state
