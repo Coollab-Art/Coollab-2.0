@@ -172,16 +172,15 @@ pub fn discover_isf_files(
 
     // Warn about duplicate stems: check filtered files against *all* files
     for file in &files {
-        if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
-            if let Some(paths) = stems.get(stem) {
-                if paths.len() > 1 {
-                    eprintln!("ERROR: Multiple test files with stem '{stem}', please rename them:");
-                    for path in paths {
-                        eprintln!("  {}", path.display());
-                    }
-                    std::process::exit(1);
-                }
+        if let Some(stem) = file.file_stem().and_then(|s| s.to_str())
+            && let Some(paths) = stems.get(stem)
+            && paths.len() > 1
+        {
+            eprintln!("ERROR: Multiple test files with stem '{stem}', please rename them:");
+            for path in paths {
+                eprintln!("  {}", path.display());
             }
+            std::process::exit(1);
         }
     }
 
@@ -461,18 +460,18 @@ fn run_isf_tests(
     }
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
-    if reference_mode == ReferenceMode::Compare {
-        if let Some(stale) = find_stale_references(isf_stem, &test_cases, reference_dir) {
-            results.push(TestResult {
-                test_name: isf_stem.to_owned(),
-                outcome: TestOutcome::Failed(format!(
-                    "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
-                    stale.join(", ")
-                )),
-                ..Default::default()
-            });
-            return results;
-        }
+    if reference_mode == ReferenceMode::Compare
+        && let Some(stale) = find_stale_references(isf_stem, &test_cases, reference_dir)
+    {
+        results.push(TestResult {
+            test_name: isf_stem.to_owned(),
+            outcome: TestOutcome::Failed(format!(
+                "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
+                stale.join(", ")
+            )),
+            ..Default::default()
+        });
+        return results;
     }
 
     for (case_index, test_case) in test_cases.iter().enumerate() {
@@ -494,6 +493,7 @@ fn run_isf_tests(
     results
 }
 
+#[allow(clippy::too_many_arguments)] // All args are independent test-case context, no natural sub-grouping
 fn run_single_test_case(
     runtime: &mut Runtime,
     isf_stem: &str,
@@ -689,6 +689,7 @@ fn save_reference(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // All args are independent comparison inputs, no natural sub-grouping
 fn compare_with_reference(
     cpu_image: &image::RgbaImage,
     reference_path: &Path,

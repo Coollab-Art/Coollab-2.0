@@ -1,3 +1,7 @@
+// TODO WIP module — color-space conversion code parsing.
+
+#![allow(dead_code)]
+
 struct ColorSpace {}
 
 struct Code {
@@ -12,12 +16,10 @@ struct Conversion {
 
 struct ParseResult {}
 
-fn parse(file: &str) {}
+fn parse(_file: &str) {}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn parsing() {}
 }

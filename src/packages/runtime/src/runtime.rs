@@ -284,7 +284,6 @@ impl Runtime {
         };
 
         self.graph.execute(&mut shared)?;
-        drop(shared);
 
         // Flush any remaining GPU work
         if let Some(enc) = encoder {

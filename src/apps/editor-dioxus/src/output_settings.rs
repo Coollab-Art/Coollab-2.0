@@ -670,7 +670,7 @@ fn NdiStatusIndicator() -> Element {
 /// Input for manually specifying the NDI runtime DLL path.
 #[component]
 fn NdiManualPath(on_loaded: EventHandler<()>) -> Element {
-    let mut path_input = use_signal(|| String::new());
+    let mut path_input = use_signal(String::new);
     let mut status_message = use_signal(|| None::<(String, bool)>);
 
     let mut try_load = move || {

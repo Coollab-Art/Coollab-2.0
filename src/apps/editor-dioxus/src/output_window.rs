@@ -1,15 +1,15 @@
 // See `54-wgpu Integration in Dioxus Desktop.md` and `64-Output System.md`
 
-use dioxus_desktop::LogicalSize;
 use dioxus_desktop::tao::dpi::PhysicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::monitor::MonitorHandle;
 use dioxus_desktop::tao::window::{Fullscreen, Window, WindowBuilder, WindowId};
-use runtime::ImageData;
-use runtime::Runtime;
+use dioxus_desktop::LogicalSize;
 use runtime::gpu::texture_blitter::TextureBlitter;
 use runtime::prefer_non_srgb_surface_format;
 use runtime::render_loop::{RenderLoop, RenderLoopConfig, RenderMessage};
+use runtime::ImageData;
+use runtime::Runtime;
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind, SizeConstraint};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -34,6 +34,7 @@ pub struct OutputWindow {
 
 impl OutputWindow {
     /// Creates an output window on the given event loop and spawns a render thread.
+    #[allow(clippy::too_many_arguments)] // All args are independent infrastructure handles, no natural sub-grouping
     pub fn new<T: 'static>(
         event_loop_target: &EventLoopWindowTarget<T>,
         instance: &wgpu::Instance,
@@ -171,12 +172,12 @@ impl OutputWindow {
             } => {
                 // Double-click detection
                 let now = Instant::now();
-                if let Some(last) = self.last_left_click {
-                    if now.duration_since(last).as_millis() < DOUBLE_CLICK_THRESHOLD_MS {
-                        self.toggle_fullscreen();
-                        self.last_left_click = None;
-                        return;
-                    }
+                if let Some(last) = self.last_left_click
+                    && now.duration_since(last).as_millis() < DOUBLE_CLICK_THRESHOLD_MS
+                {
+                    self.toggle_fullscreen();
+                    self.last_left_click = None;
+                    return;
                 }
                 self.last_left_click = Some(now);
 

@@ -5,6 +5,7 @@ use std::sync::Arc;
 /// The 8 base colors that control the entire theme.
 /// Derived from Coollab v1's color category system.
 #[derive(Clone, Copy)]
+#[allow(dead_code)] // Some palette slots aren't consumed yet
 pub struct Palette {
     pub background: Color32,
     pub medium: Color32,
@@ -30,6 +31,7 @@ impl Palette {
         }
     }
 
+    #[allow(dead_code)] // Light theme is wired up but no UI toggle yet
     pub fn light() -> Self {
         Self {
             background: Color32::from_rgb(228, 233, 232),
@@ -107,7 +109,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
         // Window chrome
         window_corner_radius: 1.0.into(), // v1: WindowRounding = 1
         window_shadow: Shadow {
-            offset: [0, 2].into(),
+            offset: [0, 2],
             blur: 8,
             spread: 0,
             color: Color32::from_black_alpha(if is_dark { 96 } else { 32 }),
@@ -115,7 +117,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
         window_stroke: Stroke::new(1.0, palette.bright),
         menu_corner_radius: 1.0.into(), // v1: PopupRounding = 1
         popup_shadow: Shadow {
-            offset: [0, 2].into(),
+            offset: [0, 2],
             blur: 6,
             spread: 0,
             color: Color32::from_black_alpha(if is_dark { 80 } else { 24 }),
@@ -202,7 +204,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     style.spacing.tooltip_width = 300.0; // Narrower tooltips
     style.spacing.scroll.bar_width = 12.0; // v1: ScrollbarSize
     style.interaction.tooltip_delay = 0.1; // v1: HoverDelayShort = 0.15
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 
     // Fonts
     let mut fonts = FontDefinitions::default();

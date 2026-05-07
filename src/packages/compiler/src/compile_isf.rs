@@ -118,16 +118,21 @@ pub fn compile_isf(
     // Always add system variables
     add_system_variables(graph_desc);
 
-    let (code_builder, mut uniforms, shared_image_entries, has_ubo, var_name_in_code_to_var_id) =
-        build_shader_code(
-            &isf,
-            &fragment_code,
-            path_to_folder_containing_node,
-            custom_vertex_code.as_deref(),
-            &named_buffers,
-            graph_desc,
-            isf_name,
-        )?;
+    let ShaderCodeBuildOutput {
+        code_builder,
+        mut uniforms,
+        shared_image_entries,
+        has_ubo,
+        var_name_in_code_to_var_id,
+    } = build_shader_code(
+        &isf,
+        &fragment_code,
+        path_to_folder_containing_node,
+        custom_vertex_code.as_deref(),
+        &named_buffers,
+        graph_desc,
+        isf_name,
+    )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
     // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
@@ -290,6 +295,14 @@ fn collect_named_buffers(
     named_buffers
 }
 
+struct ShaderCodeBuildOutput {
+    code_builder: ShaderCodeBuilder,
+    uniforms: Vec<UniformDesc>,
+    shared_image_entries: Vec<BindGroupEntryDesc>,
+    has_ubo: bool,
+    var_name_in_code_to_var_id: HashMap<String, VariableId>,
+}
+
 fn build_shader_code(
     isf: &isf::Isf,
     fragment_code: &str,
@@ -298,13 +311,7 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     graph_desc: &mut RuntimeGraphDesc,
     isf_name: &str,
-) -> Result<(
-    ShaderCodeBuilder,
-    Vec<UniformDesc>,
-    Vec<BindGroupEntryDesc>,
-    bool,                        /* has_ubo */
-    HashMap<String, VariableId>, /* var_name_in_code_to_var_id */
-)> {
+) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
@@ -516,13 +523,13 @@ fn build_shader_code(
         per_pass_next_binding += 3;
     }
 
-    Ok((
+    Ok(ShaderCodeBuildOutput {
         code_builder,
         uniforms,
         shared_image_entries,
         has_ubo,
         var_name_in_code_to_var_id,
-    ))
+    })
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -565,14 +572,12 @@ fn isf_v1_to_v2_compat(code: &str) -> String {
 
 fn opengl_to_vulkan_compat(code: &str) -> String {
     let code = replace_keyword(code, "texture2D", "texture");
-    let code = replace_keyword(&code, "texture2DRect", "texture");
-    code
+    replace_keyword(&code, "texture2DRect", "texture")
 }
 
 fn opengl_to_vulkan_compat_vertex(code: &str) -> String {
     let code = replace_keyword(code, "gl_VertexID", "gl_VertexIndex");
-    let code = replace_keyword(&code, "gl_InstanceID", "gl_InstanceIndex");
-    code
+    replace_keyword(&code, "gl_InstanceID", "gl_InstanceIndex")
 }
 
 struct BuiltShaderCode {
@@ -1194,7 +1199,7 @@ fn strip_bare_uniforms(code: &str) -> String {
             let is_word_boundary = rest
                 .chars()
                 .next()
-                .map_or(false, |c| !c.is_alphanumeric() && c != '_');
+                .is_some_and(|c| !c.is_alphanumeric() && c != '_');
             if is_word_boundary && !rest.contains('{') {
                 if trimmed.ends_with(';') {
                     // Single-line bare uniform — strip the keyword, preserve leading whitespace
@@ -1327,8 +1332,8 @@ fn create_ubo_node(
     graph_desc: &mut RuntimeGraphDesc,
 ) -> RuntimeNodeIndex {
     let layout = ubo_layout(module, UBO_NAME);
-    for i in 0..layout.offsets.len() {
-        uniforms[i].offset = layout.offsets[i];
+    for (uniform, offset) in uniforms.iter_mut().zip(layout.offsets.iter()) {
+        uniform.offset = *offset;
     }
     graph_desc.add_node(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
         label: Some(format!("Uniforms ({isf_name})")),
@@ -1565,23 +1570,27 @@ fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let node_idx = graph_desc.add_node(RuntimeNodeDesc::RenderPass(RtnRenderPassDesc {
-            label: Some(label),
-            pipeline: RenderPipelineDesc {
-                vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(&vertex_module)?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
-                vertex_entry_point: Some("main"),
-                vertex_count,
-                fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
-                    &fragment_module,
-                )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-                fragment_entry_point: Some("main"),
-                bind_group_layouts: bind_group_layouts.to_vec(),
+        let node_idx = graph_desc.add_node(RuntimeNodeDesc::RenderPass(Box::new(
+            RtnRenderPassDesc {
+                label: Some(label),
+                pipeline: RenderPipelineDesc {
+                    vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                        &vertex_module,
+                    )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
+                    vertex_entry_point: Some("main"),
+                    vertex_count,
+                    fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                        &fragment_module,
+                    )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                    fragment_entry_point: Some("main"),
+                    bind_group_layouts: bind_group_layouts.to_vec(),
+                },
+                bind_groups,
+                output_target,
+                output_format,
+                output_size,
             },
-            bind_groups,
-            output_target,
-            output_format,
-            output_size,
-        }));
+        )));
 
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers use RuntimeNode here to create

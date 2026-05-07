@@ -86,7 +86,7 @@ fn get_or_create_tab_mut<'a>(tabs: &'a mut Vec<Tab>, tab_name: &str) -> &'a mut 
     }
 }
 
-fn remove_node_from_tabs(tabs: &mut Vec<Tab>, id: &NodeDefinitionId) {
+fn remove_node_from_tabs(tabs: &mut [Tab], id: &NodeDefinitionId) {
     for tab in tabs.iter_mut() {
         if tab.name == id.tab {
             for category in &mut tab.categories {

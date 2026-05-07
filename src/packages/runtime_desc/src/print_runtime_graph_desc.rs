@@ -1,6 +1,4 @@
 use crate::prelude::*;
-use crate::wgpu;
-use crate::wgpu::naga;
 use std::fmt::Write;
 
 pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
@@ -181,33 +179,6 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
     }
 
     // println!("{out}");
-}
-
-fn naga_to_wgsl(source: &wgpu::ShaderSource<'static>) -> String {
-    match source {
-        wgpu::ShaderSource::Naga(module) => {
-            let module: &naga::Module = module.as_ref();
-            let info = match naga::valid::Validator::new(
-                naga::valid::ValidationFlags::all(),
-                naga::valid::Capabilities::all(),
-            )
-            .validate(module)
-            {
-                Ok(info) => info,
-                Err(e) => return format!("<validation error: {e}>"),
-            };
-
-            let mut wgsl = String::new();
-            match naga::back::wgsl::Writer::new(&mut wgsl, naga::back::wgsl::WriterFlags::empty())
-                .write(module, &info)
-            {
-                Ok(()) => wgsl,
-                Err(e) => format!("<wgsl write error: {e}>"),
-            }
-        }
-        wgpu::ShaderSource::Wgsl(code) => code.to_string(),
-        _ => "<unsupported shader source>".to_string(),
-    }
 }
 
 fn format_uniform_source(source: &UniformSourceDesc) -> String {

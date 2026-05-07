@@ -13,6 +13,7 @@ const COLORS: &[&str] = &[
 
 /// Which popup is currently open.
 #[derive(Clone, Copy, PartialEq)]
+#[allow(clippy::enum_variant_names)] // All popup modes happen to be additions; the prefix is part of the meaning
 enum PopupMode {
     /// Adding a new scene (shows all nodes).
     AddScene,
@@ -300,19 +301,19 @@ fn ContextMenu(
 
 /// Sync the SCENE_PATHS global from the current switcher state (for project save).
 fn sync_scene_paths(switcher_state: &SwitcherState) {
-    if let Some(paths_arc) = crate::SCENE_PATHS.get() {
-        if let Ok(mut saved) = paths_arc.try_lock() {
-            saved.scenes = switcher_state
-                .scenes
-                .iter()
-                .map(|scene| scene.layers.iter().map(|l| l.node_path.clone()).collect())
-                .collect();
-            saved.post_layers = switcher_state
-                .post_layers
-                .iter()
-                .map(|l| l.node_path.clone())
-                .collect();
-        }
+    if let Some(paths_arc) = crate::SCENE_PATHS.get()
+        && let Ok(mut saved) = paths_arc.try_lock()
+    {
+        saved.scenes = switcher_state
+            .scenes
+            .iter()
+            .map(|scene| scene.layers.iter().map(|l| l.node_path.clone()).collect())
+            .collect();
+        saved.post_layers = switcher_state
+            .post_layers
+            .iter()
+            .map(|l| l.node_path.clone())
+            .collect();
     }
 }
 

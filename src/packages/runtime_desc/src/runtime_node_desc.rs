@@ -65,7 +65,8 @@ pub struct RtnSwitcherDesc {
 
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
-    RenderPass(RtnRenderPassDesc),
+    // Boxed because RtnRenderPassDesc is much larger than the other variants
+    RenderPass(Box<RtnRenderPassDesc>),
     LoadImage(RtnLoadImageDesc),
     UniformBuffer(RtnUniformBufferDesc),
     ResizeToRenderSize(RtnResizeToRenderSizeDesc),
@@ -196,13 +197,13 @@ pub struct RtnVolumeDesc {
     pub input_node: RuntimeNodeIndex,
 }
 
-/// Applies an inner node (Buffer → Buffer or Buffer → FloatNumber) to each channel of a MultiChannelBuffer.
+/// Applies an inner node (Buffer -> Buffer or Buffer -> FloatNumber) to each channel of a MultiChannelBuffer.
 /// Outputs a MultiChannelBuffer with the same number of channels.
 /// See `59-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnPerChannelDesc {
     pub input_node: RuntimeNodeIndex,
-    pub inner_node: Box<RuntimeNodeDesc>, // Box is needed because RuntimeNodeDesc → RtnPerChannelDesc → RuntimeNodeDesc is recursive, we would have an infinite size type.
+    pub inner_node: Box<RuntimeNodeDesc>, // Box is needed because RuntimeNodeDesc -> RtnPerChannelDesc -> RuntimeNodeDesc is recursive, we would have an infinite size type.
 }
 
 /// Plays back a video file, decoding frames sequentially with looping.

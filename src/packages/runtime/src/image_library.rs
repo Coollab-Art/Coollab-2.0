@@ -8,20 +8,11 @@ struct ImageEntry {
     version: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ImageLibrary {
     entries: HashMap<PathBuf, ImageEntry>,
     /// Cache of 1x1 flat-color textures, keyed by RGBA bit patterns.
     flat_colors: HashMap<[u32; 4], ImageData>,
-}
-
-impl Default for ImageLibrary {
-    fn default() -> Self {
-        Self {
-            entries: HashMap::new(),
-            flat_colors: HashMap::new(),
-        }
-    }
 }
 
 impl ImageLibrary {

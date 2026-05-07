@@ -15,7 +15,7 @@ impl VariableIdRef {
         &self.0
     }
 
-    pub fn new<'a>(s: &'a str) -> &'a Self {
+    pub fn new(s: &str) -> &Self {
         // SAFETY: VariableIdRef is #[repr(transparent)] over str
         unsafe { &*(s as *const str as *const VariableIdRef) }
     }

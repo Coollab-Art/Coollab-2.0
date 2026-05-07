@@ -22,7 +22,7 @@ pub struct WgpuContext {
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
-fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor {
+fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
     wgpu::DeviceDescriptor {
         label: Some("Device"),
         experimental_features: ExperimentalFeatures::disabled(),

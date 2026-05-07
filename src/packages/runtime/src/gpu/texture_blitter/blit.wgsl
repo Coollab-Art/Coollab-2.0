@@ -29,8 +29,8 @@ fn fs_main(vs: VertexOutput) -> @location(0) vec4<f32> {
     return  textureSample(texture, texture_sampler, vs.tex_coords);
 }
 
-// sRGB→linear conversion for when source data is sRGB but the destination
-// surface uses an sRGB format (which applies hardware linear→sRGB encoding).
+// sRGB->linear conversion for when source data is sRGB but the destination
+// surface uses an sRGB format (which applies hardware linear->sRGB encoding).
 // Converting to linear first lets the hardware encoding cancel out, preserving
 // the original sRGB values. See `61-Surface Color Space Handling.md`.
 fn srgb_to_linear(c: f32) -> f32 {

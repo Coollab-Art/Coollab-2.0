@@ -40,7 +40,7 @@ fn parse_isf_version(isfvsn: &Option<String>) -> IsfVersion {
 The shader will be loaded as ISF 2.0, but it may not work as expected.
 Please let us know so we can implement support for this version."
             );
-            return IsfVersion::V2;
+            IsfVersion::V2
         }
     }
 }
@@ -237,7 +237,7 @@ where
     };
     let values: Vec<f32> = raw_values
         .iter()
-        .map(|v| value_to_f32(v))
+        .map(value_to_f32)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)?;
     match values.len() {
@@ -299,10 +299,11 @@ fn deserialize_option_usize<'de, D: serde::Deserializer<'de>>(
             if let Some(v) = n.as_u64() {
                 return Ok(Some(v as usize));
             }
-            if let Some(v) = n.as_f64() {
-                if v >= 0.0 && v.fract() == 0.0 {
-                    return Ok(Some(v as usize));
-                }
+            if let Some(v) = n.as_f64()
+                && v >= 0.0
+                && v.fract() == 0.0
+            {
+                return Ok(Some(v as usize));
             }
             Err(D::Error::custom(format!(
                 "expected a non-negative integer, got {n}"
@@ -312,10 +313,11 @@ fn deserialize_option_usize<'de, D: serde::Deserializer<'de>>(
             if let Ok(v) = s.parse::<u64>() {
                 return Ok(Some(v as usize));
             }
-            if let Ok(v) = s.parse::<f64>() {
-                if v >= 0.0 && v.fract() == 0.0 {
-                    return Ok(Some(v as usize));
-                }
+            if let Ok(v) = s.parse::<f64>()
+                && v >= 0.0
+                && v.fract() == 0.0
+            {
+                return Ok(Some(v as usize));
             }
             Err(D::Error::custom(format!(
                 "expected a non-negative integer, got \"{s}\""
@@ -332,7 +334,7 @@ fn deserialize_vec_i32<'de, D: serde::Deserializer<'de>>(
     let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
     values
         .iter()
-        .map(|v| value_to_i32(v))
+        .map(value_to_i32)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)
 }
@@ -352,7 +354,7 @@ fn deserialize_option_f32_array_2<'de, D: serde::Deserializer<'de>>(
     }
     let values: Vec<f32> = raw_values
         .iter()
-        .map(|v| value_to_f32(v))
+        .map(value_to_f32)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)?;
     Ok(Some([values[0], values[1]]))
@@ -458,6 +460,7 @@ fn deserialize_bool<'de, D: serde::Deserializer<'de>>(
 /// ISF v1 `PERSISTENT_BUFFERS` can be either:
 /// - An array of buffer names: `["bufA", "bufB"]`
 /// - A dict with per-buffer properties: `{"bufA": {"FLOAT": true, "WIDTH": "$WIDTH"}}`
+///
 /// The dict form is handled by serde's default HashMap deserialization;
 /// only the array form needs custom handling.
 fn deserialize_persistent_buffers<'de, D: serde::Deserializer<'de>>(

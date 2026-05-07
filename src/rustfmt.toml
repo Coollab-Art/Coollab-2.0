@@ -1,0 +1,21 @@
+# Requires nightly rustfmt: `rustup toolchain install nightly` and
+# `rustup component add rustfmt --toolchain nightly`.
+#
+# `max_width` is large so long trailing comments stay where we put them.
+# `use_small_heuristics = "Off"` disables auto-deriving sub-widths from `max_width`,
+# letting the explicit per-construct widths below keep chains/calls/arrays breaking
+# at sane widths even with a large `max_width`.
+unstable_features = true
+
+max_width = 10000
+use_small_heuristics = "Off"
+
+array_width = 60
+attr_fn_like_width = 70
+chain_width = 60
+fn_call_width = 60
+short_array_element_width_threshold = 10
+single_line_if_else_max_width = 50
+single_line_let_else_max_width = 50
+struct_lit_width = 18
+struct_variant_width = 35

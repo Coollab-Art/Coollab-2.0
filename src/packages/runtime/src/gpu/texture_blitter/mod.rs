@@ -133,7 +133,7 @@ impl<'a> TextureBlitterBuilder<'a> {
         };
 
         let pipeline = make_pipeline("fs_main");
-        // Only create the sRGB→linear pipeline when the destination format is sRGB,
+        // Only create the sRGB->linear pipeline when the destination format is sRGB,
         // since it's the only case where the conversion is needed.
         let srgb_to_linear_pipeline = if self.format.is_srgb() {
             Some(make_pipeline("fs_main_srgb_to_linear"))
@@ -159,8 +159,8 @@ impl<'a> TextureBlitterBuilder<'a> {
 #[derive(Debug)]
 pub struct TextureBlitter {
     pipeline: RenderPipeline,
-    /// Present only when the destination format is sRGB. Applies sRGB→linear conversion
-    /// so the hardware's automatic linear→sRGB encoding preserves the original sRGB values.
+    /// Present only when the destination format is sRGB. Applies sRGB->linear conversion
+    /// so the hardware's automatic linear->sRGB encoding preserves the original sRGB values.
     /// See `61-Surface Color Space Handling.md`.
     srgb_to_linear_pipeline: Option<RenderPipeline>,
     bind_group_layout: BindGroupLayout,
@@ -187,7 +187,7 @@ impl TextureBlitter {
     /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
     /// - `dst_rect` - Optional viewport rect to blit into. If `None`, blits to the entire destination.
-    /// - `src_is_srgb` - When true, and if the destination format is sRGB., applies sRGB→linear conversion before writing. This compensates for sRGB destination formats that apply hardware linear→sRGB encoding.
+    /// - `src_is_srgb` - When true, and if the destination format is sRGB., applies sRGB->linear conversion before writing. This compensates for sRGB destination formats that apply hardware linear->sRGB encoding.
     pub fn blit(
         &self,
         device: &Device,

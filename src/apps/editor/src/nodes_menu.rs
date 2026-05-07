@@ -1,6 +1,7 @@
 use compiler::nodeslib::{NodeDefinitionId, NodesLibrary, Tab};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // PostProcess menu UI not yet wired up
 pub enum NodeKind {
     Generator,
     PostProcess,
@@ -8,21 +9,19 @@ pub enum NodeKind {
 
 fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
     // Return a click-sensing response so callers can detect selection.
-    let response = ui
-        .scope(|ui| {
-            ui.vertical_centered(|ui| {
-                ui.add(
-                    egui::Image::new(
-                        "file://C:/Users/fouch/Pictures/vlcsnap-2025-10-16-09h57m20s821.png",
-                    )
-                    .fit_to_exact_size(egui::vec2(150.0, 150.0)),
-                );
-                ui.label(node_name);
-            });
-        })
-        .response
-        .interact(egui::Sense::click());
-    response
+    ui.scope(|ui| {
+        ui.vertical_centered(|ui| {
+            ui.add(
+                egui::Image::new(
+                    "file://C:/Users/fouch/Pictures/vlcsnap-2025-10-16-09h57m20s821.png",
+                )
+                .fit_to_exact_size(egui::vec2(150.0, 150.0)),
+            );
+            ui.label(node_name);
+        });
+    })
+    .response
+    .interact(egui::Sense::click())
 }
 
 pub fn nodes_menu(

@@ -1,3 +1,7 @@
+// TODO WIP module — color-space conversion graph (no callers yet, kept for upcoming work).
+
+#![allow(dead_code)]
+
 use petgraph::algo::astar;
 use petgraph::dot::{Config, Dot};
 use petgraph::prelude::*;

@@ -113,22 +113,10 @@ fn apply_json_value_to_variable(
                 )
                 .into());
             }
-            data.r = arr[0]
-                .as_f64()
-                .ok_or_else(|| format!("Color component 0 is not a number"))?
-                as f32;
-            data.g = arr[1]
-                .as_f64()
-                .ok_or_else(|| format!("Color component 1 is not a number"))?
-                as f32;
-            data.b = arr[2]
-                .as_f64()
-                .ok_or_else(|| format!("Color component 2 is not a number"))?
-                as f32;
-            data.a = arr[3]
-                .as_f64()
-                .ok_or_else(|| format!("Color component 3 is not a number"))?
-                as f32;
+            data.r = arr[0].as_f64().ok_or("Color component 0 is not a number")? as f32;
+            data.g = arr[1].as_f64().ok_or("Color component 1 is not a number")? as f32;
+            data.b = arr[2].as_f64().ok_or("Color component 2 is not a number")? as f32;
+            data.a = arr[3].as_f64().ok_or("Color component 3 is not a number")? as f32;
         }
         Variable::Date(data, _meta) => {
             let arr = json_value

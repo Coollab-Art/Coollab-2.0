@@ -3,11 +3,11 @@ use compiler::isf::Metadata;
 use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{
-    InPin, NodeId, OutPin, Snarl,
     ui::{
         BackgroundPattern, Grid, NodeLayout, NodeLayoutKind, PinInfo, PinPlacement, PinShape,
         SelectionStyle, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
     },
+    InPin, NodeId, OutPin, Snarl,
 };
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -402,7 +402,6 @@ fn draw_switcher_body(
     library: &NodesLibrary,
 ) {
     const CARD_SIZE: f32 = 80.0;
-    const HEADER_HEIGHT: f32 = 14.0;
     const PLUS_SIZE: f32 = 32.0;
 
     // Row of cards. When empty, reserve a card-sized slot so the body still

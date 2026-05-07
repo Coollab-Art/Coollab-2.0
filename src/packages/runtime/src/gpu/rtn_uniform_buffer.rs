@@ -179,7 +179,7 @@ impl Uniform {
                 out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
             }
             UniformSource::RuntimeNode { index: _ } => {
-                panic!("UniformSource::RuntimeNode not yet implemented")
+                unimplemented!("UniformSource::RuntimeNode not yet implemented")
             }
         }
         Ok(())

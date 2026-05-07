@@ -1,14 +1,13 @@
 pub use crate::execution_context::*;
-pub use crate::gpu::texture_pool::{PooledTexture, TexturePool};
+pub use crate::gpu::texture_pool::PooledTexture;
 pub use crate::image_data::*;
 pub use crate::image_library::ImageLibrary;
 pub use crate::resource_store::ResourceStore;
 pub use crate::runtime_data::*;
 pub use crate::runtime_node::{NodeKind, NodeVersion, RuntimeNode};
 pub use crate::version_context::VersionContext;
-pub use crate::wgpu_context::{WgpuContext, prefer_non_srgb_surface_format};
+pub use crate::wgpu_context::WgpuContext;
 pub use runtime_desc::prelude::*;
-pub use std::borrow::Cow;
 pub use std::collections::HashMap;
 pub use std::path::{Path, PathBuf};
 pub use std::sync::Arc;

@@ -74,6 +74,7 @@ impl TimestepMode {
     }
 }
 
+#[allow(clippy::derivable_impls)] // Explicit default makes the intentional choice clear
 impl Default for TimestepMode {
     fn default() -> Self {
         Self::Realtime

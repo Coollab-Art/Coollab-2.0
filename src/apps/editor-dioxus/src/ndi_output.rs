@@ -30,6 +30,7 @@ pub struct NdiOutput {
 }
 
 impl NdiOutput {
+    #[allow(clippy::too_many_arguments)] // All args are independent infrastructure handles, no natural sub-grouping
     pub fn new(
         ndi_library: &NdiLibrary,
         runtime: Arc<Mutex<Runtime>>,
@@ -109,6 +110,7 @@ impl NdiOutput {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // All args are independent infrastructure handles, no natural sub-grouping
 fn run_ndi_thread(
     ndi_library: NdiLibrary,
     mut ndi_sender: NdiSender,

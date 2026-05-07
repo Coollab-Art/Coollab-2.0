@@ -7,6 +7,7 @@ pub struct RtnLoadImage {
     label: String,
     path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
     // TODO if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
+    #[allow(dead_code)] // TODO wire up file watcher and reload when this is true
     is_hot_reloaded: bool,
     cached_image: Option<ImageData>,
 }

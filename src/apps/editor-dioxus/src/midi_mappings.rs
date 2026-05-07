@@ -121,12 +121,12 @@ pub fn process_learn(
         let mut learned = false;
 
         for event in events {
-            if !learned {
-                if let Some((event_id, action)) = complete_learn(&event, target) {
-                    midi_manager.add_mapping(event_id, action);
-                    learned = true;
-                    continue;
-                }
+            if !learned
+                && let Some((event_id, action)) = complete_learn(&event, target)
+            {
+                midi_manager.add_mapping(event_id, action);
+                learned = true;
+                continue;
             }
             remaining.push(event);
         }

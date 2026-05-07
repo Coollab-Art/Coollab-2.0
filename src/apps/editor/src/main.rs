@@ -13,7 +13,6 @@ use winit::window::{Window, WindowAttributes, WindowId};
 
 use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
 use std::path::Path;
-use std::time::Duration;
 use utils::foldwatch;
 
 use crate::node_graph::NodeGraphState;
@@ -134,14 +133,10 @@ impl AppState {
         );
 
         let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-        let mut watcher = match foldwatch::Watcher::new([nodes_path.clone()], ["fs"]) {
-            Ok(watcher) => watcher,
-            Err(error) => {
-                tracing::error!("Failed to start node watcher: {error}");
-                panic!("sdfs");
-                // return;
-            }
-        };
+        // TODO Surface this through Result instead of panicking — needs AppState::new
+        // to become Result<Self>. The surrounding .expect() calls follow the same pattern.
+        let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
+            .expect("Failed to start node watcher");
 
         if let Err(error) = watcher.poll() {
             tracing::error!("Node watcher poll failed: {error}");
@@ -156,10 +151,9 @@ impl AppState {
                         if let (Ok(id), Ok(content)) = (
                             get_node_definition_id(path, &nodes_path),
                             get_node_content(path),
-                        ) {
-                            if let Err(error) = nodes_lib.add_or_replace_node(&id, content) {
-                                tracing::warn!("Invalid node '{}': {error}", id.name);
-                            }
+                        ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
+                        {
+                            tracing::warn!("Invalid node '{}': {error}", id.name);
                         }
                     }
                     foldwatch::Event::Removed => {

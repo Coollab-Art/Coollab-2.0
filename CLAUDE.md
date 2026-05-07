@@ -20,12 +20,14 @@
 - Use enums instead of bools for classification (e.g. `NodeKind::Cpu`/`NodeKind::Gpu` not `is_gpu() -> bool`)
 - No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
 - Always list all enum variants explicitly in `match` — never use `_` catch-all, especially for `VariableData`/`VariableMetadata`, to get a compile error when adding a new variant
+- Prefer explicit `impl Default` over `#[derive(Default)]` for settings/metadata/config-like structs — writing `is_paused: false` documents that "false" was an intentional choice, rather than relying on readers to know `bool` defaults to `false`. Add `#[allow(clippy::derivable_impls)]` on the `impl` to silence the warning. (Tuple structs and clearly-not-settings types may still derive.)
 
 ### Code organization
 - Define helper functions below the functions that call them, not above — read top-down from high-level to low-level
 - Don't delete existing TODO comments when refactoring, nor all the other comments. It's VERY IMPORTANT to preserve them as much as possible. Only remove TODO comments when we are done implementing them.
 - Don't add obvious/redundant comments — trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
 - Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
+- Comment placement: a comment explaining *why* a specific line is the way it is (an annotation on that line) goes to the right of it. A comment explaining *what* the following code does (introducing a block) goes on its own line above.
 - Always use `ImageSize` instead of separate `width`/`height` fields
 - Hardcode constants when values don't need runtime configurability — use `const` at module level when there are multiple uses or when the name adds clarity that isn't obvious from context
 - Prefer tuples over single-use wrapper structs for function return types
@@ -111,7 +113,7 @@ Many objects have two versions:
 
 - Code quality is a top priority. Feel free to modify all the existing code if it allows you to do what you need to do in a nicer way. Don't feel forced to work around existing code.
 - Prefer simplicity over abstraction: avoid convoluted systems that new developers would struggle to understand
-- **We maintain our own fork of naga** (in `src-external/`). Don't hesitate to fix issues directly in naga rather than coding workarounds on our side — a proper fix upstream in our fork is better than a hack in Coollab code
+- **`src-external/` forks (e.g. naga, egui-snarl)**: edit them directly only for *deep problems* that can't be properly fixed without touching the fork (the alternative would be an ugly workaround on our side). For *minor issues* like deprecation warnings or clippy lints, leave them alone — wait for upstream to fix them so we can pull updates without merge pain
 
 ## Gotchas
 

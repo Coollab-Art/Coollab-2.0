@@ -127,38 +127,32 @@ fn draw_stop_markers(
     }
 
     // Handle click on markers (select or start drag)
-    if response.clicked() || response.drag_started() {
-        if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
-            let clicked_index =
-                find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
-            if let Some(index) = clicked_index {
-                state.selected_stop_index = Some(index);
-                if response.drag_started() {
-                    state.dragging_stop_index = Some(index);
-                }
-            }
+    if (response.clicked() || response.drag_started())
+        && let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos())
+        && let Some(index) = find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y)
+    {
+        state.selected_stop_index = Some(index);
+        if response.drag_started() {
+            state.dragging_stop_index = Some(index);
         }
     }
 
     // Handle right-click to remove stop
-    if response.secondary_clicked() {
-        if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
-            let clicked_index =
-                find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y);
-            if let Some(index) = clicked_index {
-                gradient.remove_stop(index);
-                state.stop_ids.remove(index);
-                // Fix selected index after removal
-                match state.selected_stop_index {
-                    Some(selected) if selected == index => {
-                        state.selected_stop_index = None;
-                    }
-                    Some(selected) if selected > index => {
-                        state.selected_stop_index = Some(selected - 1);
-                    }
-                    _ => {}
-                }
+    if response.secondary_clicked()
+        && let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos())
+        && let Some(index) = find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y)
+    {
+        gradient.remove_stop(index);
+        state.stop_ids.remove(index);
+        // Fix selected index after removal
+        match state.selected_stop_index {
+            Some(selected) if selected == index => {
+                state.selected_stop_index = None;
             }
+            Some(selected) if selected > index => {
+                state.selected_stop_index = Some(selected - 1);
+            }
+            _ => {}
         }
     }
 }
@@ -174,34 +168,31 @@ fn handle_add_stop(
         input
             .pointer
             .button_double_clicked(egui::PointerButton::Primary)
-    }) {
-        if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
-            if bar_rect.contains(pointer_pos) {
-                let position =
-                    ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamp(0.0, 1.0);
-                gradient.insert_stop(position);
+    }) && let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos())
+        && bar_rect.contains(pointer_pos)
+    {
+        let position = ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamp(0.0, 1.0);
+        gradient.insert_stop(position);
 
-                let new_id = state.next_stop_id;
-                state.next_stop_id += 1;
-                // Find where the new stop ended up after sorting
-                // It's the one whose position matches (or is closest to) our insertion position
-                let new_index = gradient
-                    .stops
-                    .iter()
-                    .enumerate()
-                    .min_by(|(_, a), (_, b)| {
-                        (a.position - position)
-                            .abs()
-                            .partial_cmp(&(b.position - position).abs())
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                    .map(|(index, _)| index);
+        let new_id = state.next_stop_id;
+        state.next_stop_id += 1;
+        // Find where the new stop ended up after sorting
+        // It's the one whose position matches (or is closest to) our insertion position
+        let new_index = gradient
+            .stops
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                (a.position - position)
+                    .abs()
+                    .partial_cmp(&(b.position - position).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(index, _)| index);
 
-                if let Some(index) = new_index {
-                    state.stop_ids.insert(index, new_id);
-                    state.selected_stop_index = Some(index);
-                }
-            }
+        if let Some(index) = new_index {
+            state.stop_ids.insert(index, new_id);
+            state.selected_stop_index = Some(index);
         }
     }
 }

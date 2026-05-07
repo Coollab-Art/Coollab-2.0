@@ -26,7 +26,6 @@ pub trait Output: Send + Sync + std::fmt::Debug {
 #[derive(Debug)]
 pub struct WindowOutput {
     // output_texture: Option<wgpu::Texture>,
-    pub swapchain_format: wgpu::TextureFormat,
     output_blitter: TextureBlitter,
 }
 
@@ -41,7 +40,6 @@ impl WindowOutput {
         let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats);
 
         Self {
-            swapchain_format,
             output_blitter: TextureBlitter::new(&ctx.device, swapchain_format),
         }
     }

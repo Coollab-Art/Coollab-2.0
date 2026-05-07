@@ -34,7 +34,6 @@ use connections::SvgLayer;
 use graph::demo_graph;
 use message_console::MessageConsole;
 use node_component::NodeWidget;
-use nodes_menu::NodesMenu;
 use output_window::OutputWindow;
 use preview::{PreviewMessage, PreviewSurface};
 use runtime::Runtime;
@@ -268,13 +267,13 @@ fn main() {
                 if !is_output_window {
                     match event {
                         dioxus_desktop::tao::event::WindowEvent::CloseRequested => {
-                            if let Some(midi_arc) = MIDI_MANAGER.get() {
-                                if let Ok(midi) = midi_arc.lock() {
-                                    println!(
-                                        "[project] Saving {} MIDI mappings",
-                                        midi.mappings().len()
-                                    );
-                                }
+                            if let Some(midi_arc) = MIDI_MANAGER.get()
+                                && let Ok(midi) = midi_arc.lock()
+                            {
+                                println!(
+                                    "[project] Saving {} MIDI mappings",
+                                    midi.mappings().len()
+                                );
                             }
                             if let Err(error) = project_file::save_from_globals() {
                                 println!("[project] Failed to save project: {error}");
@@ -382,53 +381,50 @@ fn name_from_path(node_path: &str) -> String {
 #[component]
 fn App() -> Element {
     // Shared state for editor panels
-    let nodes_library = use_signal(|| compiler::nodeslib::NodesLibrary::default());
+    let nodes_library = use_signal(compiler::nodeslib::NodesLibrary::default);
     let messages: Signal<Vec<LogMessage>> = use_signal(Vec::new);
     let switcher_state = use_signal(|| {
         let mut state = SwitcherState::new();
         // Restore scenes and layers from saved paths
-        if let Some(paths_arc) = SCENE_PATHS.get() {
-            if let Ok(saved) = paths_arc.lock() {
-                for scene_layer_paths in &saved.scenes {
-                    if scene_layer_paths.is_empty() {
-                        continue;
-                    }
-                    let base_path = &scene_layer_paths[0];
-                    let scene_index = state.scenes.len();
-                    state.add_scene(name_from_path(base_path), base_path.clone());
-                    for layer_path in &scene_layer_paths[1..] {
-                        state.add_layer_to_scene(
-                            scene_index,
-                            switcher_state::LayerState {
-                                name: name_from_path(layer_path),
-                                node_path: layer_path.clone(),
-                            },
-                        );
-                    }
+        if let Some(paths_arc) = SCENE_PATHS.get()
+            && let Ok(saved) = paths_arc.lock()
+        {
+            for scene_layer_paths in &saved.scenes {
+                if scene_layer_paths.is_empty() {
+                    continue;
                 }
-                for layer_path in &saved.post_layers {
-                    state.add_post_layer(switcher_state::LayerState {
-                        name: name_from_path(layer_path),
-                        node_path: layer_path.clone(),
-                    });
+                let base_path = &scene_layer_paths[0];
+                let scene_index = state.scenes.len();
+                state.add_scene(name_from_path(base_path), base_path.clone());
+                for layer_path in &scene_layer_paths[1..] {
+                    state.add_layer_to_scene(
+                        scene_index,
+                        switcher_state::LayerState {
+                            name: name_from_path(layer_path),
+                            node_path: layer_path.clone(),
+                        },
+                    );
                 }
-                if !state.scenes.is_empty() {
-                    if let (Some(runtime), Some(blackboard_arc)) = (RUNTIME.get(), BLACKBOARD.get())
-                    {
-                        if let Err(error) = state.apply_to_runtime(runtime, blackboard_arc) {
-                            tracing::warn!("Failed to apply loaded scenes: {error}");
-                        }
-                        // Restore saved variable values (apply_to_runtime registers defaults)
-                        if let Some(saved_lock) = SAVED_BLACKBOARD.get() {
-                            if let Ok(mut saved_opt) = saved_lock.lock() {
-                                if let Some(saved) = saved_opt.take() {
-                                    if let Ok(mut blackboard) = blackboard_arc.lock() {
-                                        blackboard.restore_values_from(&saved);
-                                    }
-                                }
-                            }
-                        }
-                    }
+            }
+            for layer_path in &saved.post_layers {
+                state.add_post_layer(switcher_state::LayerState {
+                    name: name_from_path(layer_path),
+                    node_path: layer_path.clone(),
+                });
+            }
+            if !state.scenes.is_empty()
+                && let (Some(runtime), Some(blackboard_arc)) = (RUNTIME.get(), BLACKBOARD.get())
+            {
+                if let Err(error) = state.apply_to_runtime(runtime, blackboard_arc) {
+                    tracing::warn!("Failed to apply loaded scenes: {error}");
+                }
+                // Restore saved variable values (apply_to_runtime registers defaults)
+                if let Some(saved_lock) = SAVED_BLACKBOARD.get()
+                    && let Ok(mut saved_opt) = saved_lock.lock()
+                    && let Some(saved) = saved_opt.take()
+                    && let Ok(mut blackboard) = blackboard_arc.lock()
+                {
+                    blackboard.restore_values_from(&saved);
                 }
             }
         }
@@ -447,19 +443,18 @@ fn App() -> Element {
         loop {
             if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =
                 (MIDI_MANAGER.get(), BLACKBOARD.get(), MIDI_LEARN.get())
-            {
-                if let (Ok(mut midi), Ok(mut learn), Ok(mut bb)) = (
+                && let (Ok(mut midi), Ok(mut learn), Ok(mut bb)) = (
                     midi_arc.try_lock(),
                     learn_arc.try_lock(),
                     blackboard_arc.try_lock(),
-                ) {
-                    let _ = midi.refresh_ports_if_changed();
-                    let events = midi.drain_events();
-                    if !events.is_empty() {
-                        let remaining = midi_mappings::process_learn(events, &mut learn, &mut midi);
-                        if !remaining.is_empty() {
-                            midi.apply_events(&remaining, &mut *bb);
-                        }
+                )
+            {
+                let _ = midi.refresh_ports_if_changed();
+                let events = midi.drain_events();
+                if !events.is_empty() {
+                    let remaining = midi_mappings::process_learn(events, &mut learn, &mut midi);
+                    if !remaining.is_empty() {
+                        midi.apply_events(&remaining, &mut *bb);
                     }
                 }
             }
@@ -499,11 +494,14 @@ fn App() -> Element {
     let mut preview_element = use_signal(|| None::<std::rc::Rc<MountedData>>);
     use_future(move || async move {
         loop {
-            if let Some(element) = preview_element.peek().as_ref() {
-                if let Ok(rect) = element.get_client_rect().await {
-                    PREVIEW_WIDTH.store(rect.size.width as u32, Ordering::Relaxed);
-                    PREVIEW_HEIGHT.store(rect.size.height as u32, Ordering::Relaxed);
-                }
+            // Clone the Rc and drop the GenerationalRef before awaiting,
+            // since the borrow tracker forbids holding a Read across await points.
+            let element = preview_element.peek().as_ref().cloned();
+            if let Some(element) = element
+                && let Ok(rect) = element.get_client_rect().await
+            {
+                PREVIEW_WIDTH.store(rect.size.width as u32, Ordering::Relaxed);
+                PREVIEW_HEIGHT.store(rect.size.height as u32, Ordering::Relaxed);
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
@@ -590,12 +588,11 @@ fn App() -> Element {
                         let mut position_signal = positions.peek()[id];
                         position_signal.set((graph_x, graph_y));
                         // Sync position back to the global GRAPH for save-on-close
-                        if let Some(graph_arc) = GRAPH.get() {
-                            if let Ok(mut graph) = graph_arc.try_lock() {
-                                if id < graph.nodes.len() {
-                                    graph.nodes[id].position = (graph_x, graph_y);
-                                }
-                            }
+                        if let Some(graph_arc) = GRAPH.get()
+                            && let Ok(mut graph) = graph_arc.try_lock()
+                            && id < graph.nodes.len()
+                        {
+                            graph.nodes[id].position = (graph_x, graph_y);
                         }
                         return;
                     }
@@ -858,10 +855,10 @@ fn reconcile_output_windows<T: 'static>(
                     size.clone(),
                 );
                 // When the first output is created, attach preview to it
-                if is_first_output {
-                    if let Some(pv) = preview_surface.borrow().as_ref() {
-                        pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
-                    }
+                if is_first_output
+                    && let Some(pv) = preview_surface.borrow().as_ref()
+                {
+                    pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
                 }
                 windows.push(window);
             }
@@ -892,12 +889,10 @@ fn reconcile_output_windows<T: 'static>(
                     *framerate,
                 ) {
                     Ok(output) => {
-                        if is_first_output {
-                            if let Some(pv) = preview_surface.borrow().as_ref() {
-                                pv.send(PreviewMessage::AttachToOutput(
-                                    output.last_frame().clone(),
-                                ));
-                            }
+                        if is_first_output
+                            && let Some(pv) = preview_surface.borrow().as_ref()
+                        {
+                            pv.send(PreviewMessage::AttachToOutput(output.last_frame().clone()));
                         }
                         ndi_outs.push(output);
                     }
@@ -924,10 +919,12 @@ fn reconcile_output_windows<T: 'static>(
     }
 
     // If all outputs were removed, detach the preview so it renders directly
-    if windows.is_empty() && ndi_outs.is_empty() && any_removed {
-        if let Some(pv) = preview_surface.borrow().as_ref() {
-            pv.send(PreviewMessage::Detach);
-        }
+    if windows.is_empty()
+        && ndi_outs.is_empty()
+        && any_removed
+        && let Some(pv) = preview_surface.borrow().as_ref()
+    {
+        pv.send(PreviewMessage::Detach);
     }
 }
 

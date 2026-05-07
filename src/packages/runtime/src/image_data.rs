@@ -15,7 +15,7 @@ impl ColorSpace {
     /// Returns `Rgba8Unorm` for both color spaces — we store raw bytes without hardware
     /// encoding/decoding, because ISF shaders work in sRGB and expect to read raw sRGB
     /// values from textures. See `61-Surface Color Space Handling.md`.
-    // TODO when we have actual linear data, we need to convert linear→sRGB before storing
+    // TODO when we have actual linear data, we need to convert linear->sRGB before storing
     // in Rgba8Unorm (e.g. via a GPU conversion pass), otherwise the values will look too dark.
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
@@ -301,7 +301,7 @@ impl ImageData {
         if let Some(cpu) = &self.cpu {
             let format = self.color_space.default_texture_format();
             let texture =
-                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format);
+                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format)?;
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -325,11 +325,11 @@ impl ImageData {
         }
         if let Some(cpu) = &self.cpu {
             let texture =
-                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format);
+                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format)?;
             cache.push(texture.clone());
             return Ok(texture);
         }
-        if let Some(texture) = cache.first().cloned() {
+        if !cache.is_empty() {
             // TODO proper GPU->GPU format conversion via a blit render pass
             todo!()
         }
@@ -514,10 +514,10 @@ fn convert_cpu_image_to_gpu(
     mipmap_generator: &mut MipmapGenerator,
     img: &CpuImage,
     format: wgpu::TextureFormat,
-) -> PooledTexture {
+) -> Result<PooledTexture> {
     let img: &image::DynamicImage = img.0.as_ref();
     let size: ImageSize = img.dimensions().into();
-    let (bytes, bytes_per_pixel) = convert_image_to_format(img, format);
+    let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
     let mip_level_count = max_mip_levels(size);
     let texture = texture_pool.acquire(
         &wgpu.device,
@@ -562,7 +562,7 @@ fn convert_cpu_image_to_gpu(
         wgpu.queue.submit([encoder.finish()]);
     }
 
-    texture
+    Ok(texture)
 }
 
 /// Converts a DynamicImage to raw bytes in the requested GPU format.
@@ -570,18 +570,18 @@ fn convert_cpu_image_to_gpu(
 fn convert_image_to_format(
     img: &image::DynamicImage,
     format: wgpu::TextureFormat,
-) -> (Vec<u8>, u32) {
+) -> Result<(Vec<u8>, u32)> {
     match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
             let rgba = img.to_rgba8(); // TODO we could avoid the copy if it's already in the right format
-            (rgba.into_raw(), 4)
+            Ok((rgba.into_raw(), 4))
         }
         wgpu::TextureFormat::Rgba32Float => {
             let rgba = img.to_rgba32f();
             let bytes: Vec<u8> = rgba.as_raw().iter().flat_map(|f| f.to_le_bytes()).collect();
-            (bytes, 16)
+            Ok((bytes, 16))
         }
-        _ => panic!("Unsupported texture format for CPU->GPU conversion: {format:?}"),
+        _ => Err(format!("Unsupported texture format for CPU->GPU conversion: {format:?}").into()),
     }
 }
 

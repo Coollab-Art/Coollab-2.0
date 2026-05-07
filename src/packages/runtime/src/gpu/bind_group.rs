@@ -169,8 +169,6 @@ fn resolve_texture_source(
             })?;
             match &pin.data {
                 RuntimeData::Image(image_data) => {
-                    // Clone to get mutable access for lazy GPU upload
-                    let mut image_data = image_data.clone();
                     image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
                 }
                 other => {

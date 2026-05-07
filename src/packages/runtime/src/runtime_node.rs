@@ -8,6 +8,7 @@ pub enum NodeKind {
 }
 
 /// Describes whether a node's output has changed.
+#[allow(dead_code)] // TODO some variants are not currently produced by any node — see TODOs below
 pub enum NodeVersion {
     /// The node's output never changes after the first execution (e.g. transparent pixel, constant value).
     NeverChanges, // TODO a NeverChanges node should better be a simple constant like a Variable than an actual node no? What are examples of NeverChanges nodes? Except for the RtnTransparent which I think we should remove, in favor of a special TextureSource::Transparent (and TextureSource::Dummy). Since in many places we might want a transparent texture, and if we all link to different RtnTransparent nodes we always have to pay the cost of creating a texture (small cost, but still)
