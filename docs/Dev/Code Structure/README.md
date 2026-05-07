@@ -41,7 +41,7 @@ The `ndi` module provides NDI (Network Device Interface) output via dynamic load
 
 In the future the Runtime will also run Lua/Python scripts, open webcams, etc.
 
-Video playback is supported via `RtnVideoPlayer`, which uses `ffmpeg-next` (Rust FFmpeg bindings) to decode video files frame-by-frame. Pre-built FFmpeg shared DLLs live in `lib/ffmpeg/`, pointed to by `src/.cargo/config.toml`. The editor's `build.rs` copies the DLLs to `target/` automatically. See `68-Video Playback Node.md`.
+Video playback is supported via `RtnVideoPlayer`, which uses `ffmpeg-the-third` (Rust FFmpeg bindings; imported as `ffmpeg` via a Cargo rename) to decode video files frame-by-frame. Pre-built FFmpeg shared DLLs live in the `ffmpeg-prebuilt` crate (`src/packages/ffmpeg-prebuilt/`) and are **Windows-only**; on Linux/macOS, `ffmpeg-sys-the-third` falls through to `pkg-config` (system FFmpeg via `apt install libavformat-dev` / `brew install ffmpeg`). Use `cargo xtask <subcommand>` (wrapper at [src/xtask/](src/xtask/)) instead of plain `cargo` — xtask sets `FFMPEG_DIR` for Windows targets and unsets it elsewhere, working around cargo's lack of target-conditional `[env]`. See `68-Video Playback Node.md`.
 
 ### Editor-Dioxus (`src/apps/editor-dioxus`) — active development
 

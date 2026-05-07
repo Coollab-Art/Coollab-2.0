@@ -180,10 +180,10 @@ enum DecodeError {
 // --- FFmpeg decoder wrapper ---
 
 struct VideoDecoder {
-    input_context: ffmpeg_next::format::context::Input,
-    decoder: ffmpeg_next::codec::decoder::Video,
+    input_context: ffmpeg::format::context::Input,
+    decoder: ffmpeg::codec::decoder::Video,
     video_stream_index: usize,
-    scaler: ffmpeg_next::software::scaling::Context,
+    scaler: ffmpeg::software::scaling::Context,
     frame_rate: f64,
     duration_seconds: f64,
     current_frame_index: u64,
@@ -195,7 +195,7 @@ static FFMPEG_INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn ensure_ffmpeg_initialized() -> Result<()> {
     FFMPEG_INIT.call_once(|| {
-        if let Err(error) = ffmpeg_next::init()
+        if let Err(error) = ffmpeg::init()
             && let Ok(mut guard) = FFMPEG_INIT_ERROR.lock()
         {
             *guard = Some(format!("Failed to initialize FFmpeg: {error}"));
@@ -214,12 +214,12 @@ impl VideoDecoder {
     fn open(path: &Path) -> Result<Self> {
         ensure_ffmpeg_initialized()?;
 
-        let input_context = ffmpeg_next::format::input(path)
+        let input_context = ffmpeg::format::input(path)
             .map_err(|error| format!("Failed to open video '{}': {error}", path.display()))?;
 
         let video_stream = input_context
             .streams()
-            .best(ffmpeg_next::media::Type::Video)
+            .best(ffmpeg::media::Type::Video)
             .ok_or_else(|| format!("No video stream found in '{}'", path.display()))?;
 
         let video_stream_index = video_stream.index();
@@ -246,12 +246,12 @@ impl VideoDecoder {
                 duration as f64 * time_base.numerator() as f64 / time_base.denominator() as f64
             } else {
                 // Fallback to container duration
-                input_context.duration() as f64 / f64::from(ffmpeg_next::ffi::AV_TIME_BASE)
+                input_context.duration() as f64 / f64::from(ffmpeg::ffi::AV_TIME_BASE)
             }
         };
 
         let codec_parameters = video_stream.parameters();
-        let decoder_context = ffmpeg_next::codec::Context::from_parameters(codec_parameters)
+        let decoder_context = ffmpeg::codec::Context::from_parameters(codec_parameters)
             .map_err(|error| format!("Failed to create codec context: {error}"))?;
         let decoder = decoder_context
             .decoder()
@@ -261,14 +261,14 @@ impl VideoDecoder {
         let width = decoder.width();
         let height = decoder.height();
 
-        let scaler = ffmpeg_next::software::scaling::Context::get(
+        let scaler = ffmpeg::software::scaling::Context::get(
             decoder.format(),
             width,
             height,
-            ffmpeg_next::format::Pixel::RGBA,
+            ffmpeg::format::Pixel::RGBA,
             width,
             height,
-            ffmpeg_next::software::scaling::Flags::BILINEAR,
+            ffmpeg::software::scaling::Flags::BILINEAR,
         )
         .map_err(|error| format!("Failed to create pixel format scaler: {error}"))?;
 
@@ -287,7 +287,7 @@ impl VideoDecoder {
     /// Decodes the next video frame. Returns `Ok(image)` on success,
     /// `Err` with `is_eof = true` on end-of-stream, or a real error otherwise.
     fn decode_next_frame(&mut self) -> std::result::Result<image::RgbaImage, DecodeError> {
-        let mut decoded_frame = ffmpeg_next::frame::Video::empty();
+        let mut decoded_frame = ffmpeg::frame::Video::empty();
 
         loop {
             // Try to receive a frame from the decoder first (may have buffered frames)
@@ -297,10 +297,10 @@ impl VideoDecoder {
                         .scale_and_convert(&decoded_frame)
                         .map_err(DecodeError::Other);
                 }
-                Err(ffmpeg_next::Error::Other { errno }) if errno == EAGAIN_ERRNO => {
+                Err(ffmpeg::Error::Other { errno }) if errno == EAGAIN_ERRNO => {
                     // Decoder needs more data, read next packet below
                 }
-                Err(ffmpeg_next::Error::Eof) => return Err(DecodeError::Eof),
+                Err(ffmpeg::Error::Eof) => return Err(DecodeError::Eof),
                 Err(error) => {
                     return Err(DecodeError::Other(
                         format!("Failed to receive decoded frame: {error}").into(),
@@ -326,9 +326,9 @@ impl VideoDecoder {
 
     fn scale_and_convert(
         &mut self,
-        decoded_frame: &ffmpeg_next::frame::Video,
+        decoded_frame: &ffmpeg::frame::Video,
     ) -> Result<image::RgbaImage> {
-        let mut rgba_frame = ffmpeg_next::frame::Video::empty();
+        let mut rgba_frame = ffmpeg::frame::Video::empty();
         self.scaler
             .run(decoded_frame, &mut rgba_frame)
             .map_err(|error| format!("Pixel format conversion failed: {error}"))?;
@@ -340,7 +340,9 @@ impl VideoDecoder {
     /// Reads packets from the input until finding one for the video stream and sending it to the decoder.
     /// Returns false on EOF (no more packets).
     fn send_next_video_packet(&mut self) -> Result<bool> {
-        for (stream, packet) in self.input_context.packets() {
+        for packet_result in self.input_context.packets() {
+            let (stream, packet) = packet_result
+                .map_err(|error| format!("Failed to read packet: {error}"))?;
             if stream.index() == self.video_stream_index {
                 self.decoder
                     .send_packet(&packet)
@@ -364,10 +366,10 @@ impl VideoDecoder {
 /// EAGAIN errno value — decoder needs more input data before it can produce a frame.
 /// Error::Other { errno } stores the *positive* POSIX code (AVUNERROR unwraps the sign),
 /// so we match against the raw EAGAIN, not AVERROR(EAGAIN).
-const EAGAIN_ERRNO: i32 = ffmpeg_next::ffi::EAGAIN;
+const EAGAIN_ERRNO: i32 = libc::EAGAIN;
 
 fn copy_frame_to_rgba_image(
-    frame: &ffmpeg_next::frame::Video,
+    frame: &ffmpeg::frame::Video,
     size: ImageSize,
 ) -> Result<image::RgbaImage> {
     let data = frame.data(0);

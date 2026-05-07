@@ -28,6 +28,7 @@
     "Ilib",
     "imageops",
     "isfbuiltin",
+    "libc",
     "ISFVSN",
     "meval",
     "MOTIONBLUR",
@@ -49,6 +50,7 @@
     "vdom",
     "walkdir",
     "wmidi",
+    "xtask",
     "zoidberg"
   ],
   "files.exclude": {

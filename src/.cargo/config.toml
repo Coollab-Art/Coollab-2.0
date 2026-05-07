@@ -1,2 +1,6 @@
-[env]
-FFMPEG_DIR = { value = "../lib/ffmpeg", relative = true }
+[alias]
+# Wraps cargo to set FFMPEG_DIR for Windows targets (bundled prebuilt) and unset it
+# elsewhere (so ffmpeg-sys-the-third falls through to pkg-config). Cargo doesn't support
+# target-conditional [env], hence this small wrapper. See xtask/src/main.rs.
+xtask = "run -p xtask --"
+

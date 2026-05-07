@@ -8,23 +8,34 @@ Add a Runtime node that plays back video files, decoding frames sequentially wit
 
 ## Library Choice
 
-**Chosen: `ffmpeg-next`** (Rust bindings to FFmpeg)
+**Chosen: `ffmpeg-the-third`** (Rust bindings to FFmpeg, imported as `ffmpeg` via a Cargo rename)
+
+Originally picked `ffmpeg-next`. Migrated to `ffmpeg-the-third` (the actively maintained community fork) once `ffmpeg-next` was effectively unmaintained. The migration also coincided with bumping the prebuilt FFmpeg from 7.1 to 8.1, since `ffmpeg-the-third 5.x` targets the 8.1 ABI.
 
 Alternatives considered:
-- **`video-rs`** — simpler API wrapping ffmpeg-next, but adds an `ndarray` dependency we don't need (we just want raw pixel bytes for GPU upload)
+- **`video-rs`** — simpler API wrapping the same bindings, but adds an `ndarray` dependency we don't need (we just want raw pixel bytes for GPU upload)
 - **`gstreamer-rs`** — pipeline-based, too heavyweight for "decode frames sequentially"
-- **`ac-ffmpeg`** — less maintained than `ffmpeg-next`
+- **`ac-ffmpeg`** — less maintained
 
 ## FFmpeg Distribution
 
-**Chosen: pre-built shared DLLs committed to `lib/ffmpeg/`**
+**Chosen: pre-built shared distribution committed to the `ffmpeg-prebuilt` crate (`src/packages/ffmpeg-prebuilt/`)**
 
-- Downloaded from BtbN GitHub releases (LGPL shared build)
-- `FFMPEG_DIR` set via `src/.cargo/config.toml`
-- Build script in `src/apps/editor/build.rs` copies DLLs to `target/debug/` automatically
+The crate ships the LGPL-shared distribution from BtbN GitHub releases. We keep only what each piece of the toolchain actually reads:
+
+- `bin/*.dll` — loaded at runtime; copied into `target/<profile>/` by the crate's `build.rs`. Auto-discovered via `bin/*.dll` glob, so version bumps don't need code edits.
+- `lib/*.lib` — MSVC import libraries; the linker resolves `extern "C"` symbols against these.
+- `include/` — headers; `ffmpeg-sys-the-third`'s build script does a header check.
+- `LICENSE.txt` — LGPL compliance.
+
+We deliberately drop everything else BtbN ships: `bin/ffmpeg.exe`/`ffplay.exe`/`ffprobe.exe` (we don't run them), `lib/*.def` (only used to regenerate `.lib` for other toolchains), `lib/lib*.dll.a` (mingw/gcc import libraries; we use MSVC), `lib/pkgconfig/` (only consulted when `FFMPEG_DIR` is unset). [`update.py`](src/packages/ffmpeg-prebuilt/update.py) filters everything down to just the four kept pieces.
+
+`runtime` depends on `ffmpeg-prebuilt`, so the DLL copy happens automatically for any binary transitively depending on `runtime` (editor-dioxus, tests, etc.) — no per-binary build script needed.
+
+The bundled distribution is **Windows-only**. On Linux/macOS, `ffmpeg-sys-the-third` falls through to `pkg-config` (system FFmpeg). Cargo's `[env]` in `.cargo/config.toml` is global, so we can't set `FFMPEG_DIR` only on Windows from cargo config alone. Instead, [src/xtask](src/xtask) is a thin wrapper: `cargo xtask build` sets `FFMPEG_DIR` for Windows targets and unsets it elsewhere, then forwards to cargo. For Linux→macOS cross-compile, the user sets `FFMPEG_DIR` themselves to point at a macOS prebuilt they've sourced — bundling macOS dylibs is deferred until cross-compile becomes routine.
 
 Alternatives considered:
-- **Build from source** (`ffmpeg-sys-next` `build` feature) — self-contained but slow first build (~10-20 min), heavy build artifacts
+- **Build from source** (`ffmpeg-sys-the-third` `build` feature) — self-contained but slow first build (~10-20 min), heavy build artifacts
 - **Require system install** — fast builds but extra setup per dev machine
 - **vcpkg** — middle ground but adds vcpkg dependency
 
@@ -59,6 +70,6 @@ Alternatives considered:
 
 Changed from `Nearest` to `Linear`. All three sampler filters (`mag_filter`, `min_filter`, `mipmap_filter`) now match the configured `sample_type`. Previously only `mag_filter` was set, causing jagged downscaling.
 
-### ffmpeg-next EAGAIN handling
+### ffmpeg EAGAIN handling
 
-`ffmpeg_next::Error::Other { errno }` stores the **positive** POSIX error code (the Rust wrapper calls `AVUNERROR` internally). Match against `ffmpeg_next::ffi::EAGAIN` (positive), NOT `AVERROR(EAGAIN)` (negative).
+`ffmpeg::Error::Other { errno }` stores the **positive** POSIX error code (the Rust wrapper calls `AVUNERROR` internally). Match against `ffmpeg::ffi::EAGAIN` (positive), NOT `AVERROR(EAGAIN)` (negative).

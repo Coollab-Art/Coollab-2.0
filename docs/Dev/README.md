@@ -12,14 +12,42 @@ All apps and packages must be declared as workspace members in the root cargo.to
 
 ## Getting started
 
-cd in the folder of the app you want to develop and run
+All cargo commands run from `src/`:
 
-`npm install`
+```bash
+cd src
+```
 
-`npm run tauri dev`
-`npx tauri dev --no-watch`
+Use `cargo xtask <subcommand>` instead of plain `cargo <subcommand>` for any build/run/test. The wrapper (at [`src/xtask/`](../../src/xtask/)) sets `FFMPEG_DIR` for Windows targets (pointing at the bundled prebuilt FFmpeg) and unsets it for Linux/macOS targets so `ffmpeg-sys-the-third` falls through to `pkg-config`. Cargo doesn't support target-conditional `[env]`, hence the wrapper.
 
-`cargo watch -q -c -x "test -p parsing -- --no-capture"`
+On Linux/macOS, install FFmpeg + `pkg-config` via your package manager first (`ffmpeg-sys-the-third` calls `pkg-config` to discover the system FFmpeg headers and libs):
+
+```bash
+# Debian/Ubuntu
+sudo apt install pkg-config libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev
+
+# macOS
+brew install ffmpeg pkg-config
+```
+
+Build and run an app:
+
+```bash
+cargo xtask run -p editor
+```
+
+Run the snapshot test suite:
+
+```bash
+cargo xtask run -p tests
+```
+
+Filter to a single test file or folder:
+
+```bash
+cargo xtask run -p tests -- --file Name
+cargo xtask run -p tests -- --folder dir
+```
 
 ## IDE setup
 

@@ -49,7 +49,7 @@
 
 ### Testing
 - **Add snapshot tests** when adding new compiler/runtime features or fixing rendering bugs
-- **Run the test suite** (`cargo run --manifest-path src/Cargo.toml -p tests`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Run the test suite** (`cargo xtask run -p tests` from `src/`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
 - **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` — just check that an error occurred, don't over-specify the message
 
 ### Package names
@@ -77,7 +77,8 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
 
 ### Directory Structure
 
-- **`src/`** — the Cargo workspace containing all our apps and packages. Run cargo commands with `--manifest-path src/Cargo.toml` or from the `src/` directory
+- **`src/`** — the Cargo workspace containing all our apps and packages. Run cargo commands from the `src/` directory (or with `--manifest-path src/Cargo.toml`).
+- **Use `cargo xtask <subcommand>` instead of plain `cargo <subcommand>`.** xtask is a tiny workspace member ([src/xtask](src/xtask)) that sets `FFMPEG_DIR` for Windows targets and unsets it for Linux/macOS targets (so `ffmpeg-sys-the-third` falls through to `pkg-config` on those platforms — `apt install libavformat-dev` / `brew install ffmpeg`). Cargo doesn't support target-conditional `[env]` in `.cargo/config.toml`, so xtask is the wrapper. Examples: `cargo xtask build -p tests`, `cargo xtask run -p editor-dioxus`. For IDE/rust-analyzer on Windows, set `FFMPEG_DIR=src/packages/ffmpeg-prebuilt` in your shell or rust-analyzer config so `cargo check`-on-save works without going through xtask.
 - **`src-external/`** — external code with its own workspace(s) (e.g. our wgpu/naga fork), kept separate to avoid workspace conflicts
 
 ### Three Big Components
@@ -129,5 +130,5 @@ Many objects have two versions:
 - **Dioxus hooks only work inside `#[component]` functions** — calling `use_signal`, `use_future`, etc. in a plain `fn() -> Element` causes an immediate panic. If you need state in a helper function, either convert it to a `#[component]` or lift the state to the parent component and pass it as a parameter
 - **Variable IDs must be deterministic** — `VariableId` suffixes use `stable_hash_two_strings(isf_name, variable_NAME)` (FNV-1a). Do NOT use `rand::random()` or `DefaultHasher` — random IDs break project save/restore, and `DefaultHasher` is not stable across Rust versions. See `66-Project Save-Load.md`
 - **`apply_to_runtime()` clears blackboard variables** — it calls `clear_non_system_variables()` then registers defaults. Any saved variable values must be restored *after* `apply_to_runtime()`, not before. See `66-Project Save-Load.md`
-- **ffmpeg-next EAGAIN matching** — `ffmpeg_next::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `ffmpeg_next::ffi::EAGAIN`, NOT `AVERROR(EAGAIN)`. See `68-Video Playback Node.md`
+- **ffmpeg EAGAIN matching** — `ffmpeg::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `libc::EAGAIN`, NOT `AVERROR(EAGAIN)`.
 - **CPU-only nodes need GPU upload for presentation** — nodes like `RtnVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `68-Video Playback Node.md`

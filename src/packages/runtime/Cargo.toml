@@ -12,8 +12,10 @@ bytemuck = {workspace = true, features = ["derive"]}
 chrono = {workspace = true}
 cpal = {workspace = true}
 derivative = {workspace = true}
-ffmpeg-next = {workspace = true}
+ffmpeg = {workspace = true}
+ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
 image = {workspace = true}
+libc = {workspace = true}
 libloading = {workspace = true}
 meval = {workspace = true}
 midir = {workspace = true}
