@@ -15,11 +15,15 @@ pub struct ImageLibrary {
     flat_colors: HashMap<[u32; 4], ImageData>,
 }
 
+fn canonicalize_path(path: &Path) -> Result<PathBuf> {
+    std::fs::canonicalize(path)
+        .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()).into())
+}
+
 impl ImageLibrary {
     /// Returns a cached image or loads it from disk.
     pub fn get_from_file(&mut self, path: &Path) -> Result<ImageData> {
-        let canonical = std::fs::canonicalize(path)
-            .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()))?;
+        let canonical = canonicalize_path(path)?;
 
         if let Some(entry) = self.entries.get(&canonical) {
             return Ok(entry.image_data.clone());
@@ -64,8 +68,7 @@ impl ImageLibrary {
     /// Returns the version of a cached image.
     /// For future use with persistent caching / hot-reload.
     pub fn version(&self, path: &Path) -> Result<u64> {
-        let canonical = std::fs::canonicalize(path)
-            .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()))?;
+        let canonical = canonicalize_path(path)?;
         Ok(
             self.entries
                 .get(&canonical)

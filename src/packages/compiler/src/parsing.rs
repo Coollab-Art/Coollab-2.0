@@ -223,35 +223,41 @@ unknown lang
         );
 
         // Whitespaces outside of a code block is not an error
-        assert!(parse_code_blocks(
-            r"
+        assert!(
+            parse_code_blocks(
+                r"
    
 ```wgsl
 Hello Wgsl
 ```
 "
-        )
-        .is_ok());
+            )
+            .is_ok()
+        );
 
         // Whitespaces outside of a code block is not an error
-        assert!(parse_code_blocks(
-            r"
+        assert!(
+            parse_code_blocks(
+                r"
    
 ```wgsl
 Hello Wgsl
 ```
  "
-        )
-        .is_ok());
+            )
+            .is_ok()
+        );
 
         // Whitespaces outside of a code block is not an error
-        assert!(parse_code_blocks(
-            r"
+        assert!(
+            parse_code_blocks(
+                r"
 ```wgsl
 Hello Wgsl
 ```"
-        )
-        .is_ok());
+            )
+            .is_ok()
+        );
 
         // Error: code block not closed
         assert_eq!(

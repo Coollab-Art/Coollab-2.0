@@ -1,15 +1,15 @@
 // See `54-wgpu Integration in Dioxus Desktop.md` and `64-Output System.md`
 
+use dioxus_desktop::LogicalSize;
 use dioxus_desktop::tao::dpi::PhysicalSize;
 use dioxus_desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus_desktop::tao::monitor::MonitorHandle;
 use dioxus_desktop::tao::window::{Fullscreen, Window, WindowBuilder, WindowId};
-use dioxus_desktop::LogicalSize;
+use runtime::ImageData;
+use runtime::Runtime;
 use runtime::gpu::texture_blitter::TextureBlitter;
 use runtime::prefer_non_srgb_surface_format;
 use runtime::render_loop::{RenderLoop, RenderLoopConfig, RenderMessage};
-use runtime::ImageData;
-use runtime::Runtime;
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind, SizeConstraint};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;

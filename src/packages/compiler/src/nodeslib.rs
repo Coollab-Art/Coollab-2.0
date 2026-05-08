@@ -39,6 +39,44 @@ pub struct NodeDefinitionId {
     pub name: String,
 }
 
+impl NodeDefinitionId {
+    /// Derive a `NodeDefinitionId` from a node file path relative to the nodes-root folder.
+    /// Expects the layout `<root>/<tab>/<category>/<name>`.
+    pub fn from_path(
+        path: &std::path::Path,
+        nodes_root_path: &std::path::Path,
+    ) -> crate::error::Result<Self> {
+        let relative = path.strip_prefix(nodes_root_path).map_err(|_| {
+            format!(
+                "Node path '{}' is not inside nodes root '{}'",
+                path.display(),
+                nodes_root_path.display()
+            )
+        })?;
+        let components: Vec<&str> = relative
+            .components()
+            .map(|c| c.as_os_str().to_str().unwrap_or(""))
+            .collect();
+        if components.len() != 3 {
+            return Err(format!(
+                "Expected node path '<tab>/<category>/<name>', got '{}'",
+                relative.display()
+            )
+            .into());
+        }
+        Ok(NodeDefinitionId {
+            tab: components[0].into(),
+            category: components[1].into(),
+            name: components[2].into(), // TODO do we need to remove the extension?
+        })
+    }
+}
+
+/// Read the raw content of a node file (ISF source).
+pub fn read_node_content(path: &std::path::Path) -> crate::error::Result<String> {
+    std::fs::read_to_string(path).map_err(|err| err.into())
+}
+
 impl NodesLibrary {
     pub fn add_or_replace_node(
         &mut self,

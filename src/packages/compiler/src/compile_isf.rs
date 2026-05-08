@@ -2,7 +2,6 @@ use super::isf;
 use crate::error::*;
 use crate::glsl_to_naga_module::{glsl_to_naga_module, naga_module_to_wgsl};
 use runtime_desc::prelude::*;
-use runtime_desc::print_runtime_graph_desc::print_runtime_graph_desc;
 use runtime_desc::wgpu;
 use std::borrow::Cow;
 use std::time::Duration;
@@ -65,15 +64,16 @@ pub fn compile_isf(
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
     let raw_custom_vertex_code = {
         let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
-        if vertex_shader_path.exists() {
-            Some(std::fs::read_to_string(&vertex_shader_path).map_err(|e| {
-                format!(
+        match std::fs::read_to_string(&vertex_shader_path) {
+            Ok(content) => Some(content),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(format!(
                     "Failed to read vertex shader '{}': {e}",
                     vertex_shader_path.display()
                 )
-            })?)
-        } else {
-            None
+                .into());
+            }
         }
     };
 
@@ -107,9 +107,7 @@ pub fn compile_isf(
     // Detect varyings in fragment code without a corresponding .vs file.
     // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
     if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
-        return Err(format!(
-            "This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file."
-        ).into());
+        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
     }
 
     let passes = determine_passes(&isf);
@@ -192,7 +190,7 @@ pub fn compile_isf(
     let variables = graph_desc.variables.clone();
     let input_pins = graph_desc.input_pins.clone();
 
-    print_runtime_graph_desc(graph_desc); // TODO debug option to choose if we show it or not
+    // TODO debug option to call print_runtime_graph_desc(graph_desc) and surface the output
 
     Ok(CompiledIsfInfo {
         output_node_index,
@@ -884,7 +882,8 @@ fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
             return Err(format!(
                 "Non-ASCII character '{char}' (U+{:04X}) in {shader_kind} shader. GLSL only supports ASCII.",
                 char as u32,
-            ).into());
+            )
+            .into());
         }
     }
     Ok(())
@@ -928,7 +927,7 @@ fn check_unexpanded_image_calls(code: &str, image_names: &[String]) -> Result<()
                     let inner = &code[after_func + 1..close_paren];
                     let first_arg = first_top_level_arg(inner);
                     return Err(format!(
-r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}".
+                        r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}".
 Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with correct Y-coordinate handling. {}"#,
                         list_available_image_names()
                     )
@@ -1570,8 +1569,8 @@ fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let node_idx = graph_desc.add_node(RuntimeNodeDesc::RenderPass(Box::new(
-            RtnRenderPassDesc {
+        let node_idx =
+            graph_desc.add_node(RuntimeNodeDesc::RenderPass(Box::new(RtnRenderPassDesc {
                 label: Some(label),
                 pipeline: RenderPipelineDesc {
                     vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
@@ -1589,8 +1588,7 @@ fn create_pass_nodes(
                 output_target,
                 output_format,
                 output_size,
-            },
-        )));
+            })));
 
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers use RuntimeNode here to create

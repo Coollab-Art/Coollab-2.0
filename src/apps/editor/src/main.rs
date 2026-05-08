@@ -11,39 +11,12 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
 use std::path::Path;
 use utils::foldwatch;
 
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::nodes_menu;
-
-fn get_node_content(path: &Path) -> utils::Result<String> {
-    std::fs::read_to_string(path).map_err(|err| err.into())
-}
-
-fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<NodeDefinitionId> {
-    // Get relative path
-    let relative = path
-        .strip_prefix(nodes_root_path)
-        .expect("target is not inside base");
-
-    // Split into components
-    let components: Vec<&str> = relative
-        .components()
-        .map(|c| c.as_os_str().to_str().unwrap())
-        .collect();
-
-    if components.len() != 3 {
-        return Err("Wrong nb folders".into()); // TODO nicer error
-    }
-
-    Ok(NodeDefinitionId {
-        tab: components[0].into(),
-        category: components[1].into(),
-        name: components[2].into(), // TODO do we need to remove the extension?
-    })
-}
 
 fn main() {
     tracing_subscriber::fmt::init();
@@ -149,15 +122,15 @@ impl AppState {
                 match event {
                     foldwatch::Event::Added | foldwatch::Event::Changed => {
                         if let (Ok(id), Ok(content)) = (
-                            get_node_definition_id(path, &nodes_path),
-                            get_node_content(path),
+                            NodeDefinitionId::from_path(path, &nodes_path),
+                            read_node_content(path),
                         ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
                         {
                             tracing::warn!("Invalid node '{}': {error}", id.name);
                         }
                     }
                     foldwatch::Event::Removed => {
-                        if let Ok(id) = get_node_definition_id(path, &nodes_path) {
+                        if let Ok(id) = NodeDefinitionId::from_path(path, &nodes_path) {
                             nodes_lib.remove_node(&id);
                         }
                     }

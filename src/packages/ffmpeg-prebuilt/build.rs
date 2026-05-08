@@ -33,7 +33,10 @@ fn dlls_in(directory: &Path) -> Vec<PathBuf> {
         .unwrap_or_else(|e| panic!("Failed to read {}: {e}", directory.display()));
     entries
         .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll")))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+        })
         .collect()
 }
 

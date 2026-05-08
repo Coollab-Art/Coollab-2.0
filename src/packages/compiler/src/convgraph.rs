@@ -29,13 +29,6 @@ impl<Conversion> Manager<Conversion>
 where
     Conversion: Clone + std::fmt::Debug,
 {
-    pub fn new() -> Self {
-        Manager {
-            graph: Graph::new(),
-            node_indices: HashMap::new(),
-        }
-    }
-
     fn find_node_idx(&self, name: String) -> Option<NodeIndex> {
         self.node_indices.get(&name).copied()
     }
@@ -94,7 +87,7 @@ mod tests {
 
     #[test]
     fn nodes_are_only_inserted_once() {
-        let mut manager = Manager::<()>::new();
+        let mut manager = Manager::<()>::default();
         manager.add_conversion("1".into(), "2".into(), ());
         manager.add_conversion("1".into(), "3".into(), ());
         assert_eq!(manager.graph.node_count(), 3);
@@ -102,7 +95,7 @@ mod tests {
 
     #[test]
     fn test_color_spaces() {
-        let mut manager = Manager::new();
+        let mut manager = Manager::default();
         manager.add_conversion(
             "XYZ".to_owned(),
             "LinearRGB".to_owned(),

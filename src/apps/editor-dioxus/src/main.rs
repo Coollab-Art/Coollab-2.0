@@ -172,7 +172,9 @@ fn main() {
         .set(Arc::new(Mutex::new(loaded_scene_paths.clone())))
         .ok();
     MIDI_LEARN
-        .set(Arc::new(Mutex::new(midi_mappings::MidiLearnState::new())))
+        .set(Arc::new(Mutex::new(
+            midi_mappings::MidiLearnState::default(),
+        )))
         .ok();
     // MidiManager lives outside the Runtime -- it has its own lock, no contention with rendering.
     match runtime::midi::MidiManager::new() {
@@ -855,9 +857,7 @@ fn reconcile_output_windows<T: 'static>(
                     size.clone(),
                 );
                 // When the first output is created, attach preview to it
-                if is_first_output
-                    && let Some(pv) = preview_surface.borrow().as_ref()
-                {
+                if is_first_output && let Some(pv) = preview_surface.borrow().as_ref() {
                     pv.send(PreviewMessage::AttachToOutput(window.last_frame().clone()));
                 }
                 windows.push(window);
@@ -889,9 +889,7 @@ fn reconcile_output_windows<T: 'static>(
                     *framerate,
                 ) {
                     Ok(output) => {
-                        if is_first_output
-                            && let Some(pv) = preview_surface.borrow().as_ref()
-                        {
+                        if is_first_output && let Some(pv) = preview_surface.borrow().as_ref() {
                             pv.send(PreviewMessage::AttachToOutput(output.last_frame().clone()));
                         }
                         ndi_outs.push(output);

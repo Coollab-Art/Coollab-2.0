@@ -1,6 +1,6 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_blitter::{TextureBlitter, TextureBlitterBuilder};
-use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
@@ -186,14 +186,17 @@ impl ImageData {
                     label: Some("ImageData::resized_gpu()"),
                 });
 
+        let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+
+        // Clear destination first; the subsequent blit writes only `dst_rect`.
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ImageData::resized_gpu()"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &destination.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: 0,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                }),
+                view: &dst_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -212,12 +215,6 @@ impl ImageData {
             multiview_mask: None,
         });
 
-        // Blit source into the computed destination rect
-        let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
-            base_mip_level: 0,
-            mip_level_count: Some(1),
-            ..Default::default()
-        });
         blitter.blit(
             &wgpu_context.device,
             &mut encoder,
@@ -300,8 +297,13 @@ impl ImageData {
         }
         if let Some(cpu) = &self.cpu {
             let format = self.color_space.default_texture_format();
-            let texture =
-                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format)?;
+            let texture = convert_cpu_image_to_gpu(
+                wgpu_context,
+                texture_pool,
+                mipmap_generator,
+                cpu,
+                format,
+            )?;
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -324,8 +326,13 @@ impl ImageData {
             return Ok(texture.clone());
         }
         if let Some(cpu) = &self.cpu {
-            let texture =
-                convert_cpu_image_to_gpu(wgpu_context, texture_pool, mipmap_generator, cpu, format)?;
+            let texture = convert_cpu_image_to_gpu(
+                wgpu_context,
+                texture_pool,
+                mipmap_generator,
+                cpu,
+                format,
+            )?;
             cache.push(texture.clone());
             return Ok(texture);
         }

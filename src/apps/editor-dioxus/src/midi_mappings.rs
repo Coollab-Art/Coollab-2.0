@@ -14,6 +14,7 @@ pub struct LearnTarget {
 
 /// Learn mode state. Toggle on/off from the MIDI settings panel.
 /// While active, clickable items in the UI become learn targets.
+#[derive(Default)]
 pub struct MidiLearnState {
     /// Whether learn mode is active (toggled by button in MIDI settings).
     pub active: bool,
@@ -25,14 +26,6 @@ pub struct MidiLearnState {
 }
 
 impl MidiLearnState {
-    pub fn new() -> Self {
-        Self {
-            active: false,
-            target: None,
-            last_triggered: None,
-        }
-    }
-
     pub fn toggle(&mut self) {
         self.active = !self.active;
         if !self.active {
@@ -121,9 +114,7 @@ pub fn process_learn(
         let mut learned = false;
 
         for event in events {
-            if !learned
-                && let Some((event_id, action)) = complete_learn(&event, target)
-            {
+            if !learned && let Some((event_id, action)) = complete_learn(&event, target) {
                 midi_manager.add_mapping(event_id, action);
                 learned = true;
                 continue;

@@ -39,6 +39,7 @@ pub enum TestOutcome {
     ReferenceCreated,
 }
 
+#[derive(Default)]
 pub struct TestsSummary {
     pub passed: u32,
     pub failed: u32,
@@ -47,15 +48,6 @@ pub struct TestsSummary {
 }
 
 impl TestsSummary {
-    fn new() -> Self {
-        Self {
-            passed: 0,
-            failed: 0,
-            missing_references: 0,
-            references_created: 0,
-        }
-    }
-
     fn record(&mut self, result: &TestResult) {
         match &result.outcome {
             TestOutcome::Passed => self.passed += 1,
@@ -285,7 +277,7 @@ pub fn run_all_tests(
     verbose: bool,
     benchmark: bool,
 ) -> TestsSummary {
-    let mut summary = TestsSummary::new();
+    let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
 

@@ -341,8 +341,8 @@ impl VideoDecoder {
     /// Returns false on EOF (no more packets).
     fn send_next_video_packet(&mut self) -> Result<bool> {
         for packet_result in self.input_context.packets() {
-            let (stream, packet) = packet_result
-                .map_err(|error| format!("Failed to read packet: {error}"))?;
+            let (stream, packet) =
+                packet_result.map_err(|error| format!("Failed to read packet: {error}"))?;
             if stream.index() == self.video_stream_index {
                 self.decoder
                     .send_packet(&packet)

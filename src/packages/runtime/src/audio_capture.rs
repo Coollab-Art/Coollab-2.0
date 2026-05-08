@@ -66,7 +66,8 @@ impl AudioBuffer {
             // Copy existing samples into the beginning of the new buffer, in order
             let to_copy = available.min(self.capacity);
             let start = (self.write_pos + self.capacity - to_copy) % self.capacity;
-            #[allow(clippy::needless_range_loop)] // Index-based loop is clearer here: both `i` and `src_idx` (which uses `i + start` mod capacity) come from the same counter.
+            #[allow(clippy::needless_range_loop)]
+            // Index-based loop is clearer here: both `i` and `src_idx` (which uses `i + start` mod capacity) come from the same counter.
             for i in 0..to_copy {
                 let src_idx = (start + i) % self.capacity;
                 new_buf[i] = channel[src_idx];
@@ -109,7 +110,7 @@ impl std::fmt::Debug for AudioCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AudioCapture")
             .field("buffer_size", &self.buffer_size())
-            .field("buffer_size", &self.buffer_size())
+            .field("sample_rate_in_hertz", &self.sample_rate_in_hertz)
             .field("has_stream", &self.stream.is_some())
             .finish()
     }
@@ -158,7 +159,8 @@ impl AudioCapture {
     /// Create an AudioCapture that captures from a specific device.
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_from_device_info(info: &AudioDeviceInfo, buffer_duration: Duration) -> Result<Self> {
-        let device = find_device_by_id(&info.id).ok_or_else(|| format!("Audio device '{}' not found", info.name))?;
+        let device = find_device_by_id(&info.id)
+            .ok_or_else(|| format!("Audio device '{}' not found", info.name))?;
         Self::new_from_device(&device, buffer_duration)
     }
 
@@ -192,7 +194,13 @@ impl AudioCapture {
         })
     }
 
-    fn build_stream(device: &cpal::Device, config: &cpal::SupportedStreamConfig, buffer: Arc<Mutex<AudioBuffer>>, version: Arc<AtomicU64>, device_lost: Arc<AtomicBool>) -> Result<cpal::Stream> {
+    fn build_stream(
+        device: &cpal::Device,
+        config: &cpal::SupportedStreamConfig,
+        buffer: Arc<Mutex<AudioBuffer>>,
+        version: Arc<AtomicU64>,
+        device_lost: Arc<AtomicBool>,
+    ) -> Result<cpal::Stream> {
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(
                 &config.config(),
@@ -290,7 +298,8 @@ impl AudioCapture {
                 };
                 let channel_count = config.channels() as u32;
                 self.sample_rate_in_hertz = config.sample_rate();
-                *self.buffer.lock().unwrap_or_else(|e| e.into_inner()) = AudioBuffer::new(channel_count, self.buffer_size());
+                *self.buffer.lock().unwrap_or_else(|e| e.into_inner()) =
+                    AudioBuffer::new(channel_count, self.buffer_size());
 
                 if let Ok(stream) = Self::build_stream(
                     &device,
