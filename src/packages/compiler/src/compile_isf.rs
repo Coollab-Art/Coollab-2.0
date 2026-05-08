@@ -550,31 +550,29 @@ fn add_isf_audio_inputs(
     graph_desc: &mut RuntimeGraphDesc,
 ) {
     for input in isf.meta.INPUTS.iter() {
-        match &input.metadata {
+        let (kind, max) = match &input.metadata {
             super::isf::Metadata::Audio { MAX } => {
-                add_audio_node(
-                    code_builder,
-                    &input.NAME,
-                    MAX.map(|m| m as u32),
-                    false,
-                    shared_next_binding,
-                    shared_image_entries,
-                    graph_desc,
-                );
+                let max = MAX.map(|m| m as u32);
+                // MAX=1 means "give me the volume" — see `63-Volume Node and FloatNumber.md`
+                let kind = if max == Some(1) {
+                    AudioNodeKind::Volume
+                } else {
+                    AudioNodeKind::Waveform
+                };
+                (kind, max)
             }
-            super::isf::Metadata::AudioFFT { MAX } => {
-                add_audio_node(
-                    code_builder,
-                    &input.NAME,
-                    MAX.map(|m| m as u32),
-                    true,
-                    shared_next_binding,
-                    shared_image_entries,
-                    graph_desc,
-                );
-            }
-            _ => {}
-        }
+            super::isf::Metadata::AudioFFT { MAX } => (AudioNodeKind::Fft, MAX.map(|m| m as u32)),
+            _ => continue,
+        };
+        add_audio_node(
+            code_builder,
+            &input.NAME,
+            max,
+            kind,
+            shared_next_binding,
+            shared_image_entries,
+            graph_desc,
+        );
     }
 }
 
@@ -1765,11 +1763,18 @@ fn add_image_node(
     *next_binding += 3;
 }
 
+#[derive(Clone, Copy)]
+enum AudioNodeKind {
+    Fft,
+    Volume,
+    Waveform,
+}
+
 fn add_audio_node(
     code_builder: &mut ShaderCodeBuilder,
     name: &str,
     output_sample_count: Option<u32>,
-    is_fft: bool,
+    kind: AudioNodeKind,
     next_binding: &mut u32,
     entries: &mut Vec<BindGroupEntryDesc>,
     graph_desc: &mut RuntimeGraphDesc,
@@ -1777,44 +1782,46 @@ fn add_audio_node(
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
 
-    let texture_node_idx = if is_fft {
-        // For FFT: AudioInput passes through the full input window (no downsampling).
-        // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
-        // multi-channel audio automatically.
-        let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
-            label: Some(format!("Audio input for '{name}'")),
-            input_duration: default_input_duration,
-            output_sample_count: None, // Pass all samples to the FFT node
-        }));
-        graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
-            input_node: capture_idx,
-            inner_node: Box::new(RuntimeNodeDesc::FFT(RtnFFTDesc {
-                label: Some(format!("FFT for '{name}'")),
-                input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
-                output_sample_count,
-            })),
-        }))
-    } else if output_sample_count == 1 {
-        // MAX=1 means "give me the volume" (see `63-Volume Node and FloatNumber.md`). Use PerChannel(Volume) to compute RMS
-        // on each channel, producing a 1-pixel-wide texture with one row per channel.
-        let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
-            label: Some(format!("Audio input for '{name}'")),
-            input_duration: default_input_duration,
-            output_sample_count: None, // Pass all samples to the Volume node
-        }));
-        graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
-            input_node: capture_idx,
-            inner_node: Box::new(RuntimeNodeDesc::Volume(RtnVolumeDesc {
-                label: Some(format!("Volume for '{name}'")),
-                input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
-            })),
-        }))
-    } else {
-        graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+    let texture_node_idx = match kind {
+        AudioNodeKind::Fft => {
+            // For FFT: AudioInput passes through the full input window (no downsampling).
+            // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
+            // multi-channel audio automatically.
+            let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+                label: Some(format!("Audio input for '{name}'")),
+                input_duration: default_input_duration,
+                output_sample_count: None, // Pass all samples to the FFT node
+            }));
+            graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
+                input_node: capture_idx,
+                inner_node: Box::new(RuntimeNodeDesc::FFT(RtnFFTDesc {
+                    label: Some(format!("FFT for '{name}'")),
+                    input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+                    output_sample_count,
+                })),
+            }))
+        }
+        AudioNodeKind::Volume => {
+            // Use PerChannel(Volume) to compute RMS on each channel, producing a
+            // 1-pixel-wide texture with one row per channel.
+            let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
+                label: Some(format!("Audio input for '{name}'")),
+                input_duration: default_input_duration,
+                output_sample_count: None, // Pass all samples to the Volume node
+            }));
+            graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
+                input_node: capture_idx,
+                inner_node: Box::new(RuntimeNodeDesc::Volume(RtnVolumeDesc {
+                    label: Some(format!("Volume for '{name}'")),
+                    input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+                })),
+            }))
+        }
+        AudioNodeKind::Waveform => graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
             label: Some(format!("Audio input for '{name}'")),
             input_duration: default_input_duration,
             output_sample_count: Some(output_sample_count),
-        }))
+        })),
     };
 
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
@@ -1823,13 +1830,15 @@ fn add_audio_node(
         },
         filter: wgpu::FilterMode::Linear,
     }));
-    let is_volume = !is_fft && output_sample_count == 1;
-    if is_fft || is_volume {
-        // FFT and volume values are already in 0..1 range, no centering needed.
-        code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP, *next_binding);
-    } else {
-        // Raw waveform oscillates between -1 and 1, center around 0.5.
-        code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP, *next_binding);
+    match kind {
+        AudioNodeKind::Fft | AudioNodeKind::Volume => {
+            // FFT and volume values are already in 0..1 range, no centering needed.
+            code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP, *next_binding);
+        }
+        AudioNodeKind::Waveform => {
+            // Raw waveform oscillates between -1 and 1, center around 0.5.
+            code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP, *next_binding);
+        }
     }
     *next_binding += 3;
 }

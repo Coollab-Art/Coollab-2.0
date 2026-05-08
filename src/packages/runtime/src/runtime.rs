@@ -320,14 +320,19 @@ impl Runtime {
 
     #[instrument(skip(variables))]
     fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
-        // Read the global time speed multiplier (default 1.0 if not found)
         let global_time_speed =
             match variables.get(VariableIdRef::new("/Exposed/global_time_speed")) {
                 Some(NamedVariable {
                     variable: Variable::Float(data, _),
                     ..
                 }) => data.0,
-                _ => 1.0,
+                _ => {
+                    debug_assert!(
+                        false,
+                        "global_time_speed system variable missing or wrong type — should be added by add_system_variables"
+                    );
+                    1.0
+                }
             };
 
         variables.for_each_mut(&mut |_, named_variable| {
