@@ -8,17 +8,12 @@ pub struct RtnVideoPlayer {
     label: String,
     path: PathBuf,
     time_variable_id: VariableId,
-    /// Mutex for Sync bound (ffmpeg types are Send but not Sync).
+    /// Mutex serializes access to the non-thread-safe ffmpeg types in `VideoDecoder`,
+    /// and gives us `Sync` for free (since `VideoDecoder: Send`).
     /// Option for lazy init on first execute().
     decoder: Mutex<Option<VideoDecoder>>,
     cached_frame: Mutex<Option<CachedFrame>>,
 }
-
-// FFmpeg types contain raw pointers (*mut SwsContext, etc.) which are neither Send nor Sync.
-// However, VideoDecoder is only accessed through a Mutex<Option<...>>, ensuring exclusive access.
-// SAFETY: All VideoDecoder access goes through the Mutex, preventing concurrent use.
-unsafe impl Send for RtnVideoPlayer {}
-unsafe impl Sync for RtnVideoPlayer {}
 
 struct CachedFrame {
     frame_index: u64,
@@ -185,6 +180,13 @@ struct VideoDecoder {
     current_frame_index: u64,
     size: ImageSize,
 }
+
+// FFmpeg types wrap raw C pointers (*mut AVFormatContext, *mut SwsContext, etc.) and
+// are not auto-Send. ffmpeg's C API permits moving them across threads as long as no
+// two threads use the same instance concurrently, which the wrapping `Mutex` in
+// `RtnVideoPlayer` guarantees. See `72-Video Decoder unsafe Send impl.md`.
+// SAFETY: VideoDecoder is only ever accessed through `Mutex<Option<VideoDecoder>>`.
+unsafe impl Send for VideoDecoder {}
 
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
 static FFMPEG_INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
