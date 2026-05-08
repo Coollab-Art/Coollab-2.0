@@ -83,6 +83,8 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
+   - **`editor` (egui/winit) is the active UI package.** `editor-dioxus` is **deprecated** — kept around for reference only. New UI work goes in `editor`; do not add features to `editor-dioxus`
+   - **Keep the editor package as thin as possible** — it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps (MapGyver, Chataigne, future tools) and testable without spinning up a UI
 
 2. **Compiler** (`src/packages/compiler`)
    - Takes the user-created representation and generates a simplified `RuntimeGraphDesc`
@@ -97,10 +99,6 @@ The developer documentation is in `docs/Dev/Code Structure`, and many notes can 
    - Talks in terms of final GPU objects and concrete tasks
    - Future: will also run Lua/Python scripts, open webcams, play videos, etc.
    - **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.) so the Runtime crate is a single reusable package for all apps
-
-### Editor architecture
-
-The Dioxus editor is a `dioxus_desktop` app launched via `LaunchBuilder` with a `Config` that sets up a transparent child webview. Preview and OutputWindow each spawn their own render threads with dedicated `loop`s. Shared `Runtime` and `Blackboard` via separate `OnceLock<Arc<Mutex<...>>>` statics. **Lock ordering invariant: never hold Blackboard while blocking on Runtime.** The render threads briefly hold both (Runtime first, then Blackboard for `update_variables`), so acquiring them in the opposite order would deadlock. UI code should only lock Blackboard; if both are needed (e.g. `apply_to_runtime`), release Blackboard before acquiring Runtime. In async contexts (Dioxus `use_future`), always use `try_lock()` for Blackboard to avoid blocking the tokio runtime.
 
 ### Desc Pattern
 
