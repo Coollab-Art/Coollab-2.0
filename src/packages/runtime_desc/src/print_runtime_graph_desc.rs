@@ -46,11 +46,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
 
         match node_desc {
             RuntimeNodeDesc::LoadImage(img) => {
-                let filename = img
-                    .path
-                    .file_name()
-                    .map(|f| f.to_string_lossy().to_string())
-                    .unwrap_or_else(|| img.path.display().to_string());
+                let filename = utils::display_filename(&img.path);
                 writeln!(
                     out,
                     "  [N{i}{label_str}] LoadImage(\"{filename}\"){output_marker}"
@@ -163,11 +159,7 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 .unwrap();
             }
             RuntimeNodeDesc::VideoPlayer(video_desc) => {
-                let filename = video_desc
-                    .path
-                    .file_name()
-                    .map(|f| f.to_string_lossy().to_string())
-                    .unwrap_or_else(|| video_desc.path.display().to_string());
+                let filename = utils::display_filename(&video_desc.path);
                 writeln!(
                     out,
                     "  [N{i}{label_str}] VideoPlayer(\"{filename}\"){output_marker}"

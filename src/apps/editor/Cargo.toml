@@ -5,7 +5,7 @@ name = "editor"
 [dependencies]
 # Internal
 compiler = {path = "../../packages/compiler"}
-# runtime = {path = "../../packages/runtime"}
+runtime = {path = "../../packages/runtime"}
 # runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}
 variables = {path = "../../packages/variables"}

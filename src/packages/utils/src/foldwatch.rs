@@ -1,7 +1,7 @@
 use notify::{Config, PollWatcher, RecursiveMode};
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{channel, Receiver};
 use walkdir::WalkDir;
 
 pub struct Watcher {
@@ -52,8 +52,12 @@ impl Watcher {
     pub fn for_each_event(&mut self, mut callback: impl FnMut(&Path, Event)) {
         for event_result in self.receiver.try_iter() {
             let Ok(event) = event_result else { continue };
-            let Some(path) = event.paths.first() else { continue };
-            let Some(extension) = path.extension() else { continue };
+            let Some(path) = event.paths.first() else {
+                continue;
+            };
+            let Some(extension) = path.extension() else {
+                continue;
+            };
             if !self.extensions.contains(&extension.to_os_string()) {
                 continue;
             }

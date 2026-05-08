@@ -68,18 +68,12 @@ impl WgpuContext {
         let mut context = Self::create(&instance, Some(&surface)).await;
 
         let surface_capabilities = surface.get_capabilities(&context.adapter);
-        let surface_format = prefer_non_srgb_surface_format(&surface_capabilities.formats);
-        let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: surface_format,
-            width: window_size.width,
-            height: window_size.height,
-            present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode: surface_capabilities.alpha_modes[0],
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
-        surface.configure(&context.device, &surface_config);
+        let surface_config = configure_default_surface(
+            &surface,
+            &context.device,
+            &surface_capabilities,
+            window_size,
+        );
         context.surface = Some(surface);
         context.surface_config = Some(surface_config);
         context
@@ -200,4 +194,24 @@ pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::
         .find(|f| !f.is_srgb())
         .copied()
         .unwrap_or(formats[0]) // wgpu guarantees at least one format
+}
+
+pub fn configure_default_surface(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    capabilities: &wgpu::SurfaceCapabilities,
+    size: ImageSize,
+) -> wgpu::SurfaceConfiguration {
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: prefer_non_srgb_surface_format(&capabilities.formats),
+        width: size.width.max(1),
+        height: size.height.max(1),
+        present_mode: wgpu::PresentMode::Fifo,
+        alpha_mode: capabilities.alpha_modes[0],
+        view_formats: vec![],
+        desired_maximum_frame_latency: 2,
+    };
+    surface.configure(device, &config);
+    config
 }

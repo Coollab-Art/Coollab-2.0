@@ -33,6 +33,7 @@
 - Prefer tuples over single-use wrapper structs for function return types
 - Avoid implicit boolean proxies — don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
 - Don't duplicate data across structs — if struct A produces struct B, don't copy fields to B that the caller can read from A directly
+- Flatten submodules in library crates (e.g. `utils`) — declare them with `mod foo;` and re-export with `pub use foo::*;` so callers write `utils::display_filename(...)`, not `utils::path::display_filename(...)`. Only keep a submodule public (`pub mod foo;`) when its name actually adds disambiguation at the call site (e.g. `utils::foldwatch::Watcher`)
 
 ### Rust-specific
 - Prefer closures over free functions when the logic is only used in one place and benefits from capturing local state

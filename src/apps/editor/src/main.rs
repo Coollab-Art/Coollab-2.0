@@ -12,8 +12,9 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use compiler::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
+use runtime::configure_default_surface;
 use std::path::Path;
-use utils::foldwatch;
+use utils::{ImageSize, foldwatch};
 
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::nodes_menu;
@@ -69,24 +70,16 @@ impl AppState {
         .expect("Failed to create GPU device");
 
         let surface_caps = surface.get_capabilities(&adapter);
-        let surface_format = surface_caps
-            .formats
-            .iter()
-            .find(|f| !f.is_srgb())
-            .copied()
-            .unwrap_or(surface_caps.formats[0]);
         let size = window.inner_size();
-        let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: surface_format,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode: surface_caps.alpha_modes[0],
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
-        surface.configure(&device, &surface_config);
+        let surface_config = configure_default_surface(
+            &surface,
+            &device,
+            &surface_caps,
+            ImageSize {
+                width: size.width,
+                height: size.height,
+            },
+        );
 
         let egui_ctx = egui::Context::default();
         egui_extras::install_image_loaders(&egui_ctx);
@@ -101,7 +94,7 @@ impl AppState {
         );
         let egui_renderer = egui_wgpu::Renderer::new(
             &device,
-            surface_format,
+            surface_config.format,
             egui_wgpu::RendererOptions::default(),
         );
 

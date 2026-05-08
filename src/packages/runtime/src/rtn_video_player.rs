@@ -27,11 +27,7 @@ struct CachedFrame {
 
 impl RtnVideoPlayer {
     pub fn new(desc: &RtnVideoPlayerDesc) -> Self {
-        let default = desc
-            .path
-            .file_name()
-            .map(|f| format!("VideoPlayer ({})", f.to_string_lossy()))
-            .unwrap_or_else(|| "VideoPlayer".to_owned());
+        let default = format!("VideoPlayer ({})", utils::display_filename(&desc.path));
         Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),

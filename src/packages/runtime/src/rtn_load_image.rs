@@ -14,11 +14,7 @@ pub struct RtnLoadImage {
 
 impl RtnLoadImage {
     pub fn new(desc: &RtnLoadImageDesc) -> Self {
-        let default = desc
-            .path
-            .file_name()
-            .map(|f| format!("LoadImage ({})", f.to_string_lossy()))
-            .unwrap_or_else(|| "LoadImage".to_owned());
+        let default = format!("LoadImage ({})", utils::display_filename(&desc.path));
         Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
