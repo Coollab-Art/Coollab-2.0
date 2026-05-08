@@ -66,22 +66,49 @@ pub fn discover_isf_files(
     folder_filters: &[String],
     file_filters: &[String],
 ) -> Vec<PathBuf> {
-    let all_files: Vec<PathBuf> = walkdir::WalkDir::new(res_dir)
+    let all_files = collect_isf_files(res_dir);
+    let stems_by_name = group_files_by_stem(&all_files);
+
+    validate_filters_or_exit(res_dir, &all_files, &stems_by_name, folder_filters, file_filters);
+
+    let mut files = filter_isf_files(res_dir, all_files, folder_filters, file_filters);
+    files.sort();
+
+    enforce_unique_stems_or_exit(&files, &stems_by_name);
+    enforce_snake_case_filenames_or_exit(&files);
+
+    files
+}
+
+fn collect_isf_files(res_dir: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(res_dir)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "fs"))
         .map(|entry| entry.into_path())
-        .collect();
+        .collect()
+}
 
+fn group_files_by_stem(
+    files: &[PathBuf],
+) -> std::collections::HashMap<String, Vec<PathBuf>> {
     let mut stems: std::collections::HashMap<String, Vec<PathBuf>> =
         std::collections::HashMap::new();
-    for file in &all_files {
+    for file in files {
         if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
             stems.entry(stem.to_owned()).or_default().push(file.clone());
         }
     }
+    stems
+}
 
-    // Collect all relative directory paths (from res_dir) that contain test files
+fn validate_filters_or_exit(
+    res_dir: &Path,
+    all_files: &[PathBuf],
+    stems_by_name: &std::collections::HashMap<String, Vec<PathBuf>>,
+    folder_filters: &[String],
+    file_filters: &[String],
+) {
     let all_relative_dirs: Vec<String> = all_files
         .iter()
         .filter_map(|path| {
@@ -93,7 +120,6 @@ pub fn discover_isf_files(
         })
         .collect();
 
-    // Validate that requested folders and files match at least one entry
     let mut has_errors = false;
     for folder in folder_filters {
         let normalized = folder.replace('\\', "/");
@@ -109,7 +135,7 @@ pub fn discover_isf_files(
         }
     }
     for file in file_filters {
-        if !stems.keys().any(|stem| matches_wildcard(file, stem)) {
+        if !stems_by_name.keys().any(|stem| matches_wildcard(file, stem)) {
             eprintln!(
                 "ERROR: Requested file '{file}' does not match any test file in {}",
                 res_dir.display()
@@ -120,12 +146,17 @@ pub fn discover_isf_files(
     if has_errors {
         std::process::exit(1);
     }
+}
 
-    // Filter
-    let mut files: Vec<PathBuf> = all_files
+fn filter_isf_files(
+    res_dir: &Path,
+    all_files: Vec<PathBuf>,
+    folder_filters: &[String],
+    file_filters: &[String],
+) -> Vec<PathBuf> {
+    all_files
         .into_iter()
         .filter(|path| {
-            // Apply folder filter
             if !folder_filters.is_empty()
                 && !folder_filters.iter().any(|folder| {
                     let normalized = folder.replace('\\', "/");
@@ -139,7 +170,6 @@ pub fn discover_isf_files(
                 return false;
             }
 
-            // Apply file name filter
             if !file_filters.is_empty()
                 && !file_filters.iter().any(|filter| {
                     path.file_stem()
@@ -150,7 +180,7 @@ pub fn discover_isf_files(
                 return false;
             }
 
-            // Skip failing tests unless filters explicitly match them
+            // Skip the "failing" folder unless filters explicitly target something inside it.
             let has_filters = !folder_filters.is_empty() || !file_filters.is_empty();
             if path.starts_with(res_dir.join("failing")) && !has_filters {
                 return false;
@@ -158,14 +188,16 @@ pub fn discover_isf_files(
 
             true
         })
-        .collect();
+        .collect()
+}
 
-    files.sort();
-
-    // Warn about duplicate stems: check filtered files against *all* files
-    for file in &files {
+fn enforce_unique_stems_or_exit(
+    files: &[PathBuf],
+    stems_by_name: &std::collections::HashMap<String, Vec<PathBuf>>,
+) {
+    for file in files {
         if let Some(stem) = file.file_stem().and_then(|s| s.to_str())
-            && let Some(paths) = stems.get(stem)
+            && let Some(paths) = stems_by_name.get(stem)
             && paths.len() > 1
         {
             eprintln!("ERROR: Multiple test files with stem '{stem}', please rename them:");
@@ -175,8 +207,11 @@ pub fn discover_isf_files(
             std::process::exit(1);
         }
     }
+}
 
-    // Warn about file names that are not snake_case (applied only on filtered files, so that it's not too annoying when you have added a bunch of files you have not formatted yet, but just once to run one specific file for now)
+/// Run only on filtered files: when adding several unformatted files at once but running just one
+/// for now, we don't want every other unformatted file blocking the test run.
+fn enforce_snake_case_filenames_or_exit(files: &[PathBuf]) {
     let non_snake_case_files: Vec<&Path> = files
         .iter()
         .filter(|path| {
@@ -197,8 +232,6 @@ pub fn discover_isf_files(
         }
         std::process::exit(1);
     }
-
-    files
 }
 
 /// Checks if a file's relative directory starts with the given folder filter.
@@ -501,29 +534,107 @@ fn run_single_test_case(
     let mut results = Vec::new();
     let test_name = isf_stem.to_owned();
 
+    let failed = |frame: Option<u32>, message: String| TestResult {
+        test_name: test_name.clone(),
+        test_case_index: Some(test_case_index),
+        frame,
+        outcome: TestOutcome::Failed(message),
+        ..Default::default()
+    };
+
     // Reset the runtime, preserving the expensive wgpu context.
     // In benchmark mode, reset GPU caches so each test starts fair.
     runtime.reset(benchmark /* reset_gpu_caches */);
 
     // Set the runtime graph (must be done after reset to regenerate resources)
     if let Err(e) = runtime.set_runtime_graph(graph_desc) {
-        results.push(TestResult {
-            test_name,
-            test_case_index: Some(test_case_index),
-            outcome: TestOutcome::Failed(format!("Failed to set runtime graph: {e}")),
-            ..Default::default()
-        });
+        results.push(failed(None, format!("Failed to set runtime graph: {e}")));
         return results;
     }
 
-    // Create a local blackboard for this test case
+    let mut blackboard = match build_test_blackboard(graph_desc, test_case) {
+        Ok(b) => b,
+        Err(e) => {
+            results.push(failed(None, e));
+            return results;
+        }
+    };
+
+    let render_size = ImageSize {
+        width: test_case.width,
+        height: test_case.height,
+    };
+
+    // Sort frames so we can render them in order, only advancing forward.
+    let mut sorted_frames = test_case.frames.clone();
+    sorted_frames.sort();
+
+    let mut current_frame: u32 = 0;
+
+    for &target_frame in &sorted_frames {
+        let reference_image_name = format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
+        let reference_path = reference_dir.join(&reference_image_name);
+
+        if reference_mode == ReferenceMode::CreateMissing && reference_path.exists() {
+            continue;
+        }
+
+        let (cpu_image, render_duration) = match render_up_to_target_frame(
+            runtime,
+            &mut blackboard,
+            render_size,
+            &mut current_frame,
+            target_frame,
+            benchmark,
+        ) {
+            Ok(out) => out,
+            Err(message) => {
+                results.push(failed(Some(target_frame), message));
+                return results;
+            }
+        };
+
+        let outcome = if reference_mode == ReferenceMode::Compare {
+            compare_with_reference(
+                &cpu_image,
+                &reference_path,
+                test_case.width,
+                test_case.height,
+                tmp_dir,
+                isf_stem,
+                test_case_index,
+                target_frame,
+            )
+        } else {
+            save_reference(&cpu_image, reference_dir, &reference_path, verbose);
+            TestOutcome::ReferenceCreated
+        };
+
+        results.push(TestResult {
+            test_name: test_name.clone(),
+            test_case_index: Some(test_case_index),
+            frame: Some(target_frame),
+            outcome,
+            render_duration,
+        });
+
+        current_frame = target_frame + 1;
+    }
+
+    results
+}
+
+/// Build the per-test Blackboard: register variables, lock Date/Time to deterministic values,
+/// and apply per-test variable overrides. Errors come back as a user-facing message.
+fn build_test_blackboard(
+    graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
+    test_case: &TestCase,
+) -> std::result::Result<Blackboard, String> {
     let mut blackboard = Blackboard::default();
 
-    // Register all variables from the graph desc (system variables + ISF INPUTS)
     for (id, desc) in &graph_desc.variables {
         blackboard.register(id.clone(), desc.clone());
     }
-    // Override Date and Time variables with fixed values for deterministic tests
     blackboard.for_each_mut(&mut |_, named_variable| {
         match &mut named_variable.variable {
             Variable::Date(data, metadata) => {
@@ -539,127 +650,45 @@ fn run_single_test_case(
         }
     });
 
-    // Apply variable overrides from test config
-    if !test_case.variables.is_empty()
-        && let Err(e) = apply_variable_overrides(&mut blackboard, &test_case.variables)
-    {
-        results.push(TestResult {
-            test_name,
-            test_case_index: Some(test_case_index),
-            outcome: TestOutcome::Failed(format!("Failed to apply variable overrides: {e}")),
-            ..Default::default()
-        });
-        return results;
+    if !test_case.variables.is_empty() {
+        apply_variable_overrides(&mut blackboard, &test_case.variables)
+            .map_err(|e| format!("Failed to apply variable overrides: {e}"))?;
     }
 
-    let render_size = ImageSize {
-        width: test_case.width,
-        height: test_case.height,
-    };
+    Ok(blackboard)
+}
 
-    // Sort frames so we can render them in order, only advancing forward
-    let mut sorted_frames = test_case.frames.clone();
-    sorted_frames.sort();
-
-    let mut current_frame: u32 = 0;
-
-    for &target_frame in &sorted_frames {
-        let reference_image_name = format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
-        let reference_path = reference_dir.join(&reference_image_name);
-
-        // In CreateMissing mode, skip frames that already have a reference image
-        if reference_mode == ReferenceMode::CreateMissing && reference_path.exists() {
-            continue;
-        }
-
-        // Advance to the target frame by rendering intermediate frames
-        while current_frame < target_frame {
-            runtime.update_variables(&mut blackboard);
-            if let Err(e) = runtime.render(&blackboard, render_size) {
-                results.push(TestResult {
-                    test_name,
-                    test_case_index: Some(test_case_index),
-                    frame: Some(target_frame),
-                    outcome: TestOutcome::Failed(format!(
-                        "Failed to render intermediate frame {current_frame}: {e}"
-                    )),
-                    ..Default::default()
-                });
-                return results;
-            }
-            current_frame += 1;
-        }
-
-        // Render the target frame
-        runtime.update_variables(&mut blackboard);
-        let start = if benchmark {
-            Some(Instant::now())
-        } else {
-            None
-        };
-        let image_data = match runtime.render(&blackboard, render_size) {
-            Ok(data) => data,
-            Err(e) => {
-                results.push(TestResult {
-                    test_name,
-                    test_case_index: Some(test_case_index),
-                    frame: Some(target_frame),
-                    outcome: TestOutcome::Failed(format!("Failed to render: {e}")),
-                    ..Default::default()
-                });
-                return results;
-            }
-        };
-        let render_duration = start.map(|s| s.elapsed());
-
-        let cpu_image = match runtime.to_cpu_image_rgba8(&image_data) {
-            Ok(image) => image,
-            Err(e) => {
-                results.push(TestResult {
-                    test_name,
-                    test_case_index: Some(test_case_index),
-                    frame: Some(target_frame),
-                    outcome: TestOutcome::Failed(format!("Failed to get cpu data: {e}")),
-                    ..Default::default()
-                });
-                return results;
-            }
-        };
-
-        if reference_mode == ReferenceMode::Compare {
-            let outcome = compare_with_reference(
-                &cpu_image,
-                &reference_path,
-                test_case.width,
-                test_case.height,
-                tmp_dir,
-                isf_stem,
-                test_case_index,
-                target_frame,
-            );
-            results.push(TestResult {
-                test_name: test_name.clone(),
-                test_case_index: Some(test_case_index),
-                frame: Some(target_frame),
-                outcome,
-                render_duration,
-            });
-        } else {
-            // Update references
-            save_reference(&cpu_image, reference_dir, &reference_path, verbose);
-            results.push(TestResult {
-                test_name: test_name.clone(),
-                test_case_index: Some(test_case_index),
-                frame: Some(target_frame),
-                outcome: TestOutcome::ReferenceCreated,
-                render_duration,
-            });
-        }
-
-        current_frame = target_frame + 1;
+/// Advance the runtime up to `target_frame` (rendering and discarding intermediate frames),
+/// then render and read back the target frame as a CPU image. The benchmark timing only
+/// covers the target render — intermediates are warm-up.
+fn render_up_to_target_frame(
+    runtime: &mut Runtime,
+    blackboard: &mut Blackboard,
+    render_size: ImageSize,
+    current_frame: &mut u32,
+    target_frame: u32,
+    benchmark: bool,
+) -> std::result::Result<(image::RgbaImage, Option<Duration>), String> {
+    while *current_frame < target_frame {
+        runtime.update_variables(blackboard);
+        runtime
+            .render(blackboard, render_size)
+            .map_err(|e| format!("Failed to render intermediate frame {current_frame}: {e}"))?;
+        *current_frame += 1;
     }
 
-    results
+    runtime.update_variables(blackboard);
+    let start = benchmark.then(Instant::now);
+    let image_data = runtime
+        .render(blackboard, render_size)
+        .map_err(|e| format!("Failed to render: {e}"))?;
+    let render_duration = start.map(|s| s.elapsed());
+
+    let cpu_image = runtime
+        .to_cpu_image_rgba8(&image_data)
+        .map_err(|e| format!("Failed to get cpu data: {e}"))?;
+
+    Ok((cpu_image, render_duration))
 }
 
 fn save_reference(

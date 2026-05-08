@@ -50,27 +50,22 @@ impl Watcher {
     }
 
     pub fn for_each_event(&mut self, mut callback: impl FnMut(&Path, Event)) {
-        self.receiver
-            .try_iter()
-            .flatten()
-            .filter(|e| !e.paths.is_empty())
-            .filter(|e| {
-                if let Some(ext) = e.paths.first().unwrap().extension() {
-                    return self.extensions.contains(&ext.to_os_string());
-                };
-                false
-            })
-            .for_each(|e| match e.kind {
-                notify::EventKind::Any => (),
-                notify::EventKind::Access(_) => (),
-                notify::EventKind::Create(_) => (callback)(e.paths.first().unwrap(), Event::Added),
-                notify::EventKind::Modify(_) => {
-                    (callback)(e.paths.first().unwrap(), Event::Changed)
-                }
-                notify::EventKind::Remove(_) => {
-                    (callback)(e.paths.first().unwrap(), Event::Removed)
-                }
-                notify::EventKind::Other => (),
-            });
+        for event_result in self.receiver.try_iter() {
+            let Ok(event) = event_result else { continue };
+            let Some(path) = event.paths.first() else { continue };
+            let Some(extension) = path.extension() else { continue };
+            if !self.extensions.contains(&extension.to_os_string()) {
+                continue;
+            }
+            let kind = match event.kind {
+                notify::EventKind::Create(_) => Event::Added,
+                notify::EventKind::Modify(_) => Event::Changed,
+                notify::EventKind::Remove(_) => Event::Removed,
+                notify::EventKind::Any
+                | notify::EventKind::Access(_)
+                | notify::EventKind::Other => continue,
+            };
+            callback(path, kind);
+        }
     }
 }

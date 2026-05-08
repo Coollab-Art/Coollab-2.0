@@ -59,61 +59,16 @@ pub fn compile_isf(
     graph_desc: &mut RuntimeGraphDesc,
 ) -> Result<CompiledIsfInfo> {
     let isf = isf::parse_isf(node_content)?;
-
-    // Check for a custom vertex shader (.vs file with the same base name)
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
-    let raw_custom_vertex_code = {
-        let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
-        match std::fs::read_to_string(&vertex_shader_path) {
-            Ok(content) => Some(content),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                return Err(format!(
-                    "Failed to read vertex shader '{}': {e}",
-                    vertex_shader_path.display()
-                )
-                .into());
-            }
-        }
-    };
 
-    // Strip comments early: comments can contain non-ASCII characters (e.g. en-dash)
-    // that would be corrupted by byte-level text processing functions (replace_keyword,
-    // expand_single_pattern), causing exponential string growth.
-    // See `26-Early Comment Stripping.md`
-    let fragment_code = strip_glsl_comments(isf.code);
-    let custom_vertex_code = raw_custom_vertex_code.map(|code| strip_glsl_comments(&code));
-
-    // Check for non-ASCII early, right after stripping comments: byte-level text functions
-    // (replace_keyword, expand_single_pattern) would corrupt non-ASCII bytes before we
-    // could report a nice error.
-    check_for_non_ascii(&fragment_code, "fragment")?;
-    if let Some(vertex_code) = &custom_vertex_code {
-        check_for_non_ascii(vertex_code, "vertex")?;
-    }
-
-    // Convert vv_ prefixes to isf_ — some v2 shaders in the wild still use v1 naming.
-    // See `20-ISF Versions.md`
-    let fragment_code = isf_v1_to_v2_compat(&fragment_code);
-    let custom_vertex_code = custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
-
-    // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
-    // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes
-    // declare them but nothing is ever passed to them, so we replace with plain globals.
-    // See `40-Bare Uniform Stripping.md`
-    let fragment_code = strip_bare_uniforms(&fragment_code);
-    let custom_vertex_code = custom_vertex_code.map(|code| strip_bare_uniforms(&code));
-
-    // Detect varyings in fragment code without a corresponding .vs file.
-    // Check for both `varying` (old GLSL) and `in type name;` declarations (modern GLSL).
-    if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
-        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
-    }
+    let raw_custom_vertex_code =
+        load_custom_vertex_shader(path_to_folder_containing_node, base_name)?;
+    let (fragment_code, custom_vertex_code) =
+        preprocess_isf_source(isf.code, raw_custom_vertex_code, base_name)?;
 
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, graph_desc);
 
-    // Always add system variables
     add_system_variables(graph_desc);
 
     let ShaderCodeBuildOutput {
@@ -133,43 +88,23 @@ pub fn compile_isf(
     )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
-    // println!("{}", shader_code.fragment); // TODO print shader code only when there is a compilation error of the shader
+    // TODO print shader code only when there is a compilation error of the shader
+    // println!("{}", shader_code.fragment);
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_idx = if has_ubo {
-        Some(create_ubo_node(
+    let ubo_node_idx = has_ubo.then(|| {
+        create_ubo_node(
             isf_name,
             &compiled_passes.fragment_modules[0],
             &mut uniforms,
             graph_desc,
-        ))
-    } else {
-        None
-    };
+        )
+    });
     let render_size_ubo_nodes =
         create_render_size_ubo_nodes(isf_name, &passes, &var_name_in_code_to_var_id, graph_desc);
-    // Build bind group layouts:
-    // Group 0 (shared): main UBO (if any) + imported/input images
-    // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
-    let mut shared_layout_entries = Vec::new();
-    if has_ubo {
-        shared_layout_entries.push(BindGroupLayoutEntryDesc::UniformBuffer);
-    }
-    for _ in &shared_image_entries {
-        shared_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
-    }
-    let mut per_pass_layout_entries = vec![BindGroupLayoutEntryDesc::UniformBuffer];
-    for _ in &named_buffers {
-        per_pass_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
-    }
-    let bind_group_layouts = vec![
-        BindGroupLayoutDesc {
-            entries: shared_layout_entries,
-        },
-        BindGroupLayoutDesc {
-            entries: per_pass_layout_entries,
-        },
-    ];
+
+    let bind_group_layouts =
+        build_bind_group_layouts(has_ubo, shared_image_entries.len(), named_buffers.len());
 
     let output_node_index = create_pass_nodes(
         isf_name,
@@ -185,8 +120,7 @@ pub fn compile_isf(
         graph_desc,
     )?;
 
-    // Collect variables and input pins that were added by this ISF compilation.
-    // (They were added to graph_desc during build_shader_code and add_system_variables.)
+    // build_shader_code and add_system_variables populated graph_desc; copy the result back to the caller.
     let variables = graph_desc.variables.clone();
     let input_pins = graph_desc.input_pins.clone();
 
@@ -197,6 +131,89 @@ pub fn compile_isf(
         variables,
         input_pins,
     })
+}
+
+/// Read the optional `<base_name>.vs` vertex shader sitting next to the ISF file. Missing file is OK.
+fn load_custom_vertex_shader(
+    path_to_folder_containing_node: &Path,
+    base_name: &str,
+) -> Result<Option<String>> {
+    let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
+    match std::fs::read_to_string(&vertex_shader_path) {
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "Failed to read vertex shader '{}': {e}",
+            vertex_shader_path.display()
+        )
+        .into()),
+    }
+}
+
+/// Run all GLSL pre-processing passes on the fragment + (optional) vertex code.
+///
+/// The order matters: comments are stripped first because they can contain non-ASCII
+/// characters (e.g. en-dash) that the byte-level text functions (`replace_keyword`,
+/// `expand_single_pattern`) would corrupt and grow exponentially. See `26-Early Comment Stripping.md`.
+fn preprocess_isf_source(
+    raw_fragment_code: &str,
+    raw_custom_vertex_code: Option<String>,
+    base_name: &str,
+) -> Result<(String, Option<String>)> {
+    let fragment_code = strip_glsl_comments(raw_fragment_code);
+    let custom_vertex_code = raw_custom_vertex_code.map(|code| strip_glsl_comments(&code));
+
+    // ASCII check runs right after comment stripping, before any byte-level transform that would corrupt non-ASCII bytes.
+    check_for_non_ascii(&fragment_code, "fragment")?;
+    if let Some(vertex_code) = &custom_vertex_code {
+        check_for_non_ascii(vertex_code, "vertex")?;
+    }
+
+    // vv_ -> isf_: some v2 shaders in the wild still use v1 naming. See `20-ISF Versions.md`.
+    let fragment_code = isf_v1_to_v2_compat(&fragment_code);
+    let custom_vertex_code = custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
+
+    // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
+    // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes declare them
+    // but nothing is ever passed to them, so we replace with plain globals. See `40-Bare Uniform Stripping.md`.
+    let fragment_code = strip_bare_uniforms(&fragment_code);
+    let custom_vertex_code = custom_vertex_code.map(|code| strip_bare_uniforms(&code));
+
+    // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
+    if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
+        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+    }
+
+    Ok((fragment_code, custom_vertex_code))
+}
+
+/// Build the two bind group layouts an ISF render pipeline needs:
+/// - group 0 (shared): main UBO (if any) + imported/input images
+/// - group 1 (per-pass): RENDERSIZE UBO + named buffer textures
+fn build_bind_group_layouts(
+    has_ubo: bool,
+    num_shared_images: usize,
+    num_named_buffers: usize,
+) -> Vec<BindGroupLayoutDesc> {
+    let mut shared_layout_entries = Vec::new();
+    if has_ubo {
+        shared_layout_entries.push(BindGroupLayoutEntryDesc::UniformBuffer);
+    }
+    for _ in 0..num_shared_images {
+        shared_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
+    }
+    let mut per_pass_layout_entries = vec![BindGroupLayoutEntryDesc::UniformBuffer];
+    for _ in 0..num_named_buffers {
+        per_pass_layout_entries.push(BindGroupLayoutEntryDesc::Texture2D);
+    }
+    vec![
+        BindGroupLayoutDesc {
+            entries: shared_layout_entries,
+        },
+        BindGroupLayoutDesc {
+            entries: per_pass_layout_entries,
+        },
+    ]
 }
 
 /// Add system variables to the RuntimeGraphDesc.
@@ -314,10 +331,6 @@ fn build_shader_code(
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
 
-    // Only add built-in uniforms that the shader actually uses.
-    // This avoids unnecessary cache invalidation (e.g. TIME changes every frame,
-    // so a shader that doesn't use it shouldn't re-render every frame).
-    // NB: the shader code has already been stripped of all comments, so any keyword we see is actually used
     let combined_code = {
         let mut code = fragment_code.to_owned();
         if let Some(vertex_code) = custom_vertex_code {
@@ -327,12 +340,77 @@ fn build_shader_code(
         code
     };
 
-    // TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
-    // implementation (VVISFKit) defines them for v1 too, so we do the same. See `20-ISF Versions.md`
+    add_builtin_isf_uniforms(
+        &combined_code,
+        isf_name,
+        &mut code_builder,
+        &mut uniforms,
+        graph_desc,
+    );
 
-    // Per-ISF Time variable: shared between TIME and TIMEDELTA uniforms
-    let uses_time = contains_keyword(&combined_code, "TIME");
-    let uses_timedelta = contains_keyword(&combined_code, "TIMEDELTA");
+    // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
+    let var_name_in_code_to_var_id =
+        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc, isf_name);
+
+    let has_ubo = !uniforms.is_empty();
+    let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
+
+    add_isf_image_inputs(
+        isf,
+        &mut code_builder,
+        &mut shared_image_entries,
+        &mut shared_next_binding,
+        graph_desc,
+    );
+    add_isf_audio_inputs(
+        isf,
+        &mut code_builder,
+        &mut shared_image_entries,
+        &mut shared_next_binding,
+        graph_desc,
+    );
+    add_imported_images(
+        isf,
+        path_to_folder_containing_node,
+        &mut code_builder,
+        &mut shared_image_entries,
+        &mut shared_next_binding,
+        graph_desc,
+    )?;
+
+    // Named buffer textures live in group 1, starting at binding 1 (RENDERSIZE UBO holds binding 0).
+    let mut per_pass_next_binding = 1u32;
+    for buffer in named_buffers {
+        code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP, per_pass_next_binding);
+        per_pass_next_binding += 3;
+    }
+
+    Ok(ShaderCodeBuildOutput {
+        code_builder,
+        uniforms,
+        shared_image_entries,
+        has_ubo,
+        var_name_in_code_to_var_id,
+    })
+}
+
+/// Add only built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) actually used by the shader.
+///
+/// Only emitting uniforms the shader uses avoids unnecessary cache invalidation: TIME changes
+/// every frame, so a shader that doesn't reference it shouldn't re-render every frame.
+///
+/// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
+/// implementation (VVISFKit) defines them for v1 too — so we do the same. See `20-ISF Versions.md`.
+fn add_builtin_isf_uniforms(
+    combined_code: &str,
+    isf_name: &str,
+    code_builder: &mut ShaderCodeBuilder,
+    uniforms: &mut Vec<UniformDesc>,
+    graph_desc: &mut RuntimeGraphDesc,
+) {
+    // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
+    let uses_time = contains_keyword(combined_code, "TIME");
+    let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {
         let time_var_id = VariableId(format!(
             "Time@{}",
@@ -347,8 +425,8 @@ fn build_shader_code(
         );
         if uses_timedelta {
             add_builtin_uniform(
-                &mut code_builder,
-                &mut uniforms,
+                code_builder,
+                uniforms,
                 "float",
                 "TIMEDELTA",
                 UniformSourceDesc::BlackboardVariable {
@@ -359,8 +437,8 @@ fn build_shader_code(
         }
         if uses_time {
             add_builtin_uniform(
-                &mut code_builder,
-                &mut uniforms,
+                code_builder,
+                uniforms,
                 "float",
                 "TIME",
                 UniformSourceDesc::BlackboardVariable {
@@ -371,8 +449,7 @@ fn build_shader_code(
         }
     }
 
-    // Per-ISF FrameIndex variable
-    if contains_keyword(&combined_code, "FRAMEINDEX") {
+    if contains_keyword(combined_code, "FRAMEINDEX") {
         let frame_index_var_id = VariableId(format!(
             "FrameIndex@{}",
             format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
@@ -385,8 +462,8 @@ fn build_shader_code(
             },
         );
         add_builtin_uniform(
-            &mut code_builder,
-            &mut uniforms,
+            code_builder,
+            uniforms,
             "int",
             "FRAMEINDEX",
             UniformSourceDesc::BlackboardVariable {
@@ -396,10 +473,10 @@ fn build_shader_code(
         );
     }
 
-    if contains_keyword(&combined_code, "DATE") {
+    if contains_keyword(combined_code, "DATE") {
         add_builtin_uniform(
-            &mut code_builder,
-            &mut uniforms,
+            code_builder,
+            uniforms,
             "vec4",
             "DATE",
             UniformSourceDesc::BlackboardVariable {
@@ -408,8 +485,15 @@ fn build_shader_code(
             },
         );
     }
+}
 
-    // ISF variable inputs (non-image, non-audio): process first so we know if UBO will have fields
+fn add_isf_variable_inputs(
+    isf: &isf::Isf,
+    code_builder: &mut ShaderCodeBuilder,
+    uniforms: &mut Vec<UniformDesc>,
+    graph_desc: &mut RuntimeGraphDesc,
+    isf_name: &str,
+) -> HashMap<String, VariableId> {
     let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
     for input in isf.meta.INPUTS.iter() {
         if !matches!(
@@ -418,116 +502,117 @@ fn build_shader_code(
                 | super::isf::Metadata::Audio { .. }
                 | super::isf::Metadata::AudioFFT { .. }
         ) {
-            let (name_in_code, variable_id) = add_blackboard_variable(
-                &mut code_builder,
-                input,
-                &mut uniforms,
-                graph_desc,
-                isf_name,
-            );
+            let (name_in_code, variable_id) =
+                add_blackboard_variable(code_builder, input, uniforms, graph_desc, isf_name);
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
+    var_name_in_code_to_var_id
+}
 
-    // Now we know if the UBO has fields (built-in uniforms + variable inputs are done)
-    let has_ubo = !uniforms.is_empty();
-    let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
-
-    // ISF image inputs
+fn add_isf_image_inputs(
+    isf: &isf::Isf,
+    code_builder: &mut ShaderCodeBuilder,
+    shared_image_entries: &mut Vec<BindGroupEntryDesc>,
+    shared_next_binding: &mut u32,
+    graph_desc: &mut RuntimeGraphDesc,
+) {
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
             if input.NAME == "inputImage" {
-                // "inputImage" is the standard ISF convention for post-processing.
-                // Create an InputPin so the layer chaining logic can wire it to the previous layer's output.
+                // "inputImage" is the standard ISF convention for post-processing:
+                // expose an InputPin so the layer chaining logic can wire it to the previous layer's output.
                 let pin_index = graph_desc.add_input_pin(input.NAME.clone());
                 shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
                     source: Texture2dSourceDesc::InputPin { pin_index },
                     filter: wgpu::FilterMode::Linear,
                 }));
             } else {
-                // Other image inputs get a magenta fallback.
-                // TODO: should have an image input UI
+                // TODO: should have an image input UI; magenta is a placeholder fallback.
                 shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
                     source: Texture2dSourceDesc::rgba(1., 0., 1., 1.),
                     filter: wgpu::FilterMode::Linear,
                 }));
             }
-            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, shared_next_binding);
-            shared_next_binding += 3;
+            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, *shared_next_binding);
+            *shared_next_binding += 3;
         }
     }
+}
 
-    // ISF audio inputs: each gets its own AudioCapture node (+ FFT node for audioFFT).
-    // They bind as textures just like image inputs. See `58-ISF Audio.md`.
+/// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as
+/// textures just like image inputs. See `58-ISF Audio.md`.
+fn add_isf_audio_inputs(
+    isf: &isf::Isf,
+    code_builder: &mut ShaderCodeBuilder,
+    shared_image_entries: &mut Vec<BindGroupEntryDesc>,
+    shared_next_binding: &mut u32,
+    graph_desc: &mut RuntimeGraphDesc,
+) {
     for input in isf.meta.INPUTS.iter() {
         match &input.metadata {
             super::isf::Metadata::Audio { MAX } => {
                 add_audio_node(
-                    &mut code_builder,
+                    code_builder,
                     &input.NAME,
                     MAX.map(|m| m as u32),
                     false,
-                    &mut shared_next_binding,
-                    &mut shared_image_entries,
+                    shared_next_binding,
+                    shared_image_entries,
                     graph_desc,
                 );
             }
             super::isf::Metadata::AudioFFT { MAX } => {
                 add_audio_node(
-                    &mut code_builder,
+                    code_builder,
                     &input.NAME,
                     MAX.map(|m| m as u32),
                     true,
-                    &mut shared_next_binding,
-                    &mut shared_image_entries,
+                    shared_next_binding,
+                    shared_image_entries,
                     graph_desc,
                 );
             }
             _ => {}
         }
     }
+}
 
-    // IMPORTED images
-    if let Some(imported) = &isf.meta.IMPORTED {
-        for kv in imported {
-            // TODO display error to isf dev if "path" is an absolute path
-            let abs_path = path_to_folder_containing_node
-                .join(Path::new(&kv.1.PATH))
-                .canonicalize()
-                .map_err(|e| {
-                    format!(
-                        "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
-                        kv.0,
-                        kv.1.PATH,
-                        path_to_folder_containing_node.display()
-                    )
-                })?;
-            add_image_node(
-                &mut code_builder,
-                kv.0,
-                format!("IMPORTED image '{}'", kv.0),
-                abs_path,
-                &mut shared_next_binding,
-                &mut shared_image_entries,
-                graph_desc,
-            );
-        }
+fn add_imported_images(
+    isf: &isf::Isf,
+    path_to_folder_containing_node: &Path,
+    code_builder: &mut ShaderCodeBuilder,
+    shared_image_entries: &mut Vec<BindGroupEntryDesc>,
+    shared_next_binding: &mut u32,
+    graph_desc: &mut RuntimeGraphDesc,
+) -> Result<()> {
+    let Some(imported) = &isf.meta.IMPORTED else {
+        return Ok(());
+    };
+    for kv in imported {
+        // TODO display error to isf dev if "path" is an absolute path
+        let abs_path = path_to_folder_containing_node
+            .join(Path::new(&kv.1.PATH))
+            .canonicalize()
+            .map_err(|e| {
+                format!(
+                    "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
+                    kv.0,
+                    kv.1.PATH,
+                    path_to_folder_containing_node.display()
+                )
+            })?;
+        add_image_node(
+            code_builder,
+            kv.0,
+            format!("IMPORTED image '{}'", kv.0),
+            abs_path,
+            shared_next_binding,
+            shared_image_entries,
+            graph_desc,
+        );
     }
-
-    // Named buffer texture declarations (group 1, binding starts at 1 after RENDERSIZE UBO at binding 0)
-    let mut per_pass_next_binding = 1u32;
-    for buffer in named_buffers {
-        code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP, per_pass_next_binding);
-        per_pass_next_binding += 3;
-    }
-
-    Ok(ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-        shared_image_entries,
-        has_ubo,
-        var_name_in_code_to_var_id,
-    })
+    Ok(())
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -774,10 +859,60 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
         return Ok(code.to_owned());
     }
 
-    // Process each function pattern. Order matters: longer prefixes first to avoid
-    // substring matches (e.g. IMG_NORM_THIS_PIXEL before IMG_NORM_PIXEL).
-    let patterns: &[Pattern] = &[
-        // 1-arg patterns (must come before 2-arg ones that share a prefix)
+    let mut result = code.to_owned();
+    for pattern in isf_image_call_patterns() {
+        for image_name in image_names {
+            result =
+                expand_single_pattern(&result, pattern.func_name, image_name, &pattern.expansion);
+        }
+    }
+
+    // ISF provides `_imageName_imgRect` (vec4: origin at .xy, size at .zw).
+    // Origin is always (0,0), size comes from the CoollabSize uniform.
+    // See `21-ISF Image Sampling Macro Expansion.md`.
+    for image_name in image_names {
+        result = replace_keyword(
+            &result,
+            &format!("_{image_name}_imgRect"),
+            &format!("vec4(0.0, 0.0, {image_name}CoollabSize)"),
+        );
+    }
+
+    // Replace remaining standalone image name references with combined sampler constructors,
+    // so the image name can be passed as a sampler2D value to user-defined functions
+    // (e.g. `tex3D(iChannel0, ...)` where tex3D takes a `sampler2D` parameter).
+    // See `42-Sampler Alias and Inline Y-Flip.md`.
+    for image_name in image_names {
+        result = replace_keyword(
+            &result,
+            image_name,
+            &format!("sampler2D({image_name}CoollabTexture, {image_name}CoollabSampler)"),
+        );
+    }
+
+    // Flip Y on every texture2D/texture call so OpenGL-style ISF code works under Vulkan's Y convention.
+    // Running this after sampler aliases catches both direct calls (texture2D(sampler2D(...), coord))
+    // and indirect calls through function parameters (texture2D(tex, coord)).
+    // See `42-Sampler Alias and Inline Y-Flip.md`.
+    for func_name in &["texture2D", "texture"] {
+        result = flip_y_in_texture_calls(&result, func_name);
+    }
+
+    // Any ISF image call left at this point references an image that doesn't exist.
+    check_unexpanded_image_calls(&result, image_names)?;
+
+    Ok(result)
+}
+
+/// Pattern table for ISF image-related calls. Ordering matters: longer prefixes come
+/// first so substring matches don't intercept the more specific name (e.g. IMG_NORM_THIS_PIXEL
+/// before IMG_NORM_PIXEL, texture2DRect before texture2D).
+///
+/// `texture2D` and `texture` are deliberately absent — they go through sampler aliases +
+/// inline Y-flip, which also handles indirect sampler2D usage via function parameters.
+fn isf_image_call_patterns() -> [Pattern; 7] {
+    [
+        // 1-arg patterns first
         Pattern {
             func_name: "IMG_NORM_THIS_PIXEL",
             expansion: Expansion::OneArg(|name| {
@@ -813,63 +948,16 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
                 format!("_coollab_img_pixel_{name}({coord})")
             }),
         },
-        // Direct texture calls — texture2DRect uses pixel coords, texture2D and texture use normalized coords.
-        // texture2DRect must come before texture2D (substring match).
-        // These are processed before opengl_to_vulkan_compat so we can distinguish them (opengl_to_vulkan_compat would convert all of them to `texture` because the others are not valid in Vulkan glsl)
+        // texture2DRect uses pixel coords. Must come before texture2D (substring match).
+        // Processed here, before opengl_to_vulkan_compat, so we can still distinguish it from
+        // texture2D/texture (the compat pass would collapse them all to `texture`).
         Pattern {
             func_name: "texture2DRect",
             expansion: Expansion::TwoArg(|name, coord| {
                 format!("_coollab_img_pixel_{name}({coord})")
             }),
         },
-        // texture2D and texture are NOT expanded here — they are handled by
-        // sampler aliases + inline Y-flip (steps below), which also supports
-        // indirect sampler2D usage through function parameters.
-    ];
-
-    let mut result = code.to_owned();
-    for pattern in patterns {
-        for image_name in image_names {
-            result =
-                expand_single_pattern(&result, pattern.func_name, image_name, &pattern.expansion);
-        }
-    }
-
-    // ISF provides `_imageName_imgRect` (vec4: origin at .xy, size at .zw).
-    // Origin is always (0,0), size comes from the CoollabSize uniform.
-    // See `21-ISF Image Sampling Macro Expansion.md`.
-    for image_name in image_names {
-        result = replace_keyword(
-            &result,
-            &format!("_{image_name}_imgRect"),
-            &format!("vec4(0.0, 0.0, {image_name}CoollabSize)"),
-        );
-    }
-
-    // Replace remaining standalone image name references with combined sampler constructors,
-    // so that the image name can be passed as a sampler2D value to user-defined functions
-    // (e.g. `tex3D(iChannel0, ...)` where tex3D takes a `sampler2D` parameter).
-    // See `42-Sampler Alias and Inline Y-Flip.md`.
-    for image_name in image_names {
-        result = replace_keyword(
-            &result,
-            image_name,
-            &format!("sampler2D({image_name}CoollabTexture, {image_name}CoollabSampler)"),
-        );
-    }
-
-    // Flip Y coordinate on all texture2D/texture calls for correct OpenGL -> Vulkan Y convention.
-    // This runs after sampler aliases so both direct calls (texture2D(sampler2D(...), coord))
-    // and indirect calls through function parameters (texture2D(tex, coord)) get the flip.
-    // See `42-Sampler Alias and Inline Y-Flip.md`.
-    for func_name in &["texture2D", "texture"] {
-        result = flip_y_in_texture_calls(&result, func_name);
-    }
-
-    // Check for unexpanded ISF image calls — these indicate a reference to a nonexistent image
-    check_unexpanded_image_calls(&result, image_names)?;
-
-    Ok(result)
+    ]
 }
 
 /// GLSL only allows ASCII characters. Non-ASCII (e.g. smart quotes, accented letters)
@@ -877,14 +965,21 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
 /// Should be called on comment-stripped code, since comments can legitimately contain non-ASCII.
 fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
     for line in code.lines() {
-        if let Some(col) = line.bytes().position(|b| !b.is_ascii()) {
-            let char = line[col..].chars().next().unwrap();
-            return Err(format!(
-                "Non-ASCII character '{char}' (U+{:04X}) in {shader_kind} shader. GLSL only supports ASCII.",
-                char as u32,
-            )
-            .into());
-        }
+        let Some(col) = line.bytes().position(|b| !b.is_ascii()) else {
+            continue;
+        };
+        // `col` is the FIRST non-ASCII byte. In valid UTF-8 (guaranteed by &str),
+        // a continuation byte is only ever preceded by a lead byte that is itself non-ASCII,
+        // so this position is always a UTF-8 char boundary and `chars().next()` is always Some.
+        let Some(char) = line[col..].chars().next() else {
+            debug_assert!(false, "non-ASCII byte at non-char-boundary in valid UTF-8");
+            continue;
+        };
+        return Err(format!(
+            "Non-ASCII character '{char}' (U+{:04X}) in {shader_kind} shader. GLSL only supports ASCII.",
+            char as u32,
+        )
+        .into());
     }
     Ok(())
 }
