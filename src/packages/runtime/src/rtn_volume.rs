@@ -49,7 +49,7 @@ impl RuntimeNode for RtnVolume {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         Ok(NodeVersion::DependsOn(
-            ctx.node_version(&self.input_node_idx),
+            ctx.node_version(&self.input_node_idx)?,
         ))
     }
 }

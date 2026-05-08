@@ -63,11 +63,8 @@ impl Runtime {
     }
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
-        let graph_desc = RuntimeGraphDesc::default();
-        let graph = RuntimeGraph::new(&wgpu, &graph_desc).unwrap(); // Safe: Empty graph can't fail
-
         Self {
-            graph,
+            graph: RuntimeGraph::empty(),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
@@ -84,8 +81,7 @@ impl Runtime {
     /// and image library (for fair benchmarking).
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        let graph_desc = RuntimeGraphDesc::default();
-        self.graph = RuntimeGraph::new(&self.wgpu, &graph_desc).unwrap(); // TODO should be set to None
+        self.graph = RuntimeGraph::empty(); // TODO should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.mipmap_generator = MipmapGenerator::default();
@@ -211,7 +207,7 @@ impl Runtime {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
-        self.graph = RuntimeGraph::new(&self.wgpu, &RuntimeGraphDesc::default()).unwrap(); // Safe: Empty graph can't fail
+        self.graph = RuntimeGraph::empty();
         Ok(())
     }
 

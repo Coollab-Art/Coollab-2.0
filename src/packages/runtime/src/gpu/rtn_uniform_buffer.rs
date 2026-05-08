@@ -48,7 +48,7 @@ impl RuntimeNode for RtnUniformBuffer {
             .uniforms
             .iter()
             .map(|uniform| uniform.version(&VersionContext::from(ctx)))
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
 
         if let Some(buffer) = &self.cached_buffer {
             // Partial update: write only the uniforms that changed
@@ -97,7 +97,7 @@ impl RuntimeNode for RtnUniformBuffer {
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         for uniform in &self.uniforms {
-            uniform.version(ctx).hash(&mut hasher);
+            uniform.version(ctx)?.hash(&mut hasher);
         }
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }
@@ -185,9 +185,9 @@ impl Uniform {
         Ok(())
     }
 
-    fn version(&self, ctx: &VersionContext) -> u64 {
+    fn version(&self, ctx: &VersionContext) -> Result<u64> {
         match &self.source {
-            UniformSource::BlackboardVariable { id, .. } => ctx.variable_hash(id),
+            UniformSource::BlackboardVariable { id, .. } => Ok(ctx.variable_hash(id)),
             UniformSource::RuntimeNode { index } => ctx.node_version(index),
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
@@ -197,7 +197,7 @@ impl Uniform {
                 for var in evaluator.variables() {
                     ctx.variable_hash(&var.blackboard_id).hash(&mut hasher);
                 }
-                hasher.finish()
+                Ok(hasher.finish())
             }
         }
     }

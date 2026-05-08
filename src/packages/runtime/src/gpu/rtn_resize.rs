@@ -66,7 +66,7 @@ impl RuntimeNode for RtnResizeToRenderSize {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        ctx.node_version(&self.input_node_idx).hash(&mut hasher);
+        ctx.node_version(&self.input_node_idx)?.hash(&mut hasher);
         ctx.render_size.hash(&mut hasher);
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }

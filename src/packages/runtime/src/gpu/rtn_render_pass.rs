@@ -1,5 +1,5 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
-use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -154,11 +154,11 @@ impl RuntimeNode for RtnRenderPass {
             for entry in &bind_group.entries {
                 match entry {
                     BindGroupEntryDesc::UniformBuffer { node_index } => {
-                        ctx.node_version(node_index).hash(&mut hasher);
+                        ctx.node_version(node_index)?.hash(&mut hasher);
                     }
                     BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
                         Texture2dSourceDesc::RuntimeNode { index } => {
-                            ctx.node_version(index).hash(&mut hasher);
+                            ctx.node_version(index)?.hash(&mut hasher);
                         }
                         Texture2dSourceDesc::PingPongRead { resource_index } => {
                             ctx.resource_version(resource_index)?.hash(&mut hasher);
@@ -167,7 +167,7 @@ impl RuntimeNode for RtnRenderPass {
                             // Never changes — no contribution to the hash
                         }
                         Texture2dSourceDesc::InputPin { pin_index } => {
-                            ctx.pin_version(*pin_index).hash(&mut hasher);
+                            ctx.pin_version(*pin_index)?.hash(&mut hasher);
                         }
                     },
                 }

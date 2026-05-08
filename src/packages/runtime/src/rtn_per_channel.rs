@@ -79,7 +79,7 @@ impl RuntimeNode for RtnPerChannel {
     }
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        let input_version = ctx.node_version(&self.input_node_idx);
+        let input_version = ctx.node_version(&self.input_node_idx)?;
         let inner_version = match self.inner_node.version(ctx)? {
             NodeVersion::DependsOn(v) => v,
             NodeVersion::AlwaysChanges => return Ok(NodeVersion::AlwaysChanges),

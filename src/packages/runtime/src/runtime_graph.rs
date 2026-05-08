@@ -26,6 +26,18 @@ pub struct RuntimeGraph {
 }
 
 impl RuntimeGraph {
+    /// Build an empty graph (no nodes, no resources, no output).
+    /// Infallible counterpart to `new`, used as the initial / reset state.
+    pub fn empty() -> Self {
+        Self {
+            graph: DiGraph::new(),
+            execution_order: Vec::new(),
+            output_node_index: None,
+            node_caches: Vec::new(),
+            resource_store: ResourceStore::new(&[]),
+        }
+    }
+
     pub fn new(wgpu: &WgpuContext, desc: &RuntimeGraphDesc) -> Result<Self> {
         let mut graph = DiGraph::new();
 

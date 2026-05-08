@@ -25,11 +25,20 @@ impl<'a> VersionContext<'a> {
         }
     }
 
-    pub fn node_version(&self, id: &RuntimeNodeIndex) -> u64 {
-        self.node_outputs[id.0]
-            .as_ref()
-            .map(|o| o.version)
-            .unwrap_or(0)
+    pub fn node_version(&self, id: &RuntimeNodeIndex) -> Result<u64> {
+        let slot = self.node_outputs.get(id.0).ok_or_else(|| {
+            format!(
+                "RuntimeNodeIndex {} out of bounds (graph/toposort invariant violated)",
+                id.0
+            )
+        })?;
+        let output = slot.as_ref().ok_or_else(|| {
+            format!(
+                "Node {} has no cached output (should be impossible after toposort)",
+                id.0
+            )
+        })?;
+        Ok(output.version)
     }
 
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
@@ -48,10 +57,11 @@ impl<'a> VersionContext<'a> {
         self.image_library.version(path)
     }
 
-    pub fn pin_version(&self, pin_index: usize) -> u64 {
-        self.input_pins
+    pub fn pin_version(&self, pin_index: usize) -> Result<u64> {
+        let pin = self
+            .input_pins
             .get(pin_index)
-            .map(|o| o.version)
-            .unwrap_or(0)
+            .ok_or_else(|| format!("Input pin index {} out of bounds", pin_index))?;
+        Ok(pin.version)
     }
 }
