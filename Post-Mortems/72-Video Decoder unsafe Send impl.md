@@ -12,9 +12,9 @@ Net: one `unsafe` line instead of two, sitting on the type whose invariants it a
 
 ## Rejected alternatives
 
-- **Move the decoder to its own owned thread with channel-based access** — eliminates `unsafe` entirely. Rejected for now: adds thread/channel overhead and at least one frame of latency for a runtime that's currently single-threaded. Per-frame decode for typical codecs (H.264 1080p) is a few ms, not a bottleneck. Kept as a future-work note in [[Video]] in case we hit perf walls on 4K HEVC or scrubbing.
-- **Keep both `unsafe impl Send` and `unsafe impl Sync` on `RtnVideoPlayer`** (status quo). Rejected: the `Sync` impl is redundant — `Mutex` already provides it. Asserting it ourselves obscures that, and puts the unsafe far from the type that owns the raw pointers.
+- **Move the decoder to its own owned thread with channel-based access** - eliminates `unsafe` entirely. Rejected for now: adds thread/channel overhead and at least one frame of latency for a runtime that's currently single-threaded. Per-frame decode for typical codecs (H.264 1080p) is a few ms, not a bottleneck. Kept as a future-work note in [[Video]] in case we hit perf walls on 4K HEVC or scrubbing.
+- **Keep both `unsafe impl Send` and `unsafe impl Sync` on `RtnVideoPlayer`** (status quo). Rejected: the `Sync` impl is redundant - `Mutex` already provides it. Asserting it ourselves obscures that, and puts the unsafe far from the type that owns the raw pointers.
 
 ## Why the unsafe is sound
 
-`RuntimeNode: Send + Sync` is genuinely exercised — `Runtime` is moved to the render thread via `Arc<Mutex<Runtime>>` + `std::thread::spawn` in `render_loop.rs`. The ffmpeg types (`Input`, `decoder::Video`, `scaling::Context`) wrap raw C pointers and are not auto-`Send`, but ffmpeg's C API permits moving them across threads as long as no two threads use the same instance concurrently. The wrapping `Mutex<Option<VideoDecoder>>` in `RtnVideoPlayer` enforces that.
+`RuntimeNode: Send + Sync` is genuinely exercised - `Runtime` is moved to the render thread via `Arc<Mutex<Runtime>>` + `std::thread::spawn` in `render_loop.rs`. The ffmpeg types (`Input`, `decoder::Video`, `scaling::Context`) wrap raw C pointers and are not auto-`Send`, but ffmpeg's C API permits moving them across threads as long as no two threads use the same instance concurrently. The wrapping `Mutex<Option<VideoDecoder>>` in `RtnVideoPlayer` enforces that.

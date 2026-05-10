@@ -1,0 +1,78 @@
+# ISF Vertex Shader
+
+*2026 March 4*
+
+## Context
+
+ISF supports optional custom vertex shaders (`.vs` files) that compute varyings for the fragment shader. ~37 vertex shaders exist in the official VDVX collection. Most compute texture coordinate offsets (for blur, edge detection), 2 modify vertex positions (`3d_rotate.fs`, `vertex_manipulator.fs`). Before this change, the runtime hardcoded a WGSL fullscreen triangle vertex shader and the compiler only produced fragment shaders.
+
+## Key Decisions
+
+### Compiler generates both shaders (not runtime)
+
+Previously the runtime owned a hardcoded WGSL fullscreen triangle vertex shader. We moved vertex shader responsibility to the compiler: it always generates both vertex and fragment shaders. This is cleaner because:
+- The compiler already handles all GLSL processing (naga translation, ISF-specific code generation)
+- Custom vertex shaders need the same shared preamble as fragment shaders (UBO declarations, texture bindings, ISF helpers)
+- The runtime stays simple: it just receives two shader modules and creates a pipeline
+
+### File convention: `.fs` + `.vs` (not `.isf`)
+
+ISF convention uses `.fs` (fragment) + `.vs` (vertex). Renamed all `.isf` files to `.fs` for ecosystem compatibility. The `.vs` file is discovered by replacing the `.fs` extension with `.vs` on the same base name.
+
+### Default vertex shader: fullscreen triangle (3 vertices)
+
+For shaders without a custom `.vs` file, the compiler generates a minimal vertex shader using the [single-triangle fullscreen trick](https://stackoverflow.com/a/59739538) (3 vertices, no vertex buffer). It only outputs `isf_FragNormCoord` as a varying.
+
+### Custom vertex shaders: fullscreen quad (6 vertices)
+
+Custom vertex shaders use 6 vertices (2 triangles) instead of 3, because ISF vertex shaders expect to run once per "real" vertex. The compiler injects `isf_vertShaderInit()` which the user's `.vs` code must call to set up `gl_Position` and `isf_FragNormCoord`. The user code then adds its own varyings.
+
+> We CAN keep the bufferless approach, but there's a subtle issue with the single-triangle trick: our 3 vertex positions are (-1,-1), (3,-1), (-1,3), so two vertices have UVs of (2,0) and (0,2) - outside [0,1]. The custom vertex shader computes varyings at these extreme positions, and they get interpolated through the clipped region. For nonlinear operations (like polar coordinate rotation), this produces slightly different interpolation than a proper quad where all corners are in [0,1].
+
+### `isf_FragNormCoord` as a varying (not a `#define`)
+
+Previously `isf_FragNormCoord` was `#define isf_FragNormCoord (gl_FragCoord.xy / RENDERSIZE)`. Now it's a real varying (`layout(location = 0)`) passed from vertex to fragment shader. This is required for custom vertex shaders to work, and also slightly more efficient (computed per-vertex, interpolated, instead of per-fragment division).
+
+### OpenGL -> Vulkan GLSL compat via text replacement
+
+ISF shaders use OpenGL-era names that are not valid in Vulkan GLSL. We use Rust-side text replacement functions (`opengl_to_vulkan_compat`, `opengl_to_vulkan_compat_vertex`) with word-boundary-aware `replace_keyword()`. Replacements include:
+- `texture2D` -> `texture`
+- `texture2DRect` -> `texture`
+- `gl_VertexID` -> `gl_VertexIndex`
+- `gl_InstanceID` -> `gl_InstanceIndex`
+
+### `varying` keyword handling via text replacement
+
+ISF shaders use the old GLSL `varying` keyword with `#if __VERSION__ <= 120` guards. We:
+1. Define `__VERSION__` = 450 via naga defines so the `#else` (modern) branch is taken
+2. Apply `replace_keyword("varying", "in")` for fragment, `replace_keyword("varying", "out")` for vertex
+
+### Explicit location assignment for all varyings
+
+Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns). `assign_varying_locations()` prepends `layout(location = N)` to all bare `in`/`out` declarations and advances the location counter by the right amount (1 for scalars/vectors, C for matrices, N for arrays). naga handles array flattening and matrix decomposition internally. See `46-Matrix Varying Decomposition in naga.md`.
+
+Location 0 is reserved for `isf_FragNormCoord`; user varyings start at location 1. Duplicate declarations (from `#if`/`#else` branches) get the same locations.
+
+### Detecting fragment shaders that need a `.vs` file
+
+`has_varying_declarations()` checks for both `varying` keyword (old GLSL) and `in <type> <name>;` declarations (modern GLSL). If found without a corresponding `.vs` file, the compiler returns a clear error instead of letting naga fail cryptically.
+
+### `make_render_pipeline` returns `Result`
+
+wgpu panics on validation errors (e.g. exceeding `max_bind_groups`). We added upfront validation (bind group count check) and changed `make_render_pipeline` to return `Result`, which propagates cleanly through `RtnRenderPass::new()`.
+
+### `gl_Position` is write-only in Vulkan/WGSL
+
+ISF vertex shaders (e.g. `3d_rotate.fs`, `vertex_manipulator.fs`) read `gl_Position` after `isf_vertShaderInit()` sets it. This works in OpenGL but not in Vulkan/WGSL where `gl_Position` is write-only.
+
+**Fix**: The compiler redirects all `gl_Position` usage in user code to a readable intermediary:
+1. `CUSTOM_VERTEX_HEADER` declares `vec4 _isf_gl_Position;` and `isf_vertShaderInit()` writes to it instead of `gl_Position`
+2. `replace_keyword("gl_Position", "_isf_gl_Position")` on user's vertex code
+3. `replace_keyword("main", "_isf_user_main")` renames user's entry point
+4. A wrapper `void main() { _isf_user_main(); gl_Position = _isf_gl_Position; }` is appended
+
+This way `gl_Position` is only ever written (by the wrapper), never read. The user code reads/writes the intermediary freely.
+
+### ISF image sampling
+
+Moved to its own document: [14-ISF Image Sampling.md](14-ISF%20Image%20Sampling.md).

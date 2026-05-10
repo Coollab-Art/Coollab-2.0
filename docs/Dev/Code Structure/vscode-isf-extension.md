@@ -28,13 +28,13 @@ src-apps/vscode-isf/
 ├── package.json                  Language definition (isf), grammar, activation events
 ├── language-configuration.json   Bracket pairs, comment config
 ├── syntaxes/
-│   └── isf.tmLanguage.json       TextMate grammar — JSON header + GLSL body highlighting
+│   └── isf.tmLanguage.json       TextMate grammar - JSON header + GLSL body highlighting
 ├── schemas/
 │   └── isf-header.schema.json    JSON Schema for the ISF /*{...}*/ header
 ├── glsl/
 │   └── isf-preamble.glsl         ISF builtin declarations (also used as shadow file preamble)
 └── src/
-    ├── extension.ts              Entry point — wires everything together
+    ├── extension.ts              Entry point - wires everything together
     ├── isf-parser.ts             Region extraction (JSON + GLSL boundaries)
     ├── glsl-shadow-file.ts       Shadow file manager (one .glsl file per ISF document)
     ├── language-features.ts      Completion + hover (forwards to shadow GLSL file, falls back to builtins)
@@ -50,9 +50,9 @@ src-apps/vscode-isf/
 
 For each open ISF file, the extension maintains a real `.glsl` shadow file in `.isf-shadows/` at the workspace root. The shadow file contains:
 
-1. **Static preamble** — all ISF builtin declarations from `glsl/isf-preamble.glsl`
-2. **Per-file declarations** — `uniform` declarations generated from the ISF JSON header (INPUTS, IMPORTED, PASSES)
-3. **GLSL body** — the actual shader code from the ISF file
+1. **Static preamble** - all ISF builtin declarations from `glsl/isf-preamble.glsl`
+2. **Per-file declarations** - `uniform` declarations generated from the ISF JSON header (INPUTS, IMPORTED, PASSES)
+3. **GLSL body** - the actual shader code from the ISF file
 
 The shadow file is written to disk via `vscode.workspace.fs.writeFile`. Since it's inside the workspace, VS Code's file watcher auto-refreshes the in-memory document, triggering the GLSL extension to re-analyze. The document is opened once with `openTextDocument` (no visible tab, no `applyEdit`, no dirty state).
 
@@ -60,8 +60,8 @@ The shadow file is written to disk via `vscode.workspace.fs.writeFile`. Since it
 
 `IsfCompletionProvider` and `IsfHoverProvider` (in `language-features.ts`) detect which region the cursor is in:
 
-- **JSON header** → delegate to `IsfJsonFeatures` (embedded `vscode-json-languageservice`)
-- **GLSL body** → forward to the shadow file via `vscode.commands.executeCommand('vscode.executeCompletionItemProvider', ...)`, remap positions back to the ISF file. Falls back to static builtin completions if the GLSL extension returns nothing.
+- **JSON header** -> delegate to `IsfJsonFeatures` (embedded `vscode-json-languageservice`)
+- **GLSL body** -> forward to the shadow file via `vscode.commands.executeCommand('vscode.executeCompletionItemProvider', ...)`, remap positions back to the ISF file. Falls back to static builtin completions if the GLSL extension returns nothing.
 
 ### Diagnostics
 
@@ -73,8 +73,8 @@ JSON diagnostics come from `vscode-json-languageservice` (schema validation + cu
 
 `IsfFormattingProvider` handles both regions:
 
-- **JSON** — `JSON.parse` + `JSON.stringify` with short numeric array collapsing (keeps `[x, y]` and `[r, g, b, a]` on one line)
-- **GLSL** — writes shadow content to a unique temp file, runs `vscode.executeFormatDocumentProvider`, filters edits to body-only (skips preamble), applies edits in memory, copies formatted body back to the ISF file
+- **JSON** - `JSON.parse` + `JSON.stringify` with short numeric array collapsing (keeps `[x, y]` and `[r, g, b, a]` on one line)
+- **GLSL** - writes shadow content to a unique temp file, runs `vscode.executeFormatDocumentProvider`, filters edits to body-only (skips preamble), applies edits in memory, copies formatted body back to the ISF file
 
 ### TextMate grammar
 
