@@ -1,6 +1,10 @@
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
+/// Where a node executes. Drives command-encoder batching: consecutive `Gpu`
+/// nodes share one `wgpu::CommandEncoder`, flushed only when a `Cpu` node
+/// reads a GPU node's output or at end-of-frame. See "Command encoder
+/// batching" in CLAUDE.md.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     Cpu,
@@ -19,6 +23,12 @@ pub enum NodeVersion {
     AlwaysChanges, // TODO(Runtime) This will probably never be used, i think most (all?) nodes should pause when the time pauses
 }
 
+/// Per-frame contract every concrete `Rtn*` node implements. The runtime walks
+/// the graph in topological order calling `version()` (cache check), then
+/// `execute()` if needed. `kind()` controls encoder batching; `preload()` runs
+/// once at graph creation; `on_before_frame()` runs each frame before
+/// `execute()` (used by the Switcher). New node kinds need a corresponding
+/// variant in `runtime_desc::RuntimeNodeDesc`.
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;

@@ -235,6 +235,10 @@ impl Variable {
         }
     }
 
+    /// Feed the variable's value (not metadata) into `hasher` for cache
+    /// invalidation in `RuntimeNode::version()`. Must be used in preference to
+    /// `VariableData::hash_data` whenever metadata is available, because Enum
+    /// hashing needs the metadata to resolve the index to its underlying int.
     pub fn hash_data(&self, hasher: &mut dyn Hasher) {
         match self {
             Self::Enum(data, meta) => hasher.write(bytemuck::bytes_of(&data.as_int(meta))),

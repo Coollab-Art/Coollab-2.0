@@ -24,6 +24,9 @@ impl MonitorInfo {
 
 pub type OutputId = u64;
 
+/// What the rendered frames go to. The editor lets users add any number of
+/// outputs, each with its own kind and configuration. See
+/// `Post-Mortems/62-Output System.md` and `Post-Mortems/63-NDI Output.md`.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum OutputKind {
     Window {
@@ -53,6 +56,8 @@ pub struct MonitorId {
     pub position: (i32, i32),
 }
 
+/// How an output's render-target size relates to the underlying surface size.
+/// `ForceSize` and `ForceAspectRatio` letterbox if needed.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum SizeConstraint {
     None,
@@ -60,6 +65,7 @@ pub enum SizeConstraint {
     ForceAspectRatio(f32),
 }
 
+/// How an output's render thread paces frames.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum FramerateMode {
     VSync,
@@ -82,6 +88,9 @@ impl Default for WindowOptions {
     }
 }
 
+/// One configured output (window, screen, NDI, ...). Identified by `id` so
+/// references survive renames; `name` is the user-facing label. Persisted as
+/// part of the project file.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct OutputConfig {
     pub id: OutputId,

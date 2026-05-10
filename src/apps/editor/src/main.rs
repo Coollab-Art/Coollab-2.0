@@ -1,3 +1,10 @@
+//! Active Coollab editor app: egui + winit, single window. Owns a `Runtime`,
+//! a `NodesLibrary`, and a `NodeGraphState`; on each `RedrawRequested` it
+//! recompiles the graph if needed and calls `Runtime::render`. UI-only —
+//! anything that other apps (MapGyver, Chataigne) might also want belongs in
+//! `compiler`, `runtime`, or a shared package, not here. The legacy
+//! `editor-dioxus` crate is deprecated; do not add features there.
+
 mod gradient_editor;
 mod node_graph;
 mod nodes_menu;

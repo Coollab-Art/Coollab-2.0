@@ -1,6 +1,9 @@
 use crate::prelude::*;
 use std::fmt::Write;
 
+/// Pretty-print a `RuntimeGraphDesc` to stdout for debugging the compiler's
+/// output. The body currently writes into a string buffer that's never flushed
+/// — uncomment the trailing `println!` to actually see output.
 pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
     let mut out = String::new();
     writeln!(

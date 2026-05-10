@@ -7,6 +7,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
 // how encoders are shared across nodes.
 
+/// Runtime materialization of `RtnResizeToRenderSizeDesc`. Resizes its input
+/// image to match the active `render_size` using the configured placement and
+/// filter. See `Post-Mortems/33-Resize Node in RuntimeGraph.md`.
 #[derive(Debug)]
 pub struct RtnResizeToRenderSize {
     label: String,

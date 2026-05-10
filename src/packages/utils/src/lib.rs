@@ -1,3 +1,9 @@
+//! Workspace-wide utilities: `Error`/`Result` types, `ImageSize`, `Rect`, path
+//! helpers, deterministic hashing (`stable_hash_two_strings`), and the
+//! `foldwatch` filesystem watcher. Submodules are flattened (`pub use foo::*`)
+//! so callers write `utils::ImageSize`, not `utils::image_size::ImageSize`;
+//! `foldwatch` stays namespaced because `Watcher`/`Event` need disambiguation.
+
 mod base36;
 mod error;
 pub mod foldwatch;

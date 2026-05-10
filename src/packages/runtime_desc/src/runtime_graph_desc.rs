@@ -7,6 +7,12 @@ pub struct InputPinDesc {
     pub label: String,
 }
 
+/// The compiler's output: a complete description of a graph the runtime can
+/// instantiate and execute. Contains nodes (in topological order, indexed by
+/// `RuntimeNodeIndex`), shared resources (`PingPongTexture`), variables to
+/// register on the Blackboard, and external input pins for sub-graphs (used by
+/// the Switcher and PerChannel decorators). The `output_node_index` identifies
+/// which node's output is the graph's final image.
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeGraphDesc {
     pub output_node_index: Option<RuntimeNodeIndex>,

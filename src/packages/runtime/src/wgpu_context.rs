@@ -5,6 +5,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
+/// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
+/// once per `Runtime` and threaded through every GPU node. Sets up custom
+/// error handlers so device-loss and uncaptured wgpu errors surface as
+/// `Result`s instead of panicking — see `Post-Mortems/27-Wgpu Error
+/// Handling.md` and `Post-Mortems/32-Device Loss Check in render().md`.
 // TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
 #[derive(Debug)]
 pub struct WgpuContext {
@@ -196,6 +201,9 @@ pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::
         .unwrap_or(formats[0]) // wgpu guarantees at least one format
 }
 
+/// Configure `surface` with `RENDER_ATTACHMENT` usage, the preferred non-sRGB
+/// format, and FIFO present mode. Returns the resulting `SurfaceConfiguration`
+/// so callers can keep it around for resize.
 pub fn configure_default_surface(
     surface: &wgpu::Surface<'_>,
     device: &wgpu::Device,

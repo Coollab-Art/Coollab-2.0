@@ -11,6 +11,9 @@ pub enum DataOwnership {
     MightChange,
 }
 
+/// One node's output. Whatever a node produces in `execute()` becomes a
+/// `RuntimeData` cached against its `version`, then read by downstream nodes
+/// via `node_outputs`.
 // TODO(Runtime) Image and UniformBuffer are cheap to clone (Arc internally), but Buffer and MultiChannelBuffer are not. Consider wrapping them in Arc if cloning becomes a problem.
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
@@ -22,6 +25,9 @@ pub enum RuntimeData {
     FloatNumber(f32),
 }
 
+/// A `wgpu::Buffer` produced by `RtnUniformBuffer`. The buffer handle is
+/// cheap to clone (Arc internally) so downstream render-pass nodes can bind
+/// it without copying.
 #[derive(Clone, Debug)]
 pub struct UniformBufferData {
     pub buffer: wgpu::Buffer,

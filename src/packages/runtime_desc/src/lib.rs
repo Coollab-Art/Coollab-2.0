@@ -1,3 +1,9 @@
+//! Wgpu-decoupled descriptors that the `compiler` produces and the `runtime`
+//! consumes. Every `*Desc` type (e.g. `BindGroupDesc`, `RenderPipelineDesc`,
+//! `RuntimeGraphDesc`) describes "what to build" without holding live wgpu
+//! handles, so the compiler can be tested without a GPU and the runtime owns
+//! all materialization. See "Desc Pattern" in CLAUDE.md.
+
 mod gpu_desc;
 pub mod output_configuration;
 pub mod prelude;

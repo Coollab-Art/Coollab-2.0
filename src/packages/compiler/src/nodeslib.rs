@@ -1,3 +1,7 @@
+/// Hierarchical catalog of all node definitions discovered on disk
+/// (Tab -> Category -> Node), split into "generators" (no `inputImage`) and
+/// "post_process" (has `inputImage`). Hot-reloaded by the editor as files
+/// change. Look up a definition with `find(NodeDefinitionId)`.
 #[derive(Default, Debug, Clone)]
 pub struct NodesLibrary {
     pub generators: Vec<Tab>,
@@ -78,6 +82,10 @@ pub fn read_node_content(path: &std::path::Path) -> crate::error::Result<String>
 }
 
 impl NodesLibrary {
+    /// Parse `content` as ISF and insert/update the node at `id`. If the node
+    /// already existed in either tab list it is removed first (so toggling
+    /// between generator/post-process flips the location automatically). Used
+    /// by hot-reload on every file change.
     pub fn add_or_replace_node(
         &mut self,
         id: &NodeDefinitionId,

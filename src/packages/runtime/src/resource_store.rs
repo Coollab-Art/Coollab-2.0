@@ -1,11 +1,16 @@
 use crate::gpu::ping_pong_texture::PingPongTexture;
 use crate::prelude::*;
 
+/// One materialized `ResourceDesc`: a resource shared between graph nodes
+/// across frames (currently only persistent ping-pong textures).
 #[derive(Debug)]
 pub enum Resource {
     PingPongTexture(PingPongTexture),
 }
 
+/// All persistent resources owned by a `RuntimeGraph`. Built from
+/// `RuntimeGraphDesc::resources`; each node refers to a resource by
+/// `ResourceIndex`.
 #[derive(Debug, Default)]
 pub struct ResourceStore {
     resources: Vec<Resource>,

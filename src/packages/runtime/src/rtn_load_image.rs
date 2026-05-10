@@ -2,6 +2,10 @@
 
 use crate::prelude::*;
 
+/// Runtime materialization of `RtnLoadImageDesc`. Caches its `ImageData` so a
+/// graph that hasn't been touched in a while doesn't re-decode the file from
+/// disk on every reactivation. See `Post-Mortems/60-Lock Contention and Image
+/// Preloading.md`.
 #[derive(Debug)]
 pub struct RtnLoadImage {
     label: String,

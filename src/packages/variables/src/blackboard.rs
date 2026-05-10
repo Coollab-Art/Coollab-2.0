@@ -4,6 +4,11 @@ use super::variable_id::{VariableId, VariableIdRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Read/write access to a set of named variables. Implemented by `Blackboard`
+/// (the per-app variable store) and any other variable container the runtime
+/// needs to interact with (e.g. internal-variable scopes). Used as `&dyn
+/// VariableStore` so the runtime stays agnostic of which app owns the data —
+/// see `Post-Mortems/53-Variable System Refactor.md`.
 pub trait VariableStore {
     fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable>;
     fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable>;
@@ -13,6 +18,10 @@ pub trait VariableStore {
     fn for_each_mut(&mut self, f: &mut dyn FnMut(&VariableId, &mut NamedVariable));
 }
 
+/// The app-level variable store: a flat `VariableId -> NamedVariable` map
+/// shared between UI, runtime, MIDI, OSC, project save/load, etc. Variables
+/// whose ID starts with `/Exposed/` are considered system variables and are
+/// preserved by `clear_non_system_variables()`.
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct Blackboard {
     variables: HashMap<VariableId, NamedVariable>,

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use utils::{ImageSize, Rect};
 use variables::prelude::Blackboard;
 
-/// Messages sent to the render thread.
+/// Control messages the main thread sends to a `RenderLoop`'s thread.
 pub enum RenderMessage {
     Resize(ImageSize),
     SetSizeConstraint(SizeConstraint),

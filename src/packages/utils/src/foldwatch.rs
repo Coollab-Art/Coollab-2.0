@@ -4,6 +4,10 @@ use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
 use walkdir::WalkDir;
 
+/// Polling-based recursive folder watcher filtered by file extension.
+/// Initial state is delivered as `Event::Added` for every existing file (so
+/// callers don't need a separate "scan once" pass before going into
+/// watch-and-react mode).
 pub struct Watcher {
     watcher: PollWatcher,
     receiver: Receiver<notify::Result<notify::Event>>,
@@ -17,6 +21,11 @@ pub enum Event {
 }
 
 impl Watcher {
+    /// Watch every path in `paths` recursively, emitting events only for files
+    /// whose extension is in `extensions` (extensions must NOT include the
+    /// leading `.`). Each existing file is reported as `Event::Added` before
+    /// any real filesystem change — call `poll()` then `for_each_event()` to
+    /// consume that initial batch.
     pub fn new(
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
@@ -49,6 +58,10 @@ impl Watcher {
         self.watcher.poll()
     }
 
+    /// Drain pending events and invoke `callback(path, event)` for each one
+    /// whose extension matches the configured filter. Non-matching events are
+    /// dropped silently. Call `poll()` first to actually push events into the
+    /// queue.
     pub fn for_each_event(&mut self, mut callback: impl FnMut(&Path, Event)) {
         for event_result in self.receiver.try_iter() {
             let Ok(event) = event_result else { continue };

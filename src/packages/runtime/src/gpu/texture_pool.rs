@@ -1,6 +1,8 @@
 use crate::prelude::*;
 use tracing::debug;
 
+/// Number of mip levels needed to fully describe a texture of `size` (i.e.
+/// `floor(log2(max(width, height))) + 1`). Returns 1 for zero-sized inputs.
 pub fn max_mip_levels(size: ImageSize) -> u32 {
     let max_dim = size.width.max(size.height);
     if max_dim == 0 {
@@ -25,6 +27,9 @@ pub struct TextureSpec {
     pub mip_level_count: u32,
 }
 
+/// Reference-counted handle to a texture owned by the `TexturePool`. Cheap to
+/// clone; `Arc::strong_count == 1` is the pool's signal that the texture is
+/// available for reuse.
 #[derive(Clone, Debug)]
 pub struct PooledTexture(Arc<wgpu::Texture>);
 

@@ -4,6 +4,10 @@ use crate::prelude::*;
 use std::sync::Mutex;
 use variables::prelude::{VariableDataRef, VariableId};
 
+/// Runtime materialization of `RtnVideoPlayerDesc`. Owns an ffmpeg
+/// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
+/// configured Time variable. CPU-only — the render loop must call
+/// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
 pub struct RtnVideoPlayer {
     label: String,
     path: PathBuf,

@@ -2,6 +2,10 @@ use crate::prelude::*;
 use std::time::Duration;
 use variables::prelude::VariableId;
 
+/// A single uniform buffer shared between one or more render passes. The
+/// runtime materializes this into a `wgpu::Buffer` of `size` bytes and refills
+/// the entries each frame from `uniforms`. See `Post-Mortems/6-Uniform Buffer
+/// as RuntimeNode.md`.
 #[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {
     pub label: Option<String>,
@@ -9,6 +13,8 @@ pub struct RtnUniformBufferDesc {
     pub uniforms: Vec<UniformDesc>,
 }
 
+/// One value packed into the uniform buffer at byte `offset`, sourced from
+/// either a Blackboard variable, another node's output, or render size.
 #[derive(Debug, Clone)]
 pub struct UniformDesc {
     /// Offset inside the buffer to send to the GPU
@@ -25,12 +31,14 @@ pub enum VariableField {
     // Date(DateField), // future: extract year, month, etc.
 }
 
+/// Which scalar to extract from a `TimeData` variable.
 #[derive(Debug, Clone)]
 pub enum TimeField {
     Time,
     DeltaTime,
 }
 
+/// Where a uniform's value comes from each frame.
 #[derive(Debug, Clone)]
 pub enum UniformSourceDesc {
     BlackboardVariable {
@@ -63,6 +71,9 @@ pub struct RtnSwitcherDesc {
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
+/// One node in a `RuntimeGraphDesc`. Each variant maps to a concrete
+/// `Rtn*` runtime node that the runtime materializes. New node kinds get
+/// added here and as a new `Rtn*` impl in the runtime.
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
     // Boxed because RtnRenderPassDesc is much larger than the other variants
@@ -78,6 +89,8 @@ pub enum RuntimeNodeDesc {
     VideoPlayer(RtnVideoPlayerDesc),
 }
 
+/// A single fullscreen render pass: shader pipeline + bind groups + output
+/// target. The vast majority of ISF/layer nodes compile down to this.
 #[derive(Debug, Clone)]
 pub struct RtnRenderPassDesc {
     pub label: Option<String>,
@@ -121,6 +134,9 @@ impl RuntimeNodeDesc {
         }
     }
 
+    /// Direct upstream nodes this node reads from (via bind groups, uniform
+    /// sources, or input pins). Used by the runtime to build the dependency
+    /// graph for topological ordering and version-based cache invalidation.
     pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeIndex> {
         match self {
             RuntimeNodeDesc::RenderPass(desc) => {
@@ -151,6 +167,8 @@ impl RuntimeNodeDesc {
     }
 }
 
+/// Loads an image from disk into a GPU texture. Hot-reloads on disk changes
+/// when `is_hot_reloaded` is set.
 #[derive(Debug, Clone)]
 pub struct RtnLoadImageDesc {
     pub label: Option<String>,

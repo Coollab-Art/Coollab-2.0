@@ -4,6 +4,9 @@ use crate::prelude::*;
 use crate::runtime_graph::RuntimeGraph;
 use variables::prelude::*;
 
+/// Runtime materialization of `RtnSwitcherDesc`. Owns one `RuntimeGraph` per
+/// scene and forwards execution to whichever subgraph is currently selected
+/// via the active-subgraph variable. Resets Time/FrameIndex on scene change.
 #[derive(Debug)]
 pub struct RtnSwitcher {
     label: String,

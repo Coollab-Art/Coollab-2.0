@@ -2,6 +2,9 @@ use crate::multi_channel_buffer_data::MultiChannelBufferData;
 use crate::prelude::*;
 use std::time::Duration;
 
+/// Runtime materialization of `RtnAudioInputDesc`. Reads from the runtime's
+/// active `AudioCapture` and outputs a `MultiChannelBufferData` of recent
+/// samples. See `Post-Mortems/56-ISF Audio.md`.
 #[derive(Debug)]
 pub struct RtnAudioInput {
     label: String,

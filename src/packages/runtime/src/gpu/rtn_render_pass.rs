@@ -4,6 +4,9 @@ use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+/// Runtime materialization of `RtnRenderPassDesc`. Owns the `wgpu::RenderPipeline`,
+/// bind-group layouts, and output target. The vast majority of ISF/layer nodes
+/// compile to one of these.
 #[derive(Debug)]
 pub struct RtnRenderPass {
     label: String,

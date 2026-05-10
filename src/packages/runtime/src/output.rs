@@ -3,6 +3,8 @@ use crate::prelude::*;
 use crate::wgpu_context::prefer_non_srgb_surface_format;
 use std::ops::Deref;
 
+/// Sub-rectangle of the surface (in pixels) where the rendered frame is
+/// blitted, leaving the rest for the UI to draw over.
 #[derive(Debug)]
 pub struct PreviewRect(pub Rect<f32>);
 impl Deref for PreviewRect {
@@ -13,6 +15,9 @@ impl Deref for PreviewRect {
     }
 }
 
+/// Where the runtime sends its rendered frames (window surface, screen, NDI,
+/// future video file...). Each implementation owns whatever resources it
+/// needs to publish a `wgpu::TextureView` of the rendered frame.
 pub trait Output: Send + Sync + std::fmt::Debug {
     fn present(
         &mut self,
@@ -22,6 +27,8 @@ pub trait Output: Send + Sync + std::fmt::Debug {
     ) -> Option<()>;
 }
 
+/// `Output` implementation that blits to the runtime's main wgpu surface
+/// (i.e. the editor's preview window).
 // TODO(Runtime) should be renamed PreviewOutput?
 #[derive(Debug)]
 pub struct WindowOutput {
