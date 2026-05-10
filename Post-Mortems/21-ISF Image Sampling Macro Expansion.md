@@ -40,7 +40,7 @@ Generate per-image GLSL functions (`_coollab_img_norm_pixel_img(vec2 coord)`, `_
 - Pro: Single evaluation of coordinate expression; no switch overhead; matches official implementation's approach; naturally supports `texture(imageName, uv)` calls; cleaner generated GLSL
 - Con: Ternary image selection no longer works (but it never worked in the official implementation either)
 
-**Update:** Direct `texture2D`/`texture` calls are no longer expanded to per-image helpers. They are now handled by sampler aliases + inline Y-flip, which also supports indirect sampler2D usage through function parameters. Per-image helpers are still used for ISF-specific functions (`IMG_NORM_PIXEL` etc.) and `texture2DRect`. See `42-Sampler Alias and Inline Y-Flip.md`.
+**Update:** Direct `texture2D`/`texture` calls are no longer expanded to per-image helpers. They are now handled by sampler aliases + inline Y-flip, which also supports indirect sampler2D usage through function parameters. Per-image helpers are still used for ISF-specific functions (`IMG_NORM_PIXEL` etc.) and `texture2DRect`. See `41-Sampler Alias and Inline Y-Flip.md`.
 
 ## `_imageName_imgRect` Support
 

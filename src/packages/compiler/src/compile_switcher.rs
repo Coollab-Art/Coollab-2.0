@@ -1,15 +1,15 @@
-use crate::compile_isf::{CompiledIsfInfo, compile_isf};
-use crate::compile_layers::{LayerSource, compile_layers, resolve_input_pins};
+use crate::compile_isf::{compile_isf, CompiledIsfInfo};
+use crate::compile_layers::{compile_layers, resolve_input_pins, LayerSource};
 use crate::error::*;
 use runtime_desc::prelude::*;
 use std::path::Path;
 use utils::{format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
-// TODO code review this
+// TODO(Switcher) code review this
 
 /// Describes a single layer (ISF shader) to compile.
-/// This is the compiler's input — the editor builds these from its UI state.
+/// This is the compiler's input - the editor builds these from its UI state.
 pub struct Layer {
     pub name: String,
     /// Path relative to the nodes base (e.g. "2D/Test ISF/coco_lasers.fs").
@@ -164,7 +164,7 @@ fn compile_video(video_path: &Path, graph: &mut RuntimeGraphDesc) -> Result<Comp
         time_variable_id,
     }));
 
-    // TODO the resize node should be at the end of the render graph, not just after the video node
+    // TODO(Switcher) the resize node should be at the end of the render graph, not just after the video node
     // Resize to render size with letterboxing so the video adapts to the output window size.
     let resize_node = graph.add_node(RuntimeNodeDesc::ResizeToRenderSize(
         RtnResizeToRenderSizeDesc {

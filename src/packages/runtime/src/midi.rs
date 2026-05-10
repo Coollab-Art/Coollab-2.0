@@ -1,4 +1,4 @@
-// See `60-MIDI Controller.md`
+// See `58-MIDI Controller.md`
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -115,7 +115,7 @@ pub enum MidiAction {
 pub struct MidiManager {
     connections: Vec<midir::MidiInputConnection<()>>,
     event_queue: Arc<Mutex<VecDeque<MidiEvent>>>,
-    // TODO: support remapping to a different controller
+    // TODO(MIDI): support remapping to a different controller
     mappings: HashMap<MidiEventId, MidiAction>,
     last_port_check: Instant,
 }
@@ -173,11 +173,11 @@ impl MidiManager {
                 (),
             ) {
                 Ok(connection) => {
-                    tracing::info!("Opened MIDI port: {port_name}"); // TODO log error properly
+                    tracing::info!("Opened MIDI port: {port_name}"); // TODO(MIDI) log error properly
                     self.connections.push(connection);
                 }
                 Err(error) => {
-                    tracing::warn!("Failed to open MIDI port '{port_name}': {error}"); // TODO log error properly
+                    tracing::warn!("Failed to open MIDI port '{port_name}': {error}"); // TODO(MIDI) log error properly
                 }
             }
         }
@@ -243,7 +243,7 @@ impl MidiManager {
         &self.mappings
     }
 
-    /// Replace all mappings (used by project load). See `66-Project Save-Load.md`.
+    /// Replace all mappings (used by project load). See `64-Project Save-Load.md`.
     pub fn set_mappings(&mut self, mappings: HashMap<MidiEventId, MidiAction>) {
         self.mappings = mappings;
     }
@@ -315,12 +315,12 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
         Variable::Event(data, _) => {
             data.trigger_on_next_frame();
         }
-        Variable::Vec2(_, _) => {}       // TODO log an error?
-        Variable::Vec4(_, _) => {}       // TODO log an error?
-        Variable::Color(_, _) => {}      // TODO log an error?
-        Variable::Date(_, _) => {}       // TODO log an error?
-        Variable::Time(_, _) => {}       // TODO log an error?
-        Variable::FrameIndex(_, _) => {} // TODO log an error?
+        Variable::Vec2(_, _) => {}       // TODO(MIDI) log an error?
+        Variable::Vec4(_, _) => {}       // TODO(MIDI) log an error?
+        Variable::Color(_, _) => {}      // TODO(MIDI) log an error?
+        Variable::Date(_, _) => {}       // TODO(MIDI) log an error?
+        Variable::Time(_, _) => {}       // TODO(MIDI) log an error?
+        Variable::FrameIndex(_, _) => {} // TODO(MIDI) log an error?
     }
 }
 

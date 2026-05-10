@@ -7,7 +7,7 @@ use utils::Result;
 /// Captures audio from an input device.
 /// The capture runs on a separate high-priority thread managed by cpal.
 /// Audio data is stored in a ring buffer and can be read from the main thread.
-/// See `58-ISF Audio.md`.
+/// See `56-ISF Audio.md`.
 pub struct AudioCapture {
     /// None when the device is lost; rebuilt on reconnect.
     stream: Option<cpal::Stream>,
@@ -127,7 +127,7 @@ impl AudioCapture {
     pub fn list_input_devices() -> Vec<AudioDeviceInfo> {
         let host = cpal::default_host();
         let Some(devices) = host.input_devices().ok() else {
-            // TODO return these errors if any
+            // TODO(Audio) return these errors if any
             return vec![];
         };
         devices
@@ -214,7 +214,7 @@ impl AudioCapture {
                     if matches!(err, cpal::StreamError::DeviceNotAvailable) {
                         device_lost.store(true, Ordering::Relaxed);
                     }
-                    // TODO report error
+                    // TODO(Audio) report error
                 },
                 None,
             )?,
@@ -251,7 +251,7 @@ impl AudioCapture {
     }
 
     /// Version counter, incremented each time new audio data arrives.
-    /// TODO Wire up consumers (cache invalidation / change detection).
+    /// TODO(Audio) Wire up consumers (cache invalidation / change detection).
     #[allow(dead_code)]
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Relaxed)
@@ -311,7 +311,7 @@ impl AudioCapture {
                     self.stream = Some(stream);
                     self.device_lost.store(false, Ordering::Relaxed);
                 }
-                // TODO report Err
+                // TODO(Audio) report Err
                 return;
             }
         }

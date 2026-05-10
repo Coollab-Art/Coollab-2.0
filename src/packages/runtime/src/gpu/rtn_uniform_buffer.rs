@@ -57,8 +57,8 @@ impl RuntimeNode for RtnUniformBuffer {
                 if self.uniforms_versions_during_last_update[i] != current_versions[i] {
                     debug!("Updating uniform {:?}", uniform);
                     uniform.write_bytes(ctx, &mut scratch)?;
-                    // TODO use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
-                    // TODO if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
+                    // TODO(GPU) use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
+                    // TODO(GPU) if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
                     ctx.wgpu
                         .queue
                         .write_buffer(buffer, uniform.offset as u64, &scratch);

@@ -49,7 +49,7 @@ Replace the separate `texture2D` + `sampler` declarations with combined `uniform
 
 ## naga Limitation (fixed)
 
-naga didn't support `sampler2D` as a function parameter ([wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256)). This has been fixed in our naga fork by splitting combined sampler parameters into separate Image+Sampler params at parse time. See `43-Naga GLSL Fixes Upstreamed.md`.
+naga didn't support `sampler2D` as a function parameter ([wgpu#5256](https://github.com/gfx-rs/wgpu/issues/5256)). This has been fixed in our naga fork by splitting combined sampler parameters into separate Image+Sampler params at parse time. See `42-Naga GLSL Fixes Upstreamed.md`.
 
 ## Y-flip Helper
 

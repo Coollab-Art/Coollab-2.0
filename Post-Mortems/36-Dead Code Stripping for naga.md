@@ -2,7 +2,7 @@
 
 *2026 March 16*
 
-**Superseded:** This workaround was removed after fixing naga directly. See `43-Naga GLSL Fixes Upstreamed.md`.
+**Superseded:** This workaround was removed after fixing naga directly. See `42-Naga GLSL Fixes Upstreamed.md`.
 
 ## Problem
 
@@ -41,4 +41,4 @@ Both are detected by checking if the line starts with a control-flow keyword, or
 
 ## If/else chain enhancement
 
-The original version only stripped dead code after unconditional `return`/`discard`. It was later enhanced to also detect complete if/else chains where all branches return. Per-depth `ChainInfo` tracking determines when all branches of a chain have guaranteed returns AND a bare `else` covers the remaining path (only bare `else` counts, not `else if`). See `39-Default Returns for naga.md` for the full context.
+The original version only stripped dead code after unconditional `return`/`discard`. It was later enhanced to also detect complete if/else chains where all branches return. Per-depth `ChainInfo` tracking determines when all branches of a chain have guaranteed returns AND a bare `else` covers the remaining path (only bare `else` counts, not `else if`). See `38-Default Returns for naga.md` for the full context.

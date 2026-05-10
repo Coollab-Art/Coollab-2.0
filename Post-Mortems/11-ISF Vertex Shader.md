@@ -49,7 +49,7 @@ ISF shaders use the old GLSL `varying` keyword with `#if __VERSION__ <= 120` gua
 
 ### Explicit location assignment for all varyings
 
-Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns). `assign_varying_locations()` prepends `layout(location = N)` to all bare `in`/`out` declarations and advances the location counter by the right amount (1 for scalars/vectors, C for matrices, N for arrays). naga handles array flattening and matrix decomposition internally. See `46-Matrix Varying Decomposition in naga.md`.
+Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns). `assign_varying_locations()` prepends `layout(location = N)` to all bare `in`/`out` declarations and advances the location counter by the right amount (1 for scalars/vectors, C for matrices, N for arrays). naga handles array flattening and matrix decomposition internally. See `45-Matrix Varying Decomposition in naga.md`.
 
 Location 0 is reserved for `isf_FragNormCoord`; user varyings start at location 1. Duplicate declarations (from `#if`/`#else` branches) get the same locations.
 

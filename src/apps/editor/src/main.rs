@@ -99,7 +99,7 @@ impl AppState {
         );
 
         let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-        // TODO Surface this through Result instead of panicking — needs AppState::new
+        // TODO(Editor) Surface this through Result instead of panicking - needs AppState::new
         // to become Result<Self>. The surrounding .expect() calls follow the same pattern.
         let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
             .expect("Failed to start node watcher");

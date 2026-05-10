@@ -13,7 +13,7 @@ use crate::{
 use petgraph::graph::{DiGraph, NodeIndex};
 use variables::prelude::VariableStore;
 
-// TODO make a folder with all the RuntimeGraph stuff, and keep image_exporter and Output out of it
+// TODO(Runtime) make a folder with all the RuntimeGraph stuff, and keep image_exporter and Output out of it
 
 #[derive(Debug)]
 pub struct RuntimeGraph {
@@ -163,7 +163,7 @@ impl RuntimeGraph {
 
             let data = node
                 .execute(&mut ctx)
-                .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?; // TODO should we really stop the whole execution here? Or just log an error and use dummy data instead? Actually might be ok since errors should be fixed by the user at edition time (pb: what if we have a switcher node and don't realise that one subgraph has been broken (e.g. image not found?) Maybe we should have a way to run through all branches to make sure they all execute successfully)
+                .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?; // TODO(Runtime) should we really stop the whole execution here? Or just log an error and use dummy data instead? Actually might be ok since errors should be fixed by the user at edition time (pb: what if we have a switcher node and don't realise that one subgraph has been broken (e.g. image not found?) Maybe we should have a way to run through all branches to make sure they all execute successfully)
             let version = match current_version {
                 NodeVersion::NeverChanges => 0,
                 NodeVersion::DependsOn(v) => v,

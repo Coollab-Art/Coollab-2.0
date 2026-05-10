@@ -1,4 +1,4 @@
-// See `47-UI Framework Evaluation.md` and `54-wgpu Integration in Dioxus Desktop.md`
+// See `46-UI Framework Evaluation.md` and `52-wgpu Integration in Dioxus Desktop.md`
 
 mod audio_settings;
 mod blackboard;
@@ -440,7 +440,7 @@ fn App() -> Element {
     // MidiManager has its own lock, independent of Runtime -- no contention with the render thread.
     // All locks use try_lock() to avoid blocking the main thread's async runtime
     // (a blocking lock() here would freeze the entire Dioxus UI while waiting).
-    // See `62-Lock Contention and Image Preloading.md`.
+    // See `60-Lock Contention and Image Preloading.md`.
     use_future(|| async {
         loop {
             if let (Some(midi_arc), Some(blackboard_arc), Some(learn_arc)) =

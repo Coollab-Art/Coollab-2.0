@@ -11,14 +11,14 @@ pub enum DataOwnership {
     MightChange,
 }
 
-// TODO Image and UniformBuffer are cheap to clone (Arc internally), but Buffer and MultiChannelBuffer are not. Consider wrapping them in Arc if cloning becomes a problem.
+// TODO(Runtime) Image and UniformBuffer are cheap to clone (Arc internally), but Buffer and MultiChannelBuffer are not. Consider wrapping them in Arc if cloning becomes a problem.
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData),
     UniformBuffer(UniformBufferData),
     Buffer(Vec<f32>),
     MultiChannelBuffer(MultiChannelBufferData),
-    /// See `63-Volume Node and FloatNumber.md`.
+    /// See `61-Volume Node and FloatNumber.md`.
     FloatNumber(f32),
 }
 

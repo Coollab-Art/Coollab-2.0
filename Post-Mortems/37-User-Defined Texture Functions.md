@@ -14,7 +14,7 @@ The user's `texture(vec2)` and GLSL's built-in `texture(sampler2D, vec2)` coexis
 
 **Original approach (now superseded):** Detect user-defined function definitions for texture function names and skip those from the unexpanded-call check via `has_user_defined_function()`.
 
-**Current approach:** `check_unexpanded_image_calls()` no longer checks `texture`/`texture2D` at all -- only ISF-specific functions (`IMG_NORM_PIXEL`, etc.) and `texture2DRect`. Direct texture calls are handled by sampler aliases + inline Y-flip (see `42-Sampler Alias and Inline Y-Flip.md`), which naturally allows user-defined texture functions since the validation doesn't flag them.
+**Current approach:** `check_unexpanded_image_calls()` no longer checks `texture`/`texture2D` at all -- only ISF-specific functions (`IMG_NORM_PIXEL`, etc.) and `texture2DRect`. Direct texture calls are handled by sampler aliases + inline Y-flip (see `41-Sampler Alias and Inline Y-Flip.md`), which naturally allows user-defined texture functions since the validation doesn't flag them.
 
 ## Alternatives considered
 

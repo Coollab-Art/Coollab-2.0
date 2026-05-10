@@ -30,5 +30,5 @@ pub use audio_capture::AudioDeviceInfo;
 pub use image_data::{ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PreviewRect};
 pub use runtime::Runtime;
-pub use wgpu_context::WgpuContext; // TODO should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
+pub use wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
 pub use wgpu_context::{configure_default_surface, prefer_non_srgb_surface_format};

@@ -52,7 +52,7 @@ impl RuntimeNode for RtnAudioInput {
     }
 
     fn version(&self, _ctx: &VersionContext) -> Result<NodeVersion> {
-        Ok(NodeVersion::AlwaysChanges) // TODO check if audio has actually changed (eg time is paused and audio is therefore paused too, or no input, or file has ended)
+        Ok(NodeVersion::AlwaysChanges) // TODO(Audio) check if audio has actually changed (eg time is paused and audio is therefore paused too, or no input, or file has ended)
     }
 }
 
@@ -65,7 +65,7 @@ fn downsample_channels(channels: &[Vec<f32>], target_count: usize) -> Vec<Vec<f3
         .collect()
 }
 
-// TODO maybe this should be done by another generic node ? We would have the averaging downsampler, and the max downsampler for FFT
+// TODO(Audio) maybe this should be done by another generic node ? We would have the averaging downsampler, and the max downsampler for FFT
 // This way we would benefit from the single->multi channel conversion of nodes automatically
 // And some compilers could decide to skip that step, or use another kind of downsampler
 fn downsample(samples: &[f32], target_count: usize) -> Vec<f32> {

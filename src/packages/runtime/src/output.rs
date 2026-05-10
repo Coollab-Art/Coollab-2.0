@@ -22,7 +22,7 @@ pub trait Output: Send + Sync + std::fmt::Debug {
     ) -> Option<()>;
 }
 
-// TODO should be renamed PreviewOutput?
+// TODO(Runtime) should be renamed PreviewOutput?
 #[derive(Debug)]
 pub struct WindowOutput {
     // output_texture: Option<wgpu::Texture>,
@@ -31,7 +31,7 @@ pub struct WindowOutput {
 
 impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Self {
-        // TODO splitting WgpuContext into a base GPU context and a windowed context would avoid this unwrap
+        // TODO(Runtime) splitting WgpuContext into a base GPU context and a windowed context would avoid this unwrap
         let surface = ctx
             .surface
             .as_ref()

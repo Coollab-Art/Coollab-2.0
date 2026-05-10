@@ -1,6 +1,6 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_blitter::{TextureBlitter, TextureBlitterBuilder};
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
@@ -12,10 +12,10 @@ pub enum ColorSpace {
 }
 
 impl ColorSpace {
-    /// Returns `Rgba8Unorm` for both color spaces — we store raw bytes without hardware
+    /// Returns `Rgba8Unorm` for both color spaces - we store raw bytes without hardware
     /// encoding/decoding, because ISF shaders work in sRGB and expect to read raw sRGB
-    /// values from textures. See `61-Surface Color Space Handling.md`.
-    // TODO when we have actual linear data, we need to convert linear->sRGB before storing
+    /// values from textures. See `59-Surface Color Space Handling.md`.
+    // TODO(Image) when we have actual linear data, we need to convert linear->sRGB before storing
     // in Rgba8Unorm (e.g. via a GPU conversion pass), otherwise the values will look too dark.
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
@@ -26,13 +26,13 @@ impl ColorSpace {
 }
 
 /// Image data with optional CPU and GPU representations.
-/// GPU textures are cached per format via interior mutability — clones share the same cache,
+/// GPU textures are cached per format via interior mutability - clones share the same cache,
 /// so converting to GPU in one clone makes it available to all others.
 /// See `23-ImageData and 3-ImageLibrary.md`.
 #[derive(Clone)]
 pub struct ImageData {
     cpu: Option<CpuImage>,
-    color_space: ColorSpace, // TODO should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
+    color_space: ColorSpace, // TODO(Image) should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
     gpu_cache: Arc<Mutex<Vec<PooledTexture>>>,
     pub ownership: DataOwnership,
 }
@@ -125,7 +125,7 @@ impl ImageData {
 
         let dst_rect = compute_destination_rect(source_size, target_size, settings.placement);
 
-        // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO we should instead be told how the data is about to be used, and try to generate it in the right format
+        // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         if !self.gpu_cache.lock().unwrap().is_empty() {
             return self.resized_gpu(
                 target_size,
@@ -249,7 +249,7 @@ impl ImageData {
         let filter_type = match filter {
             ResizeFilter::Nearest => image::imageops::FilterType::Nearest,
             ResizeFilter::Linear => image::imageops::FilterType::Triangle,
-            // TODO we could expose the nice filters that the image crate has
+            // TODO(Image) we could expose the nice filters that the image crate has
             // But they wouldn't be available on the GPU path, so we would have to go through CPU always which is costly, but some users might accept that tradeoff.
         };
 
@@ -278,11 +278,11 @@ impl ImageData {
         ))
     }
 
-    // TODO should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
+    // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
     /// Returns a GPU texture, converting from CPU if necessary.
     /// If a GPU texture is already cached (in any format), returns it directly.
     /// Otherwise converts from CPU using Rgba8UnormSrgb as default format.
-    /// The result is cached — subsequent calls are free.
+    /// The result is cached - subsequent calls are free.
     /// Since the cache is shared across clones (via Arc<Mutex>), converting in one clone
     /// makes it available to all others.
     pub fn as_gpu_texture(
@@ -313,7 +313,7 @@ impl ImageData {
 
     /// Returns a GPU texture in the exact requested format
     /// Use this when the format matters (e.g. presenting to a surface, downloading pixel data)
-    // TODO use this function when exporting an image (is it really necessary to specify a format? since we run a blit pass anyways) and when using in output (is it necessary to ensure the right format? since we run a blit pass anyways)
+    // TODO(Image) use this function when exporting an image (is it really necessary to specify a format? since we run a blit pass anyways) and when using in output (is it necessary to ensure the right format? since we run a blit pass anyways)
     pub fn as_gpu_texture_with_format(
         &self,
         wgpu_context: &WgpuContext,
@@ -337,7 +337,7 @@ impl ImageData {
             return Ok(texture);
         }
         if !cache.is_empty() {
-            // TODO proper GPU->GPU format conversion via a blit render pass
+            // TODO(Image) proper GPU->GPU format conversion via a blit render pass
             todo!()
         }
         debug_assert!(false, "ImageData has no data at all (neither cpu nor gpu)");
@@ -374,14 +374,14 @@ impl ImageData {
         texture_pool: &mut TexturePool,
         mipmap_generator: &mut MipmapGenerator,
     ) -> Result<PendingReadback> {
-        let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
+        let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
         submit_gpu_readback(wgpu_context, texture_pool, &gpu_texture)
     }
 }
 
 /// A GPU readback that has been submitted but not yet read.
 /// Call `wait_and_read()` to block until the data is available.
-/// See `65-NDI Output.md`.
+/// See `63-NDI Output.md`.
 /// This enables pipelined readback: submit for frame N while reading frame N-1.
 pub struct PendingReadback {
     buffer: wgpu::Buffer,
@@ -405,7 +405,7 @@ impl PendingReadback {
             let _ = sender.send(result);
         });
 
-        // TODO Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
+        // TODO(Image) Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
         // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?
         device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -423,7 +423,7 @@ impl PendingReadback {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }
 
-        drop(data); // TODO is this necessary?
+        drop(data); // TODO(Image) is this necessary?
         self.buffer.unmap();
 
         Ok(ReadbackData {
@@ -455,7 +455,7 @@ fn submit_gpu_readback(
         },
     );
 
-    let blitter = TextureBlitter::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm); // TODO shouldn't recreate the Blitter all the time, the Runtime should have a cache of blitters for all formats
+    let blitter = TextureBlitter::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm); // TODO(Image) shouldn't recreate the Blitter all the time, the Runtime should have a cache of blitters for all formats
     let mut encoder = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -580,7 +580,7 @@ fn convert_image_to_format(
 ) -> Result<(Vec<u8>, u32)> {
     match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
-            let rgba = img.to_rgba8(); // TODO we could avoid the copy if it's already in the right format
+            let rgba = img.to_rgba8(); // TODO(Image) we could avoid the copy if it's already in the right format
             Ok((rgba.into_raw(), 4))
         }
         wgpu::TextureFormat::Rgba32Float => {

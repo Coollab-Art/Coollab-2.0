@@ -56,7 +56,7 @@ pub fn make_render_pipeline(
     let pipeline = ctx
         .device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None, // TODO add Label param, and reuse it as the frag and vert label (with suffix)
+            label: None, // TODO(GPU) add Label param, and reuse it as the frag and vert label (with suffix)
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &vert_shader,

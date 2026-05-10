@@ -3,11 +3,11 @@ use compiler::isf::Metadata;
 use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{
-    InPin, NodeId, OutPin, Snarl,
     ui::{
         BackgroundPattern, Grid, NodeLayout, NodeLayoutKind, PinInfo, PinPlacement, PinShape,
         SelectionStyle, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
     },
+    InPin, NodeId, OutPin, Snarl,
 };
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -81,7 +81,7 @@ fn v1_style(palette: &Palette) -> SnarlStyle {
     const WIRE_FRAME_SIZE: f32 = 100.0;
 
     // Node body: lighter than the canvas so it reads as a floating card.
-    // No stroke — at fractional zooms a 1px stroke rounds to a different pixel
+    // No stroke - at fractional zooms a 1px stroke rounds to a different pixel
     // position than the header fill, producing a visible gap between the two
     // and mismatched corners where the stroke's curve meets the header's
     // straight top edge.
@@ -123,7 +123,7 @@ fn v1_style(palette: &Palette) -> SnarlStyle {
             bottom: NODE_PADDING / 2,
         });
 
-    // Canvas background — the darkest surface, nodes float above it.
+    // Canvas background - the darkest surface, nodes float above it.
     let bg_frame = Frame::NONE.fill(palette.background);
 
     // Grid lines: subtle bright tint.
@@ -152,7 +152,7 @@ fn v1_style(palette: &Palette) -> SnarlStyle {
         // Selection: stroke-only indicator, drawn *on top of* the node in the
         // snarl fork using the node's exact rect and corner radius with
         // `StrokeKind::Middle`. The inner half of the stroke overlays the
-        // node's AA edge pixels, the outer half is the visible halo — no
+        // node's AA edge pixels, the outer half is the visible halo - no
         // two-shape boundary to produce a gap at the rounded corners.
         //
         // `margin`, `rounding`, and `fill` are ignored by our fork (the fork
@@ -225,9 +225,9 @@ impl SwitcherNode {
 pub struct SwitcherCard {
     pub title: String,
     pub accent_color: Color32,
-    /// `None` renders a solid-fill placeholder — real thumbnails will come when
+    /// `None` renders a solid-fill placeholder - real thumbnails will come when
     /// we hook this node up to the rendering pipeline.
-    // TODO render live previews here once the graph is wired to the runtime.
+    // TODO(Editor) render live previews here once the graph is wired to the runtime.
     pub thumbnail: Option<egui::TextureHandle>,
 }
 
@@ -257,7 +257,7 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
         _outputs: &[OutPin],
         snarl: &Snarl<GraphNode>,
     ) -> NodeLayout {
-        // Classical nodes have a tall list of inputs and one output — Coil
+        // Classical nodes have a tall list of inputs and one output - Coil
         // (horizontal: in | body | out) reads best. The switcher has a wide
         // thumbnail row body, so Sandwich (stacked vertically) avoids the
         // body colliding with the output-pin column.
@@ -324,7 +324,7 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
         };
         let label = blueprint.LABEL.as_deref().unwrap_or(&blueprint.NAME);
         // Stable id_salt so the Label keeps the same widget id across egui's
-        // two render passes — otherwise any layout nudge (e.g. the selection
+        // two render passes - otherwise any layout nudge (e.g. the selection
         // border appearing) changes the auto-generated id and egui warns.
         ui.push_id(("input_pin", pin.id.input), |ui| {
             ui.add(egui::Label::new(label).selectable(false));
@@ -432,7 +432,7 @@ fn draw_switcher_body(
     // cursor reaches it).
     let show_plus = switcher.cards.is_empty() || row.response.hovered();
 
-    // + button overlaid on the right of the row (floating — no layout reservation).
+    // + button overlaid on the right of the row (floating - no layout reservation).
     let plus_rect = egui::Rect::from_center_size(
         egui::pos2(
             body_rect.max.x - PLUS_SIZE / 2.0 - 4.0,

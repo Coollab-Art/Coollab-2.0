@@ -3,7 +3,7 @@ use std::hash::{DefaultHasher, Hasher};
 use variables::prelude::{VariableIdRef, VariableStore};
 
 /// Context passed to each node's `version()` method.
-/// Contains only what's needed to compute a version hash — no wgpu, encoder, or texture_pool.
+/// Contains only what's needed to compute a version hash - no wgpu, encoder, or texture_pool.
 pub struct VersionContext<'a> {
     pub render_size: ImageSize,
     pub variables: &'a dyn VariableStore,

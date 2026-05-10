@@ -24,8 +24,8 @@ impl std::fmt::Display for ComparisonResult {
 
 /// Compare two RGBA8 pixel buffers pixel-by-pixel.
 /// Currently pixel-perfect: any difference is a failure.
-// TODO: add configurable per-pixel threshold and total-different-pixels threshold for cross-GPU tolerance and other invisible variations
-// TODO improve comparison by using Lab, or even better use an official smart method
+// TODO(Tests): add configurable per-pixel threshold and total-different-pixels threshold for cross-GPU tolerance and other invisible variations
+// TODO(Tests) improve comparison by using Lab, or even better use an official smart method
 pub fn compare_pixels(actual: &[u8], reference: &[u8], size: ImageSize) -> ComparisonResult {
     let total_pixels = size.pixels_count() as u32;
 

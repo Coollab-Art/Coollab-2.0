@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use tracing::debug;
 
-// TODO Also we can store the whole BindGroup, not just the texture, since the BindGroup will also have a uniform buffer with the width and height, which everyone will need (But they might use different samplers, we probably should create one BindGroup per sampler)
+// TODO(Image) Also we can store the whole BindGroup, not just the texture, since the BindGroup will also have a uniform buffer with the width and height, which everyone will need (But they might use different samplers, we probably should create one BindGroup per sampler)
 
 struct ImageEntry {
     image_data: ImageData,
@@ -42,7 +42,7 @@ impl ImageLibrary {
         Ok(image_data)
     }
 
-    /// Returns a 1x1 flat-color image with the given RGBA values (0.0-1.0, sRGB, straight alpha). // TODO use a custom color type which supports all color spaces and alpha spaces
+    /// Returns a 1x1 flat-color image with the given RGBA values (0.0-1.0, sRGB, straight alpha). // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
     pub fn get_flat_color(&mut self, r: f32, g: f32, b: f32, a: f32) -> ImageData {
         let key = [r.to_bits(), g.to_bits(), b.to_bits(), a.to_bits()];
         self.flat_colors
@@ -79,7 +79,7 @@ impl ImageLibrary {
 
     /// Evict entries that no one else references (ref_count == 1 means only the library holds it).
     /// Nodes that need their images to stay alive hold their own clone (e.g. `RtnLoadImage::cached_image`).
-    /// See `62-Lock Contention and Image Preloading.md`.
+    /// See `60-Lock Contention and Image Preloading.md`.
     pub fn maybe_cleanup(&mut self) {
         self.entries.retain(|path, entry| {
             if entry.image_data.ref_count() == 1 {

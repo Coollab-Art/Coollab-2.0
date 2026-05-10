@@ -1,9 +1,9 @@
-// See `34-Resize Node in RuntimeGraph.md`
+// See `33-Resize Node in RuntimeGraph.md`
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-// TODO The CPU/GPU node distinction forces an encoder flush before this node runs;
+// TODO(GPU) The CPU/GPU node distinction forces an encoder flush before this node runs;
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
 // how encoders are shared across nodes.
 
@@ -44,8 +44,8 @@ impl RuntimeNode for RtnResizeToRenderSize {
         // Clone to release the borrow on ctx so we can pass ctx fields to resized().
         let input_image = input_image.clone();
 
-        // TODO benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize
-        // TODO should'nt do this as_gpu_texture hack here, resized() should now what the fastest is and use that
+        // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize
+        // TODO(GPU) should'nt do this as_gpu_texture hack here, resized() should now what the fastest is and use that
         // Ensure GPU texture exists so resized() takes the fast GPU blit path
         // instead of the slow CPU resize path (important for large video frames).
         input_image.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)?;

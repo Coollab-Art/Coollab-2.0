@@ -50,7 +50,7 @@ pub fn compile_isf_standalone(
 
 /// Compile an ISF shader, adding all its nodes into the given `graph_desc`.
 /// Returns info about the compiled ISF (output node, variables, input pins)
-/// without setting the graph's output_node_index — the caller decides that.
+/// without setting the graph's output_node_index - the caller decides that.
 #[instrument(skip(graph_desc))]
 pub fn compile_isf(
     path_to_folder_containing_node: &Path,
@@ -88,7 +88,7 @@ pub fn compile_isf(
     )?;
 
     let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
-    // TODO print shader code only when there is a compilation error of the shader
+    // TODO(ISF) print shader code only when there is a compilation error of the shader
     // println!("{}", shader_code.fragment);
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
@@ -124,7 +124,7 @@ pub fn compile_isf(
     let variables = graph_desc.variables.clone();
     let input_pins = graph_desc.input_pins.clone();
 
-    // TODO debug option to call print_runtime_graph_desc(graph_desc) and surface the output
+    // TODO(ISF) debug option to call print_runtime_graph_desc(graph_desc) and surface the output
 
     Ok(CompiledIsfInfo {
         output_node_index,
@@ -175,7 +175,7 @@ fn preprocess_isf_source(
 
     // Strip bare `uniform` declarations (e.g. `uniform vec4 MOUSE;`).
     // naga rejects bare uniforms without layout(binding=X). ISF shaders sometimes declare them
-    // but nothing is ever passed to them, so we replace with plain globals. See `40-Bare Uniform Stripping.md`.
+    // but nothing is ever passed to them, so we replace with plain globals. See `39-Bare Uniform Stripping.md`.
     let fragment_code = strip_bare_uniforms(&fragment_code);
     let custom_vertex_code = custom_vertex_code.map(|code| strip_bare_uniforms(&code));
 
@@ -400,7 +400,7 @@ fn build_shader_code(
 /// every frame, so a shader that doesn't reference it shouldn't re-render every frame.
 ///
 /// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
-/// implementation (VVISFKit) defines them for v1 too — so we do the same. See `20-ISF Versions.md`.
+/// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
 fn add_builtin_isf_uniforms(
     combined_code: &str,
     isf_name: &str,
@@ -528,7 +528,7 @@ fn add_isf_image_inputs(
                     filter: wgpu::FilterMode::Linear,
                 }));
             } else {
-                // TODO: should have an image input UI; magenta is a placeholder fallback.
+                // TODO(ISF): should have an image input UI; magenta is a placeholder fallback.
                 shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
                     source: Texture2dSourceDesc::rgba(1., 0., 1., 1.),
                     filter: wgpu::FilterMode::Linear,
@@ -541,7 +541,7 @@ fn add_isf_image_inputs(
 }
 
 /// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as
-/// textures just like image inputs. See `58-ISF Audio.md`.
+/// textures just like image inputs. See `56-ISF Audio.md`.
 fn add_isf_audio_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
@@ -553,7 +553,7 @@ fn add_isf_audio_inputs(
         let (kind, max) = match &input.metadata {
             super::isf::Metadata::Audio { MAX } => {
                 let max = MAX.map(|m| m as u32);
-                // MAX=1 means "give me the volume" — see `63-Volume Node and FloatNumber.md`
+                // MAX=1 means "give me the volume" - see `61-Volume Node and FloatNumber.md`
                 let kind = if max == Some(1) {
                     AudioNodeKind::Volume
                 } else {
@@ -588,7 +588,7 @@ fn add_imported_images(
         return Ok(());
     };
     for kv in imported {
-        // TODO display error to isf dev if "path" is an absolute path
+        // TODO(ISF) display error to isf dev if "path" is an absolute path
         let abs_path = path_to_folder_containing_node
             .join(Path::new(&kv.1.PATH))
             .canonicalize()
@@ -739,7 +739,7 @@ pub(crate) fn contains_keyword(code: &str, keyword: &str) -> bool {
 }
 
 /// Replace all standalone occurrences of `keyword` with `replacement` (word-boundary aware).
-// TODO: `bytes[i] as char` corrupts non-ASCII (doubles each byte per pass). Currently safe
+// TODO(ISF): `bytes[i] as char` corrupts non-ASCII (doubles each byte per pass). Currently safe
 // because comments are stripped early, but if we reuse this function outside the ISF pipeline
 // we should switch to Vec<u8> as the result buffer to copy raw bytes verbatim.
 fn replace_keyword(code: &str, keyword: &str, replacement: &str) -> String {
@@ -832,9 +832,9 @@ const ISF_IMAGE_FUNCTIONS: &[&str] = &[
 ];
 
 enum Expansion {
-    /// func_name(imageName) — no coordinate argument
+    /// func_name(imageName) - no coordinate argument
     OneArg(fn(&str) -> String),
-    /// func_name(imageName, coord) — with coordinate argument
+    /// func_name(imageName, coord) - with coordinate argument
     TwoArg(fn(&str, &str) -> String),
 }
 
@@ -879,7 +879,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
     // Replace remaining standalone image name references with combined sampler constructors,
     // so the image name can be passed as a sampler2D value to user-defined functions
     // (e.g. `tex3D(iChannel0, ...)` where tex3D takes a `sampler2D` parameter).
-    // See `42-Sampler Alias and Inline Y-Flip.md`.
+    // See `41-Sampler Alias and Inline Y-Flip.md`.
     for image_name in image_names {
         result = replace_keyword(
             &result,
@@ -891,7 +891,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
     // Flip Y on every texture2D/texture call so OpenGL-style ISF code works under Vulkan's Y convention.
     // Running this after sampler aliases catches both direct calls (texture2D(sampler2D(...), coord))
     // and indirect calls through function parameters (texture2D(tex, coord)).
-    // See `42-Sampler Alias and Inline Y-Flip.md`.
+    // See `41-Sampler Alias and Inline Y-Flip.md`.
     for func_name in &["texture2D", "texture"] {
         result = flip_y_in_texture_calls(&result, func_name);
     }
@@ -906,7 +906,7 @@ fn expand_isf_image_calls(code: &str, image_names: &[String]) -> Result<String> 
 /// first so substring matches don't intercept the more specific name (e.g. IMG_NORM_THIS_PIXEL
 /// before IMG_NORM_PIXEL, texture2DRect before texture2D).
 ///
-/// `texture2D` and `texture` are deliberately absent — they go through sampler aliases +
+/// `texture2D` and `texture` are deliberately absent - they go through sampler aliases +
 /// inline Y-flip, which also handles indirect sampler2D usage via function parameters.
 fn isf_image_call_patterns() -> [Pattern; 7] {
     [
@@ -982,7 +982,7 @@ fn check_for_non_ascii(code: &str, shader_kind: &str) -> Result<()> {
     Ok(())
 }
 
-/// After expansion, any remaining ISF image function calls indicate a problem —
+/// After expansion, any remaining ISF image function calls indicate a problem -
 /// the image name wasn't found in the ISF INPUTS/IMPORTED metadata.
 ///
 /// Checks ISF-specific functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) and texture2DRect
@@ -1005,7 +1005,7 @@ fn check_unexpanded_image_calls(code: &str, image_names: &[String]) -> Result<()
     };
 
     // texture2DRect is still expanded per-image (needs image size for pixel coords),
-    // so remaining calls indicate an unknown image — same as ISF image functions.
+    // so remaining calls indicate an unknown image - same as ISF image functions.
     let checked_functions = ISF_IMAGE_FUNCTIONS.iter().copied().chain(["texture2DRect"]);
     for func_name in checked_functions {
         let func_bytes = func_name.as_bytes();
@@ -1035,7 +1035,7 @@ Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with 
 }
 
 /// Expand all occurrences of `func_name(image_name, ...)` or `func_name(image_name)` in `code`.
-// TODO: same `bytes[i] as char` issue as replace_keyword — switch to Vec<u8> if reused outside ISF.
+// TODO(ISF): same `bytes[i] as char` issue as replace_keyword - switch to Vec<u8> if reused outside ISF.
 fn expand_single_pattern(
     code: &str,
     func_name: &str,
@@ -1117,7 +1117,7 @@ fn expand_single_pattern(
 /// references and indirect usage through function parameters.
 ///
 /// Calls with 3+ args (e.g. with LOD bias) get the same treatment on the second arg.
-// TODO: same `bytes[i] as char` issue as replace_keyword.
+// TODO(ISF): same `bytes[i] as char` issue as replace_keyword.
 fn flip_y_in_texture_calls(code: &str, func_name: &str) -> String {
     let bytes = code.as_bytes();
     let func_bytes = func_name.as_bytes();
@@ -1243,7 +1243,7 @@ fn strip_glsl_comments(code: &str) -> String {
 /// but the official implementation never passes data to them, so they always stay at zero.
 /// Does NOT strip uniform blocks (`uniform Name { ... };`).
 /// Handles declarations split across multiple lines (e.g. `uniform vec4\n    MOUSE;`).
-/// See `40-Bare Uniform Stripping.md`
+/// See `39-Bare Uniform Stripping.md`
 fn strip_bare_uniforms(code: &str) -> String {
     let mut result = String::with_capacity(code.len());
     // When a `uniform` line doesn't end with `;`, we accumulate the original lines
@@ -1265,7 +1265,7 @@ fn strip_bare_uniforms(code: &str) -> String {
             if trimmed.contains('{') || trimmed.contains(';') {
                 let is_block = pending_joined.contains('{');
                 if is_block {
-                    // It's a uniform block — emit original lines unchanged
+                    // It's a uniform block - emit original lines unchanged
                     for (j, original_line) in pending_original_lines.iter().enumerate() {
                         if j > 0 {
                             result.push('\n');
@@ -1273,7 +1273,7 @@ fn strip_bare_uniforms(code: &str) -> String {
                         result.push_str(original_line);
                     }
                 } else {
-                    // Bare uniform complete — emit joined without the `uniform` keyword
+                    // Bare uniform complete - emit joined without the `uniform` keyword
                     let without_uniform = pending_joined
                         .strip_prefix("uniform")
                         .unwrap_or(&pending_joined);
@@ -1294,13 +1294,13 @@ fn strip_bare_uniforms(code: &str) -> String {
                 .is_some_and(|c| !c.is_alphanumeric() && c != '_');
             if is_word_boundary && !rest.contains('{') {
                 if trimmed.ends_with(';') {
-                    // Single-line bare uniform — strip the keyword, preserve leading whitespace
+                    // Single-line bare uniform - strip the keyword, preserve leading whitespace
                     let leading_whitespace = &line[..line.len() - line.trim_start().len()];
                     result.push_str(leading_whitespace);
                     result.push_str(rest.trim_start());
                     continue;
                 }
-                // Starts with `uniform` but no `;` yet — start accumulating
+                // Starts with `uniform` but no `;` yet - start accumulating
                 pending_leading_whitespace = &line[..line.len() - line.trim_start().len()];
                 pending_original_lines.push(line);
                 pending_joined = trimmed.to_string();
@@ -1336,7 +1336,7 @@ fn matrix_location_count(type_name: &str) -> Option<u32> {
 /// Assigns explicit locations to all varying declarations (`in`/`out`).
 /// Vulkan GLSL requires explicit `layout(location = N)` on all varyings (unlike OpenGL which auto-assigns).
 /// prepend the location qualifier and advance the location counter by the right amount.
-/// See `46-Matrix Varying Decomposition in naga.md`
+/// See `45-Matrix Varying Decomposition in naga.md`
 /// Lines that already have a `layout(location` are left untouched.
 /// Duplicate declarations (e.g. in both `#if`/`#else` branches) get the same locations.
 fn assign_varying_locations(code: &str, start_location: u32) -> String {
@@ -1497,7 +1497,7 @@ fn build_render_size_desc(
             let variable_id = var_name_in_code_to_var_id
                 .get(&name_in_expression)
                 .cloned()
-                .unwrap(); // TODO should return an error: the ISF author used a variable that was not declared in INPUT
+                .unwrap(); // TODO(ISF) should return an error: the ISF author used a variable that was not declared in INPUT
             referenced_variables.push(VariableToInject {
                 name_in_expression,
                 blackboard_id: variable_id,
@@ -1558,7 +1558,7 @@ fn create_pass_nodes(
     graph_desc: &mut RuntimeGraphDesc,
 ) -> Result<RuntimeNodeIndex> {
     // Initialize sources: persistent buffers always read from their PingPongRead side.
-    // Transient buffers are not inserted yet — they use a Dummy color (magenta) until the pass that writes them.
+    // Transient buffers are not inserted yet - they use a Dummy color (magenta) until the pass that writes them.
     let mut named_buffer_sources: HashMap<String, Texture2dSourceDesc> = HashMap::new();
     for buffer in named_buffers {
         if let Some(resource_idx) = &buffer.persistent_resource_idx {
@@ -1668,12 +1668,12 @@ fn create_pass_nodes(
                 pipeline: RenderPipelineDesc {
                     vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
                         &vertex_module,
-                    )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
+                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
                     vertex_entry_point: Some("main"),
                     vertex_count,
                     fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
                         &fragment_module,
-                    )?)), // TODO switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO(ISF) if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
                     fragment_entry_point: Some("main"),
                     bind_group_layouts: bind_group_layouts.to_vec(),
                 },
@@ -1686,7 +1686,7 @@ fn create_pass_nodes(
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers use RuntimeNode here to create
         // a dependency edge ensuring correct execution order.
-        // See `32-Persistent Buffer Multipass Ordering.md`
+        // See `31-Persistent Buffer Multipass Ordering.md`
         if let Some(target) = &pass.TARGET {
             named_buffer_sources.insert(
                 target.clone(),
@@ -1701,7 +1701,7 @@ fn create_pass_nodes(
 
     // If the output pass has a custom render size, inject a Resize node to guarantee
     // the graph outputs an image at the requested render_size.
-    // See `34-Resize Node in RuntimeGraph.md`
+    // See `33-Resize Node in RuntimeGraph.md`
     let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
     let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
     if has_custom_output_size {
@@ -1752,7 +1752,7 @@ fn add_image_node(
     let node_idx = graph_desc.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some(label),
         path,
-        is_hot_reloaded: false, // TODO should be true? Or configurable? Or hot reloaded if in isf dev mode?
+        is_hot_reloaded: false, // TODO(ISF) should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
         source: Texture2dSourceDesc::RuntimeNode { index: node_idx },
@@ -1796,7 +1796,7 @@ fn add_audio_node(
                 input_node: capture_idx,
                 inner_node: Box::new(RuntimeNodeDesc::FFT(RtnFFTDesc {
                     label: Some(format!("FFT for '{name}'")),
-                    input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+                    input_node: capture_idx, // HACK(ISF): PerChannel will swap this with per-channel Buffer
                     output_sample_count,
                 })),
             }))
@@ -1813,7 +1813,7 @@ fn add_audio_node(
                 input_node: capture_idx,
                 inner_node: Box::new(RuntimeNodeDesc::Volume(RtnVolumeDesc {
                     label: Some(format!("Volume for '{name}'")),
-                    input_node: capture_idx, // HACK: PerChannel will swap this with per-channel Buffer
+                    input_node: capture_idx, // HACK(ISF): PerChannel will swap this with per-channel Buffer
                 })),
             }))
         }
@@ -1843,10 +1843,10 @@ fn add_audio_node(
     *next_binding += 3;
 }
 
-/// Returns `(name_in_code, variable_id)` — the shader uses NAME in the code,
+/// Returns `(name_in_code, variable_id)` - the shader uses NAME in the code,
 /// but the Blackboard uses a human-readable ID based on LABEL with a deterministic suffix
 /// derived from the node name + variable name (so IDs are stable across recompilations).
-/// See `66-Project Save-Load.md`.
+/// See `64-Project Save-Load.md`.
 fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
@@ -1861,7 +1861,7 @@ fn add_blackboard_variable(
     let variable = conv(&input.metadata);
     let data_ref = variable.data();
 
-    // See `41-Bool Input Global Variable.md`
+    // See `40-Bool Input Global Variable.md`
     let (ubo_glsl_type, ubo_field_name) =
         if let Some((ubo_type, conversion_code)) = ubo_type_override(&data_ref) {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
@@ -1902,7 +1902,7 @@ struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
-    ubo_type_conversions: String, // Declarations for types whose GLSL type differs from UBO representation (e.g. bool stored as uint). See `41-Bool Input Global Variable.md`
+    ubo_type_conversions: String, // Declarations for types whose GLSL type differs from UBO representation (e.g. bool stored as uint). See `40-Bool Input Global Variable.md`
 }
 
 impl ShaderCodeBuilder {
@@ -1925,7 +1925,7 @@ layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}Coollab
     }
 
     /// Sampling functions for PASSES buffers and other textures rendered at a known size.
-    /// No letterboxing — UVs map 1:1 to the texture.
+    /// No letterboxing - UVs map 1:1 to the texture.
     fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
@@ -1951,7 +1951,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     /// Sampling functions for external image/video inputs.
     /// Letterboxes when the image aspect ratio differs from RENDERSIZE.
-    /// See `68-Video Playback Node.md`.
+    /// See `66-Video Playback Node.md`.
     fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
@@ -1991,7 +1991,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     }
 
     /// Audio waveform: reads R channel, centers around 0.5, replicates to RGBA.
-    /// See `58-ISF Audio.md`.
+    /// See `56-ISF Audio.md`.
     fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
@@ -2018,7 +2018,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     /// Audio data that is already in 0..1 range (FFT magnitudes, RMS volume):
     /// reads R channel, replicates to RGBA, no centering.
-    /// See `58-ISF Audio.md`.
+    /// See `56-ISF Audio.md`.
     fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
@@ -2123,7 +2123,7 @@ void main() {{
         let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
         let fragment_code = opengl_to_vulkan_compat(&fragment_code);
 
-        // HACK(Jules F) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
+        // HACK(ISF) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let fragment = format!(
             "\
 layout(location = 0) in vec2 isf_FragNormCoord;
@@ -2204,7 +2204,7 @@ fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'static s
     }
 }
 
-// TODO better name for that function
+// TODO(ISF) better name for that function
 fn conv(meta: &isf::Metadata) -> Variable {
     match meta {
         isf::Metadata::Float {
@@ -2239,7 +2239,7 @@ fn conv(meta: &isf::Metadata) -> Variable {
             let metadata = EnumMetadata {
                 default: DEFAULT.unwrap_or(EnumMetadata::default().default),
                 identity: *IDENTITY,
-                values: VALUES // TODO error if LABELS and VALUES don't have the same size
+                values: VALUES // TODO(ISF) error if LABELS and VALUES don't have the same size
                     .iter()
                     .zip(LABELS.iter())
                     .map(|(value, label)| EnumValue {
@@ -2286,7 +2286,7 @@ fn conv(meta: &isf::Metadata) -> Variable {
             Variable::Vec2(Vec2Data(metadata.default), metadata)
         }
         isf::Metadata::Image {} => {
-            // TODO error, this function should not handle Image, they should be handled beforehand
+            // TODO(ISF) error, this function should not handle Image, they should be handled beforehand
             unimplemented!()
         }
         isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
@@ -2649,7 +2649,7 @@ mod tests {
 
     #[test]
     fn expand_texture2d_unknown_name_not_an_error() {
-        // texture2D with a non-image first arg is valid — could be a function parameter
+        // texture2D with a non-image first arg is valid - could be a function parameter
         let result = expand_v2_raw("texture2D(typo, uv)", &["img"]);
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "texture2D(typo, _coollab_flip_y(uv))");
@@ -2667,7 +2667,7 @@ mod tests {
 
     #[test]
     fn expand_texture_unknown_name_not_an_error() {
-        // texture with a non-image first arg is valid — could be a function parameter
+        // texture with a non-image first arg is valid - could be a function parameter
         let result = expand_v2_raw("texture(typo, uv)", &["img"]);
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "texture(typo, _coollab_flip_y(uv))");
@@ -2675,7 +2675,7 @@ mod tests {
 
     #[test]
     fn expand_texture2d_with_bias_forwards_bias() {
-        // texture2D with a third LOD bias argument — bias is preserved, coord gets Y-flip
+        // texture2D with a third LOD bias argument - bias is preserved, coord gets Y-flip
         assert_eq!(
             expand_v2("texture2D(iChannel0, uv, -10.0)", &["iChannel0"]),
             "texture2D(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), _coollab_flip_y(uv), -10.0)"
@@ -2704,7 +2704,7 @@ mod tests {
 
     #[test]
     fn expand_texture_sampler2d_not_an_error() {
-        // texture(sampler2D(...), uv) is valid — the sampler might come from a function parameter.
+        // texture(sampler2D(...), uv) is valid - the sampler might come from a function parameter.
         let result = expand_v2_raw("texture(sampler2D(tex, samp), uv)", &["img"]);
         assert!(result.is_ok());
     }
@@ -2750,7 +2750,7 @@ mod tests {
 
     #[test]
     fn expand_user_defined_texture_function_not_flagged() {
-        // User defines their own texture() and calls it — should not error
+        // User defines their own texture() and calls it - should not error
         let code = "vec4 texture(vec2 p) { return vec4(p, 0., 1.); }\nvec4 c = texture(uv);";
         let result = expand_v2_raw(code, &["startImage"]);
         assert!(
@@ -2762,7 +2762,7 @@ mod tests {
 
     #[test]
     fn expand_user_defined_texture_still_expands_image_calls() {
-        // User defines texture() but also uses IMG_NORM_PIXEL — both should work
+        // User defines texture() but also uses IMG_NORM_PIXEL - both should work
         let code = "vec4 texture(vec2 p) { return IMG_NORM_PIXEL(img, p); }\nvec4 c = texture(uv);";
         let result = expand_v2_raw(code, &["img"]);
         assert!(result.is_ok(), "{}", result.unwrap_err());

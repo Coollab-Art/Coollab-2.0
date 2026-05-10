@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use wgpu::util::DeviceExt;
 
-// TODO cache bind groups across frames when inputs haven't changed
+// TODO(GPU) cache bind groups across frames when inputs haven't changed
 
 pub fn make_bind_group(
     ctx: &mut ExecutionContext,
@@ -30,7 +30,7 @@ pub fn make_bind_group(
         texture_views.push(texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let filter = tex_desc.filter;
         samplers.push(ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            // TODO this should be configurable
+            // TODO(GPU) this should be configurable
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
@@ -47,7 +47,7 @@ pub fn make_bind_group(
             },
             ..Default::default()
         }));
-        // TODO we probably shouldn't recreate these buffers all the time
+        // TODO(GPU) we probably shouldn't recreate these buffers all the time
         size_buffers.push(
             ctx.wgpu
                 .device

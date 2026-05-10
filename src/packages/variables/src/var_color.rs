@@ -7,7 +7,7 @@ pub struct ColorData {
     pub r: f32,
     pub g: f32,
     pub b: f32,
-    pub a: f32, // TODO store as uint8 instead? Since we are gonna send them to the UI anyways which expects 8bit per channel (at least for the default color input)
+    pub a: f32, // TODO(Variables) store as uint8 instead? Since we are gonna send them to the UI anyways which expects 8bit per channel (at least for the default color input)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

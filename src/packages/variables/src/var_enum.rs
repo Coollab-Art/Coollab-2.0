@@ -11,7 +11,7 @@ impl EnumData {
     }
 
     pub fn set_index(&mut self, index: usize) {
-        // TODO error if index is out of bounds
+        // TODO(Variables) error if index is out of bounds
         self.index = index;
     }
 
@@ -21,7 +21,7 @@ impl EnumData {
             .get(self.index)
             .map(|v| v.as_int)
             .unwrap_or(87435468) // Don't return 0 or -1 because these could be valid enum values
-        // TODO log an error, shouldn't happen since set_index already does the check
+                                 // TODO(Variables) log an error, shouldn't happen since set_index already does the check
     }
 
     pub fn as_str<'a>(&self, metadata: &'a EnumMetadata) -> &'a str {
@@ -29,7 +29,7 @@ impl EnumData {
             .values
             .get(self.index)
             .map(|v| v.as_string.as_str())
-            .unwrap_or("?") // TODO log an error, shouldn't happen since set_index already does the check
+            .unwrap_or("?") // TODO(Variables) log an error, shouldn't happen since set_index already does the check
     }
 
     pub fn cycle(&mut self, metadata: &EnumMetadata) {

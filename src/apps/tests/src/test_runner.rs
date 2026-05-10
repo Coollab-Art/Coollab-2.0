@@ -60,7 +60,7 @@ impl TestsSummary {
 
 /// Discover and filter ISF test files in the given directory.
 /// The "failing" folder holds tests that are known to fail (e.g. unsupported features,
-/// driver bugs) — they are skipped unless the filters explicitly target them.
+/// driver bugs) - they are skipped unless the filters explicitly target them.
 pub fn discover_isf_files(
     res_dir: &Path,
     folder_filters: &[String],
@@ -660,7 +660,7 @@ fn build_test_blackboard(
 
 /// Advance the runtime up to `target_frame` (rendering and discarding intermediate frames),
 /// then render and read back the target frame as a CPU image. The benchmark timing only
-/// covers the target render — intermediates are warm-up.
+/// covers the target render - intermediates are warm-up.
 fn render_up_to_target_frame(
     runtime: &mut Runtime,
     blackboard: &mut Blackboard,

@@ -1,4 +1,4 @@
-// See `54-wgpu Integration in Dioxus Desktop.md` and `64-Output System.md`
+// See `52-wgpu Integration in Dioxus Desktop.md` and `62-Output System.md`
 
 use dioxus_desktop::tao::window::Window;
 use runtime::Runtime;

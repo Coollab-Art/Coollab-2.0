@@ -67,7 +67,7 @@ impl NodeDefinitionId {
         Ok(NodeDefinitionId {
             tab: components[0].into(),
             category: components[1].into(),
-            name: components[2].into(), // TODO do we need to remove the extension?
+            name: components[2].into(), // TODO(Compiler) do we need to remove the extension?
         })
     }
 }
@@ -119,7 +119,7 @@ fn get_or_create_tab_mut<'a>(tabs: &'a mut Vec<Tab>, tab_name: &str) -> &'a mut 
     } else {
         tabs.push(Tab::new(tab_name.into()));
         tabs.sort_by(|a, b| a.name.cmp(&b.name));
-        // TODO add a "priority" to tabs and sort according to that
+        // TODO(Compiler) add a "priority" to tabs and sort according to that
         tabs.last_mut().unwrap() // unwrap() is safe since we just pushed one item
     }
 }
@@ -165,7 +165,7 @@ impl Tab {
         } else {
             self.categories.push(Category::new(category_name.into()));
             self.categories.sort_by(|a, b| a.name.cmp(&b.name));
-            // TODO add a "priority" to categories and sort according to that
+            // TODO(Compiler) add a "priority" to categories and sort according to that
             self.categories.last_mut().unwrap() // unwrap() is safe since we just pushed one item
         }
     }
@@ -185,7 +185,7 @@ impl Category {
         } else {
             self.nodes.push(node);
             self.nodes.sort_by(|a, b| a.name.cmp(&b.name));
-            // TODO add a "priority" to nodes and sort according to that?
+            // TODO(Compiler) add a "priority" to nodes and sort according to that?
         }
     }
 

@@ -1,6 +1,6 @@
 /// Raw FFI types and function signatures matching the NDI SDK C headers.
 /// All unsafe code for NDI interop is confined to this module.
-/// See `65-NDI Output.md`.
+/// See `63-NDI Output.md`.
 use std::ffi::{c_char, c_int, c_void};
 use std::os::raw::c_float;
 

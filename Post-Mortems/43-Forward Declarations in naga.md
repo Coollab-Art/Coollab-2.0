@@ -4,7 +4,7 @@
 
 ## Context
 
-naga's GLSL frontend did a single-pass parse, rejecting calls to functions defined later in the source ("Unknown function"). Coollab had a ~500-line text-level workaround (`reorder_functions.rs`) that topologically sorted function definitions before passing GLSL to naga. We fixed this directly in naga, removing the workaround. See also `36-Function Reordering for Forward Declarations.md` (the old workaround post-mortem, now superseded).
+naga's GLSL frontend did a single-pass parse, rejecting calls to functions defined later in the source ("Unknown function"). Coollab had a ~500-line text-level workaround (`reorder_functions.rs`) that topologically sorted function definitions before passing GLSL to naga. We fixed this directly in naga, removing the workaround. See also `35-Function Reordering for Forward Declarations.md` (the old workaround post-mortem, now superseded).
 
 ## Approach: two-phase parse
 

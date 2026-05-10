@@ -20,14 +20,13 @@ pub struct Runtime {
     graph: RuntimeGraph,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
-    // TODO support multiple outputs (projector, preview, Spout, NDI, etc.)
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     mipmap_generator: MipmapGenerator,
     audio_capture: Option<AudioCapture>,
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
-    // TODO osc_manager
+    // TODO(Runtime) osc_manager
     last_update_instant: Option<std::time::Instant>,
 }
 
@@ -36,9 +35,9 @@ impl Runtime {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        // TODO we shouldn't depend on the window like that
+        // TODO(Runtime) we shouldn't depend on the window like that
         let wgpu = {
-            pollster::block_on(WgpuContext::new(window, window_size)) // TODO instead of pollster, reuse the tokio runtime?
+            pollster::block_on(WgpuContext::new(window, window_size)) // TODO(Runtime) instead of pollster, reuse the tokio runtime?
         };
         let window_output = Some(WindowOutput::new(&wgpu));
         Self::create(wgpu, window_output)
@@ -81,7 +80,7 @@ impl Runtime {
     /// and image library (for fair benchmarking).
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        self.graph = RuntimeGraph::empty(); // TODO should be set to None
+        self.graph = RuntimeGraph::empty(); // TODO(Runtime) should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.mipmap_generator = MipmapGenerator::default();
@@ -108,7 +107,7 @@ impl Runtime {
         };
         match AudioCapture::new_from_device_info(device, duration) {
             Ok(capture) => self.audio_capture = Some(capture),
-            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO should return an error to be logged to the user
+            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO(Audio) should return an error to be logged to the user
         }
     }
 
@@ -117,7 +116,7 @@ impl Runtime {
         self.texture_pool.clear(); // We probably won't need any of those textures at the old resolution anymore
     }
 
-    // TODO we should not expose wgpu
+    // TODO(Runtime) we should not expose wgpu
     pub fn wgpu(&self) -> &WgpuContext {
         &self.wgpu
     }
@@ -185,7 +184,7 @@ impl Runtime {
             if self.audio_capture.is_none() {
                 match AudioCapture::new_default_device(duration) {
                     Ok(capture) => self.audio_capture = Some(capture),
-                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO should return an error to be logged to the user
+                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO(Audio) should return an error to be logged to the user
                 }
             } else if let Some(capture) = &self.audio_capture {
                 capture.ensure_buffer_duration(duration);
@@ -212,8 +211,8 @@ impl Runtime {
     }
 
     /// Render the current graph and return the output image data.
-    /// Does NOT present to a window or update time — the caller controls time explicitly  (e.g. by calling `update_variables()`).
-    /// See `33-Device Loss Check in render().md`.
+    /// Does NOT present to a window or update time - the caller controls time explicitly  (e.g. by calling `update_variables()`).
+    /// See `32-Device Loss Check in render().md`.
     pub fn render(
         &mut self,
         variables: &dyn VariableStore,
@@ -293,14 +292,14 @@ impl Runtime {
 
     /// Update all system variables (time, frame_index, date) for the current frame.
     /// Called once per frame, before rendering.
-    /// See `67-Time and FrameIndex Variable Types.md`.
+    /// See `65-Time and FrameIndex Variable Types.md`.
     pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
         let real_delta_time = self.compute_real_delta_time();
         Self::update_time(variables, real_delta_time);
         Self::update_frame_index(variables);
         Self::update_date(variables);
         self.graph.on_before_frame(variables);
-        // TODO Event
+        // TODO(Runtime) Event
     }
 
     /// Compute real elapsed time since last call as nanoseconds. Returns 0 on the first call.
@@ -325,7 +324,7 @@ impl Runtime {
                 _ => {
                     debug_assert!(
                         false,
-                        "global_time_speed system variable missing or wrong type — should be added by add_system_variables"
+                        "global_time_speed system variable missing or wrong type - should be added by add_system_variables"
                     );
                     1.0
                 }
@@ -361,9 +360,6 @@ impl Runtime {
     }
 
     fn update_frame_index(variables: &mut dyn VariableStore) {
-        // TODO we should update it whenever we render, even if time is paused. And we should not reset it when recreating the Runtime, just like Time is not reset
-        // TODO how do we keep frame_index in sync with time? e.g. if users go back in time? Having both variables in the blackboard is annoying because then users have to change both via OSC. Maybe we cheat with frame_index and compute it as time / 0.016. Or we accept that frame_index is supposed to just be an "id" to differentiate each frame, and that it never resets when the time resets. Time-based shouldn't use frame_index anyways. I wonder what the use cases are for frame_index
-
         variables.for_each_mut(&mut |_, named_variable| {
             if let Variable::FrameIndex(data, metadata) = &mut named_variable.variable {
                 if !data.has_been_updated {

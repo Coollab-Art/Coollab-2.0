@@ -94,33 +94,6 @@ enum AppEvent {
 
 The UI (Dioxus components) triggers these by calling a function that sends events through the proxy. The `ApplicationHandler::user_event()` handler creates the winit window + wgpu surface.
 
-## Frame pacing for multiple monitors
-
-### Problem
-
-Each projector/monitor may run at a different refresh rate (e.g. 60Hz, 120Hz, 144Hz). `surface.present()` with vsync blocks until the monitor's next vblank. If we present sequentially, a 60Hz monitor stalls a 120Hz one.
-
-### Solution: Mailbox present mode + render-ahead
-
-1. **Render thread** runs continuously, producing frames into a shared triple buffer (one texture per output configuration, or one shared texture if all outputs show the same content)
-
-2. **Output windows** use `PresentMode::Mailbox` (or `Fifo` if mailbox unavailable):
-   - **Mailbox**: present returns immediately, GPU shows the latest frame at next vblank. No tearing, no blocking. The output window just calls `request_redraw()` on a timer matching its target framerate
-   - **Fifo** (fallback): present blocks on vsync. In this case each output window's present should happen on its own thread to avoid blocking others
-
-3. **Shared texture access**: The render thread writes to a `Arc<AtomicSwapTexture>` (triple buffer). Each output window reads the latest completed frame independently. No locks on the hot path - just atomic pointer swaps.
-
-### Frame timing
-
-```
-Render thread:  [render]──[render]──[render]──[render]──
-                    │          │         │         │
-Output 1 (60Hz):   ├──blit+present      ├──blit+present
-Output 2 (120Hz):  ├──blit+present ├──blit+present ├──blit+present ├──blit+present
-```
-
-Each output window independently grabs the latest frame and presents at its own rate. The render thread doesn't know or care about output timing.
-
 ## What we reuse from blitz-shell
 
 Blitz-shell is ~1500 lines. We reuse its core abstractions:
@@ -152,23 +125,11 @@ The initial editor-dioxus prototype used `launch_cfg()` with embedded `<canvas>`
 ### Phase 2: Own the event loop - DONE
 - `CoollabApp` wraps `DioxusNativeApplication` and manages output windows
 - Main.rs manually sets up event loop, VirtualDom, Document, and window config
-- See `49-Wrapping Shell.md` for implementation details and gotchas
+- See `48-Wrapping Shell.md` for implementation details and gotchas
 
 ### Phase 3: Output windows - DONE (basic)
 - `OutputWindow` creates its own wgpu device+surface, holds the shared `Runtime`
 - `TextureBlitter` blits rendered texture to the surface
-- Rendered directly from `about_to_wait()` (not `request_redraw()` - see `49-Wrapping Shell.md`)
-- TODO: Dynamic creation/destruction via `BlitzShellEvent::Embedder` custom events
-- TODO: Triple-buffered shared texture for decoupled render thread
+- Rendered directly from `about_to_wait()` (not `request_redraw()` - see `48-Wrapping Shell.md`)
 
-### Phase 4: Per-monitor frame pacing - TODO
-- Detect monitor refresh rates
-- Implement mailbox present mode with per-window timing
-- Fallback to threaded Fifo present for monitors that don't support mailbox
-
-## Risks
-
-- **Blitz API stability**: We depend on Blitz's `View` internals which may change between versions. Mitigation: pin the version, update deliberately
-- **macOS event loop**: winit requires main thread on macOS. Our shell runs on main thread, so this is fine. But the render thread must not touch the event loop
-- **wgpu device sharing**: One device drives all surfaces (UI + outputs). If one surface errors, it could poison the device. Mitigation: use error scopes, handle device loss gracefully
-- **Mailbox present mode availability**: Not all drivers support mailbox. Fallback to Fifo + per-window present threads adds complexity
+Followups (dynamic create/destroy, triple buffer, per-monitor frame pacing, risks to monitor) are tracked in `Obsidian-Vault/Coollab/Render Output.md`.

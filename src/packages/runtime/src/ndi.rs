@@ -1,15 +1,15 @@
 //! NDI output support via dynamic loading.
-//! See `65-NDI Output.md`.
+//! See `63-NDI Output.md`.
 
 use crate::ndi_ffi::{
-    NDILIB_SEND_TIMECODE_SYNTHESIZE, NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e,
-    NDIlib_send_create_t, NDIlib_video_frame_v2_t, NdiFunctions,
+    NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e, NDIlib_send_create_t,
+    NDIlib_video_frame_v2_t, NdiFunctions, NDILIB_SEND_TIMECODE_SYNTHESIZE,
 };
 use crate::prelude::*;
-use PathBuf;
-use std::ffi::{CString, c_int};
+use std::ffi::{c_int, CString};
 use std::path::Path;
 use std::ptr;
+use PathBuf;
 
 /// Loaded NDI runtime library. Created once, used to spawn senders.
 /// Cheap to clone (wraps an Arc).
@@ -115,7 +115,7 @@ unsafe impl Send for NdiSender {}
 
 impl NdiSender {
     /// Send a video frame. The data must be RGBA8 pixels (4 bytes per pixel).
-    /// When `clock_video` is false, NDI copies the data synchronously — the buffer
+    /// When `clock_video` is false, NDI copies the data synchronously - the buffer
     /// can be reused immediately after this call returns.
     /// When `clock_video` is true, the call blocks until it's time for the next frame,
     /// then copies the data. The buffer can still be reused after the call returns.
@@ -159,7 +159,7 @@ impl NdiSender {
         // SAFETY: The sender instance is valid. We use `send_video_v2` (not `send_video_async_v2`),
         // which copies the frame data synchronously before returning (even with clock_video = true,
         // it blocks then copies). The buffer can be reused immediately after this call.
-        // TODO could use `send_video_async_v2` to avoid one memcpy per frame (~8MB at 1080p),
+        // TODO(NDI) could use `send_video_async_v2` to avoid one memcpy per frame (~8MB at 1080p),
         // but it requires keeping the previous frame's buffer alive until the next send call.
         unsafe { (self.library.functions.send_send_video_v2)(self.instance, &ndi_frame) };
         Ok(())
@@ -202,7 +202,7 @@ fn find_ndi_runtime() -> Result<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn find_ndi_runtime_platform() -> Option<PathBuf> {
-    // Search inside C:\Program Files\NDI\ — the DLL can be in various subdirectories
+    // Search inside C:\Program Files\NDI\ - the DLL can be in various subdirectories
     // depending on the NDI version and installer:
     //   "NDI 6 Tools/Runtime/"
     //   "NDI 6 SDK/Bin/x64/"
@@ -249,7 +249,7 @@ fn find_ndi_runtime_platform() -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 fn find_ndi_runtime_platform() -> Option<PathBuf> {
     // On Linux, the NDI runtime is typically in the system library path.
-    // Try loading by name — libloading delegates to dlopen which searches
+    // Try loading by name - libloading delegates to dlopen which searches
     // LD_LIBRARY_PATH, /usr/lib, /usr/local/lib, etc.
     // We test each name to find which version is installed.
     for name in &["libndi.so.6", "libndi.so.5", "libndi.so"] {

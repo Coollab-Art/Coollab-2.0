@@ -1,4 +1,4 @@
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 
 /// Two textures that alternate between read and write roles across frames.
@@ -34,7 +34,7 @@ impl PingPongTexture {
         self.textures[self.current_read_index].as_ref()
     }
 
-    // TODO can probably be removed
+    // TODO(GPU) can probably be removed
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
@@ -42,7 +42,7 @@ impl PingPongTexture {
     /// Returns the write side of the ping-pong, then swaps the read/write indices and bumps the version.
     /// Lazily allocates both textures on first call. Reallocates if pass_size changed.
     ///
-    /// **IMPORTANT — ordering pitfall**: Bind groups that use `read_texture()` MUST be created
+    /// **IMPORTANT - ordering pitfall**: Bind groups that use `read_texture()` MUST be created
     /// BEFORE calling this method. After the swap, `read_texture()` returns the yet-to-be-written
     /// texture instead of last frame's data. Cf how `RtnFullscreenShader::render()` handles this
     pub fn acquire_for_write_and_swap_textures(

@@ -29,15 +29,11 @@ We keep the current system: Runtime owns `node_caches`, calls `version()` before
 - **Dependency reading problem**: Other nodes need to read a dependency's output. With node-managed caching, either nodes expose their cache via a trait method (essentially recreating the runtime map), or we use Arc sharing (adds complexity). Either way, the shared-output-map pattern returns
 - **Inconsistent implementations**: Each node independently responsible for correctness of its staleness check
 
-### Intra-frame memory optimization (deferred)
+### Cross-frame caching beats intra-frame memory optimization
 
-We discussed frame-graph-style intra-frame lifetime management: dropping intermediate textures as soon as their last consumer finishes, so the TexturePool can reclaim them earlier. Example: V-blur -> H-blur, where V-blur's texture could be freed right after H-blur runs.
+Frame-graph-style intra-frame lifetime management (drop intermediate textures as soon as their last consumer finishes) is in tension with cross-frame caching (which keeps textures alive across frames). We prioritize caching: generative art has mostly static graphs, `LoadImage -> Blur` should never recompute when the image hasn't changed, and when time is paused the app should consume zero GPU resources. Cross-frame caching delivers that; intra-frame lifetime saves at most one texture.
 
-This is a real optimization, but we decided cross-frame caching (avoid recomputation) matters far more than intra-frame memory (save one texture). The two are in tension - caching keeps textures alive, lifetime optimization frees them. We prioritize caching. The intra-frame optimization can be added later via compiler-provided "last consumer" annotations without changing the caching model.
-
-Also the compiler can know that some node outputs actually don't need to be cached. For example if one of the vertical or horizontal pass of a blur needs to rerun, then both need to rerun, so the one that executes first doesn't need to be cached since when its successor executes, itself should re-execute too, there is never a moment where we could reuse a cached result. So the compiler could add a flag on some nodes to tell the runtime to avoid caching them. (There was an alternative idea that caching is done by nodes holding the outputs of other nodes they depend on if they need them, but it introduced more complexity, but would have also helped with intra-frame caching. Not doing this for now.)
-
-- **Cross-frame caching matters most**: Unlike a game engine where everything changes every frame, generative art has mostly static graphs. `LoadImage -> Blur` should never recompute the blur when the image hasn't changed. When time is paused, the app should consume zero GPU resources
+Future work (compiler-provided "last consumer" annotations, no-cache flag on descriptors, the rejected per-node-cache-of-deps alternative) is tracked in `Obsidian-Vault/Coollab/Performance.md`.
 
 ## Decision 2: Update Rate as Declarative Node Metadata
 
@@ -82,10 +78,3 @@ The shader stays generic - it doesn't know about ping-pong. The descriptor encod
 
 The alternative - exposing `PingPongRead`/`PingPongWrite` as first-class concepts inside the shader node - was rejected because it specializes the generic shader for one resource pattern. Future resource types (ring buffers, etc.) would each need their own coupling.
 
-## Decision 5: Cross-frame caching beats intra-frame memory optimization
-
-Considered frame-graph-style intra-frame lifetime management: dropping intermediate textures as soon as their last consumer finishes, so the TexturePool can reclaim them earlier. Example: V-blur -> H-blur, where V-blur's texture could be freed right after H-blur runs.
-
-Rejected in favor of cross-frame caching. The two are in tension: caching keeps textures alive across frames; intra-frame lifetime optimization frees them. Generative art has mostly static graphs (`LoadImage -> Blur` should never recompute when the image hasn't changed), and when time is paused the app should consume zero GPU resources. Cross-frame caching delivers that; intra-frame lifetime saves at most one texture.
-
-The compiler can also tell the runtime that some node outputs don't need to be cached - e.g. for a separated blur, if the V-pass needs to rerun, the H-pass also reruns, so caching the V-pass output is wasted. A flag on the descriptor handles this without changing the caching model.

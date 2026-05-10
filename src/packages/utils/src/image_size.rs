@@ -1,4 +1,4 @@
-// TODO ensure that width and height are >= 1?
+// TODO(Utils) ensure that width and height are >= 1?
 #[derive(
     Clone,
     Copy,

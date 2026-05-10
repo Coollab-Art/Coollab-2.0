@@ -128,7 +128,7 @@ impl RuntimeNode for RtnRenderPass {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
         };
-        // TODO color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `61-Surface Color Space Handling.md`)
+        // TODO(GPU) color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `59-Surface Color Space Handling.md`)
         Ok(RuntimeData::Image(ImageData::from_gpu(
             texture,
             ColorSpace::Srgb,
@@ -164,7 +164,7 @@ impl RuntimeNode for RtnRenderPass {
                             ctx.resource_version(resource_index)?.hash(&mut hasher);
                         }
                         Texture2dSourceDesc::FlatColor { .. } => {
-                            // Never changes — no contribution to the hash
+                            // Never changes - no contribution to the hash
                         }
                         Texture2dSourceDesc::InputPin { pin_index } => {
                             ctx.pin_version(*pin_index)?.hash(&mut hasher);

@@ -3,7 +3,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 
-// TODO rename the file as parse_isf, and put it in the same folder as compile_isf
+// TODO(ISF) rename the file as parse_isf, and put it in the same folder as compile_isf
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum IsfVersion {
@@ -109,7 +109,7 @@ pub struct Meta {
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     #[serde(default)]
-    pub CATEGORIES: Vec<String>, // TODO assert we don't support Categories and you should use folder structure instead ?
+    pub CATEGORIES: Vec<String>, // TODO(ISF) assert we don't support Categories and you should use folder structure instead ?
     #[serde(default)]
     pub INPUTS: Vec<VariableBlueprint>,
     #[serde(default, deserialize_with = "deserialize_imported")]
@@ -150,7 +150,7 @@ pub struct Pass {
 #[derive(Deserialize, PartialEq, Debug, Clone)]
 #[allow(non_snake_case)] // Field names need to match the ISF spec
 pub struct VariableBlueprint {
-    pub NAME: String, // TODO in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
+    pub NAME: String, // TODO(ISF) in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
     pub LABEL: Option<String>,
     #[serde(flatten)]
     pub metadata: Metadata,
@@ -761,7 +761,7 @@ void main()
 
     #[test]
     fn test_parse_meta_with_literal_newlines_in_string() {
-        // Some ISF shaders have literal newlines in DESCRIPTION — invalid JSON but common in the wild
+        // Some ISF shaders have literal newlines in DESCRIPTION - invalid JSON but common in the wild
         parse_meta(
             "{ \"DESCRIPTION\": \"line1\nline2\nline3\", \"CATEGORIES\": [], \"INPUTS\": [] }",
         )

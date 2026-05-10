@@ -1,13 +1,13 @@
-// See `62-Lock Contention and Image Preloading.md`
+// See `60-Lock Contention and Image Preloading.md`
 
 use crate::prelude::*;
 
 #[derive(Debug)]
 pub struct RtnLoadImage {
     label: String,
-    path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
-    // TODO if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
-    #[allow(dead_code)] // TODO wire up file watcher and reload when this is true
+    path: PathBuf, // TODO(LoadImage) should be a Variable, so that we can change it with OSC at runtime
+    // TODO(LoadImage) if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
+    #[allow(dead_code)] // TODO(LoadImage) wire up file watcher and reload when this is true
     is_hot_reloaded: bool,
     cached_image: Option<ImageData>,
 }

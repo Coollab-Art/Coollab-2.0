@@ -168,10 +168,3 @@ function createSyncedStore<T>(eventName: string, commandName: string): Readable<
 
 ### Backend mixing
 - Cannot mix webview and Blitz in the same window. Pick one backend per build.
-
-## Notes for later
-
-- Monitor Blitz CSS support matrix at https://blitz.is/status/css
-- When 2D transform hit detection is fixed in Blitz, switch infinite canvas from manual offsets to CSS transform
-- Investigate Blitz's form event completeness before building complex variable editors
-- The full evaluation with tier rankings is saved in the plan file

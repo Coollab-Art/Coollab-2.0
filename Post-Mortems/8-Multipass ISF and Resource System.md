@@ -53,7 +53,7 @@ For cross-pass reads in the same frame (a later pass reading a persistent buffer
 
 PingPongTexture uses `render_size` dynamically (from ExecutionContext) instead of storing a fixed size in the descriptor.
 
-**Why**: Handles window resize naturally. On resize, the PingPongTexture detects the size mismatch and reallocates (losing state, which is acceptable, and we might preserve it in the future by upscaling/downscaling it).
+**Why**: Handles window resize naturally. On resize, the PingPongTexture detects the size mismatch and reallocates (losing state, which is acceptable).
 
 ## Decision 6: Result returns instead of panicking
 
@@ -73,4 +73,4 @@ During per-pass compilation, named buffer texture sources evolve:
 - All persistent buffers start as `PingPongRead { resource_id }` (so a pass reading its own buffer gets previous frame's data)
 - After compiling each pass, if it writes to a buffer (persistent or transient), subsequent passes' source for that buffer is updated to `RuntimeNode { id }`
 
-**Why**: The `RuntimeNode` source creates a dependency edge in the runtime graph, ensuring correct topological execution order. Without it, a later pass reading a persistent buffer written by an earlier pass had no ordering guarantee, causing transparent first frames. See `32-Persistent Buffer Multipass Ordering.md`.
+**Why**: The `RuntimeNode` source creates a dependency edge in the runtime graph, ensuring correct topological execution order. Without it, a later pass reading a persistent buffer written by an earlier pass had no ordering guarantee, causing transparent first frames. See `31-Persistent Buffer Multipass Ordering.md`.

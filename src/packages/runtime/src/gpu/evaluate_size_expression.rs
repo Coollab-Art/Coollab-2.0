@@ -75,7 +75,7 @@ impl RenderSizeEvaluator {
             let value = variables
                 .get(&var.blackboard_id)
                 .and_then(|named_var| variable_as_f64(&named_var.variable))
-                .unwrap_or(0.0); // TODO error if eg using a vec2 as a single number in the size expression
+                .unwrap_or(0.0); // TODO(GPU) error if eg using a vec2 as a single number in the size expression
             context.var(
                 format!("{VARIABLE_PREFIX}{}", var.name_in_expression),
                 value,

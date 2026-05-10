@@ -1,4 +1,4 @@
-// See `56-Switcher Node.md`
+// See `54-Switcher Node.md`
 
 use crate::prelude::*;
 use crate::runtime_graph::RuntimeGraph;
@@ -38,7 +38,7 @@ impl RtnSwitcher {
             ..
         }) = variables.get(&self.active_subgraph_variable_id)
         else {
-            // TODO log an error
+            // TODO(Switcher) log an error
             return 0;
         };
 
@@ -80,7 +80,7 @@ impl RtnSwitcher {
 
 impl RuntimeNode for RtnSwitcher {
     fn label(&self) -> &str {
-        &self.label // TODO should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
+        &self.label // TODO(Switcher) should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
     }
 
     fn preload(&mut self, image_library: &mut ImageLibrary) {
@@ -111,7 +111,7 @@ impl RuntimeNode for RtnSwitcher {
 
     fn version(&self, _ctx: &VersionContext) -> Result<NodeVersion> {
         // Always re-render the active subgraph for now.
-        // TODO: optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page)
+        // TODO(Switcher): optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page)
         Ok(NodeVersion::AlwaysChanges)
     }
 

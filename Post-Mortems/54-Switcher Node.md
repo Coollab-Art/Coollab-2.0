@@ -55,9 +55,9 @@ The Switcher is a special wide node inside the existing node graph canvas (not a
 
 ## Variable Sharing Across Subgraphs
 
-If two scenes define the same variable name (e.g. `/Exposed/speed`), they share the variable in the Blackboard. This is intentional and desirable (both react to the same control). No prefixing needed for now (e.g. scenes/<scene_name>/my_var).
+If two scenes define the same variable name (e.g. `/Exposed/speed`), they share the variable in the Blackboard. This is intentional and desirable (both react to the same control).
 
 ## Version / Caching Strategy
 
-For now, `RtnSwitcher::version()` returns `NodeVersion::AlwaysChanges` - the active subgraph is re-rendered every frame. This avoids the complexity of tracking version changes across subgraph boundaries.
+`RtnSwitcher::version()` returns `NodeVersion::AlwaysChanges` - the active subgraph is re-rendered every frame. Avoids the complexity of tracking version changes across subgraph boundaries.
 

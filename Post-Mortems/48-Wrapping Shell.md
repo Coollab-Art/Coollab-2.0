@@ -4,7 +4,7 @@
 
 ## Context
 
-The editor app needs a UI window (Blitz/Vello) plus raw wgpu output windows (preview, projectors). Neither `dioxus_native::launch()` nor `dioxus_native::launch_cfg()` expose the winit event loop for creating additional windows. The multi-window architecture designed in `48-Multi-Window.md` planned the approach; this doc covers what was actually implemented and the gotchas discovered.
+The editor app needs a UI window (Blitz/Vello) plus raw wgpu output windows (preview, projectors). Neither `dioxus_native::launch()` nor `dioxus_native::launch_cfg()` expose the winit event loop for creating additional windows. The multi-window architecture designed in `47-Multi-Window.md` planned the approach; this doc covers what was actually implemented and the gotchas discovered.
 
 ## Decision: `CoollabApp` wrapping `DioxusNativeApplication`
 

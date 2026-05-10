@@ -87,7 +87,7 @@ fn compute_fft_magnitude(
     // Compute forward FFT
     let mut spectrum = fft.make_output_vec();
     if fft.process(&mut windowed, &mut spectrum).is_err() {
-        // TODO return the error
+        // TODO(Audio) return the error
         return vec![0.0; n];
     }
 

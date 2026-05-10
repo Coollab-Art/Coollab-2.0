@@ -1,4 +1,4 @@
-// See `55-Variable System Refactor.md` and `60-MIDI Controller.md`
+// See `53-Variable System Refactor.md` and `58-MIDI Controller.md`
 use crate::var_bool::*;
 use crate::var_color::*;
 use crate::var_date::*;
@@ -88,7 +88,7 @@ impl VariableDataRef<'_> {
     /// Hash the data for cache invalidation. For Enum, you must use Variable::hash_data() instead
     /// which has access to metadata and hashes the actual int value.
     pub fn hash_data(&self, hasher: &mut dyn Hasher) {
-        // TODO remove this method and only keep Variable::hash_data(), to avoid accidentally calling this on Enum without metadata. Blocked by internal variables using VariableData directly.
+        // TODO(Variables) remove this method and only keep Variable::hash_data(), to avoid accidentally calling this on Enum without metadata. Blocked by internal variables using VariableData directly.
         match self {
             Self::Float(data) => hasher.write(bytemuck::bytes_of(&data.0)),
             Self::Int(data) => hasher.write(bytemuck::bytes_of(&data.0)),

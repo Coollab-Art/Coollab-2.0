@@ -1,4 +1,4 @@
-// See `60-MIDI Controller.md`
+// See `58-MIDI Controller.md`
 use runtime::midi::{MidiAction, MidiEvent, MidiEventId, MidiEventKind};
 use std::time::Instant;
 use variables::prelude::*;

@@ -35,14 +35,14 @@ The ISF spec defines `audio` and `audioFFT` input types for passing audio data t
 We use separate composable nodes instead of a monolithic "AudioTexture" node:
 
 - `RtnAudioInput` -- reads raw audio samples, downsamples to the requested output count
-- `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. Wrapped in `PerChannel` for multi-channel data (see `59-PerChannel Decorator Node.md`).
-- `RtnVolume` -- computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `63-Volume Node and FloatNumber.md`.
+- `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. Wrapped in `PerChannel` for multi-channel data (see `57-PerChannel Decorator Node.md`).
+- `RtnVolume` -- computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `61-Volume Node and FloatNumber.md`.
 
 Graph for `"audio"` input with `MAX>1`: `AudioInput` -> binds as texture.
 Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `PerChannel(Volume)` -> binds as texture.
 Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as texture.
 
-Each audio input gets its own `AudioInput` node (no sharing at the graph level). In the future, each input may use a different audio source. Deduplication will happen at a higher level (like `ImageLibrary` caches loaded images).
+Each audio input gets its own `AudioInput` node (no sharing at the graph level).
 
 ## Downsampling Strategy (from VVISFKit Reference Implementation)
 

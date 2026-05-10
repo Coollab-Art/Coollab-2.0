@@ -17,7 +17,7 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
 /// - `convert_cpu_image_to_gpu()` (after uploading CPU data)
 ///
 /// See `24-Mipmap Generation and LOD Bias.md`.
-// TODO Consider a typestate pattern where `TexturePool::acquire()` returns a `DirtyTexture` that must be converted to `PooledTexture` via `generate_mipmaps()`, making it a compile-time error to forget mipmap generation.
+// TODO(GPU) Consider a typestate pattern where `TexturePool::acquire()` returns a `DirtyTexture` that must be converted to `PooledTexture` via `generate_mipmaps()`, making it a compile-time error to forget mipmap generation.
 pub struct TextureSpec {
     pub size: ImageSize,
     pub format: wgpu::TextureFormat,

@@ -2,7 +2,7 @@
 
 *2026 March 16*
 
-**Superseded:** This workaround was removed after fixing naga directly. See `43-Naga GLSL Fixes Upstreamed.md`.
+**Superseded:** This workaround was removed after fixing naga directly. See `42-Naga GLSL Fixes Upstreamed.md`.
 
 ## Problem
 

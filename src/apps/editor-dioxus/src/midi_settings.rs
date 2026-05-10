@@ -1,4 +1,4 @@
-// See `60-MIDI Controller.md`
+// See `58-MIDI Controller.md`
 use dioxus::prelude::*;
 use runtime::midi::{MidiAction, MidiEventId};
 

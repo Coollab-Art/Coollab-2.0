@@ -4,7 +4,7 @@
 
 ## Context
 
-Coollab's compiler had ~500 lines of text-level preprocessing to work around naga bugs where naga rejects valid GLSL. We fixed three directly in our naga fork. Fixes 1 and 2 removed the corresponding Coollab workarounds. This supersedes `37-Dead Code Stripping for naga.md` and `39-Default Returns for naga.md`.
+Coollab's compiler had ~500 lines of text-level preprocessing to work around naga bugs where naga rejects valid GLSL. We fixed three directly in our naga fork. Fixes 1 and 2 removed the corresponding Coollab workarounds. This supersedes `36-Dead Code Stripping for naga.md` and `38-Default Returns for naga.md`.
 
 ## Fix 1: Dead code after return/discard
 

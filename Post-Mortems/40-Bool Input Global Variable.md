@@ -2,7 +2,7 @@
 
 *2026 March 16*
 
-Supersedes the text-replacement approach described in `22-Unnamed UBO for ISF Inputs.md` (bool handling section) and makes `35-Bool Input Ifdef Conflict.md` obsolete.
+Supersedes the text-replacement approach described in `22-Unnamed UBO for ISF Inputs.md` (bool handling section) and makes `34-Bool Input Ifdef Conflict.md` obsolete.
 
 ## Problem
 
@@ -22,6 +22,6 @@ Add `bytes[i-1] != b'.'` to the word-boundary check.
 Name the UBO field `_coollab_bool_{name}`, declare `bool {name} = (_coollab_bool_{name} != 0u);` at global scope.
 
 - Pro: eliminates text replacement for bools entirely - no more edge cases
-- Pro: also fixes the `#ifdef` conflict (see `35-Bool Input Ifdef Conflict.md`) as a side effect, since the bool name is no longer in the UBO's unnamed scope
+- Pro: also fixes the `#ifdef` conflict (see `34-Bool Input Ifdef Conflict.md`) as a side effect, since the bool name is no longer in the UBO's unnamed scope
 
-Originally this required splitting the declaration and initialization (declare at global scope, initialize in wrapper `main()`), because naga dropped non-const global initializers. After fixing naga to handle them correctly (see `45-Non-const Global Initializers in naga.md`), the initialization is now done directly at the global declaration site.
+Originally this required splitting the declaration and initialization (declare at global scope, initialize in wrapper `main()`), because naga dropped non-const global initializers. After fixing naga to handle them correctly (see `44-Non-const Global Initializers in naga.md`), the initialization is now done directly at the global declaration site.

@@ -80,7 +80,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     let medium_brighter = adjust_brightness(palette.medium, 0.035);
     let text_darker = with_alpha(palette.text, 0.75);
 
-    let corner_radius = 9.0; // v1's FrameRounding — pill-shaped
+    let corner_radius = 9.0; // v1's FrameRounding - pill-shaped
 
     let visuals = Visuals {
         dark_mode: is_dark,

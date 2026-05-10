@@ -1,4 +1,4 @@
-// See `64-Output System.md`
+// See `62-Output System.md`
 
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::image_data::ImageData;
@@ -22,7 +22,7 @@ pub enum RenderMessage {
 
 /// Configuration for how the render loop behaves.
 pub struct RenderLoopConfig {
-    /// HACK: If true, this render loop calls `update_variables()` each frame to drive time.
+    /// HACK(Runtime): If true, this render loop calls `update_variables()` each frame to drive time.
     pub is_time_driver: bool,
     /// If set, stores each rendered frame here (for preview to read).
     pub last_frame: Option<Arc<Mutex<Option<ImageData>>>>,
@@ -71,7 +71,7 @@ impl RenderLoop {
     }
 
     pub fn send(&self, message: RenderMessage) {
-        let _ = self.sender.send(message); // TODO don't ignore error
+        let _ = self.sender.send(message); // TODO(Runtime) don't ignore error
     }
 
     pub fn last_frame(&self) -> Option<&Arc<Mutex<Option<ImageData>>>> {
@@ -154,7 +154,7 @@ fn run(
                 let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
                 // Update all system variables (time, date) and snapshot Blackboard.
                 // The lock is held only briefly for the update + clone.
-                // See `62-Lock Contention and Image Preloading.md`.
+                // See `60-Lock Contention and Image Preloading.md`.
                 let bb_snapshot = if config.is_time_driver {
                     let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
                     rt.update_variables(&mut *bb);
@@ -194,7 +194,7 @@ fn run(
         };
 
         // Get (or upload) the GPU texture for blitting to the surface.
-        // CPU-only nodes like VideoPlayer need the upload path. See `68-Video Playback Node.md`.
+        // CPU-only nodes like VideoPlayer need the upload path. See `66-Video Playback Node.md`.
         let src_texture = {
             let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
             match rt.as_gpu_texture(&image_data) {

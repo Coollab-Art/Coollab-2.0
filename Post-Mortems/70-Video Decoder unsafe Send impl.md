@@ -2,7 +2,7 @@
 
 *2026 May 8*
 
-Followup to [68-Video Playback Node.md](68-Video%20Playback%20Node.md). A code review flagged the two `unsafe impl Send/Sync for RtnVideoPlayer` lines as violating CLAUDE.md's "no `unsafe` for library workarounds" rule. We reevaluated and narrowed the surface instead of removing it.
+Followup to [66-Video Playback Node.md](66-Video%20Playback%20Node.md). A code review flagged the two `unsafe impl Send/Sync for RtnVideoPlayer` lines as violating CLAUDE.md's "no `unsafe` for library workarounds" rule. We reevaluated and narrowed the surface instead of removing it.
 
 ## Decision
 

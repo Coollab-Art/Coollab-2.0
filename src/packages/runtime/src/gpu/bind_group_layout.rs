@@ -25,7 +25,7 @@ pub fn make_bind_group_layout(
             BindGroupLayoutEntryDesc::Texture2D => {
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, // TODO should be customizable (e.g. for COMPUTE shaders)
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, // TODO(GPU) should be customizable (e.g. for COMPUTE shaders)
                     ty: wgpu::BindingType::Texture {
                         multisampled: false,
                         view_dimension: wgpu::TextureViewDimension::D2,

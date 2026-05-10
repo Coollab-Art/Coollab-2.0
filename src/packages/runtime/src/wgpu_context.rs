@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
-// TODO splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
+// TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
 #[derive(Debug)]
 pub struct WgpuContext {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pub surface: Option<wgpu::Surface<'static>>, // TODO do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
+    pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
     /// Stores the device lost error message, if the device has been lost.
     /// Checked and cleared by `take_device_lost_error()`.
@@ -177,7 +177,7 @@ impl WgpuContext {
         let Some(surface_config) = &mut self.surface_config else {
             return;
         };
-        surface_config.width = size.width.max(1); // TODO the max(1) shouldn't be needed since ImageSize should already guarantee that
+        surface_config.width = size.width.max(1); // TODO(GPU) the max(1) shouldn't be needed since ImageSize should already guarantee that
         surface_config.height = size.height.max(1);
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, surface_config);
@@ -187,7 +187,7 @@ impl WgpuContext {
 
 /// Picks a non-sRGB surface format so that the shaders' sRGB output passes through
 /// unchanged. Falls back to the first available format if they are all sRGB.
-/// See `61-Surface Color Space Handling.md`.
+/// See `59-Surface Color Space Handling.md`.
 pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
     formats
         .iter()

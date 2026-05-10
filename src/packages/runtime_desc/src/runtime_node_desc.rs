@@ -18,7 +18,7 @@ pub struct UniformDesc {
 
 /// Selects a specific field from a compound variable type for GPU uniform reads.
 /// When `None` is used in `BlackboardVariable::field`, the whole variable data is written.
-/// See `67-Time and FrameIndex Variable Types.md`.
+/// See `65-Time and FrameIndex Variable Types.md`.
 #[derive(Debug, Clone)]
 pub enum VariableField {
     Time(TimeField),
@@ -43,7 +43,7 @@ pub enum UniformSourceDesc {
     RenderSize(RenderSizeDesc),
 }
 
-/// See `34-Resize Node in RuntimeGraph.md`
+/// See `33-Resize Node in RuntimeGraph.md`
 #[derive(Debug, Clone)]
 pub struct RtnResizeToRenderSizeDesc {
     pub label: Option<String>,
@@ -51,7 +51,7 @@ pub struct RtnResizeToRenderSizeDesc {
     pub behaviour: ResizeBehaviour,
 }
 
-/// See `56-Switcher Node.md`
+/// See `54-Switcher Node.md`
 #[derive(Debug, Clone)]
 pub struct RtnSwitcherDesc {
     pub label: Option<String>,
@@ -154,14 +154,14 @@ impl RuntimeNodeDesc {
 #[derive(Debug, Clone)]
 pub struct RtnLoadImageDesc {
     pub label: Option<String>,
-    // TODO The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
-    pub path: PathBuf, // TODO should be a Variable, so that we can change it with OSC at runtime
+    // TODO(LoadImage) The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
+    pub path: PathBuf, // TODO(LoadImage) should be a Variable, so that we can change it with OSC at runtime
     pub is_hot_reloaded: bool,
 }
 
 /// Currently reads from the system audio input device; in the future may also read from files.
 /// Outputs RuntimeData::MultiChannelBuffer.
-/// See `58-ISF Audio.md`.
+/// See `56-ISF Audio.md`.
 #[derive(Debug, Clone)]
 pub struct RtnAudioInputDesc {
     pub label: Option<String>,
@@ -190,7 +190,7 @@ pub struct RtnFFTDesc {
 
 /// Computes the RMS (Root Mean Square) volume of a single-channel Buffer.
 /// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
-/// See `63-Volume Node and FloatNumber.md`.
+/// See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone)]
 pub struct RtnVolumeDesc {
     pub label: Option<String>,
@@ -199,7 +199,7 @@ pub struct RtnVolumeDesc {
 
 /// Applies an inner node (Buffer -> Buffer or Buffer -> FloatNumber) to each channel of a MultiChannelBuffer.
 /// Outputs a MultiChannelBuffer with the same number of channels.
-/// See `59-PerChannel Decorator Node.md`.
+/// See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnPerChannelDesc {
     pub input_node: RuntimeNodeIndex,
@@ -208,7 +208,7 @@ pub struct RtnPerChannelDesc {
 
 /// Plays back a video file, decoding frames sequentially with looping.
 /// Outputs RuntimeData::Image (one frame per execution).
-/// See `68-Video Playback Node.md`.
+/// See `66-Video Playback Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnVideoPlayerDesc {
     pub label: Option<String>,

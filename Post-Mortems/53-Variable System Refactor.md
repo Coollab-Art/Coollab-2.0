@@ -41,7 +41,7 @@ This enables future UI reactivity (wrap in Signals), project save, and undo/redo
 
 ### Variables in RuntimeGraphDesc, not via callback
 
-The compiler adds variables (including system variables like `/Exposed/time` (? Not sure if this is a good idea)) to `RuntimeGraphDesc.variables`. The caller registers them on the Blackboard after compilation. No more callback, no more RefCell workaround.
+The compiler adds variables (including system variables like `/Exposed/time`) to `RuntimeGraphDesc.variables`. The caller registers them on the Blackboard after compilation. No more callback, no more RefCell workaround.
 
 ### Hash-based cache invalidation, no version tracking
 
@@ -63,10 +63,8 @@ Minimal: `get(&VariableIdRef)`, `get_mut(&VariableIdRef)`, `register(VariableId,
 
 `triggered` and `pending` are both private. `trigger_on_next_frame()` sets pending, `on_frame_begin()` transfers pending to triggered. `triggered()` getter for reading. Hashing only depends on `triggered`, not `pending`.
 
-### Should the Runtime have mutable access to variables?
+### Runtime takes `&mut dyn VariableStore` (not `&dyn ...`)
 
-Currently the Runtime takes `&mut dyn VariableStore` because it updates Time, Date, and Event variables each frame. But ideally variable mutation would be handled by a separate system - a dedicated layer that receives MIDI/OSC/HTTP, auto-increments Time/Date, and updates the Blackboard. The Runtime would only need `&dyn VariableStore` (read-only).
+Time, Date, and Event variables are updated each frame, and scripting graphs (Lua/Python) will also need to set variables - so the Runtime needs mutable access. The trait keeps the Runtime agnostic of the concrete storage while allowing mutation.
 
-However, scripting graphs (Lua/Python nodes) will need to set variables too, and those run inside the Runtime. So the Runtime likely does need mutable access. The current `&mut dyn VariableStore` trait interface is the right abstraction - it keeps the Runtime agnostic of the concrete storage while allowing mutation.
-
-Long-term, Time/Date auto-update could move out of the Runtime into the app layer (or a "VariableManager" that wraps the Blackboard and handles auto-updates, MIDI, OSC, etc.). The Runtime would then only mutate variables when executing scripting nodes.
+Possible long-term refactor (move Time/Date auto-update into a VariableManager separate from the Runtime) is tracked in `Obsidian-Vault/Coollab/Variable.md`.

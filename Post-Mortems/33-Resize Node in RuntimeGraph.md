@@ -22,7 +22,7 @@ Benefits:
 
 The Resize node is `NodeKind::Cpu`. This is because `ImageData::resized()` already handles both GPU and CPU data optimally (GPU resize if data is on GPU, CPU resize if data is only on CPU). Making it a CPU node means it calls `resized()` which creates its own command encoder internally.
 
-**Tradeoff**: This forces a flush of the shared GPU encoder before the Resize node runs. A GPU node using the shared encoder would avoid the flush, but would require duplicating the resize logic (clear + blit + mipmap) and couldn't handle the CPU-only path. This whole CPU Node vs GPU node distinction will need to be improved at some point.
+**Tradeoff**: This forces a flush of the shared GPU encoder before the Resize node runs. A GPU node using the shared encoder would avoid the flush, but would require duplicating the resize logic (clear + blit + mipmap) and couldn't handle the CPU-only path.
 
 ### Injection condition
 

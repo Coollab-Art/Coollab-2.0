@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Stored as a vec4: (year, month, day, seconds_since_midnight).
 /// Matches the ISF DATE uniform layout.
-// TODO Should we store this as a proper date type (e.g. chrono::NaiveDateTime) and only
+// TODO(Variables) Should we store this as a proper date type (e.g. chrono::NaiveDateTime) and only
 // convert to vec4 when passing to shaders? Or is it handy to keep the same vec4 format
 // on both CPU and GPU?
 #[derive(Serialize, Deserialize, Clone, Debug)]

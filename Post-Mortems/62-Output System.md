@@ -20,7 +20,7 @@ Output logic is split between `runtime`/`runtime_desc` (app-agnostic) and the ed
 
 ## Time Management
 
-Only one render thread calls `update_variables()` per frame. The first output is the "time driver" (`is_time_driver: true`). Others just call `render()` without advancing time. When no outputs exist, the preview drives time. This is marked as a hack - in the future each output may have its own render graph and variable store.
+Only one render thread calls `update_variables()` per frame. The first output is the "time driver" (`is_time_driver: true`). Others just call `render()` without advancing time. When no outputs exist, the preview drives time. This is marked as a hack in `render_loop.rs`; followup tracked in `Obsidian-Vault/Coollab/Render Output.md`.
 
 ## Monitor Identification
 

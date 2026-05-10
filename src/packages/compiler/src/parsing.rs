@@ -1,12 +1,12 @@
-// TODO WIP module — markdown code-block parser (no callers yet, kept for upcoming work).
+// TODO(Compiler) WIP module - markdown code-block parser (no callers yet, kept for upcoming work).
 
 #![allow(dead_code)]
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodeBlock {
     pub language: String,
-    pub code: String, // TODO use a ref inside the original text block?
-                      // TODO // pub starting_line: u32, //  Useful for error messages of language inside the block to use proper line number
+    pub code: String, // TODO(Compiler) use a ref inside the original text block?
+                      // TODO(Compiler) // pub starting_line: u32, //  Useful for error messages of language inside the block to use proper line number
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -223,41 +223,35 @@ unknown lang
         );
 
         // Whitespaces outside of a code block is not an error
-        assert!(
-            parse_code_blocks(
-                r"
+        assert!(parse_code_blocks(
+            r"
    
 ```wgsl
 Hello Wgsl
 ```
 "
-            )
-            .is_ok()
-        );
+        )
+        .is_ok());
 
         // Whitespaces outside of a code block is not an error
-        assert!(
-            parse_code_blocks(
-                r"
+        assert!(parse_code_blocks(
+            r"
    
 ```wgsl
 Hello Wgsl
 ```
  "
-            )
-            .is_ok()
-        );
+        )
+        .is_ok());
 
         // Whitespaces outside of a code block is not an error
-        assert!(
-            parse_code_blocks(
-                r"
+        assert!(parse_code_blocks(
+            r"
 ```wgsl
 Hello Wgsl
 ```"
-            )
-            .is_ok()
-        );
+        )
+        .is_ok());
 
         // Error: code block not closed
         assert_eq!(

@@ -1,4 +1,4 @@
-// See `68-Video Playback Node.md`
+// See `66-Video Playback Node.md`
 
 use crate::prelude::*;
 use std::sync::Mutex;
@@ -184,7 +184,7 @@ struct VideoDecoder {
 // FFmpeg types wrap raw C pointers (*mut AVFormatContext, *mut SwsContext, etc.) and
 // are not auto-Send. ffmpeg's C API permits moving them across threads as long as no
 // two threads use the same instance concurrently, which the wrapping `Mutex` in
-// `RtnVideoPlayer` guarantees. See `72-Video Decoder unsafe Send impl.md`.
+// `RtnVideoPlayer` guarantees. See `70-Video Decoder unsafe Send impl.md`.
 // SAFETY: VideoDecoder is only ever accessed through `Mutex<Option<VideoDecoder>>`.
 unsafe impl Send for VideoDecoder {}
 
@@ -232,7 +232,7 @@ impl VideoDecoder {
                 if rate.numerator() != 0 {
                     rate.numerator() as f64 / rate.denominator() as f64
                 } else {
-                    30.0 // fallback // TODO log an error
+                    30.0 // fallback // TODO(VideoPlayer) log an error
                 }
             }
         };
@@ -361,7 +361,7 @@ impl VideoDecoder {
     }
 }
 
-/// EAGAIN errno value — decoder needs more input data before it can produce a frame.
+/// EAGAIN errno value - decoder needs more input data before it can produce a frame.
 /// Error::Other { errno } stores the *positive* POSIX code (AVUNERROR unwraps the sign),
 /// so we match against the raw EAGAIN, not AVERROR(EAGAIN).
 const EAGAIN_ERRNO: i32 = libc::EAGAIN;

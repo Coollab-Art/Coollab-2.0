@@ -21,7 +21,7 @@ impl Watcher {
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> notify::Result<Self> {
-        // TODO debug assertion to make sure extensions don't start with a .
+        // TODO(Utils) debug assertion to make sure extensions don't start with a .
         let (sender, receiver) = channel();
         let mut watcher =
             PollWatcher::new(sender.clone(), Config::default().with_manual_polling())?;
@@ -30,8 +30,8 @@ impl Watcher {
             notify::Watcher::watch(&mut watcher, path.as_ref(), RecursiveMode::Recursive)?;
             // Force triggering an initial "Added" event for all files
             for entry in WalkDir::new(path.as_ref()) {
-                let Ok(entry) = entry else { continue }; // TODO report the error
-                let _/* TODO report the error */ = sender.send(Ok(notify::Event::new(notify::EventKind::Create(
+                let Ok(entry) = entry else { continue }; // TODO(Utils) report the error
+                let _/* TODO(Utils) report the error */ = sender.send(Ok(notify::Event::new(notify::EventKind::Create(
                     notify::event::CreateKind::File,
                 ))
                 .add_path(entry.path().into())));
