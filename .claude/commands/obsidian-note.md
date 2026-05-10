@@ -22,7 +22,10 @@ If you spot one of those in the user's input, redirect them - don't write to the
 
 1. Read `Obsidian-Vault/Coollab/` and identify the file whose topic best matches the content. Match by topic, not just filename - a webcam idea goes in a webcam-related note if one exists; an ISF refactor idea goes under [[ISF]]; general roadmap items go in `Roadmap Dev.md`. Most ideas land in a file named after the feature they're about, or get their dedicated file if it's an important idea that we might want to reference via wikilinks in other files.
 2. **Keep files focused.** Big subsystem files (e.g. `Compiler.md`, `Runtime.md`) are for *generic* behavior of that subsystem only. If your content is about a specific sub-behavior, prefer creating a dedicated file with a `[[Compiler]]` (or whichever parent) wikilink back, rather than dumping it in the parent file.
-3. When creating a new file, follow the vault's naming style: concrete topic, no filler words ("Webcam.md" not "Webcam Support.md", "Switcher Node.md" not "Switcher Node Architecture.md").
+3. When creating a new file, follow the vault's naming style:
+   - Concrete topic, no filler words ("Webcam.md" not "Webcam Support.md", "Switcher Node.md" not "Switcher Node Architecture.md").
+   - **Prefer the shortest evergreen form** — for concept-hub notes that other notes will wikilink to, drop descriptive suffixes when the bare noun is unambiguous ("Command.md" not "Command System.md", "Plugin.md" not "Plugin System.md"). Matches the existing pattern of "Variable.md", "Compiler.md", "Runtime.md", "Layer.md".
+   - **Singular** over plural ("Plugin.md" not "Plugins.md") — matches the existing concept-hub notes.
 4. If the user explicitly names a target file, use it.
 
 ## Writing style
