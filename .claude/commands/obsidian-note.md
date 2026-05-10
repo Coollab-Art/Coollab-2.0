@@ -33,6 +33,8 @@ If you spot one of those in the user's input, redirect them - don't write to the
 The vault uses **plain `-` bullets**, not `- [ ]` checkboxes. Done items get hard-deleted, so checkboxes are unnecessary. Conventions:
 - Plain `-` bullets, indented with tabs for nesting
 - `[[wikilinks]]` when referencing other notes in the vault - make cross-links wherever relevant
+- **Create stub wikilinks freely** for important concepts even when the target file doesn't yet exist (e.g. `[[Resolume]]`, `[[Lua]]`, `[[NDI]]`). Stubs anchor future notes and surface concept clusters in Obsidian's graph view.
+- **Don't rename wikilinks with aliases** (`[[Foo|bar]]` syntax). Use the existing target name as-is even if it makes the sentence a bit awkward — keeps backlink searches and graph labels consistent.
 - Plain `?` at the end of a sentence for open questions. Never use `❔` - that emoji is reserved for filenames where `?` is not a legal character (e.g. `Being Open-Source❔.md`)
 - `=> NO, [reasoning]` pattern when capturing rejected ideas
 - Match the existing voice of the target file (concise). Write new content in English even when a note has legacy French content - we're converging to English-only over time.
