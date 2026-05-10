@@ -18,7 +18,7 @@ If the input doesn't actually fit either flavor:
 - **Workflow-specific** (only relevant during code review, PR creation, post-mortem writing, etc.) -> edit the relevant slash-command file directly (e.g. `.claude/commands/code-review.md`).
 - **Idea / TODO / "we should later"** that isn't a settled rule yet -> run `/obsidian-note`.
 - **Decision record** (alternatives considered + rationale) -> run `/post-mortem`.
-- **Architectural explanation** of how a subsystem is organized (data flow, key types, module structure) -> run `/dev-doc`.
+- **Architectural explanation** of how a subsystem is organized (data flow, key types, module structure) -> run `/dev-doc` (it routes to a crate's `lib.rs` `//!` block, a co-located `README.md`, or a doc comment on the relevant type/trait).
 
 If you spot one of those, redirect - don't write to `CLAUDE.md`.
 

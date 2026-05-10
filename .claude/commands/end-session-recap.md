@@ -24,20 +24,50 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 | Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code) | `Obsidian-Vault/Coollab/`                               | Run `/obsidian-note`                                 |
 | Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code) | Vault items + in-code comments                          | Run `/todos-cleanup`                                 |
 | Coding rule we want to follow, OR surprising library behavior / hidden invariant                 | Project `CLAUDE.md` (right subsection, or `## Gotchas`) | Run `/learnings`                                     |
-| Architecture / code-structure documentation                                                      | `docs/Dev/Code Structure/`                              | Run `/dev-doc`                                       |
+| Architecture / code-structure documentation                                                      | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination)  |
 | Personal quirk specific to this user (e.g. "never edit `wip.md`")                                | `memory/MEMORY.md`                                      | Apply the auto-memory rules from the system prompt   |
 
 A single session typically produces multiple findings across several buckets. Don't try to batch them - invoke each specialized command per finding (or per cluster of related findings going to the same destination), so each gets the attention its rules require.
 
-## 4. Order
+## 4. Documentation freshness check
+
+Co-located docs only stay honest if someone checks them when the code changes. Run two passes:
+
+### Pass 1 - Diff-driven (cheap, targeted)
+
+For every file modified this session, verify related documentation still matches reality:
+
+1. **Doc comments on changed code.** If a `///` doc comment sits on a type/trait/function whose signature or contract changed, re-read it and confirm it still describes what the code does. If a `pub` item was renamed or removed, grep nearby docs (the same file, sibling files, parent `lib.rs`) for its old name.
+2. **Crate-level `//!` blocks.** If `lib.rs` was changed in a way that affects what the crate is for (new entry point, removed pattern, restructured ownership), re-read the `//!` block.
+3. **Co-located `README.md`.** Scan any `README.md` in the same directory or parent-up-to-crate-root for references to the changed file or its symbols.
+
+### Pass 2 - CLAUDE.md sweep (broader, every recap)
+
+CLAUDE.md is auto-loaded for every conversation, so any stale entry there has outsized impact. Don't trust that stale entries will be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
+
+1. **Gotchas.** For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
+2. **Architecture description** (Three Big Components, Desc Pattern, Directory Structure). Does the description still match the workspace? Are package names current? Are the active vs deprecated app statuses correct?
+3. **Coding Guidelines.** Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
+
+Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
+
+### Reporting
+
+Tell the user, in this order:
+- "Verified N docs / M CLAUDE.md entries - all consistent" if everything checks out.
+- "Updated X, Y, Z to reflect changes" with a one-line summary of each fix made automatically.
+- "Found probably-stale at A, B - please review" for cases where a fix is needed but the right answer isn't obvious.
+
+## 5. Order
 
 Run things in this order:
 
 1. Compaction check (above).
 2. Code review (above).
 3. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
-4. Direct edits last: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
+5. Direct edits last: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
 
-## 5. Tone
+## 6. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

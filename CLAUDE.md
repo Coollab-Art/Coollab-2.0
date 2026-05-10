@@ -29,6 +29,8 @@
 - Tag TODO/HACK comments with their topic: `// TODO(Audio)`, `// HACK(Compiler)`. Lets you grep all TODOs for a topic when working on it
 - Don't add obvious/redundant comments - trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
 - Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
+- **Write `///` doc comments on every `pub` item in a library crate** (types, traits, functions, methods) unless the name plus signature fully self-documents (a reader can understand the contract from name + types alone). This overrides the global "default to no comments" rule for public APIs in library crates. Doc comments describe contracts callers can rely on, not implementation. Private items only get doc comments when the *why* is non-obvious.
+- **Each crate's entry point gets a `//!` block** (`lib.rs` for libraries, `main.rs` for apps) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem.
 - Comment placement: a comment explaining *why* a specific line is the way it is (an annotation on that line) goes to the right of it. A comment explaining *what* the following code does (introducing a block) goes on its own line above.
 - Always use `ImageSize` instead of separate `width`/`height` fields
 - Hardcode constants when values don't need runtime configurability - use `const` at module level when there are multiple uses or when the name adds clarity that isn't obvious from context
@@ -72,7 +74,7 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
 Plans, ideas, TODOs, and research live in `Obsidian-Vault/Coollab/`. Read it freely for context.
-The developer documentation is in `docs/Dev/Code Structure`, and post-mortems for hard decisions can be found in `Post-Mortems/` at the repo root.
+Developer documentation is co-located with the code: crate-level overviews go in `//!` blocks at the top of each crate's `lib.rs`, per-subsystem deep dives (when not a Rust crate) go in a `README.md` next to the code. Post-mortems for hard decisions live in `Post-Mortems/` at the repo root.
 
 ## Architecture
 
@@ -131,3 +133,8 @@ Many objects have two versions:
 - **`apply_to_runtime()` clears blackboard variables** - it calls `clear_non_system_variables()` then registers defaults. Any saved variable values must be restored *after* `apply_to_runtime()`, not before. See `66-Project Save-Load.md`
 - **ffmpeg EAGAIN matching** - `ffmpeg::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `libc::EAGAIN`, NOT `AVERROR(EAGAIN)`.
 - **CPU-only nodes need GPU upload for presentation** - nodes like `RtnVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `68-Video Playback Node.md`
+- **Y-coordinate convention** - Y-flip is split across vertex shader / `gl_FragCoord` / sampling functions / imported images / output blit. Adding another flip is almost always wrong - consult `Post-Mortems/18-ISF Y-Flip Fix for Ping-Pong Textures.md` first
+- **Version caching contract** - every `RuntimeNode::version()` must hash ALL inputs (dependency versions, variable hashes, render_size). Forgetting an input means stale cached output. See `Post-Mortems/5-Node Output Caching.md`
+- **Lock ordering** - never hold the Blackboard lock while blocking on Runtime. Render threads clone a Blackboard snapshot. In async contexts (`use_future`), use `try_lock()`. See `Post-Mortems/62-Lock Contention and Image Preloading.md`
+- **Surface color space** - `TextureBlitter::blit()`'s `src_is_srgb` parameter chooses between two fragment entry points. Surface format is picked by `prefer_non_srgb_surface_format()` to avoid the conversion. See `Post-Mortems/61-Surface Color Space Handling.md`
+- **Command encoder batching** - consecutive GPU nodes share one `wgpu::CommandEncoder`. Flushed only when a CPU node depends on a GPU node's output, or at end-of-frame. CPU/GPU `kind()` drives the decision

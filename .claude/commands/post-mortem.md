@@ -34,7 +34,7 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `Obsidian-Vault/Coollab/` - run `/obsidian-note` to add                           |
 | Research / investigation findings (even when no choice is yet made)    | `Obsidian-Vault/Coollab/` - run `/obsidian-note` to add                           |
 | Coding rule we want to follow, OR gotcha / surprising library behavior | Project `CLAUDE.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
-| Architecture / code-structure explanation                              | `docs/Dev/Code Structure/` - run `/dev-doc` to add                                |
+| Architecture / code-structure explanation                              | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
 | Feature inventory ("here's everything that was added")                 | Drop entirely - the code is the inventory                                         |
 | Operational/how-to ("how to run X", "how to update Y")                 | Edit (or create) a `README.md` colocated with the tool or script                  |
 | Restatement of what the code does                                      | Drop entirely - read the code                                                     |
