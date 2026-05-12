@@ -41,17 +41,18 @@ impl RuntimeNode for RtnFFT {
         };
 
         if samples.is_empty() {
-            return Ok(RuntimeData::Buffer(vec![
+            return Ok(RuntimeData::Buffer(Arc::new(vec![
                 0.0;
-                self.output_sample_count as usize
-            ]));
+                self.output_sample_count
+                    as usize
+            ])));
         }
 
         let fft = self.planner.plan_fft_forward(samples.len());
-        let magnitudes = compute_fft_magnitude(samples, &fft);
+        let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft);
         let result = max_downsample(&magnitudes, self.output_sample_count as usize);
 
-        Ok(RuntimeData::Buffer(result))
+        Ok(RuntimeData::Buffer(Arc::new(result)))
     }
 
     fn kind(&self) -> NodeKind {

@@ -1,5 +1,4 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_blitter::{TextureBlitter, TextureBlitterBuilder};
 use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 use image::GenericImageView;
@@ -39,19 +38,23 @@ pub struct ImageData {
 
 impl std::fmt::Debug for ImageData {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let gpu_formats: Vec<wgpu::TextureFormat> = self
-            .gpu_cache
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|t| t.format())
-            .collect();
-        f.debug_struct("ImageData")
+        // try_lock so `#[instrument]` sites that capture an ImageData via Debug can't deadlock
+        // or block on `gpu_cache`. Print "<locked>" instead if the mutex is currently held.
+        let mut debug = f.debug_struct("ImageData");
+        debug
             .field("cpu", &self.cpu)
-            .field("color_space", &self.color_space)
-            .field("gpu_formats", &gpu_formats)
-            .field("ownership", &self.ownership)
-            .finish()
+            .field("color_space", &self.color_space);
+        match self.gpu_cache.try_lock() {
+            Ok(cache) => {
+                let gpu_formats: Vec<wgpu::TextureFormat> =
+                    cache.iter().map(|t| t.format()).collect();
+                debug.field("gpu_formats", &gpu_formats);
+            }
+            Err(_) => {
+                debug.field("gpu_formats", &"<locked>");
+            }
+        }
+        debug.field("ownership", &self.ownership).finish()
     }
 }
 
@@ -117,6 +120,7 @@ impl ImageData {
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
         mipmap_generator: &mut MipmapGenerator,
+        blitter_cache: &mut BlitterCache,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
@@ -134,6 +138,7 @@ impl ImageData {
                 wgpu_context,
                 texture_pool,
                 mipmap_generator,
+                blitter_cache,
             );
         }
         if self.cpu.is_some() {
@@ -142,6 +147,7 @@ impl ImageData {
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn resized_gpu(
         &self,
         target_size: ImageSize,
@@ -150,6 +156,7 @@ impl ImageData {
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
         mipmap_generator: &mut MipmapGenerator,
+        blitter_cache: &mut BlitterCache,
     ) -> Result<ImageData> {
         let source = self
             .gpu_cache
@@ -175,9 +182,8 @@ impl ImageData {
             ResizeFilter::Nearest => wgpu::FilterMode::Nearest,
             ResizeFilter::Linear => wgpu::FilterMode::Linear,
         };
-        let blitter = TextureBlitterBuilder::new(&wgpu_context.device, source.format())
-            .sample_type(filter_mode)
-            .build();
+        let blitter =
+            blitter_cache.get_or_create(&wgpu_context.device, source.format(), filter_mode);
 
         let mut encoder =
             wgpu_context
@@ -352,6 +358,7 @@ impl ImageData {
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
         mipmap_generator: &mut MipmapGenerator,
+        blitter_cache: &mut BlitterCache,
     ) -> Result<image::RgbaImage> {
         // Fast path: if we have CPU data, convert directly without touching the GPU
         if let Some(cpu) = &self.cpu {
@@ -359,7 +366,8 @@ impl ImageData {
         }
 
         // Slow path: download from GPU (submit + wait immediately)
-        let pending = self.submit_readback(wgpu_context, texture_pool, mipmap_generator)?;
+        let pending =
+            self.submit_readback(wgpu_context, texture_pool, mipmap_generator, blitter_cache)?;
         let data = pending.wait_and_read(&wgpu_context.device)?;
         image::RgbaImage::from_raw(data.size.width, data.size.height, data.pixels)
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
@@ -373,9 +381,10 @@ impl ImageData {
         wgpu_context: &WgpuContext,
         texture_pool: &mut TexturePool,
         mipmap_generator: &mut MipmapGenerator,
+        blitter_cache: &mut BlitterCache,
     ) -> Result<PendingReadback> {
         let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
-        submit_gpu_readback(wgpu_context, texture_pool, &gpu_texture)
+        submit_gpu_readback(wgpu_context, texture_pool, blitter_cache, &gpu_texture)
     }
 }
 
@@ -439,6 +448,7 @@ impl PendingReadback {
 fn submit_gpu_readback(
     ctx: &WgpuContext,
     texture_pool: &mut TexturePool,
+    blitter_cache: &mut BlitterCache,
     texture: &wgpu::Texture,
 ) -> Result<PendingReadback> {
     let width = texture.width();
@@ -455,7 +465,11 @@ fn submit_gpu_readback(
         },
     );
 
-    let blitter = TextureBlitter::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm); // TODO(Image) shouldn't recreate the Blitter all the time, the Runtime should have a cache of blitters for all formats
+    let blitter = blitter_cache.get_or_create(
+        &ctx.device,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::FilterMode::Linear,
+    );
     let mut encoder = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {

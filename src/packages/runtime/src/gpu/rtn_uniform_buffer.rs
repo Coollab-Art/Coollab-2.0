@@ -195,12 +195,7 @@ impl Uniform {
             UniformSource::RuntimeNode { index } => ctx.node_version(index),
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
-                if evaluator.depends_on_render_size() {
-                    ctx.render_size.hash(&mut hasher);
-                }
-                for var in evaluator.variables() {
-                    ctx.variable_hash(&var.blackboard_id).hash(&mut hasher);
-                }
+                ctx.hash_render_size_dependencies(evaluator, &mut hasher);
                 Ok(hasher.finish())
             }
         }

@@ -1,4 +1,7 @@
 pub use crate::execution_context::*;
+pub use crate::gpu::blitter_cache::BlitterCache;
+pub use crate::gpu::sampler_cache::SamplerCache;
+pub use crate::gpu::texture_blitter::TextureBlitter;
 pub use crate::gpu::texture_pool::PooledTexture;
 pub use crate::image_data::*;
 pub use crate::image_library::ImageLibrary;
@@ -12,6 +15,7 @@ pub use std::collections::HashMap;
 pub use std::path::{Path, PathBuf};
 pub use std::sync::Arc;
 pub use tracing::instrument;
+pub use utils::CanonicalizedPath;
 pub use utils::ImageSize;
 pub use utils::Rect;
 pub use utils::Result;

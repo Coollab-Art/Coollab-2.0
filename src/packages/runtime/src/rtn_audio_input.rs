@@ -30,7 +30,7 @@ impl RuntimeNode for RtnAudioInput {
     }
 
     fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let channels = match &ctx.audio_capture {
+        let channels: Vec<Vec<f32>> = match &ctx.audio_capture {
             Some(capture) => {
                 let raw = capture.latest_samples(self.input_duration);
                 match self.output_sample_count {
@@ -45,6 +45,7 @@ impl RuntimeNode for RtnAudioInput {
             }
         };
 
+        let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
         Ok(RuntimeData::MultiChannelBuffer(
             MultiChannelBufferData::new(channels),
         ))

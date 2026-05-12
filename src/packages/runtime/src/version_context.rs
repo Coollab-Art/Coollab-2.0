@@ -1,5 +1,6 @@
+use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
-use std::hash::{DefaultHasher, Hasher};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use variables::prelude::{VariableIdRef, VariableStore};
 
 /// Context passed to each node's `version()` method.
@@ -53,8 +54,8 @@ impl<'a> VersionContext<'a> {
         self.resource_store.resource_version(id)
     }
 
-    pub fn image_library_version(&self, path: &Path) -> Result<u64> {
-        self.image_library.version(path)
+    pub fn image_library_version(&self, canonical_path: &CanonicalizedPath) -> u64 {
+        self.image_library.version(canonical_path)
     }
 
     pub fn pin_version(&self, pin_index: usize) -> Result<u64> {
@@ -63,5 +64,32 @@ impl<'a> VersionContext<'a> {
             .get(pin_index)
             .ok_or_else(|| format!("Input pin index {} out of bounds", pin_index))?;
         Ok(pin.version)
+    }
+
+    /// Hash the cached versions of every input node into `hasher`. Use this
+    /// from `RuntimeNode::version()` when a node depends on a known set of
+    /// upstream nodes.
+    pub fn hash_inputs<'b, I>(&self, inputs: I, hasher: &mut DefaultHasher) -> Result<()>
+    where
+        I: IntoIterator<Item = &'b RuntimeNodeIndex>,
+    {
+        for index in inputs {
+            self.node_version(index)?.hash(hasher);
+        }
+        Ok(())
+    }
+
+    /// Hash everything a `RenderSizeEvaluator` depends on into `hasher`
+    pub fn hash_render_size_dependencies(
+        &self,
+        evaluator: &RenderSizeEvaluator,
+        hasher: &mut DefaultHasher,
+    ) {
+        if evaluator.depends_on_render_size() {
+            self.render_size.hash(hasher);
+        }
+        for var in evaluator.variables() {
+            self.variable_hash(&var.blackboard_id).hash(hasher);
+        }
     }
 }

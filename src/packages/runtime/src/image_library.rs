@@ -10,30 +10,24 @@ struct ImageEntry {
 
 #[derive(Debug, Default)]
 pub struct ImageLibrary {
-    entries: HashMap<PathBuf, ImageEntry>,
+    entries: HashMap<CanonicalizedPath, ImageEntry>,
     /// Cache of 1x1 flat-color textures, keyed by RGBA bit patterns.
     flat_colors: HashMap<[u32; 4], ImageData>,
 }
 
-fn canonicalize_path(path: &Path) -> Result<PathBuf> {
-    std::fs::canonicalize(path)
-        .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()).into())
-}
-
 impl ImageLibrary {
-    /// Returns a cached image or loads it from disk.
-    pub fn get_from_file(&mut self, path: &Path) -> Result<ImageData> {
-        let canonical = canonicalize_path(path)?;
-
-        if let Some(entry) = self.entries.get(&canonical) {
+    /// Returns a cached image or loads it from disk. Off the per-frame hot
+    /// path (only called on cache miss / preload).
+    pub fn get_from_file(&mut self, canonical_path: &CanonicalizedPath) -> Result<ImageData> {
+        if let Some(entry) = self.entries.get(canonical_path) {
             return Ok(entry.image_data.clone());
         }
 
-        debug!("Loading image from disk: {}", canonical.display());
-        let image = load_image(&canonical)?;
+        debug!("Loading image from disk: {}", canonical_path.display());
+        let image = load_image(canonical_path)?;
         let image_data = ImageData::from_cpu(image, ColorSpace::Srgb, DataOwnership::WontChange);
         self.entries.insert(
-            canonical,
+            canonical_path.clone(),
             ImageEntry {
                 image_data: image_data.clone(),
                 version: 0,
@@ -65,16 +59,19 @@ impl ImageLibrary {
             .clone()
     }
 
-    /// Returns the version of a cached image.
+    /// Returns the version of a cached image, or `0` if not loaded yet (the
+    /// version any image gets on its first load).
     /// For future use with persistent caching / hot-reload.
-    pub fn version(&self, path: &Path) -> Result<u64> {
-        let canonical = canonicalize_path(path)?;
-        Ok(
-            self.entries
-                .get(&canonical)
-                .map(|entry| entry.version)
-                .unwrap_or(0), // Return 0 for images not yet loaded, it's the first version that the image will have as soon as we load it
-        )
+    // TODO(Image) when hot reload lands, change this so "no entry" and
+    // "entry just inserted" produce different versions (e.g. start new
+    // entries at 1, or return Option<u64>). Otherwise the
+    // file-missing -> file-appears transition won't invalidate downstream
+    // caches.
+    pub fn version(&self, canonical_path: &CanonicalizedPath) -> u64 {
+        self.entries
+            .get(canonical_path)
+            .map(|entry| entry.version)
+            .unwrap_or(0)
     }
 
     /// Evict entries that no one else references (ref_count == 1 means only the library holds it).

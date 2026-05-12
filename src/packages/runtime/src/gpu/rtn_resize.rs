@@ -59,6 +59,7 @@ impl RuntimeNode for RtnResizeToRenderSize {
             ctx.wgpu,
             ctx.texture_pool,
             ctx.mipmap_generator,
+            ctx.blitter_cache,
         )?;
         Ok(RuntimeData::Image(resized))
     }
@@ -69,7 +70,7 @@ impl RuntimeNode for RtnResizeToRenderSize {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        ctx.node_version(&self.input_node_idx)?.hash(&mut hasher);
+        ctx.hash_inputs([&self.input_node_idx], &mut hasher)?;
         ctx.render_size.hash(&mut hasher);
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }

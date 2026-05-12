@@ -11,15 +11,16 @@ use crate::prelude::*;
 /// See `56-ISF Audio.md`.
 #[derive(Clone, Debug)]
 pub struct MultiChannelBufferData {
-    /// One Vec<f32> per channel. All channels have the same length.
-    channels: Vec<Vec<f32>>,
+    /// One channel per `Arc<Vec<f32>>`. All channels have the same length.
+    /// `Arc` so cloning the struct (via `RuntimeData::clone`) doesn't deep-copy sample data.
+    channels: Vec<Arc<Vec<f32>>>,
     /// Cached GPU texture (lazily created on first access).
     gpu_cache: Option<PooledTexture>,
 }
 
 impl MultiChannelBufferData {
     /// All channels must have the same length.
-    pub fn new(channels: Vec<Vec<f32>>) -> Self {
+    pub fn new(channels: Vec<Arc<Vec<f32>>>) -> Self {
         debug_assert!(
             channels.windows(2).all(|w| w[0].len() == w[1].len()),
             "All channels must have the same length"
@@ -41,7 +42,9 @@ impl MultiChannelBufferData {
     }
 
     /// Consume self and return the owned channel data.
-    pub fn into_channels(self) -> Vec<Vec<f32>> {
+    /// Each channel is shared via `Arc`; clone the `Arc` to keep a handle, or
+    /// `Arc::unwrap_or_clone` to take ownership.
+    pub fn into_channels(self) -> Vec<Arc<Vec<f32>>> {
         self.channels
     }
 

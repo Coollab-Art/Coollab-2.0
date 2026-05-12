@@ -45,7 +45,7 @@ impl RuntimeNode for RtnPerChannel {
             }
         };
 
-        let mut result_channels: Vec<Vec<f32>> = Vec::with_capacity(channels.len());
+        let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());
 
         for channel in channels {
             // Inject a single-channel Buffer as the input (moved, not cloned)
@@ -58,7 +58,7 @@ impl RuntimeNode for RtnPerChannel {
 
             match output {
                 RuntimeData::Buffer(buffer) => result_channels.push(buffer),
-                RuntimeData::FloatNumber(value) => result_channels.push(vec![value]),
+                RuntimeData::FloatNumber(value) => result_channels.push(Arc::new(vec![value])),
                 _ => {
                     ctx.node_outputs[self.input_node_idx.0] = None;
                     return Err("PerChannel: inner node must return Buffer or FloatNumber".into());
@@ -79,7 +79,6 @@ impl RuntimeNode for RtnPerChannel {
     }
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        let input_version = ctx.node_version(&self.input_node_idx)?;
         let inner_version = match self.inner_node.version(ctx)? {
             NodeVersion::DependsOn(v) => v,
             NodeVersion::AlwaysChanges => return Ok(NodeVersion::AlwaysChanges),
@@ -88,7 +87,7 @@ impl RuntimeNode for RtnPerChannel {
         // Hash instead of XOR: XOR of identical values cancels to 0, which would
         // make the node appear unchanged when both versions reference the same upstream.
         let mut hasher = std::hash::DefaultHasher::new();
-        std::hash::Hash::hash(&input_version, &mut hasher);
+        ctx.hash_inputs([&self.input_node_idx], &mut hasher)?;
         std::hash::Hash::hash(&inner_version, &mut hasher);
         Ok(NodeVersion::DependsOn(std::hash::Hasher::finish(&hasher)))
     }

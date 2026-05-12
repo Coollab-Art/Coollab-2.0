@@ -1,5 +1,7 @@
 use crate::prelude::*;
+use std::sync::Mutex;
 use tracing::debug;
+use wgpu::util::DeviceExt;
 
 /// Number of mip levels needed to fully describe a texture of `size` (i.e.
 /// `floor(log2(max(width, height))) + 1`). Returns 1 for zero-sized inputs.
@@ -31,12 +33,45 @@ pub struct TextureSpec {
 /// clone; `Arc::strong_count == 1` is the pool's signal that the texture is
 /// available for reuse.
 #[derive(Clone, Debug)]
-pub struct PooledTexture(Arc<wgpu::Texture>);
+pub struct PooledTexture(Arc<PooledTextureInner>);
+
+#[derive(Debug)]
+struct PooledTextureInner {
+    texture: wgpu::Texture,
+    /// Lazily-built UBO holding `vec2(width, height)` for shaders that need
+    /// the texture's pixel size. Tied to the texture's lifetime since the
+    /// values only change when the texture is reallocated (and a fresh
+    /// `PooledTextureInner` is built then).
+    size_uniform_buffer: Mutex<Option<wgpu::Buffer>>,
+}
 
 impl std::ops::Deref for PooledTexture {
     type Target = wgpu::Texture;
     fn deref(&self) -> &wgpu::Texture {
-        &self.0
+        &self.0.texture
+    }
+}
+
+impl PooledTexture {
+    /// Lazily build (and cache) a uniform buffer holding this texture's pixel size as
+    /// `vec2(width_in_pixels, height_in_pixels)` (two `f32`s). The buffer is owned by the
+    /// texture and shared across all clones of this `PooledTexture`, so callers that build
+    /// a bind group every frame can reference it instead of recreating it. Matches the
+    /// `vec2 {name}CoollabSize` UBO emitted by the ISF compiler.
+    pub fn size_uniform_buffer(&self, device: &wgpu::Device) -> wgpu::Buffer {
+        let mut slot = self.0.size_uniform_buffer.lock().unwrap();
+        if let Some(buffer) = slot.as_ref() {
+            return buffer.clone();
+        }
+        let width_in_pixels = self.0.texture.width() as f32;
+        let height_in_pixels = self.0.texture.height() as f32;
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("PooledTexture size UBO"),
+            contents: bytemuck::cast_slice(&[width_in_pixels, height_in_pixels]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        *slot = Some(buffer.clone());
+        buffer
     }
 }
 
@@ -83,7 +118,10 @@ impl TexturePool {
             usage: spec.usage,
             view_formats: &[],
         });
-        let pooled = PooledTexture(Arc::new(texture));
+        let pooled = PooledTexture(Arc::new(PooledTextureInner {
+            texture,
+            size_uniform_buffer: Mutex::new(None),
+        }));
         self.textures.push(pooled.clone());
         pooled
     }

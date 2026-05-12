@@ -23,6 +23,8 @@ pub struct Runtime {
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     mipmap_generator: MipmapGenerator,
+    sampler_cache: SamplerCache,
+    blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
@@ -69,6 +71,8 @@ impl Runtime {
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             mipmap_generator: MipmapGenerator::default(),
+            sampler_cache: SamplerCache::default(),
+            blitter_cache: BlitterCache::default(),
             audio_capture: None,
             audio_duration: None,
             last_update_instant: None,
@@ -86,6 +90,8 @@ impl Runtime {
             self.mipmap_generator = MipmapGenerator::default();
             self.texture_pool = TexturePool::default();
             self.image_library = ImageLibrary::default();
+            self.sampler_cache = SamplerCache::default();
+            self.blitter_cache = BlitterCache::default();
         }
     }
 
@@ -154,6 +160,7 @@ impl Runtime {
             &self.wgpu,
             &mut self.texture_pool,
             &mut self.mipmap_generator,
+            &mut self.blitter_cache,
         )
     }
 
@@ -167,7 +174,21 @@ impl Runtime {
             &self.wgpu,
             &mut self.texture_pool,
             &mut self.mipmap_generator,
+            &mut self.blitter_cache,
         )
+    }
+
+    /// Get or create a cached `TextureBlitter` for the given destination
+    /// `format` and sampling `filter`. Compiling the blit shader and creating
+    /// a render pipeline is expensive, so callers should always go through this
+    /// accessor instead of constructing a `TextureBlitter` directly.
+    pub fn get_or_create_blitter(
+        &mut self,
+        format: wgpu::TextureFormat,
+        filter: wgpu::FilterMode,
+    ) -> Arc<TextureBlitter> {
+        self.blitter_cache
+            .get_or_create(&self.wgpu.device, format, filter)
     }
 
     #[instrument]
@@ -206,6 +227,7 @@ impl Runtime {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
+        self.sampler_cache = SamplerCache::default();
         self.graph = RuntimeGraph::empty();
         Ok(())
     }
@@ -250,6 +272,7 @@ impl Runtime {
             &self.wgpu,
             &mut self.texture_pool,
             &mut self.mipmap_generator,
+            &mut self.blitter_cache,
         )
     }
 
@@ -274,6 +297,8 @@ impl Runtime {
             texture_pool: &mut self.texture_pool,
             image_library: &mut self.image_library,
             mipmap_generator: &mut self.mipmap_generator,
+            sampler_cache: &mut self.sampler_cache,
+            blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
             input_pins: &[],
         };

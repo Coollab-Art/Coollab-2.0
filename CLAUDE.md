@@ -20,7 +20,7 @@
 - Use enums instead of bools for classification (e.g. `NodeKind::Cpu`/`NodeKind::Gpu` not `is_gpu() -> bool`)
 - No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
 - Always list all enum variants explicitly in `match` - never use `_` catch-all, especially for `VariableData`/`VariableMetadata`, to get a compile error when adding a new variant
-- Prefer explicit `impl Default` over `#[derive(Default)]` for settings/metadata/config-like structs - writing `is_paused: false` documents that "false" was an intentional choice, rather than relying on readers to know `bool` defaults to `false`. Add `#[allow(clippy::derivable_impls)]` on the `impl` to silence the warning. (Tuple structs and clearly-not-settings types may still derive.)
+- Use explicit `impl Default` when each field's default value is a design choice worth seeing in the code - e.g. `is_paused: false` documents that "starts unpaused" was deliberate, not just `bool::default()`. Typical fits: settings, configuration, metadata, behavior-tuning structs. Add `#[allow(clippy::derivable_impls)]` to silence the clippy warning. `#[derive(Default)]` for internal state where field defaults are uninteresting: caches, registries, accumulators (`HashMap::new()`, `Vec::new()`, `None`, `0`), builders filled incrementally, tuple structs.
 
 ### Code organization
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level

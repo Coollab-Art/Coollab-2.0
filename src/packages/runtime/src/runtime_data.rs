@@ -1,5 +1,6 @@
 use crate::image_data::ImageData;
 use crate::multi_channel_buffer_data::MultiChannelBufferData;
+use std::sync::Arc;
 
 /// Whether this data might be modified in the future.
 /// Used e.g. by Feedback nodes to decide whether to hold or blit.
@@ -14,12 +15,15 @@ pub enum DataOwnership {
 /// One node's output. Whatever a node produces in `execute()` becomes a
 /// `RuntimeData` cached against its `version`, then read by downstream nodes
 /// via `node_outputs`.
-// TODO(Runtime) Image and UniformBuffer are cheap to clone (Arc internally), but Buffer and MultiChannelBuffer are not. Consider wrapping them in Arc if cloning becomes a problem.
+///
+/// All variants are cheap to clone: `Image` and `UniformBuffer` use `Arc` internally,
+/// and `Buffer` / `MultiChannelBuffer` payloads are wrapped in `Arc` so cloning
+/// `RuntimeData` never deep-copies sample data.
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    Buffer(Vec<f32>),
+    Buffer(Arc<Vec<f32>>),
     MultiChannelBuffer(MultiChannelBufferData),
     /// See `61-Volume Node and FloatNumber.md`.
     FloatNumber(f32),

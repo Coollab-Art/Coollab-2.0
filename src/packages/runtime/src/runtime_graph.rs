@@ -91,9 +91,13 @@ impl RuntimeGraph {
 
     /// Execute all nodes in topological order, skipping cached ones
     pub(crate) fn execute(&mut self, shared: &mut SharedContext) -> Result<()> {
-        let execution_order = self.execution_order.clone();
-
-        for &node_idx in &execution_order {
+        // Can't write `for &node_idx in &self.execution_order { ... }`: the
+        // immutable borrow of the field would last the whole loop, blocking the
+        // `&mut self` the body needs. Integer indexing avoids that without
+        // cloning the vec — each `self.execution_order[i]` read is a fresh,
+        // immediately-released borrow, and `NodeIndex` is `Copy`.
+        for i in 0..self.execution_order.len() {
+            let node_idx = self.execution_order[i];
             let node_id = RuntimeNodeIndex(node_idx.index());
 
             // Phase 1: Immutable reads (version check, kind, flush decision)

@@ -145,13 +145,7 @@ impl RuntimeNode for RtnRenderPass {
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        // Hash the output texture size dependencies
-        if self.output_size_evaluator.depends_on_render_size() {
-            ctx.render_size.hash(&mut hasher);
-        }
-        for var in self.output_size_evaluator.variables() {
-            ctx.variable_hash(&var.blackboard_id).hash(&mut hasher);
-        }
+        ctx.hash_render_size_dependencies(&self.output_size_evaluator, &mut hasher);
         // Hash all input node versions (uniform buffer nodes, texture nodes)
         for bind_group in &self.bind_groups_desc {
             for entry in &bind_group.entries {
