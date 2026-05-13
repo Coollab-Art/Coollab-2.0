@@ -81,7 +81,7 @@ Developer documentation is co-located with the code: crate-level overviews go in
 ### Directory Structure
 
 - **`src/`** - the Cargo workspace containing all our apps and packages. Run cargo commands from the `src/` directory (or with `--manifest-path src/Cargo.toml`).
-- **Use `cargo xtask <subcommand>` instead of plain `cargo <subcommand>`.** xtask is a tiny workspace member ([src/xtask](src/xtask)) that sets `FFMPEG_DIR` for Windows targets and unsets it for Linux/macOS targets (so `ffmpeg-sys-the-third` falls through to `pkg-config` on those platforms - `apt install libavformat-dev` / `brew install ffmpeg`). Cargo doesn't support target-conditional `[env]` in `.cargo/config.toml`, so xtask is the wrapper. Examples: `cargo xtask build -p tests`, `cargo xtask run -p editor-dioxus`. For IDE/rust-analyzer on Windows, set `FFMPEG_DIR=src/packages/ffmpeg-prebuilt` in your shell or rust-analyzer config so `cargo check`-on-save works without going through xtask.
+- **Use `cargo xtask <subcommand>` instead of plain `cargo <subcommand>`.** xtask ([src/xtask](src/xtask)) sets `FFMPEG_DIR` conditionally so `ffmpeg-sys-the-third` builds on every platform. Examples: `cargo xtask build -p tests`, `cargo xtask run -p editor-dioxus`. If your platform's FFmpeg setup is missing, `ffmpeg-prebuilt`'s build script prints the exact install command (or, on Windows, the PowerShell line to skip xtask entirely). Background in [Post-Mortems/68-xtask Build Wrapper.md](Post-Mortems/68-xtask%20Build%20Wrapper.md).
 - **`src-external/`** - external code with its own workspace(s) (e.g. our wgpu/naga fork), kept separate to avoid workspace conflicts
 
 ### Three Big Components

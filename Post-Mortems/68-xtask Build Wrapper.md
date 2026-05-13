@@ -38,6 +38,7 @@ Alternatives considered:
 
 - **rust-analyzer / IDE bypasses xtask.** The IDE runs `cargo check` directly, so on Windows it won't have `FFMPEG_DIR` set and `ffmpeg-sys-the-third`'s build script fails the header check. Contributors on Windows must set `FFMPEG_DIR` in their shell profile or in `rust-analyzer.cargo.extraEnv`.
 - **Linux->macOS cross-compile is user-managed.** xtask only knows about the Windows prebuilt; for `--target=*-apple-darwin` it leaves `FFMPEG_DIR` unset, which means the linker has nothing to link macOS dylibs against. The contributor must set `FFMPEG_DIR` themselves to a macOS prebuilt they've sourced (Homebrew bottle, third-party build, or one built on a Mac), plus install `cargo-zigbuild` or `osxcross`. Bundling macOS prebuilts in `ffmpeg-prebuilt` was deferred because cross-compile isn't routine yet.
+- **Friendly first-failure when the setup is missing.** [`ffmpeg-prebuilt/build.rs`](../src/packages/ffmpeg-prebuilt/build.rs) panics with a project-specific message when (a) the target is Windows and `FFMPEG_DIR` is unset/empty (someone forgot xtask) or (b) the target is Linux/macOS and either `pkg-config` is missing or `libavformat` isn't findable. On Linux/macOS the message pastes the full multi-package apt/brew command; on Windows it prints the literal `[Environment]::SetEnvironmentVariable` call with the resolved absolute path. This converts the previous cryptic LNK1104 / generic pkg-config-rs "install libavformat-dev or libavformat-devel" hint into a one-paste fix.
 
 ## Things learned
 
