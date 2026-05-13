@@ -110,7 +110,7 @@ fn resolve_texture_source(
                 _ => None,
             };
             if let Some(image_data) = image_data_clone {
-                return image_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator);
+                return image_data.as_gpu_texture(&mut ctx.texture_context());
             }
             let node_output = ctx.node_outputs[index.0]
                 .as_mut()
@@ -138,13 +138,13 @@ fn resolve_texture_source(
                 None => ctx
                     .image_library
                     .get_flat_color(0., 0., 0., 0.)
-                    .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator),
+                    .as_gpu_texture(&mut ctx.texture_context()),
             }
         }
         Texture2dSourceDesc::FlatColor { r, g, b, a } => ctx
             .image_library
             .get_flat_color(*r, *g, *b, *a)
-            .as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator),
+            .as_gpu_texture(&mut ctx.texture_context()),
         Texture2dSourceDesc::InputPin { pin_index } => {
             // Clone the ImageData up-front (cheap - Arc-shared) to release the
             // borrow on `ctx.input_pins` before reading other `ctx` fields.
@@ -160,7 +160,7 @@ fn resolve_texture_source(
                     "InputPin {pin_index} not provided (graph has {pin_count} pins)."
                 )),
             };
-            pin_data?.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)
+            pin_data?.as_gpu_texture(&mut ctx.texture_context())
         }
     }
 }

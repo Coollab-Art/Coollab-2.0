@@ -59,7 +59,7 @@ impl PooledTexture {
     /// a bind group every frame can reference it instead of recreating it. Matches the
     /// `vec2 {name}CoollabSize` UBO emitted by the ISF compiler.
     pub fn size_uniform_buffer(&self, device: &wgpu::Device) -> wgpu::Buffer {
-        let mut slot = self.0.size_uniform_buffer.lock().unwrap();
+        let mut slot = self.0.size_uniform_buffer.lock().unwrap(); // unwrap() is safe: nothing inside the lock can panic, so the Mutex can never be poisoned
         if let Some(buffer) = slot.as_ref() {
             return buffer.clone();
         }

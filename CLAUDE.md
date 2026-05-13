@@ -3,7 +3,7 @@
 ## Coding Guidelines
 
 ### Error handling
-- **Never panic, even on programming errors** - use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths. When `.unwrap()` is truly safe (e.g. `from_utf8` on known-ASCII data), always add a comment explaining why
+- **Never panic, even on programming errors** - use `debug_assert!` + `Result`. No `panic!()`, no `.unwrap()`, no `.expect()` on fallible operations. Exception: `todo!()` and `unimplemented!()` are fine for marking unfinished code paths. When `.unwrap()` is truly safe (e.g. `from_utf8` on known-ASCII data), always add an inline comment to the right of the call in the form `// unwrap() is safe: <reason>`
 - **Prefer `Result` over silent fallbacks** - don't use `unwrap_or(default)` when the fallback hides bugs
 - Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` - use those instead of `anyhow`
 

@@ -51,16 +51,11 @@ impl RuntimeNode for RtnResizeToRenderSize {
         // TODO(GPU) should'nt do this as_gpu_texture hack here, resized() should now what the fastest is and use that
         // Ensure GPU texture exists so resized() takes the fast GPU blit path
         // instead of the slow CPU resize path (important for large video frames).
-        input_image.as_gpu_texture(ctx.wgpu, ctx.texture_pool, ctx.mipmap_generator)?;
+        input_image.as_gpu_texture(&mut ctx.texture_context())?;
 
-        let resized = input_image.resized(
-            ctx.render_size,
-            self.behaviour,
-            ctx.wgpu,
-            ctx.texture_pool,
-            ctx.mipmap_generator,
-            ctx.blitter_cache,
-        )?;
+        let render_size = ctx.render_size;
+        let resized =
+            input_image.resized(render_size, self.behaviour, &mut ctx.texture_context())?;
         Ok(RuntimeData::Image(resized))
     }
 

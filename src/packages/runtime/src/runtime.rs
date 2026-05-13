@@ -87,12 +87,19 @@ impl Runtime {
         self.graph = RuntimeGraph::empty(); // TODO(Runtime) should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
-            self.mipmap_generator = MipmapGenerator::default();
-            self.texture_pool = TexturePool::default();
-            self.image_library = ImageLibrary::default();
-            self.sampler_cache = SamplerCache::default();
-            self.blitter_cache = BlitterCache::default();
+            self.clear_gpu_caches();
         }
+    }
+
+    /// Drop every cache and registry whose contents reference the wgpu device
+    /// (because the device was lost, or because we're starting fresh).
+    /// When adding a new GPU-tied cache field on Runtime, add it here too.
+    fn clear_gpu_caches(&mut self) {
+        self.texture_pool.clear();
+        self.image_library = ImageLibrary::default();
+        self.mipmap_generator = MipmapGenerator::default();
+        self.sampler_cache = SamplerCache::default();
+        self.blitter_cache = BlitterCache::default();
     }
 
     /// List all available audio input devices.
@@ -135,16 +142,23 @@ impl Runtime {
         &mut self.mipmap_generator
     }
 
+    /// Bundle this runtime's texture-oriented GPU resources for passing to
+    /// `ImageData` methods.
+    pub fn texture_context(&mut self) -> TextureContext<'_> {
+        TextureContext {
+            wgpu: &self.wgpu,
+            texture_pool: &mut self.texture_pool,
+            mipmap_generator: &mut self.mipmap_generator,
+            blitter_cache: &mut self.blitter_cache,
+        }
+    }
+
     /// Get a GPU texture from an ImageData, using this runtime's GPU resources.
     pub fn as_gpu_texture(
         &mut self,
         image_data: &ImageData,
     ) -> Result<crate::gpu::texture_pool::PooledTexture> {
-        image_data.as_gpu_texture(
-            &self.wgpu,
-            &mut self.texture_pool,
-            &mut self.mipmap_generator,
-        )
+        image_data.as_gpu_texture(&mut self.texture_context())
     }
 
     /// Resize an image to the target size, using `Fit` placement (letterboxing) and linear filtering.
@@ -154,14 +168,7 @@ impl Runtime {
         target_size: ImageSize,
         behaviour: runtime_desc::prelude::ResizeBehaviour,
     ) -> Result<ImageData> {
-        image_data.resized(
-            target_size,
-            behaviour,
-            &self.wgpu,
-            &mut self.texture_pool,
-            &mut self.mipmap_generator,
-            &mut self.blitter_cache,
-        )
+        image_data.resized(target_size, behaviour, &mut self.texture_context())
     }
 
     /// Submit a non-blocking GPU readback for the given ImageData.
@@ -170,12 +177,7 @@ impl Runtime {
         &mut self,
         image_data: &ImageData,
     ) -> Result<crate::image_data::PendingReadback> {
-        image_data.submit_readback(
-            &self.wgpu,
-            &mut self.texture_pool,
-            &mut self.mipmap_generator,
-            &mut self.blitter_cache,
-        )
+        image_data.submit_readback(&mut self.texture_context())
     }
 
     /// Get or create a cached `TextureBlitter` for the given destination
@@ -224,10 +226,7 @@ impl Runtime {
         if self.wgpu.surface.is_some() {
             self.window_output = Some(WindowOutput::new(&self.wgpu));
         }
-        self.texture_pool.clear();
-        self.image_library = ImageLibrary::default();
-        self.mipmap_generator = MipmapGenerator::default();
-        self.sampler_cache = SamplerCache::default();
+        self.clear_gpu_caches();
         self.graph = RuntimeGraph::empty();
         Ok(())
     }
@@ -268,12 +267,7 @@ impl Runtime {
     /// Convert an ImageData to an RGBA8 image, using this runtime's GPU resources.
     /// Downloads from GPU if the ImageData only has a GPU texture.
     pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
-        image_data.to_cpu_image_rgba8(
-            &self.wgpu,
-            &mut self.texture_pool,
-            &mut self.mipmap_generator,
-            &mut self.blitter_cache,
-        )
+        image_data.to_cpu_image_rgba8(&mut self.texture_context())
     }
 
     /// Execute all nodes in the graph without presenting or updating time.

@@ -117,10 +117,7 @@ impl ImageData {
         &self,
         target_size: ImageSize,
         settings: ResizeBehaviour,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
-        blitter_cache: &mut BlitterCache,
+        ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
@@ -131,15 +128,7 @@ impl ImageData {
 
         // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         if !self.gpu_cache.lock().unwrap().is_empty() {
-            return self.resized_gpu(
-                target_size,
-                dst_rect,
-                settings.filter,
-                wgpu_context,
-                texture_pool,
-                mipmap_generator,
-                blitter_cache,
-            );
+            return self.resized_gpu(target_size, dst_rect, settings.filter, ctx);
         }
         if self.cpu.is_some() {
             return self.resized_cpu(target_size, dst_rect, settings.filter);
@@ -147,16 +136,12 @@ impl ImageData {
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn resized_gpu(
         &self,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
         filter: ResizeFilter,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
-        blitter_cache: &mut BlitterCache,
+        ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let source = self
             .gpu_cache
@@ -166,8 +151,8 @@ impl ImageData {
             .cloned()
             .ok_or("resized_gpu called but no GPU texture available")?;
 
-        let destination = texture_pool.acquire(
-            &wgpu_context.device,
+        let destination = ctx.texture_pool.acquire(
+            &ctx.wgpu.device,
             &TextureSpec {
                 size: target_size,
                 format: source.format(),
@@ -183,14 +168,15 @@ impl ImageData {
             ResizeFilter::Linear => wgpu::FilterMode::Linear,
         };
         let blitter =
-            blitter_cache.get_or_create(&wgpu_context.device, source.format(), filter_mode);
+            ctx.blitter_cache
+                .get_or_create(&ctx.wgpu.device, source.format(), filter_mode);
 
-        let mut encoder =
-            wgpu_context
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("ImageData::resized_gpu()"),
-                });
+        let mut encoder = ctx
+            .wgpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ImageData::resized_gpu()"),
+            });
 
         let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: 0,
@@ -222,7 +208,7 @@ impl ImageData {
         });
 
         blitter.blit(
-            &wgpu_context.device,
+            &ctx.wgpu.device,
             &mut encoder,
             &source.create_view(&Default::default()),
             &dst_view,
@@ -231,8 +217,9 @@ impl ImageData {
         );
 
         // Generate mipmaps
-        mipmap_generator.generate(&wgpu_context.device, &mut encoder, &destination);
-        wgpu_context.queue.submit([encoder.finish()]);
+        ctx.mipmap_generator
+            .generate(&ctx.wgpu.device, &mut encoder, &destination);
+        ctx.wgpu.queue.submit([encoder.finish()]);
 
         Ok(ImageData::from_gpu(
             destination,
@@ -291,12 +278,7 @@ impl ImageData {
     /// The result is cached - subsequent calls are free.
     /// Since the cache is shared across clones (via Arc<Mutex>), converting in one clone
     /// makes it available to all others.
-    pub fn as_gpu_texture(
-        &self,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
-    ) -> Result<PooledTexture> {
+    pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
         let mut cache = self.gpu_cache.lock().unwrap();
         if let Some(texture) = cache.first().cloned() {
             return Ok(texture);
@@ -304,9 +286,9 @@ impl ImageData {
         if let Some(cpu) = &self.cpu {
             let format = self.color_space.default_texture_format();
             let texture = convert_cpu_image_to_gpu(
-                wgpu_context,
-                texture_pool,
-                mipmap_generator,
+                ctx.wgpu,
+                ctx.texture_pool,
+                ctx.mipmap_generator,
                 cpu,
                 format,
             )?;
@@ -322,9 +304,7 @@ impl ImageData {
     // TODO(Image) use this function when exporting an image (is it really necessary to specify a format? since we run a blit pass anyways) and when using in output (is it necessary to ensure the right format? since we run a blit pass anyways)
     pub fn as_gpu_texture_with_format(
         &self,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
+        ctx: &mut TextureContext<'_>,
         format: wgpu::TextureFormat,
     ) -> Result<PooledTexture> {
         let mut cache = self.gpu_cache.lock().unwrap();
@@ -333,9 +313,9 @@ impl ImageData {
         }
         if let Some(cpu) = &self.cpu {
             let texture = convert_cpu_image_to_gpu(
-                wgpu_context,
-                texture_pool,
-                mipmap_generator,
+                ctx.wgpu,
+                ctx.texture_pool,
+                ctx.mipmap_generator,
                 cpu,
                 format,
             )?;
@@ -353,22 +333,15 @@ impl ImageData {
     /// Returns an RGBA8 image, downloading from GPU if necessary.
     /// If CPU data exists, converts directly. If only GPU data exists,
     /// blits to a staging texture, copies to a buffer, maps it, and reads back the pixels.
-    pub fn to_cpu_image_rgba8(
-        &self,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
-        blitter_cache: &mut BlitterCache,
-    ) -> Result<image::RgbaImage> {
+    pub fn to_cpu_image_rgba8(&self, ctx: &mut TextureContext<'_>) -> Result<image::RgbaImage> {
         // Fast path: if we have CPU data, convert directly without touching the GPU
         if let Some(cpu) = &self.cpu {
             return Ok(cpu.0.to_rgba8());
         }
 
         // Slow path: download from GPU (submit + wait immediately)
-        let pending =
-            self.submit_readback(wgpu_context, texture_pool, mipmap_generator, blitter_cache)?;
-        let data = pending.wait_and_read(&wgpu_context.device)?;
+        let pending = self.submit_readback(ctx)?;
+        let data = pending.wait_and_read(&ctx.wgpu.device)?;
         image::RgbaImage::from_raw(data.size.width, data.size.height, data.pixels)
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
     }
@@ -376,15 +349,9 @@ impl ImageData {
     /// Submit GPU readback commands without blocking.
     /// Returns a `PendingReadback` that can be waited on later to get the pixel data.
     /// This enables pipelined readback: submit for frame N, wait for frame N-1.
-    pub fn submit_readback(
-        &self,
-        wgpu_context: &WgpuContext,
-        texture_pool: &mut TexturePool,
-        mipmap_generator: &mut MipmapGenerator,
-        blitter_cache: &mut BlitterCache,
-    ) -> Result<PendingReadback> {
-        let gpu_texture = self.as_gpu_texture(wgpu_context, texture_pool, mipmap_generator)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
-        submit_gpu_readback(wgpu_context, texture_pool, blitter_cache, &gpu_texture)
+    pub fn submit_readback(&self, ctx: &mut TextureContext<'_>) -> Result<PendingReadback> {
+        let gpu_texture = self.as_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
+        submit_gpu_readback(ctx, &gpu_texture)
     }
 }
 
@@ -446,17 +413,15 @@ impl PendingReadback {
 /// Blits to a Rgba8Unorm staging texture, copies to a CPU-readable buffer,
 /// and returns a `PendingReadback` that can be waited on later.
 fn submit_gpu_readback(
-    ctx: &WgpuContext,
-    texture_pool: &mut TexturePool,
-    blitter_cache: &mut BlitterCache,
+    ctx: &mut TextureContext<'_>,
     texture: &wgpu::Texture,
 ) -> Result<PendingReadback> {
     let width = texture.width();
     let height = texture.height();
 
     // Copy to our texture to make sure it's in the right format
-    let staging_texture = texture_pool.acquire(
-        &ctx.device,
+    let staging_texture = ctx.texture_pool.acquire(
+        &ctx.wgpu.device,
         &TextureSpec {
             size: ImageSize { width, height },
             format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
@@ -465,18 +430,19 @@ fn submit_gpu_readback(
         },
     );
 
-    let blitter = blitter_cache.get_or_create(
-        &ctx.device,
+    let blitter = ctx.blitter_cache.get_or_create(
+        &ctx.wgpu.device,
         wgpu::TextureFormat::Rgba8Unorm,
         wgpu::FilterMode::Linear,
     );
     let mut encoder = ctx
+        .wgpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("submit_gpu_readback"),
         });
     blitter.blit(
-        &ctx.device,
+        &ctx.wgpu.device,
         &mut encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
@@ -490,7 +456,7 @@ fn submit_gpu_readback(
     let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(256) * 256;
     let buffer_size = padded_bytes_per_row as u64 * height as u64;
 
-    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+    let buffer = ctx.wgpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback buffer"),
         size: buffer_size,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
@@ -519,7 +485,7 @@ fn submit_gpu_readback(
         },
     );
 
-    ctx.queue.submit([encoder.finish()]);
+    ctx.wgpu.queue.submit([encoder.finish()]);
 
     Ok(PendingReadback {
         buffer,

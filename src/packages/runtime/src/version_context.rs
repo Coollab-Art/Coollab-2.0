@@ -62,7 +62,7 @@ impl<'a> VersionContext<'a> {
         let pin = self
             .input_pins
             .get(pin_index)
-            .ok_or_else(|| format!("Input pin index {} out of bounds", pin_index))?;
+            .ok_or_else(|| format!("Input pin index {pin_index} out of bounds"))?;
         Ok(pin.version)
     }
 

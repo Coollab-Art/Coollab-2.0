@@ -4,6 +4,17 @@ use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
+/// Bundle of the GPU resources used by texture-oriented operations on
+/// `ImageData` (uploading CPU images to GPU, resizing, readback). Construct
+/// via `Runtime::texture_context` or `ExecutionContext::texture_context`
+/// instead of building one by hand.
+pub struct TextureContext<'a> {
+    pub wgpu: &'a WgpuContext,
+    pub texture_pool: &'a mut TexturePool,
+    pub mipmap_generator: &'a mut MipmapGenerator,
+    pub blitter_cache: &'a mut BlitterCache,
+}
+
 /// Shared resources that don't belong to any specific graph.
 pub struct SharedContext<'a> {
     pub wgpu: &'a WgpuContext,
@@ -81,6 +92,17 @@ impl<'a> ExecutionContext<'a> {
             resource_store,
             audio_capture: shared.audio_capture,
             input_pins: shared.input_pins,
+        }
+    }
+
+    /// Bundle this context's texture-oriented GPU resources for passing to
+    /// `ImageData` methods.
+    pub fn texture_context(&mut self) -> TextureContext<'_> {
+        TextureContext {
+            wgpu: self.wgpu,
+            texture_pool: self.texture_pool,
+            mipmap_generator: self.mipmap_generator,
+            blitter_cache: self.blitter_cache,
         }
     }
 
