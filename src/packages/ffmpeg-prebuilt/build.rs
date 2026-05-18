@@ -74,7 +74,7 @@ error (LNK1104: cannot open file 'avformat.lib').
   (2) One-time setup: set FFMPEG_DIR permanently as a user env var.
       In PowerShell, run once:
         [Environment]::SetEnvironmentVariable('FFMPEG_DIR', '{prebuilt_dir}', 'User')
-      Restart your terminal/IDE. Plain `cargo` commands and rust-analyzer
+      Restart your computer. Plain `cargo` commands and rust-analyzer
       will then both work without xtask.
 
 See CLAUDE.md and Post-Mortems/68-xtask Build Wrapper.md for details."
