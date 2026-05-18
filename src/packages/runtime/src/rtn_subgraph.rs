@@ -9,6 +9,7 @@ use variables::prelude::VariableStore;
 /// Distinct from `RtnSwitcher`: that one selects among multiple subgraphs via
 /// a variable; this is the plain linker building block (one subgraph, no
 /// selection logic, with explicit per-pin wiring from the parent).
+/// See `71-Compiled Module and Linker.md`.
 #[derive(Debug)]
 pub struct RtnSubgraph {
     label: String,

@@ -101,6 +101,7 @@ impl Runtime {
     /// alive makes the first test to use each image pay the upload cost
     /// while later tests don't, contaminating cross-test comparisons.
     /// Cold caches per test keeps every benchmark run apples-to-apples.
+    /// See `72-Benchmark Cache Reset.md`.
     fn clear_gpu_caches(&mut self) {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();

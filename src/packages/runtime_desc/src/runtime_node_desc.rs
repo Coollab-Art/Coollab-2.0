@@ -76,6 +76,7 @@ pub struct RtnSwitcherDesc {
 /// subgraph's input pins. Distinct from `RtnSwitcherDesc` (which selects
 /// among multiple subgraphs based on a variable); a Subgraph node runs its
 /// one and only subgraph every frame.
+/// See `71-Compiled Module and Linker.md`.
 #[derive(Debug, Clone)]
 pub struct RtnSubgraphDesc {
     /// Human-readable label for debugging and GPU resource naming.

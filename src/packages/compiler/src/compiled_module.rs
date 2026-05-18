@@ -5,7 +5,8 @@ use runtime_desc::prelude::*;
 /// Analogous to an object file: holds its own graph with local node and
 /// resource indices, declares a typed [`ModuleSignature`], and declares the
 /// auxiliary inputs the linker needs to wire. Modules are combined into a
-/// final runtime graph by the linker (see `crate::link`).
+/// final runtime graph by the linker (see `crate::link`). Background in
+/// `71-Compiled Module and Linker.md`.
 ///
 /// `graph.input_pins` is flat (primary + auxiliary together) -- it's the
 /// runtime-facing list that `Texture2dSourceDesc::InputPin { pin_index }`

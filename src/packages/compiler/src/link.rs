@@ -3,7 +3,7 @@
 //! `RuntimeNodeDesc::Subgraph` node in a parent graph, with explicit
 //! per-pin wiring. The magenta debug fallback for genuinely-unwired pins
 //! is applied as the last step (`finalize_for_runtime`), not inside the
-//! compiler or the runtime.
+//! compiler or the runtime. Background in `71-Compiled Module and Linker.md`.
 
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::error::*;

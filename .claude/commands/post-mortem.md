@@ -16,6 +16,10 @@ IMPORTANT: First check if the conversation was compacted (look for a summary mes
   - `Switcher Node.md`, **not** `Switcher Node Architecture.md`
   - Keep a suffix only when the prefix alone would be too generic (e.g. `UI Framework Evaluation.md` stays - `UI Framework.md` alone wouldn't say what the doc is for).
 
+## One topic per file
+
+A single session can produce more than one post-mortem. If the work touched two (or more) genuinely unrelated topics that each have their own decisions and alternatives, write a separate file for each — don't bundle them. The test: would a future reader looking for the decision on topic B think to open a file titled after topic A? If no, split. Example: shipping a compiler refactor and incidentally deciding how benchmark caches reset = two post-mortems, not one big file with a benchmark section tacked on.
+
 ## What goes in a post-mortem
 
 A post-mortem captures **one** kind of content:
