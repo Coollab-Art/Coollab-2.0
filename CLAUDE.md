@@ -71,6 +71,7 @@ Cargo package names match directory names - no `coollab-` prefix:
 
 ### Conventions
 - The Obsidian vault (`Obsidian-Vault/Coollab/`) is read-only outside the `/obsidian-note` and `/todos-cleanup` commands. Don't edit it directly.
+- `Obsidian-Vault/Submissions/` holds residency / call-for-projects submissions. `Communale-2026/` is a working template (HTML + CSS + `puppeteer-core` PDF export script). Copy that folder as a starting point for a new submission.
 - After implementing a plan, run `/end-session-recap` (or at minimum offer it as a one-line suggestion). Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).
 
 ## Project Overview
