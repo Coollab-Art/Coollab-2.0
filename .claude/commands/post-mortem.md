@@ -43,6 +43,12 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | Operational/how-to ("how to run X", "how to update Y")                 | Edit (or create) a `README.md` colocated with the tool or script                  |
 | Restatement of what the code does                                      | Drop entirely - read the code                                                     |
 
+## Editing an existing post-mortem
+
+When a later decision invalidates something an existing post-mortem said, **never delete the old text**. Wrap the now-wrong sentences (or paragraphs, or bullets) in `~~strikethrough~~` and add the new text immediately after. A post-mortem is a record of what was decided at a point in time; deleting old conclusions erases the history that makes the record useful.
+
+When you add the replacement text, cite the post-mortem that supersedes the old decision (just give the name in backticks, e.g. `73-IMPORTED Image Sampling.md`), so a reader can chase the chain forward.
+
 ## Self-check before saving
 
 Run through every section and ask:

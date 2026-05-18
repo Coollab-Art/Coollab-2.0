@@ -56,11 +56,13 @@ Alternative considered: reuse the ISF's Time variable. Rejected because the vide
 
 ### Letterboxing approach
 
-**Chosen: shader UV math, not texture resizing**
+~~**Chosen: shader UV math, not texture resizing**~~
 
-When an image/video texture has a different aspect ratio than the render pass, the ISF sampling functions (`_coollab_img_norm_pixel_{name}`, `_coollab_img_pixel_{name}`) compute letterbox UVs using `{name}CoollabSize` and `RENDERSIZE`, returning `vec4(0.0)` outside bounds. No resize node, no CPU work.
+~~When an image/video texture has a different aspect ratio than the render pass, the ISF sampling functions (`_coollab_img_norm_pixel_{name}`, `_coollab_img_pixel_{name}`) compute letterbox UVs using `{name}CoollabSize` and `RENDERSIZE`, returning `vec4(0.0)` outside bounds. No resize node, no CPU work.~~
 
 For standalone video scenes (no ISF shader), the render loop blit applies letterboxing via `letterbox_rect`.
+
+Update: the in-shader letterboxing for IMPORTED images was reverted to default 1:1 UV sampling. See `73-IMPORTED Image Sampling.md`. The `add_texture_2d_letterboxed` helper is kept in `compile_isf.rs` under `#[allow(dead_code)]` for a future opt-in but has no caller today.
 
 Alternatives considered:
 - **`ResizeToRenderSize` node** - adds a full resize pass per frame per image, very expensive for 1080p video. The CPU resize path was especially slow. Rejected.

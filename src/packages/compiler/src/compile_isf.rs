@@ -1788,6 +1788,9 @@ fn add_builtin_uniform(
     });
 }
 
+/// Add a `LoadImage` runtime node sourcing `path`, plus the GLSL sampling
+/// helpers, so the named ISF input/IMPORTED slot resolves to this image.
+/// Uses 1:1 UV sampling (`add_texture_2d`); see `73-IMPORTED Image Sampling.md`.
 fn add_image_node(
     code_builder: &mut ShaderCodeBuilder,
     name: &str,
@@ -1807,7 +1810,7 @@ fn add_image_node(
         filter: wgpu::FilterMode::Linear,
     }));
 
-    code_builder.add_texture_2d_letterboxed(name, SHARED_BIND_GROUP, *next_binding);
+    code_builder.add_texture_2d(name, SHARED_BIND_GROUP, *next_binding);
     *next_binding += 3;
 }
 
@@ -1997,9 +2000,17 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         );
     }
 
-    /// Sampling functions for external image/video inputs.
-    /// Letterboxes when the image aspect ratio differs from RENDERSIZE.
-    /// See `66-Video Playback Node.md`.
+    /// Sampling functions for external images that letterbox into RENDERSIZE
+    /// (image fits, transparent bars elsewhere), instead of the default 1:1 UV
+    /// mapping.
+    ///
+    /// Currently unused: IMPORTED images use `add_texture_2d` to match VVISFKit's
+    /// `IMG_NORM_PIXEL` semantics (direct sample at coord in [0,1]^2), which the
+    /// snapshot tests validate against the official ISF preview website. Kept
+    /// available for a future opt-in (per-IMPORTED metadata flag, or a dedicated
+    /// letterbox node) when a shader author explicitly wants aspect-ratio fit.
+    /// See `73-IMPORTED Image Sampling.md`.
+    #[allow(dead_code)]
     fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32, binding_start: u32) {
         self.add_texture_2d_declarations(name, group_index, binding_start);
         self.image_functions += &format!(
