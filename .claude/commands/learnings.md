@@ -51,3 +51,7 @@ Match the existing style of each section.
 ## Section-split rule for Gotchas
 
 If the Gotchas section is getting too large to scan after this addition, propose splitting it into a separate file (e.g. `docs/Dev/Gotchas.md`) and linking from `CLAUDE.md`. Don't do it silently - surface to the user.
+
+## After adding the rule
+
+Ask the user if they want a pass over the whole codebase to apply the new guideline retroactively. Existing violations get surfaced and fixed in one go, before they drift further. Phrase the offer concretely - mention where you'd look and roughly how much would change.

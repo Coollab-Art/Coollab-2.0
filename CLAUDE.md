@@ -65,6 +65,10 @@ Cargo package names match directory names - no `coollab-` prefix:
 - `runtime` (not `coollab-runtime`)
 - `runtime_desc`, `utils`, `variables`, `tests`
 
+### Dependencies
+- **Declare external dependency versions in the workspace `Cargo.toml`** (`[workspace.dependencies]`) and reference them from package `Cargo.toml` via `{workspace = true}`. Single source of truth, prevents version fragmentation across crates, one-line bumps
+- **Use the latest version when adding a new dependency** - check crates.io first, e.g. `cargo search <crate> --limit 1`
+
 ### Conventions
 - The Obsidian vault (`Obsidian-Vault/Coollab/`) is read-only outside the `/obsidian-note` and `/todos-cleanup` commands. Don't edit it directly.
 - After implementing a plan, run `/end-session-recap` (or at minimum offer it as a one-line suggestion). Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).

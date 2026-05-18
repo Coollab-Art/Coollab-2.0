@@ -94,8 +94,10 @@ fn main() {
     let reference_dir = crate_dir.join("refs");
     let tmp_dir = crate_dir.join("tmp");
 
-    // Clean the tmp directory on start
-    if tmp_dir.exists()
+    // Clean the tmp directory on start, except in UpdateAll mode where the user
+    // walks through tmp images one by one and promotes the okay ones to refs.
+    if args.reference_mode != ReferenceMode::UpdateAll
+        && tmp_dir.exists()
         && let Err(e) = std::fs::remove_dir_all(&tmp_dir)
     {
         eprintln!("Warning: failed to clean tmp directory: {e}");
@@ -112,7 +114,22 @@ fn main() {
     }
 
     let plural = if files.len() == 1 { "" } else { "s" };
-    println!("Running {} test file{plural}...", files.len());
+    let preview_count = 5;
+    let names: Vec<&str> = files
+        .iter()
+        .take(preview_count)
+        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()))
+        .collect();
+    let preview = names.join(", ");
+    if files.len() <= preview_count {
+        println!("Running {} test file{plural}: {preview}", files.len());
+    } else {
+        let remaining = files.len() - preview_count;
+        println!(
+            "Running {} test file{plural}: {preview} (and {remaining} more)",
+            files.len()
+        );
+    }
     match args.reference_mode {
         ReferenceMode::UpdateAll => println!("Mode: updating all reference images"),
         ReferenceMode::CreateMissing => println!("Mode: creating missing reference images"),
@@ -183,7 +200,7 @@ fn main() {
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
 
-    if utils::dir_has_entries(&tmp_dir) {
+    if args.reference_mode != ReferenceMode::UpdateAll && utils::dir_has_entries(&tmp_dir) {
         println!(
             "{}",
             format!("Check differences in {}", tmp_dir.display())

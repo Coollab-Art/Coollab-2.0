@@ -10,8 +10,9 @@ runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}
 variables = {path = "../../packages/variables"}
 # External
-colored = "3"
+colored = {workspace = true}
 image = {workspace = true}
+indicatif = {workspace = true}
 json5 = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}

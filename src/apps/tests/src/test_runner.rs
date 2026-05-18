@@ -4,6 +4,7 @@ use crate::test_config_json::{TestCase, load_test_cases};
 use colored::Colorize;
 use compiler::compile_isf::compile_isf;
 use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
+use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
 use runtime_desc::prelude::{RtnLoadImageDesc, RuntimeNodeDesc, RuntimeNodeIndex};
 use std::path::{Path, PathBuf};
@@ -315,7 +316,15 @@ pub fn run_all_tests(
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
 
-    for isf_path in isf_files {
+    let progress = make_progress_bar(isf_files.len() as u64);
+    for (file_index, isf_path) in isf_files.iter().enumerate() {
+        let display_name = isf_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "<unknown>".to_owned());
+        progress.set_position(file_index as u64 + 1);
+        progress.set_message(display_name);
+
         let results = run_isf_tests(
             &mut runtime,
             isf_path,
@@ -328,10 +337,13 @@ pub fn run_all_tests(
 
         for result in &results {
             summary.record(result);
-            print_result(result, verbose);
+            if let Some(line) = format_result_line(result, verbose) {
+                progress.println(line);
+            }
         }
         all_results.extend(results);
     }
+    progress.finish_and_clear();
 
     if benchmark {
         print_benchmark_results(&all_results);
@@ -340,24 +352,16 @@ pub fn run_all_tests(
     summary
 }
 
-fn print_result(result: &TestResult, verbose: bool) {
+fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
     let name = format_test_result_name(result).bold();
     match &result.outcome {
-        TestOutcome::Passed => {
-            if verbose {
-                println!("  {}: {name}", "SUCCESS".green());
-            }
-        }
-        TestOutcome::Failed(msg) => {
-            println!("  {}: {name}: {msg}", "FAILURE".red());
-        }
-        TestOutcome::MissingReference => {
-            println!(
-                "  {}: {name}: run with --update-refs to generate it",
-                "MISSING REFERENCE".yellow()
-            );
-        }
-        TestOutcome::ReferenceCreated => {}
+        TestOutcome::Passed => verbose.then(|| format!("  {}: {name}", "SUCCESS".green())),
+        TestOutcome::Failed(msg) => Some(format!("  {}: {name}: {msg}", "FAILURE".red())),
+        TestOutcome::MissingReference => Some(format!(
+            "  {}: {name}: run with --update-refs to generate it",
+            "MISSING REFERENCE".yellow()
+        )),
+        TestOutcome::ReferenceCreated => None,
     }
 }
 
@@ -391,6 +395,15 @@ fn print_benchmark_results(results: &[TestResult]) {
         total += *duration;
     }
     println!("  Total render time: {:.2}s", total.as_secs_f64());
+}
+
+fn make_progress_bar(total: u64) -> ProgressBar {
+    let progress = ProgressBar::new(total);
+    let style = ProgressStyle::with_template("[{bar:30}] {pos}/{len}: {msg}")
+        .unwrap() // unwrap() is safe: hardcoded template, parses at startup or never
+        .progress_chars("=> ");
+    progress.set_style(style);
+    progress
 }
 
 /// Run all tests for a single ISF file.
@@ -483,26 +496,20 @@ fn run_isf_tests(
         }
     };
 
-    // In UpdateAll mode, delete old references for this test so stale images from
-    // removed test cases don't linger.
-    if reference_mode == ReferenceMode::UpdateAll && reference_dir.exists() {
+    // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
+    // and the tmp diffs (so the user's manual review queue isn't polluted by
+    // diffs we're about to overwrite).
+    if reference_mode == ReferenceMode::UpdateAll {
         let prefix = format!("{isf_stem}_t");
-        if let Ok(entries) = std::fs::read_dir(reference_dir) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name.starts_with(&prefix))
-                {
-                    std::fs::remove_file(entry.path()).unwrap_or_else(|e| {
-                        panic!(
-                            "Failed to delete old reference file '{}':\n{e}",
-                            entry.path().display()
-                        )
-                    });
-                }
-            }
-        }
+        remove_files_with_prefix(reference_dir, &prefix, |path, e| {
+            panic!(
+                "Failed to delete old reference file '{}':\n{e}",
+                path.display()
+            )
+        });
+        remove_files_with_prefix(tmp_dir, &prefix, |path, e| {
+            eprintln!("Warning: failed to delete tmp file '{}': {e}", path.display())
+        });
     }
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
@@ -776,6 +783,26 @@ fn compare_with_reference(
         });
 
         TestOutcome::Failed(comparison.to_string())
+    }
+}
+
+fn remove_files_with_prefix(
+    dir: &Path,
+    prefix: &str,
+    on_error: impl Fn(&Path, std::io::Error),
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(prefix))
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            on_error(&entry.path(), e);
+        }
     }
 }
 
