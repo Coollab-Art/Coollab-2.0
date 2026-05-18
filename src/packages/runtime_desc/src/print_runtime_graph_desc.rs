@@ -128,6 +128,28 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 )
                 .unwrap();
             }
+            RuntimeNodeDesc::Subgraph(subgraph_desc) => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] Subgraph({} nodes, {} pins){output_marker}",
+                    subgraph_desc.graph.nodes.len(),
+                    subgraph_desc.graph.input_pins.len(),
+                )
+                .unwrap();
+                for (pin_index, source) in subgraph_desc.input_pin_sources.iter().enumerate() {
+                    let pin_label = subgraph_desc
+                        .graph
+                        .input_pins
+                        .get(pin_index)
+                        .map(|p| p.label.as_str())
+                        .unwrap_or("?");
+                    let source_str = match source {
+                        Some(idx) => format_node_ref(*idx, &desc.nodes),
+                        None => "<unresolved>".to_owned(),
+                    };
+                    writeln!(out, "    pin[{pin_index} \"{pin_label}\"] <- {source_str}").unwrap();
+                }
+            }
             RuntimeNodeDesc::AudioInput(audio_desc) => {
                 writeln!(
                     out,

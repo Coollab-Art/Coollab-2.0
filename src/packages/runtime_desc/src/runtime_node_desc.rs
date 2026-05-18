@@ -71,6 +71,24 @@ pub struct RtnSwitcherDesc {
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
+/// A linker-instantiated subgraph: wraps one `CompiledModule`'s graph as a
+/// node in a parent graph, with explicit wiring from parent nodes to the
+/// subgraph's input pins. Distinct from `RtnSwitcherDesc` (which selects
+/// among multiple subgraphs based on a variable); a Subgraph node runs its
+/// one and only subgraph every frame.
+#[derive(Debug, Clone)]
+pub struct RtnSubgraphDesc {
+    /// Human-readable label for debugging and GPU resource naming.
+    pub label: Option<String>,
+    /// The module's compiled graph, exactly as the compiler produced it.
+    pub graph: RuntimeGraphDesc,
+    /// For each pin in `graph.input_pins`, which parent-graph node (if any)
+    /// feeds it. `Some(idx)` means "wire this pin to that parent node's
+    /// output"; `None` means "still unresolved" -- those get rewritten to a
+    /// magenta debug fallback by the linker's `finalize_for_runtime`.
+    pub input_pin_sources: Vec<Option<RuntimeNodeIndex>>,
+}
+
 /// One node in a `RuntimeGraphDesc`. Each variant maps to a concrete
 /// `Rtn*` runtime node that the runtime materializes. New node kinds get
 /// added here and as a new `Rtn*` impl in the runtime.
@@ -82,6 +100,8 @@ pub enum RuntimeNodeDesc {
     UniformBuffer(RtnUniformBufferDesc),
     ResizeToRenderSize(RtnResizeToRenderSizeDesc),
     Switcher(RtnSwitcherDesc),
+    // Boxed because Subgraph wraps a full RuntimeGraphDesc, much larger than the other variants
+    Subgraph(Box<RtnSubgraphDesc>),
     AudioInput(RtnAudioInputDesc),
     FFT(RtnFFTDesc),
     Volume(RtnVolumeDesc),
@@ -109,6 +129,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::ResizeToRenderSize(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Switcher(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::Subgraph(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::AudioInput(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::FFT(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Volume(desc) => desc.label.as_deref(),
@@ -122,6 +143,7 @@ impl RuntimeNodeDesc {
     pub fn subgraphs(&self) -> &[RuntimeGraphDesc] {
         match self {
             RuntimeNodeDesc::Switcher(desc) => &desc.subgraphs,
+            RuntimeNodeDesc::Subgraph(desc) => std::slice::from_ref(&desc.graph),
             RuntimeNodeDesc::RenderPass(_)
             | RuntimeNodeDesc::LoadImage(_)
             | RuntimeNodeDesc::UniformBuffer(_)
@@ -158,6 +180,9 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::LoadImage(_) => vec![],
             RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Switcher(_) => vec![],
+            RuntimeNodeDesc::Subgraph(desc) => {
+                desc.input_pin_sources.iter().flatten().copied().collect()
+            }
             RuntimeNodeDesc::AudioInput(_) => vec![],
             RuntimeNodeDesc::FFT(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Volume(desc) => vec![desc.input_node],

@@ -134,4 +134,30 @@ impl<'a> ExecutionContext<'a> {
             input_pins: self.input_pins,
         }
     }
+
+    /// Reborrow as a `SharedContext` for a child graph, with `input_pins`
+    /// replaced by the caller-supplied pin outputs. Used by `RtnSubgraph`
+    /// to feed parent-graph node outputs into the child graph's input pins.
+    // TODO(Linker): the "Pure Node Inputs" refactor (see
+    // Obsidian-Vault/Coollab/Compiler.md) will delete this method -- once
+    // every RuntimeNode receives inputs explicitly, subgraphs won't need a
+    // separate input-pin channel in SharedContext at all.
+    pub fn shared_context_with_input_pins<'b>(
+        &'b mut self,
+        input_pins: &'b [NodeOutput],
+    ) -> SharedContext<'b> {
+        SharedContext {
+            wgpu: self.wgpu,
+            variables: self.variables,
+            render_size: self.render_size,
+            encoder: self.encoder,
+            texture_pool: self.texture_pool,
+            image_library: self.image_library,
+            mipmap_generator: self.mipmap_generator,
+            sampler_cache: self.sampler_cache,
+            blitter_cache: self.blitter_cache,
+            audio_capture: self.audio_capture,
+            input_pins,
+        }
+    }
 }

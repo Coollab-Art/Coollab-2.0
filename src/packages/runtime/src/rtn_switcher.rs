@@ -114,7 +114,7 @@ impl RuntimeNode for RtnSwitcher {
 
     fn version(&self, _ctx: &VersionContext) -> Result<NodeVersion> {
         // Always re-render the active subgraph for now.
-        // TODO(Switcher): optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page)
+        // TODO(Switcher): optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page) (cf same todo in rtn_subgraph)
         Ok(NodeVersion::AlwaysChanges)
     }
 

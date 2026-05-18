@@ -8,7 +8,7 @@ use crate::version_context::VersionContext;
 use crate::{
     gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeToRenderSize,
     gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
-    rtn_switcher::RtnSwitcher, runtime_node::RuntimeNode,
+    rtn_subgraph::RtnSubgraph, rtn_switcher::RtnSwitcher, runtime_node::RuntimeNode,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
 use variables::prelude::VariableStore;
@@ -194,6 +194,7 @@ fn create_runtime_node(wgpu: &WgpuContext, desc: &RuntimeNodeDesc) -> Result<Box
         RuntimeNodeDesc::UniformBuffer(desc) => Box::new(RtnUniformBuffer::new(desc)?),
         RuntimeNodeDesc::ResizeToRenderSize(desc) => Box::new(RtnResizeToRenderSize::new(desc)),
         RuntimeNodeDesc::Switcher(desc) => Box::new(RtnSwitcher::new(wgpu, desc)?),
+        RuntimeNodeDesc::Subgraph(desc) => Box::new(RtnSubgraph::new(wgpu, desc)?),
         RuntimeNodeDesc::AudioInput(desc) => Box::new(RtnAudioInput::new(desc)),
         RuntimeNodeDesc::FFT(desc) => Box::new(RtnFFT::new(desc)),
         RuntimeNodeDesc::Volume(desc) => Box::new(RtnVolume::new(desc)),

@@ -9,6 +9,7 @@
 
 ### Naming and style
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `data`/`meta` not `d`/`m`)
+- Closure parameters: prefer a descriptive name (`predicate`, `compare`, `transform`, `keep`, ...) when the role is specific. When it isn't, use `callback` rather than the conventional short `f` - readability wins over the stdlib convention
 - Encode units in variable names when there's no dedicated type (e.g. `sample_rate_in_hertz` not `sample_rate`)
 - Include the return type in getter names when the type isn't obvious (e.g. `time_in_seconds_f64()` not `time_in_seconds()`)
 - Use dedicated Rust types for units when they exist (e.g. `std::time::Duration` not `f32` for durations)

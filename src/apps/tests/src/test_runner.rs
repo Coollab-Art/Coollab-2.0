@@ -3,8 +3,9 @@ use crate::image_comparison::compare_pixels;
 use crate::test_config_json::{TestCase, load_test_cases};
 use colored::Colorize;
 use compiler::compile_isf::compile_isf;
+use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
 use runtime::Runtime;
-use runtime_desc::prelude::RuntimeGraphDesc;
+use runtime_desc::prelude::{RtnLoadImageDesc, RuntimeNodeDesc, RuntimeNodeIndex};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use utils::ImageSize;
@@ -437,21 +438,41 @@ fn run_isf_tests(
         }
     };
 
-    // Compile the ISF file once for all test cases
+    // Compile the ISF file once for all test cases. Standalone tests have no
+    // upstream layer, so every ISF image input (primary or auxiliary) is
+    // wired to a shared default image so shaders that sample inputs render
+    // meaningful content matching the official ISF preview website.
+    let test_image_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("test-files/test_image.png");
 
-    let mut graph_desc = RuntimeGraphDesc::default();
-    let compilation_result = compile_isf(
-        isf_folder,
-        &isf_content,
-        &format!("{isf_stem}.fs"),
-        &mut graph_desc,
-    );
-
-    match compilation_result {
-        Ok(info) => {
-            graph_desc.set_output_node_index(info.output_node_index);
+    let graph_desc = match compile_isf(isf_folder, &isf_content, &format!("{isf_stem}.fs")) {
+        Ok(mut module) => {
+            // Wire every input pin to a single shared LoadImage node — every
+            // pin gets the same test image, so one node + N references avoids
+            // loading and caching the texture N times.
+            let pin_count = module.graph.input_pins.len();
+            let sources: Vec<Option<RuntimeNodeIndex>> = if pin_count == 0 {
+                Vec::new()
+            } else {
+                let shared_load = module.graph.add_node(RuntimeNodeDesc::LoadImage(
+                    RtnLoadImageDesc {
+                        label: Some("INPUT image (test default)".to_owned()),
+                        path: test_image_path,
+                        is_hot_reloaded: false,
+                    },
+                ));
+                vec![Some(shared_load); pin_count]
+            };
+            if let Err(e) = resolve_input_pins_in_module_graph(&mut module.graph, &sources) {
+                results.push(TestResult {
+                    test_name: isf_stem.to_owned(),
+                    outcome: TestOutcome::Failed(format!("Failed to wire input pins: {e}")),
+                    ..Default::default()
+                });
+                return results;
+            }
+            finalize_for_runtime(module)
         }
-
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),

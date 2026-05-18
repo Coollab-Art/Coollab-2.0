@@ -25,6 +25,7 @@ mod rtn_audio_input;
 mod rtn_fft;
 mod rtn_load_image;
 mod rtn_per_channel;
+mod rtn_subgraph;
 mod rtn_switcher;
 mod rtn_video_player;
 mod rtn_volume;

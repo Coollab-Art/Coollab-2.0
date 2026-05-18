@@ -94,6 +94,13 @@ impl Runtime {
     /// Drop every cache and registry whose contents reference the wgpu device
     /// (because the device was lost, or because we're starting fresh).
     /// When adding a new GPU-tied cache field on Runtime, add it here too.
+    ///
+    /// `image_library` is included on purpose: even though it primarily
+    /// caches input images, `ImageData::gpu_cache` holds uploaded textures
+    /// that would otherwise survive across benchmark runs. Keeping them
+    /// alive makes the first test to use each image pay the upload cost
+    /// while later tests don't, contaminating cross-test comparisons.
+    /// Cold caches per test keeps every benchmark run apples-to-apples.
     fn clear_gpu_caches(&mut self) {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();

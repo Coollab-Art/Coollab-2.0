@@ -1,4 +1,5 @@
 use super::isf;
+use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::error::*;
 use crate::glsl_to_naga_module::{glsl_to_naga_module, naga_module_to_wgsl};
 use runtime_desc::prelude::*;
@@ -16,48 +17,35 @@ use tracing::instrument;
 use utils::{format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
-/// Result of compiling a single ISF shader into a RuntimeGraphDesc.
-pub struct CompiledIsfInfo {
-    /// Index of the node whose output is this ISF's final image.
-    pub output_node_index: RuntimeNodeIndex,
-    /// Variables declared by this ISF (for Blackboard registration).
-    pub variables: Vec<(VariableId, NamedVariable)>,
-    /// Input pins declared by this ISF (e.g. "inputImage").
-    /// These are the ISF INPUTS of type "image" that became InputPin entries
-    /// in the graph's bind groups.
-    pub input_pins: Vec<InputPinDesc>,
+/// Classification of the image-typed ISF inputs encountered during compilation.
+/// Used to derive a `ModuleSignature` and the auxiliary-pin index list.
+#[derive(Default)]
+struct ImageInputClassification {
+    /// Pin index of the input named `inputImage` (ISF Modifier convention).
+    input_image_pin: Option<usize>,
+    /// Pin index of the input named `startImage` (ISF Transition convention).
+    start_image_pin: Option<usize>,
+    /// Pin index of the input named `endImage` (ISF Transition convention).
+    end_image_pin: Option<usize>,
+    /// Pin indices of all other image inputs (auxiliary, user-configurable).
+    auxiliary_image_pin_indices: Vec<usize>,
 }
 
-/// Convenience wrapper that compiles an ISF into its own standalone RuntimeGraphDesc.
-/// Used when the caller doesn't need to merge into an existing graph.
-pub fn compile_isf_standalone(
-    path_to_folder_containing_node: &Path,
-    node_content: &str,
-    isf_name: &str,
-) -> Result<CompiledIsfInfo> {
-    let mut graph_desc = RuntimeGraphDesc::default();
-    let info = compile_isf(
-        path_to_folder_containing_node,
-        node_content,
-        isf_name,
-        &mut graph_desc,
-    )?;
-    graph_desc.set_output_node_index(info.output_node_index);
-    graph_desc.input_pins = info.input_pins.clone();
-    graph_desc.variables = info.variables.clone();
-    Ok(info)
-}
-
-/// Compile an ISF shader, adding all its nodes into the given `graph_desc`.
-/// Returns info about the compiled ISF (output node, variables, input pins)
-/// without setting the graph's output_node_index - the caller decides that.
-#[instrument(skip(graph_desc))]
+/// Compile an ISF shader into a self-contained `CompiledModule`. The module
+/// owns its own `RuntimeGraphDesc` (local node and resource indices) and
+/// declares its signature plus auxiliary image inputs for the linker.
+///
+/// Image inputs always become `InputPin` entries on the module's graph;
+/// the linker is responsible for wiring them (`crate::link::link_chain`,
+/// `wire_input_pin`) or filling them with the magenta debug signal
+/// (`crate::link::finalize_for_runtime`).
+#[instrument]
 pub fn compile_isf(
     path_to_folder_containing_node: &Path,
     node_content: &str,
     isf_name: &str,
-    graph_desc: &mut RuntimeGraphDesc,
-) -> Result<CompiledIsfInfo> {
+) -> Result<CompiledModule> {
+    let mut graph_desc = RuntimeGraphDesc::default();
     let isf = isf::parse_isf(node_content)?;
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
 
@@ -67,9 +55,9 @@ pub fn compile_isf(
         preprocess_isf_source(isf.code, raw_custom_vertex_code, base_name)?;
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(isf_name, &passes, graph_desc);
+    let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph_desc);
 
-    add_system_variables(graph_desc);
+    add_system_variables(&mut graph_desc);
 
     let ShaderCodeBuildOutput {
         code_builder,
@@ -77,13 +65,14 @@ pub fn compile_isf(
         shared_image_entries,
         has_ubo,
         var_name_in_code_to_var_id,
+        image_classification,
     } = build_shader_code(
         &isf,
         &fragment_code,
         path_to_folder_containing_node,
         custom_vertex_code.as_deref(),
         &named_buffers,
-        graph_desc,
+        &mut graph_desc,
         isf_name,
     )?;
 
@@ -97,11 +86,15 @@ pub fn compile_isf(
             isf_name,
             &compiled_passes.fragment_modules[0],
             &mut uniforms,
-            graph_desc,
+            &mut graph_desc,
         )
     });
-    let render_size_ubo_nodes =
-        create_render_size_ubo_nodes(isf_name, &passes, &var_name_in_code_to_var_id, graph_desc);
+    let render_size_ubo_nodes = create_render_size_ubo_nodes(
+        isf_name,
+        &passes,
+        &var_name_in_code_to_var_id,
+        &mut graph_desc,
+    );
 
     let bind_group_layouts =
         build_bind_group_layouts(has_ubo, shared_image_entries.len(), named_buffers.len());
@@ -117,20 +110,69 @@ pub fn compile_isf(
         ubo_node_idx.as_ref(),
         &render_size_ubo_nodes,
         &var_name_in_code_to_var_id,
-        graph_desc,
+        &mut graph_desc,
     )?;
 
-    // build_shader_code and add_system_variables populated graph_desc; copy the result back to the caller.
-    let variables = graph_desc.variables.clone();
-    let input_pins = graph_desc.input_pins.clone();
+    graph_desc.set_output_node_index(output_node_index);
 
-    // TODO(ISF) debug option to call print_runtime_graph_desc(graph_desc) and surface the output
+    // TODO(ISF) debug option to call print_runtime_graph_desc(&graph_desc) and surface the output
 
-    Ok(CompiledIsfInfo {
-        output_node_index,
-        variables,
-        input_pins,
+    let (signature, auxiliary_image_pin_indices) =
+        derive_module_signature(image_classification, isf_name)?;
+
+    Ok(CompiledModule {
+        graph: graph_desc,
+        signature,
+        auxiliary_image_pin_indices,
+        label: base_name.to_owned(),
     })
+}
+
+/// Map an `ImageInputClassification` to a `ModuleSignature`, recognizing
+/// ISF naming conventions. Returns a user-facing `Err` for malformed
+/// inputs -- ISFs come from arbitrary sources (built-in, user-imported,
+/// third-party), so the editor surfaces these errors in the UI.
+fn derive_module_signature(
+    classification: ImageInputClassification,
+    isf_name: &str,
+) -> Result<(ModuleSignature, Vec<usize>)> {
+    let ImageInputClassification {
+        input_image_pin,
+        start_image_pin,
+        end_image_pin,
+        auxiliary_image_pin_indices,
+    } = classification;
+
+    let signature = match (input_image_pin, start_image_pin, end_image_pin) {
+        (None, None, None) => ModuleSignature::Generator,
+        (Some(input_image_pin), None, None) => ModuleSignature::Modifier { input_image_pin },
+        (None, Some(from_image_pin), Some(to_image_pin)) => ModuleSignature::Transition {
+            from_image_pin,
+            to_image_pin,
+        },
+        (None, Some(_), None) => {
+            return Err(format!(
+                "ISF '{isf_name}': declares `startImage` without a matching `endImage` (ISF Transition convention requires both)"
+            )
+            .into());
+        }
+        (None, None, Some(_)) => {
+            return Err(format!(
+                "ISF '{isf_name}': declares `endImage` without a matching `startImage` (ISF Transition convention requires both)"
+            )
+            .into());
+        }
+        (Some(_), Some(_), None)
+        | (Some(_), None, Some(_))
+        | (Some(_), Some(_), Some(_)) => {
+            return Err(format!(
+                "ISF '{isf_name}': declares both `inputImage` and `startImage`/`endImage` inputs; these conventions are mutually exclusive (Modifier vs Transition)"
+            )
+            .into());
+        }
+    };
+
+    Ok((signature, auxiliary_image_pin_indices))
 }
 
 /// Read the optional `<base_name>.vs` vertex shader sitting next to the ISF file. Missing file is OK.
@@ -316,6 +358,7 @@ struct ShaderCodeBuildOutput {
     shared_image_entries: Vec<BindGroupEntryDesc>,
     has_ubo: bool,
     var_name_in_code_to_var_id: HashMap<String, VariableId>,
+    image_classification: ImageInputClassification,
 }
 
 fn build_shader_code(
@@ -355,7 +398,7 @@ fn build_shader_code(
     let has_ubo = !uniforms.is_empty();
     let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
 
-    add_isf_image_inputs(
+    let image_classification = add_isf_image_inputs(
         isf,
         &mut code_builder,
         &mut shared_image_entries,
@@ -391,6 +434,7 @@ fn build_shader_code(
         shared_image_entries,
         has_ubo,
         var_name_in_code_to_var_id,
+        image_classification,
     })
 }
 
@@ -510,34 +554,38 @@ fn add_isf_variable_inputs(
     var_name_in_code_to_var_id
 }
 
+/// Every ISF image input becomes an `InputPin` entry on `graph_desc`. The
+/// linker is responsible for wiring each pin (or filling it with the magenta
+/// debug signal via `finalize_for_runtime`). Returns a classification of which
+/// pin (if any) matches the ISF naming conventions for Modifier / Transition
+/// primaries; everything else is an auxiliary image input.
 fn add_isf_image_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<BindGroupEntryDesc>,
     shared_next_binding: &mut u32,
     graph_desc: &mut RuntimeGraphDesc,
-) {
+) -> ImageInputClassification {
+    let mut classification = ImageInputClassification::default();
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, super::isf::Metadata::Image {}) {
-            if input.NAME == "inputImage" {
-                // "inputImage" is the standard ISF convention for post-processing:
-                // expose an InputPin so the layer chaining logic can wire it to the previous layer's output.
-                let pin_index = graph_desc.add_input_pin(input.NAME.clone());
-                shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-                    source: Texture2dSourceDesc::InputPin { pin_index },
-                    filter: wgpu::FilterMode::Linear,
-                }));
-            } else {
-                // TODO(ISF): should have an image input UI; magenta is a placeholder fallback.
-                shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-                    source: Texture2dSourceDesc::rgba(1., 0., 1., 1.),
-                    filter: wgpu::FilterMode::Linear,
-                }));
-            }
+            let pin_index = graph_desc.add_input_pin(input.NAME.clone());
+            shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
+                source: Texture2dSourceDesc::InputPin { pin_index },
+                filter: wgpu::FilterMode::Linear,
+            }));
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, *shared_next_binding);
             *shared_next_binding += 3;
+
+            match input.NAME.as_str() {
+                "inputImage" => classification.input_image_pin = Some(pin_index),
+                "startImage" => classification.start_image_pin = Some(pin_index),
+                "endImage" => classification.end_image_pin = Some(pin_index),
+                _ => classification.auxiliary_image_pin_indices.push(pin_index),
+            }
         }
     }
+    classification
 }
 
 /// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as
