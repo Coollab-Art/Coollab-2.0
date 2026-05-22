@@ -24,6 +24,8 @@ Apps live in `src/apps/`:
 - `editor-dioxus` - **deprecated**, kept for reference only.
 - `playground` - local-only setup for trying things without rebuilding the main app. Don't commit changes here.
 - `tests` - automated test suite.
+- `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
+- `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 
 Shared code lives in `src/packages/` (`compiler`, `runtime`, `runtime_desc`, `utils`, `variables`, `ffmpeg-prebuilt`). Every app and package must be declared as a workspace member in `src/Cargo.toml`.
 
