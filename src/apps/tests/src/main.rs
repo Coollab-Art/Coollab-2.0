@@ -1,8 +1,8 @@
 //! Snapshot-test runner for the compiler+runtime stack. Walks the `tests/`
 //! folder of input files, compiles each through the active compiler, renders
 //! one frame headlessly, and compares the output against a reference image.
-//! Run via `cargo xtask run -p tests` from `src/`. Filter with `--file Name`
-//! or `--folder dir`. See `Post-Mortems/29-Snapshot Test Infrastructure.md`.
+//! Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
+//! or `--folder dir`. See `29-Snapshot Test Infrastructure.md`.
 
 mod apply_variables;
 mod image_comparison;

@@ -32,7 +32,7 @@ Alternatives considered:
 - **Fork `ffmpeg-sys-the-third`** to read a different env var or fall back differently. Heavy ongoing maintenance burden for a Windows-specific paper cut.
 - **Document manual `FFMPEG_DIR=...` in shell** - works but bad DX; every contributor has to know the magic env name, and CI configs replicate the value.
 
-`xtask` wins on: zero external installs (it's a workspace member, compiled by cargo on first run), per-target detection (parses `--target` from forwarded args, falls back to host OS via `cfg!`), and pure Rust (matches the rest of the workspace). The cost is one new word in the build command (`cargo xtask build` instead of `cargo build`), accepted as the smallest available friction.
+`xtask` wins on: zero external installs (it's a workspace member, compiled by cargo on first run), per-target detection (parses `--target` from forwarded args, falls back to host OS via `cfg!`), and pure Rust (matches the rest of the workspace). ~~The cost is one new word in the build command (`cargo xtask build` instead of `cargo build`), accepted as the smallest available friction.~~ Superseded by `75-xtask Demoted to CI Only.md`: plain `cargo` is now the documented default for local dev after a one-time `FFMPEG_DIR` setup on Windows; xtask is kept only for CI where the per-runner setup isn't worth automating.
 
 ## Trade-offs accepted
 

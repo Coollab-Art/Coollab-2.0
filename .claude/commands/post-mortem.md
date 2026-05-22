@@ -1,5 +1,5 @@
 ---
-description: Rules and conventions for creating or editing files in `Post-Mortems/`. Invoke this before writing or modifying any post-mortem.
+description: Rules and conventions for creating or editing files in `post-mortems/`. Invoke this before writing or modifying any post-mortem.
 ---
 
 A post-mortem records a hard decision **after the chosen path has been implemented and shipped** - what we chose, what alternatives we considered, and why we rejected them. It is retrospective: shipped work only. If alternatives were discussed but the work isn't done yet (still leaning, still researching, still a TODO), it belongs in the Obsidian vault - run `/obsidian-note` instead. Future ideas, plans, research, and gotchas all belong elsewhere (see "What does NOT go in a post-mortem" below).
@@ -8,7 +8,7 @@ IMPORTANT: First check if the conversation was compacted (look for a summary mes
 
 ## Location and naming
 
-- Post-mortems live in `Post-Mortems/` at the repo root.
+- Post-mortems live in `post-mortems/` at the repo root.
 - Filename format: `N-Topic.md` where `N` is the next sequential number across the whole folder.
 - The date goes at the top of the document as an italic line under the H1 title (e.g. `*2026 April 29*`), **not** in the filename.
 - Don't include filler words like "support", "implementation", "architecture", "refactoring" in the name. Name post-mortems after the concrete thing worked on:
@@ -35,9 +35,9 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | Type of content                                                        | Where it actually belongs                                                         |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | TODO or HACK tied to a specific line or block of code                  | Add a `// TODO` or `// HACK` comment in the source file itself                  |
-| TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `Obsidian-Vault/Coollab/` - run `/obsidian-note` to add                           |
-| Research / investigation findings (even when no choice is yet made)    | `Obsidian-Vault/Coollab/` - run `/obsidian-note` to add                           |
-| Coding rule we want to follow, OR gotcha / surprising library behavior | Project `CLAUDE.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
+| TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
+| Research / investigation findings (even when no choice is yet made)    | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
+| Coding rule we want to follow, OR gotcha / surprising library behavior | Project `AGENTS.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
 | Architecture / code-structure explanation                              | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
 | Feature inventory ("here's everything that was added")                 | Drop entirely - the code is the inventory                                         |
 | Operational/how-to ("how to run X", "how to update Y")                 | Edit (or create) a `README.md` colocated with the tool or script                  |

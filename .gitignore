@@ -11,7 +11,8 @@ vite.config.ts.timestamp-*
 target
 **/.tmp-projections
 .claude/settings.local.json
-wip.md
+/private/
+.obsidian/
 src/apps/editor-dioxus/dist
 src/apps/tests/tmp
 .claude/local

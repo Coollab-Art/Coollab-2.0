@@ -1,0 +1,2 @@
+Processing has a new library written in Rust ([[libprocessing]]), also their Python version has been overhauled. Otherwise there is now L5 with is a Lua version of p5
+The tricky part is how to tell these frameworks to not create a window, and instead send me the texture ? libprocessing is based on Bevy, maybe this allows compatibility with us if we use [[Bevy]] anyways

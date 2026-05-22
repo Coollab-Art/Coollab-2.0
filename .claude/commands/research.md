@@ -4,7 +4,7 @@ description: Survey all ideas, TODOs, plans, research notes, and in-code TODO/HA
 
 ## What to search
 
-**Obsidian vault** (`Obsidian-Vault/Coollab/`):
+**Obsidian vault** (`obsidian-vault/Coollab/`):
 - The dedicated file for the topic if one exists (e.g. `Audio.md` for the Audio topic).
 - Bullets in other files that reference `[[Topic]]` via wikilinks.
 - Bullets/sections that mention the topic by name, including synonyms and related terms.

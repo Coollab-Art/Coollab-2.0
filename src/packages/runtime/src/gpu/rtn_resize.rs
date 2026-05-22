@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Runtime materialization of `RtnResizeToRenderSizeDesc`. Resizes its input
 /// image to match the active `render_size` using the configured placement and
-/// filter. See `Post-Mortems/33-Resize Node in RuntimeGraph.md`.
+/// filter. See `33-Resize Node in RuntimeGraph.md`.
 #[derive(Debug)]
 pub struct RtnResizeToRenderSize {
     label: String,

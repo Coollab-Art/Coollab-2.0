@@ -1,0 +1,13 @@
+{
+	"nodes":[
+		{"id":"7962891e87bdeb40","type":"group","x":-640,"y":-300,"width":650,"height":201,"label":"Color Ramp"},
+		{"id":"8f409196b2ff81ad","type":"text","text":"The render graph talks about data (textures, buffers, uniforms), and how they are generated / what their dependencies are","x":-325,"y":-480,"width":250,"height":145,"color":"4"},
+		{"id":"c39ff45b9cb1a68e","type":"text","text":"Texture 2D\n\nGen by Frag Shader:\n- Samples a texture\n- Translates over time","x":-260,"y":-280,"width":250,"height":161},
+		{"id":"c7ccc1b248b8403a","type":"text","text":"Number (Timer (CPU))","x":-620,"y":-179,"width":250,"height":60},
+		{"id":"f508afc653a50dbd","type":"text","text":"Texture 1D\n\nGen by Compute Shader","x":-620,"y":-280,"width":250,"height":75}
+	],
+	"edges":[
+		{"id":"7332616835d88883","fromNode":"c7ccc1b248b8403a","fromSide":"right","toNode":"c39ff45b9cb1a68e","toSide":"left"},
+		{"id":"ef09ec87874c91be","fromNode":"f508afc653a50dbd","fromSide":"right","toNode":"c39ff45b9cb1a68e","toSide":"left"}
+	]
+}

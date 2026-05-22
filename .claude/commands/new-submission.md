@@ -5,10 +5,10 @@ description: Start a new call-for-projects / residency submission by cloning the
 ## What to do
 
 1. Ask the user for:
-   - **Target name** — used as the new folder name. Recommend kebab-case (e.g. `Lille-VJ-Fest`, `SAT-Dome-2027`).
+   - **Target name** — used as the new folder name. Recommend lowercase kebab-case (e.g. `lille-vj-fest`, `sat-dome-2027`).
    - **Brief context**: venue (size, equipment), deadline, what they want to pitch, language of the submission.
 
-2. Copy `Obsidian-Vault/Submissions/Communale-2026/` to `Obsidian-Vault/Submissions/<target-name>/`. Exclude `node_modules/` (reinstall fresh) and `candidature.pdf` (old export).
+2. Copy `communication/submissions/communale-2026/` to `communication/submissions/<target-name>/`. Exclude `node_modules/` (reinstall fresh) and `candidature.pdf` (old export).
 
 3. Run `npm install` in the new folder to refetch `puppeteer-core`.
 

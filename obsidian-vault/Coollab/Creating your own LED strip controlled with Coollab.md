@@ -1,0 +1,1 @@
+Short video, we show the Arduino soldering, the code in the Arduino, and then send data from Coollab

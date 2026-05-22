@@ -1,0 +1,1 @@
+- Simply render a page, from a url or a custom HTML/CSS file. If we can support javascript this allows us to have p5.js, three.js, etc, and at least we will have HTML/CSS art

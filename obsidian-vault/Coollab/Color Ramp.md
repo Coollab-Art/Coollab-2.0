@@ -1,0 +1,2 @@
+- Default wrap mode should be "Ping-Pong" ("Mirror repeat") (Repeat has a problem because when we input white it's 1, and already wraps to the beginning of the gradient)
+- Rename as "Color Gradient" (and find another name for Greyscale Gradients?)

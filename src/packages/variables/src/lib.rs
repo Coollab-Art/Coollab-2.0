@@ -2,7 +2,7 @@
 //! that owns them. Each `Variable` carries a `version: u64` so the runtime's
 //! per-node caching can detect changes without comparing values. `VariableId`
 //! is `"display_name@suffix"` where the suffix is a deterministic FNV-1a hash
-//! (see `Post-Mortems/64-Project Save-Load.md` and the "Variable IDs must be
+//! (see `64-Project Save-Load.md` and the "Variable IDs must be
 //! deterministic" gotcha in CLAUDE.md). Import via `variables::prelude::*`.
 
 mod blackboard;

@@ -1,0 +1,1 @@
+Faire s'inscrire les gens pour les workshops etc., pour les inciter à vraiment venir et pas se défiler au dernier moment, et pour [[Collect e-mails]]. Voire il faut les faire payer pour s'assurer qu'ils viennent.

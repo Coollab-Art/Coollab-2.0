@@ -8,7 +8,7 @@ use std::collections::HashMap;
 /// (the per-app variable store) and any other variable container the runtime
 /// needs to interact with (e.g. internal-variable scopes). Used as `&dyn
 /// VariableStore` so the runtime stays agnostic of which app owns the data —
-/// see `Post-Mortems/53-Variable System Refactor.md`.
+/// see `53-Variable System Refactor.md`.
 pub trait VariableStore {
     fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable>;
     fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable>;

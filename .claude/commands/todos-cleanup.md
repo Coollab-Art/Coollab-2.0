@@ -17,7 +17,7 @@ If you can't confidently identify the implemented work from these signals, **ask
 
 Cleanup runs against two surfaces. Search both:
 
-**Obsidian vault** (`Obsidian-Vault/Coollab/`):
+**Obsidian vault** (`obsidian-vault/Coollab/`):
 - Grep for notes, bullets, sections, or files that name the implemented thing.
 - Cast a wide net: direct keyword matches (feature/function/struct names), `[[wikilinks]]` to feature pages (the page itself plus any bullet referencing it), synonyms and related terms.
 

@@ -1,0 +1,1 @@
+[Nice interview](https://youtu.be/b6bzhFImXtM) about the [[POP]] implementation in [[TouchDesigner]]

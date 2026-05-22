@@ -1,0 +1,1 @@
+A mettre sur Insta (et site), pour expliquer / teaser chaque feature prévue de la 2.0. Avec juste un joli background et quelques mots clés en gros (et ptet un texte d'explication qui va avec dans le post)

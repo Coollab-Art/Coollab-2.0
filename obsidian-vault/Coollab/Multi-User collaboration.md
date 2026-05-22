@@ -1,0 +1,2 @@
+- G-doc-like, where several people can edit the project at the same time
+- Or maybe just during performance, being able to control it from several sources

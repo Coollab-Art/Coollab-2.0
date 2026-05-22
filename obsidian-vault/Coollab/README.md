@@ -1,0 +1,1 @@
+You don't really need Obsidian to browse this repo, it's mostly just markdown files. Obsidian will only be handy to visualize the *.canvas* files which are graphs.

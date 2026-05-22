@@ -1,0 +1,1 @@
+Error Messages in Rust should provide custom html / css to display in the frontend (is it a [[Security]] problem?) This is the most flexible way to have them fully customizable.

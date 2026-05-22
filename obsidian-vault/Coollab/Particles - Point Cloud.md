@@ -1,0 +1,1 @@
+- [ ] Import [[IPhone Lidar]] "point cloud": we have color and depth and camera orientation, and from that we can place points in 3D

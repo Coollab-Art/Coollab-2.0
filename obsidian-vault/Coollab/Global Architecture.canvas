@@ -1,0 +1,40 @@
+{
+	"nodes":[
+		{"id":"46e393dcc285cc19","type":"group","x":-800,"y":640,"width":1160,"height":640,"color":"6","label":"Render Graph (Big JSON)"},
+		{"id":"73903102b1f47b18","type":"text","text":"## Variables Store","x":-260,"y":-539,"width":250,"height":60,"color":"6"},
+		{"id":"defaffc0dbdb4e84","type":"text","text":"## Runtime","x":560,"y":-539,"width":250,"height":60,"color":"4"},
+		{"id":"2f11655635d71883","type":"text","text":"## \"UI\"","x":-260,"y":-750,"width":250,"height":60,"color":"4"},
+		{"id":"c150fada2bdbd79b","type":"text","text":"## Web UI","x":-260,"y":-960,"width":250,"height":60,"color":"5"},
+		{"id":"583beea31fa7f9ed","type":"text","text":"This is the only place where 2 systems directly communicate. Instead we should probably read and write a \"Preview\" resource, and another \"Preview Size\" resource so that UI can tell the runtime the desired resolution. Or this goes through the Output Configuration? There would be a special \"Preview\" output","x":280,"y":-980,"width":338,"height":228,"color":"3"},
+		{"id":"09b90c31f4aaae91","type":"text","text":"## Nodes Graphs\n## + Scenes","x":-840,"y":-766,"width":250,"height":92,"color":"6"},
+		{"id":"eefe87aa9f62c367","type":"text","text":"## Output Configuration:\n- Multiple windows\n- Spout / Syphon\n- LEDs\n### Each can choose :\n- resolution\n- framerate\n- color space, for screens that need special things","x":560,"y":-174,"width":250,"height":379,"color":"6"},
+		{"id":"09094e99474b3ade","type":"text","text":"## Render Graph","x":-260,"y":-340,"width":250,"height":60,"color":"6"},
+		{"id":"7f0c0c523b67d6f8","type":"text","text":"The Runtime:\n- Creates the GPU objects (Shaders, Textures, Buffers)\n- Runs the Lua data-processing scripts (applying Modifiers, Oscillators, etc. on Time, MIDI, OSC, ...)\n- Tracks dependencies, re-renders only the parts that need to change. (And update uniform buffers only when a value changes)","x":860,"y":-539,"width":339,"height":300,"color":"4"},
+		{"id":"94aef1ec0c388e04","type":"text","text":"Load Video (CPU)","x":-781,"y":747,"width":250,"height":60},
+		{"id":"0b5e8da65983681f","type":"text","text":"Fragment Shader\n=------=\n- **Wgsl code**: \"...\"\n- **Inputs: webcam**: \"tex37\" (maps an input Pass to a slot to bind the texture to in the shader)","x":-401,"y":747,"width":300,"height":213},
+		{"id":"fdc4396afce5ee9f","type":"text","text":"Bloom\n=------=\n- Strength: 10\n- Layers: 5\n- Other params...\n\n(No implem details, the runtime will know how to do it) (OR: it's a Lua scirpt using the rendering API (run several shader passes, copy textures, etc.)) (OR the Lua code is run by the compiler, and allows to inject passes in the render graph); this is the best option because it makes the runtime simpler, which makes it easier to write custom runtimes\n\nFor example a Feedback node (or pair of nodes) would just inject the right texture read / write / and swap ? This means modules need to be able to schedule operations for next frame, or request to be run every frame?","x":19,"y":753,"width":250,"height":201},
+		{"id":"a7fd84c38a6d935c","type":"text","text":"Webcam (CPU)","x":-781,"y":860,"width":250,"height":60},
+		{"id":"5a003d6af245c3cd","type":"text","text":"Oscillator (CPU)\n(Lua code ? Or some oscillators's implem could be hardcoded in the Rust Runtime)","x":-441,"y":1045,"width":250,"height":145},
+		{"id":"6a71d52a303f5aa6","type":"text","text":"Time (CPU)","x":-781,"y":1088,"width":250,"height":60},
+		{"id":"90b1fd98f05a9c04","type":"text","text":"## Compiler","x":-1200,"y":-539,"width":250,"height":60,"color":"4"},
+		{"id":"c9d5ef78e8d82742","type":"text","text":"The Compiler and Runtime can both be Bevy Plugins, so it is easy to build both the editor, and the standalone runtime.\nThe compiler would edit a \"Render Graph\" ressource, and in standalone mode we could replace the compiler plugin with a simpler plugin that reads the Render Graph from a file (and adds simple ui to select which Render Graph to open?)","x":-840,"y":-160,"width":464,"height":272},
+		{"id":"bbeda726ff2f8b25","type":"text","text":"The Compiler:\n- Combines several nodes into a single shader\n- Compiles glsl to wgsl if necessary (nb: the default wgpu runtime suports both glsl, wgsl, and Spir-V)\n- determines if data is needed on the CPU or the GPU\n- Optionally bakes variables as constants in shader code if we see in the graph that they don't change and we are building a release project whose variables won't be changed by the UI (BUT what if we want to control them with OSC? Probably let user choose (it's nice to export just 1 shader for shadertoy, unity, obs etc.). If we see that no OSC or HTTP port is set, and we don't use any MIDI variables, we can safely bake the variables (and when users force the option, show a warning saying that they have OSC enabled and so variable baking will prevent OSC from working) (maybe let them select which variables not to bake)) But the default Runtime probably doesn't care and wants the ability to still edit all the variables (via OSC, HTTP, etc.)\n- Also the compiler can be told which shader language to use\n- We could have default export presets (for ISF, Shadertoy, Unity, OBS, Coollab Runtime, Coollab Runtime Web, standard web page) the default being Coollab Runtime. (Need to make it easy to add custom export presets (e.g. Shadertastic export might not by default in Coollab, but anyone should be able to write and share such preset))\n- Allow to customize uniform names (e.g. uTime, iTime, etc.)","x":-1507,"y":-444,"width":432,"height":859,"color":"4"}
+	],
+	"edges":[
+		{"id":"1e23444a40f8d4e8","fromNode":"90b1fd98f05a9c04","fromSide":"bottom","toNode":"09094e99474b3ade","toSide":"left","label":"Write"},
+		{"id":"2b1f7e09a68bf485","fromNode":"2f11655635d71883","fromSide":"bottom","toNode":"73903102b1f47b18","toSide":"top","label":"Read / Write"},
+		{"id":"1f37f2d38313433e","fromNode":"defaffc0dbdb4e84","fromSide":"left","toNode":"73903102b1f47b18","toSide":"right","label":"Read / Write"},
+		{"id":"ecb5924fe1d080d3","fromNode":"90b1fd98f05a9c04","fromSide":"right","toNode":"73903102b1f47b18","toSide":"left","label":"Read (Hardcode values)"},
+		{"id":"ab0fe79094919933","fromNode":"defaffc0dbdb4e84","fromSide":"bottom","toNode":"09094e99474b3ade","toSide":"right","label":"Read"},
+		{"id":"740a12b505544d79","fromNode":"90b1fd98f05a9c04","fromSide":"top","toNode":"09b90c31f4aaae91","toSide":"left","label":"Read"},
+		{"id":"29c7814b4444aea1","fromNode":"2f11655635d71883","fromSide":"left","toNode":"09b90c31f4aaae91","toSide":"right","label":"Read / Write"},
+		{"id":"b24ceb6cd531d725","fromNode":"defaffc0dbdb4e84","fromSide":"top","toNode":"2f11655635d71883","toSide":"right","label":"Send preview"},
+		{"id":"58e58a165fc059a1","fromNode":"c150fada2bdbd79b","fromSide":"bottom","toNode":"2f11655635d71883","toSide":"top","fromEnd":"arrow","label":"Sync data"},
+		{"id":"8a2f4ec6d341515e","fromNode":"defaffc0dbdb4e84","fromSide":"bottom","toNode":"eefe87aa9f62c367","toSide":"top","label":"Read"},
+		{"id":"b5d7c2d24160e9ef","fromNode":"94aef1ec0c388e04","fromSide":"right","toNode":"0b5e8da65983681f","toSide":"left"},
+		{"id":"2c30e01a4190a343","fromNode":"a7fd84c38a6d935c","fromSide":"right","toNode":"0b5e8da65983681f","toSide":"left"},
+		{"id":"f31e7116acc801d1","fromNode":"0b5e8da65983681f","fromSide":"right","toNode":"fdc4396afce5ee9f","toSide":"left"},
+		{"id":"4eb96e261bcafc90","fromNode":"6a71d52a303f5aa6","fromSide":"right","toNode":"5a003d6af245c3cd","toSide":"left"},
+		{"id":"4d8b074cdf458958","fromNode":"5a003d6af245c3cd","fromSide":"right","toNode":"fdc4396afce5ee9f","toSide":"bottom"}
+	]
+}

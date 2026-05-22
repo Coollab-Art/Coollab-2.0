@@ -1,0 +1,71 @@
+
+## 2022
+
+Prompt ideas:
+- Blob
+- Monochrome
+- Black & White
+- Magical
+- Cracks
+- Sky
+- Sparkles
+- Mirror
+- Rainbow
+- Gradient
+- Water
+- Fire
+- Wind
+- Stars
+- Iridescent
+- Paint
+- Oil
+- Burst
+- Irradiant
+- Spiral
+- Falling
+- Color Splashes
+- Blur
+- Vortex
+- Glow
+- Glitch
+- Moss
+- Chaos
+- Infinity
+- Snow
+- Fireworks
+- Symmetry
+- Circles
+- Sine Wave
+- Recursion
+- Paradox
+- Loop
+- Flow
+- Randomness
+- Mysterious
+- Cave
+- Scale
+- Huge
+- Egg
+- Unique
+- Different
+- Butterfly
+- Fractal
+- Mix / Crossover
+- Flower
+- Simple
+- Pure
+- Choreography
+- Swing
+- Bubble
+- Cartoon
+- Toon Shading
+- Manga
+- Donut
+- Video Game
+- Retro
+- Precious
+- Toy
+- Future
+- Complex
+- Irregular
+![[Prompts.png]]

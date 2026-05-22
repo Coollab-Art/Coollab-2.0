@@ -16,7 +16,7 @@ The crate's `build.rs` auto-discovers DLL filenames, so no Rust code edits
 are needed after running this script.
 
 After running, commit the changes and verify the build:
-    cargo xtask build -p editor
+    cargo build -p editor
 """
 
 import shutil
@@ -64,7 +64,7 @@ def main() -> int:
         replace_distribution(source)
 
     print("Done. Verify with:")
-    print("  cargo xtask build -p editor")
+    print("  cargo build -p editor")
     return 0
 
 

@@ -1,0 +1,32 @@
+{
+	"nodes":[
+		{"id":"4e2c015b7db34bda","type":"group","x":-408,"y":-280,"width":1278,"height":315,"label":"Send image to LEDs"},
+		{"id":"d99e3c341c43b97e","type":"group","x":-408,"y":160,"width":839,"height":317,"label":"Animating Variable"},
+		{"id":"2062c1bb64d641b0","type":"text","text":"Event: new image rendered","x":-388,"y":-136,"width":250,"height":60},
+		{"id":"11c4dcddeb1016b0","type":"text","text":"Download to CPU / Get image (cached, to only download once)","x":-80,"y":-148,"width":250,"height":85},
+		{"id":"30d512de1e584e3b","type":"text","text":"Get Row","x":260,"y":-135,"width":250,"height":60},
+		{"id":"342b2d2a485562f6","type":"text","text":"Address","x":260,"y":-45,"width":250,"height":60},
+		{"id":"f744933af423f3d0","type":"text","text":"Send OSC (for LEDs)","x":600,"y":-93,"width":250,"height":60},
+		{"id":"2e2dd3353f844b9a","type":"text","text":"Actually, it's better to only download the row we need","x":80,"y":-260,"width":250,"height":60,"color":"3"},
+		{"id":"d77d5acd4c5765bf","type":"text","text":"Event: Every frame","x":-252,"y":180,"width":250,"height":60},
+		{"id":"9a1b46d5a7a474e1","type":"text","text":"Event: Listen OSC","x":-252,"y":240,"width":250,"height":60},
+		{"id":"3f48ddda8c31db35","type":"text","text":"Set Variable\n\nName\nValue","x":161,"y":292,"width":250,"height":105},
+		{"id":"0edddf68a02d8f18","type":"text","text":"Animation Curve","x":-253,"y":397,"width":173,"height":60},
+		{"id":"6055e92bf76e34a7","type":"text","text":"Easing","x":-51,"y":397,"width":98,"height":60},
+		{"id":"ea81b17ab7f74fb0","type":"text","text":"Time","x":-388,"y":397,"width":97,"height":60},
+		{"id":"0eab7126ffff2978","type":"text","text":"Event: Listen HTTP","x":-252,"y":300,"width":250,"height":60},
+		{"id":"735f8c1225ca44f8","type":"file","file":"img/HTTP Request.png","x":-402,"y":580,"width":400,"height":306}
+	],
+	"edges":[
+		{"id":"e85698e7a9351cfe","fromNode":"2062c1bb64d641b0","fromSide":"right","toNode":"11c4dcddeb1016b0","toSide":"left"},
+		{"id":"60371e2f78d0f198","fromNode":"11c4dcddeb1016b0","fromSide":"right","toNode":"30d512de1e584e3b","toSide":"left"},
+		{"id":"ca915fb9877c2bd8","fromNode":"30d512de1e584e3b","fromSide":"right","toNode":"f744933af423f3d0","toSide":"left"},
+		{"id":"57b5fb1b2a977d1e","fromNode":"342b2d2a485562f6","fromSide":"right","toNode":"f744933af423f3d0","toSide":"left"},
+		{"id":"8ca7ff67a466ef4b","fromNode":"2e2dd3353f844b9a","fromSide":"bottom","toNode":"11c4dcddeb1016b0","toSide":"top"},
+		{"id":"0cf33b3801d87445","fromNode":"2e2dd3353f844b9a","fromSide":"bottom","toNode":"30d512de1e584e3b","toSide":"top"},
+		{"id":"061f471f7c6e6c10","fromNode":"d77d5acd4c5765bf","fromSide":"right","toNode":"3f48ddda8c31db35","toSide":"left"},
+		{"id":"2bbb50bf8ad50207","fromNode":"ea81b17ab7f74fb0","fromSide":"right","toNode":"0edddf68a02d8f18","toSide":"left"},
+		{"id":"93225d919dcf1ae8","fromNode":"0edddf68a02d8f18","fromSide":"right","toNode":"6055e92bf76e34a7","toSide":"left"},
+		{"id":"6406239a50c6aded","fromNode":"6055e92bf76e34a7","fromSide":"right","toNode":"3f48ddda8c31db35","toSide":"bottom"}
+	]
+}

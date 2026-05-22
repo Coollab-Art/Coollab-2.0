@@ -1,0 +1,1 @@
+- [ ] You should be able to specify the sampler (nearest neighbour / linear) for all the images

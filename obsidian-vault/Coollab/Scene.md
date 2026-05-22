@@ -1,0 +1,55 @@
+[Figma](https://www.figma.com/design/nyRQqzg2dbhmncXGvWJxGe/Blackboard---Scenes---Timeline---Launchpad?t=RPKi6uxFZh6M9HZ5-1)
+
+- [ ] Start designing a Media Grid like in Resolume (the `Launchpad`). Maybe the blackboard should not only contain floats, but also an image selector? Or do it the other way around, current Coollab = one scene, and the Launchpad allows you to switch between scenes
+
+## Use cases 
+- Collaborative VJ project: each person creates a scene, and then we merge them in a common project at the end (would be nice to put all scenes in a shared folder (Drive, Git), and then link them in the common project, so that updating a scene file automatically update in the aggregating project (Imported scene, with a relative path. OR we can add Scene Folders where all scenes in that folder are automatically imported (by default the only scene folder is one in user data)))
+- [[Multiple scenes on the same screen]]
+- [[Timeline]]
+- [[Image Switcher (Launchpad Node)]]
+
+## Ideas
+
+Scenes are a nice building block that will then be reused everywhere. For example the Timeline is a Scene, that puts other Scenes on a timeline. The Launchpad is also a Scene, that puts other Scenes in a grid like in Resolume.
+
+The _timeline_ controls the sequencing of _scenes_. Scenes are independent of one another (even though they can share a few variables like color palettes); they don't know about each other's existence and the compositing between them is minimal: just your typical blending options. The fact that we can have multiple scenes is just here to account for the fact that we might want unrelated sequences one after the other in our video. This could be fully done within one scene by masking some modules depending on the time, but the UI is gonna much friendlier to use with a timeline. If you want complex logic between your "things", then want you want is to composite _modules_ inside a _scene_. (TODO allow to, in one click, turn seperate scene into just one, by adding a blend controlled by time in the new merged scene).
+
+Time is nothing too special; outside of the _timeline_ it shouldn't be a special variable: for example if we want to give a movement to our camera over time, this would be in two steps: create a curve / animation that describes the position of the camera as a function of a given value, and then input time as that value. This allows to change it for debugging purposes (replace time by a slider temporarily), or decide if we want to control the camera based on something else (e.g. the position of another object in the scene, or a noise value (which itself could be based on time)). This also allows, from a code perspective, to not depend on the details of the implementation of time, because in the future when we have a timeline there will be different notions of time (local vs gloabl and relative vs absolute).
+
+A scene is not necessarily a texture, it injects code (which most of the time is just gonna bind and read a texture)
+
+- [ ] UI inspiration: https://youtu.be/Y3d8jR_IwYw?t=5577
+- [ ] "Post-processing" scenes, they would have an input placeholder image, and do a regular Coollab graph on them. We could them put these scenes in the timeline, as "effect" layers. This would be the perfect scene format to then export for shadertastic. We could also do "transition" scenes, that take two images and a progress percentage. And blend scenes to create custom blend modes. This joins the concept of "Nodes group", we probably don't need groups if we have scenes. We need a default test image, that all post-processing scenes will apply to while you are previewing the scene. Something like Smode's LUT Visualizer. We can also put these scenes in a column of the launchpad, as an effect layer (https://youtu.be/juRvX4XtOkk?t=206)
+- [ ] If a scene really is a node group, then we need to have all types of inputs and outputs, because we might want to create float->float functions, etc.
+- [ ] Scenes can have "Exposed Parameters", on top of the main inputs that define what type of scenes they are (image, post-process, transition, blend mode). These parameters will be available when instancing the scene inside other scenes, or when exporting the scene (as a webgl program, as a godot shader, as a compiled scene to run in the Player, etc.). We can instantiate a scene several times, and have different parameter values on each instance.
+- [ ] By default all parameters that are not already plugged inside the scene should be exposed? And then we let the user hide or rename some?
+- [ ] CTRL + Space to open Scene Selector ? Like content drawer in unreal. Because the Scene Selector is not something that we want to see all the time, just when we need to switch to another scene. It would list all the scenes of the project. But it's hard to discover for first-time users. Maybe once they create a second scene (using the + button in the tab bar) then the browser shows up (and shows the shortcut to hide / show it?)
+- [ ] When user closes the last scene, automatically open the sene selector panel / scene creation if they have no scene yet
+- [ ] To create a new scene, it would be nice to have a + button in the tab bar (Rename "Nodes" as "Scene 1"?). Then this button opens the Scene Creation window (cf [Figma](https://www.figma.com/design/nyRQqzg2dbhmncXGvWJxGe/Blackboard---Scenes---Timeline---Launchpad?node-id=1-2&t=RPKi6uxFZh6M9HZ5-1))
+(NB: ImGui has a function for this!!
+```cpp
+// User helper to append/amend into a dock node tab bar. Most commonly used to add e.g. a "+" button.
+bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
+```
+![[142c13bb-eff2-4174-acec-3d344bdd7bae.png]]
+![[b9a95a01-b57d-4460-92ff-a2044668e78f.png]]
+- [ ] Rename a scene by right-clicking or F2 on the tab, and in the "content drawer"
+- [ ] Control the resolution of each scene independently (with a "limit render size" for each scene) so that we can only limit the ones that lag
+- [ ] In multi-output, choose the framerate of each output window independently, so that we can adapt to the refresh rates of the various screens
+- [ ] Write many transitions between scenes
+
+- [x] ~~Separate 2D and 3D scenes? This would limit the number of nodes in the nodes menu.~~ But in the 3D scene we still need 2D nodes (e.g. to create a 3D shape by extruding a 2D shape, or to apply a 2D texture on the 3D shape). And it would complexify the software if we have two different kinds of scenes.
+- [ ] Scenes also allow to handle multiple output windows. We could have a dedicated window for that, which allows you put scenes and plug them into various outputs (window, spout, NDI, LED). By default it would be configured to have one main scene, that goes into one output window. You can send the same scene to several windows, or one scene per window.
+- [ ] Having several scenes allow them to each have their own camera. No more conflicts when having multiple "scenes" in the same graph that we switch with a Multi-Select node.
+- [ ] Individual nodes are also Scenes. For example if we want to instantiate a Blend scene in our timeline (or in a regular node graph), we could use any Blend node, or a custom Blend Scene created by the user
+- [ ] How do handle time? There is both local time (starts at 0 when the scene begins on the timeline) and global time (starts at 0 at the beginning of the timeline); both can be absolute (expressed in seconds), or relative (expressed as a fraction between 0 and 1 the corresponds to the advancement in the scene / timeline).
+- [ ] Simplify the amount of boilerplate coded we need to write to create a new Module
+- [ ] When each Scene has a video in it, is it fast to switch between scenes ? Do we need to [[Preload]] the videos ? at least the first few frames ? How many videos can we handle ? Also, if we overlay videos on top of each other, how many can we decode at once ? Can we do more videos than the number of threads on the machine ?
+
+- [ ] Release all of these features as Coollab 2.0, this changes the workflow / feel quite a bit!
+- [ ] Update the website to showcase these new features
+
+## Followups from [54-Switcher Node](../../post-mortems/54-Switcher%20Node.md)
+
+- Variable namespacing across scenes: today scenes share a `/Exposed/speed` variable in the Blackboard, which is intentional. If we ever want per-scene namespacing (e.g. `scenes/<scene_name>/my_var`), we'll need a prefixing scheme.
+- Switcher caching: `RtnSwitcher::version()` returns `AlwaysChanges`, so the active subgraph re-renders every frame. Tracking version changes across subgraph boundaries (e.g. forwarding the active subgraph's hash up) would unlock skipping when nothing changed - currently avoided for complexity.

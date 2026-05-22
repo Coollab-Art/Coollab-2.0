@@ -1,0 +1,3 @@
+- [ ] Follow [# Rust Error Handling - Best Practices](https://youtu.be/j-VQCYP7wyw) to have a simple strategy with strings in the first place?
+- [ ] Validate the shader with naga first, so that we can report error without panicking, and then create the shader (without validation, is [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) what we want?)
+- [ ] Report error if [[ISF]] parsing fails

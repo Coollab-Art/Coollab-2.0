@@ -1,0 +1,1 @@
+We could use it for the wrap modes (`float->float` functions, which should actually be `float->Optional<float>` to express the fact that sometimes we don't want to loop, and so the values outside of the range are mapped to None (e.g. Video Playback, the loop mode might be "Don't Loop" (return none outside the range) or "Clamp", or "Wrap", or "Mirror")))

@@ -1,0 +1,1 @@
+- manque d'animations sur le site Coollab, par ex scale up down les carrés des effets quand on passe dessus (en + de la transition vers un autre effet)

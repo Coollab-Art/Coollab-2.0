@@ -1,0 +1,2 @@
+- https://opensource.com/article/16/12/yearbook-top-open-source-creative-tools-2016
+- https://creativetoolsressources.com/

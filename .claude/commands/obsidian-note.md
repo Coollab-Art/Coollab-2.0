@@ -12,15 +12,15 @@ The vault is for **forward-looking** content only (Obsidian = the future, post-m
 
 If the content is actually:
 - A **TODO or HACK tied to a specific line or block of code** ("this should use X eventually", "we're working around Y here"), it belongs as a `TODO` or `HACK` comment right there in the source - don't put it in the vault.
-- A **coding rule** ("always use X type for Y", "prefer A over B"), or a **gotcha / "thing we learned"** (surprising library behavior, hidden invariant, non-obvious failure mode), it belongs in project `CLAUDE.md`. Run `/learnings` instead.
+- A **coding rule** ("always use X type for Y", "prefer A over B"), or a **gotcha / "thing we learned"** (surprising library behavior, hidden invariant, non-obvious failure mode), it belongs in project `AGENTS.md`. Run `/learnings` instead.
 - An **architectural explanation** of how a subsystem is organized, it belongs in a crate's `lib.rs` `//!` block, a co-located `README.md`, or as a doc comment on the relevant type/trait. Run `/dev-doc` instead.
-- A **decision that's already been made** (alternatives considered, what we chose, why), it belongs in a post-mortem under `Post-Mortems/`. Run `/post-mortem` instead.
+- A **decision that's already been made** (alternatives considered, what we chose, why), it belongs in a post-mortem under `post-mortems/`. Run `/post-mortem` instead.
 
 If you spot one of those in the user's input, redirect them - don't write to the vault.
 
 ## Picking the target file
 
-1. Read `Obsidian-Vault/Coollab/` and identify the file whose topic best matches the content. Match by topic, not just filename - a webcam idea goes in a webcam-related note if one exists; an ISF refactor idea goes under [[ISF]]; general roadmap items go in `Roadmap Dev.md`. Most ideas land in a file named after the feature they're about, or get their dedicated file if it's an important idea that we might want to reference via wikilinks in other files.
+1. Read `obsidian-vault/Coollab/` and identify the file whose topic best matches the content. Match by topic, not just filename - a webcam idea goes in a webcam-related note if one exists; an ISF refactor idea goes under [[ISF]]; general roadmap items go in `Roadmap Dev.md`. Most ideas land in a file named after the feature they're about, or get their dedicated file if it's an important idea that we might want to reference via wikilinks in other files.
 2. **Keep files focused.** Big subsystem files (e.g. `Compiler.md`, `Runtime.md`) are for *generic* behavior of that subsystem only. If your content is about a specific sub-behavior, prefer creating a dedicated file with a `[[Compiler]]` (or whichever parent) wikilink back, rather than dumping it in the parent file.
 3. When creating a new file, follow the vault's naming style:
    - Concrete topic, no filler words ("Webcam.md" not "Webcam Support.md", "Switcher Node.md" not "Switcher Node Architecture.md").

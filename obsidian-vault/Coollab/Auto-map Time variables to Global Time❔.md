@@ -1,0 +1,2 @@
+
+- Nodes that want to animate by default (e.g. [[Screenshake]]), instead of hardcoding a rule saying that a param called Time will be mapped to the global [[Time]], we could use the fact that nodes can declare other nodes as their default preset for a param.

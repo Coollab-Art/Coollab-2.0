@@ -2,7 +2,7 @@
 
 Bundles a Windows FFmpeg distribution (DLLs, MSVC import libraries, headers) sourced from [BtbN's LGPL-shared releases](https://github.com/BtbN/FFmpeg-Builds/releases), plus a `build.rs` that copies the DLLs into `target/<profile>/` for any binary that depends on this crate.
 
-Windows-only. On Linux/macOS, `ffmpeg-sys-the-third` finds FFmpeg via `pkg-config` instead - see [`Post-Mortems/66-Video Playback Node.md`](../../../Post-Mortems/66-Video%20Playback%20Node.md) for the rationale.
+Windows-only. On Linux/macOS, `ffmpeg-sys-the-third` finds FFmpeg via `pkg-config` instead - see [`66-Video Playback Node.md`](../../../post-mortems/66-Video%20Playback%20Node.md) for the rationale.
 
 ## Upgrading the FFmpeg version
 

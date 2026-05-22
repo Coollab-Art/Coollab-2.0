@@ -1,0 +1,4 @@
+- [ ] Rename "Over" as "Default"
+- Add a `BlendMode` variant to `ModuleSignature` in [[Compiler]] (2 images in, 1 image out, no progress scalar — distinct from `Transition` which has progress). Needed when the editor auto-inserts a blend between two stacked Generators on the same [[Layer]] slot. See `71-Compiled Module and Linker.md` for context.
+	- Open question: input pin naming convention. Does Coollab define `bottomImage`/`topImage`, or pick the ISF's `inputImage` for one and a Coollab-specific name for the other?
+	- When implemented: `ModuleSignature::BlendMode { bottom_image_pin, top_image_pin }` + `link_blend_onto(parent, bottom_source, top_source, blend_module)` in `src/packages/compiler/src/link.rs`. Recognized in `compile_isf::derive_module_signature` from the agreed naming convention.

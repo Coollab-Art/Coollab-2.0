@@ -26,7 +26,7 @@ pub type OutputId = u64;
 
 /// What the rendered frames go to. The editor lets users add any number of
 /// outputs, each with its own kind and configuration. See
-/// `Post-Mortems/62-Output System.md` and `Post-Mortems/63-NDI Output.md`.
+/// `62-Output System.md` and `63-NDI Output.md`.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum OutputKind {
     Window {

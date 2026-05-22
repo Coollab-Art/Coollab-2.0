@@ -1,0 +1,2 @@
+Would help A LOT with [[Performance]] since we do a lot of per-pixel work. We could use [[FSR 2.0]] which is easy to integrate and works everywhere, and also some AI stuff ([[DLSS]], etc.)
+[Cf. TiXL Discord](https://discord.com/channels/823853172619083816/1464271562814259264)

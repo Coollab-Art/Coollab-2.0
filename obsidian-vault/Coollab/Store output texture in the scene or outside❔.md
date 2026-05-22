@@ -1,0 +1,5 @@
+Since the scene wants to control the format of the texture, it's better if it owns the texture.
+For example it could want to store as 32-bit float, because it's reusing the texture every frame ([[Feedback]]). It could also double-buffer the texture, etc. Each scene knows the precision it needs for its texture.
+And then when we need to output the texture to a [[Render Output]] or [[Image Export]], we blit to convert it to the expected format.
+
+We could maybe do some [[Texture Format Negotiation]], where the consumer tells which format it needs (maybe just some enum like "high precision", "BGR", or "HDR", and then the producer decide which format to use based on its own needs and the needs of the consumer. Then the consumer can check and if it receives a texture already in the right format it can avoid blitting the texture. *This is complicated though so we will not do this for now.*

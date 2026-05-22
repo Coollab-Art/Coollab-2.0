@@ -1,0 +1,1 @@
+- Pouvoir copier-coller les nodes directement depuis le tuto (format texte) et/ou donner le projet à la fin

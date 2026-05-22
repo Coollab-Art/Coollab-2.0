@@ -1,0 +1,4 @@
+
+- [ ] Time menu should have more features similar to video player timelines like a playhead with frame counter which can be moved with the cursor, ability to zoom in and out and move left and right the view (similar to most video editing programs like Davinci Resolve), ability to play video in a loop between specific start and end time points (which can be set with the location of playhead additionally), shortcuts and tooltips for all the buttons.
+- [ ] It would be neat to edit our Coollab tutorial videos inside Coollab. And our videos to present new versions. We could have a template ready, with scenes for the intro and outro.
+- [ ] Inspiration for features that are important to users: https://youtu.be/9tWEsqIgeDY

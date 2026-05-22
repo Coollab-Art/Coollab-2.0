@@ -1,0 +1,23 @@
+{
+	"nodes":[
+		{"id":"e52afcabaf55127e","type":"text","text":"Make a chaser effect","x":530,"y":0,"width":250,"height":60},
+		{"id":"268f7768040833bb","type":"text","text":"## Points on Curve\n  \n```glsl\nINPUT float->UV 'Curve';\nINPUT int 'Size';\n\n@wgsl\nPos2D main(int index)\n{\n  return 'Curve'(float(index) / float('Size'));\n}\n\n@lua\nint size()\n{\n  return 'Size';\n}\n```","x":-364,"y":-820,"width":520,"height":438,"color":"5"},
+		{"id":"a73985fc192ffb82","type":"text","text":"Init Position (Particle)","x":220,"y":-631,"width":250,"height":60,"color":"#001dad"},
+		{"id":"c184ca9b51a73e7e","type":"text","text":"Lissajou","x":-520,"y":-631,"width":102,"height":60,"color":"6"},
+		{"id":"cc60402b1b71fa6a","type":"text","text":"## Mesh Vertices\n\nI don't really like that implementation (maybe there should even just be an auto implementation for Position Buffer to Point Set)\n  \n```glsl\nINPUT Mesh 'Mesh';\n\n@wgsl\nPos3D main(int index)\n{\n  return 'Mesh'.positions[index];\n}\n\n@lua\nint size()\n{\n  return 'Mesh'.positions.size;\n}\n```","x":-300,"y":-324,"width":520,"height":478,"color":"5"},
+		{"id":"0f0142a40311d8bf","type":"text","text":"Point Set Blend\n- Concatenate (really need to know sizes)\n- Interleave","x":-832,"y":240,"width":312,"height":107},
+		{"id":"a83e406f0600707d","type":"text","text":"Point Set modifiers ? ","x":-832,"y":94,"width":250,"height":60},
+		{"id":"c86fb108bd305619","type":"text","text":"## Concatenate Point Sets\n  \n```glsl\nMAIN_INPUT int->Pos2D 'Point Set 1';\nMAIN_INPUT int->Pos2D 'Point Set 2';\n\n@wgsl\nPos2D main(int index)\n{\n  return index < 'Point Set 1'.size()\n            ? 'Point Set 1'.main(index)\n            : 'Point Set 2'.main(index - 'Point Set 1'.size());\n}\n\n@lua\nint size()\n{\n  return 'Point Set 1'.size() + 'Point Set 2'.size();\n}\n```","x":-380,"y":294,"width":660,"height":486,"color":"5"},
+		{"id":"34549576c6d62734","x":862,"y":-670,"width":250,"height":60,"type":"text","text":"## Rosace"},
+		{"id":"4bec00bee0419b25","x":940,"y":-580,"width":250,"height":60,"color":"5","type":"text","text":"Points on Curve"},
+		{"id":"f83b76f29c5b5f56","x":1320,"y":-580,"width":250,"height":60,"color":"6","type":"text","text":"Render at Points"},
+		{"id":"828c142365e5d147","x":620,"y":-520,"width":250,"height":60,"color":"6","type":"text","text":"Circle"}
+	],
+	"edges":[
+		{"id":"f7324c09e998620c","fromNode":"c184ca9b51a73e7e","fromSide":"right","toNode":"268f7768040833bb","toSide":"left"},
+		{"id":"345b87e2a146faf5","fromNode":"268f7768040833bb","fromSide":"right","toNode":"a73985fc192ffb82","toSide":"left"},
+		{"id":"613c60acf4e97db6","fromNode":"828c142365e5d147","fromSide":"right","toNode":"4bec00bee0419b25","toSide":"left"},
+		{"id":"f72f085131c170d8","fromNode":"4bec00bee0419b25","fromSide":"right","toNode":"f83b76f29c5b5f56","toSide":"left"},
+		{"id":"41f3ce6c0aa58274","fromNode":"828c142365e5d147","fromSide":"right","toNode":"f83b76f29c5b5f56","toSide":"bottom"}
+	]
+}

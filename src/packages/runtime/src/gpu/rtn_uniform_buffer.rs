@@ -8,7 +8,7 @@ use wgpu::util::DeviceExt;
 /// Runtime materialization of `RtnUniformBufferDesc`. Owns one `wgpu::Buffer`
 /// and only re-uploads the byte ranges of uniforms whose source variable's
 /// version changed (to avoid uploading the whole buffer every frame). See
-/// `Post-Mortems/6-Uniform Buffer as RuntimeNode.md`.
+/// `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug)]
 pub struct RtnUniformBuffer {
     label: String,

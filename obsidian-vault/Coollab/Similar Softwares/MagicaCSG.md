@@ -1,0 +1,1 @@
+https://ephtracy.github.io/index.html?page=magicacsg

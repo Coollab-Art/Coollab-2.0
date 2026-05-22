@@ -4,8 +4,8 @@
 //! walks the graph in topological order, batching consecutive GPU nodes into
 //! one `wgpu::CommandEncoder` and flushing only when a CPU node consumes a GPU
 //! result. App-agnostic: every app (editor, MapGyver, future tools) drives the
-//! same `Runtime`. See `Post-Mortems/1-RuntimeGraph Execution.md` and
-//! `Post-Mortems/5-Node Output Caching.md`.
+//! same `Runtime`. See `1-RuntimeGraph Execution.md` and
+//! `5-Node Output Caching.md`.
 
 mod audio_capture;
 mod execution_context;

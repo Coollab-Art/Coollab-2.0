@@ -1,0 +1,1 @@
+- [Dual MIT/Apache License](https://discord.com/channels/731730685944922173/835608095521505351/1476387332834988073)

@@ -66,7 +66,7 @@ impl RuntimeNode for RtnSubgraph {
         // work, so `Gpu` here is a simplification that may force
         // unnecessary encoder flushes (or skip needed ones). See the
         // "CPU/GPU node distinction needs improvement" section in
-        // Obsidian-Vault/Coollab/CPU Nodes.md.
+        // obsidian-vault/Coollab/CPU Nodes.md.
         NodeKind::Gpu
     }
 

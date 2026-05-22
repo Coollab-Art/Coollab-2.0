@@ -1,0 +1,22 @@
+{
+	"nodes":[
+		{"id":"90ac361146f065f1","type":"text","text":"Image","x":-233,"y":-140,"width":90,"height":60},
+		{"id":"0cbd9d891b2acbb7","type":"text","text":"Color -> Color","x":-100,"y":-140,"width":148,"height":60},
+		{"id":"164368dccf598c37","type":"text","text":"Poincarre","x":100,"y":-140,"width":112,"height":60},
+		{"id":"d37f2ae5c713faa9","type":"text","text":"UV -> UV","x":-105,"y":80,"width":114,"height":60},
+		{"id":"bfa85d4d07bbb6be","type":"text","text":"Image","x":-233,"y":80,"width":90,"height":60},
+		{"id":"c850bf02500188f6","type":"text","text":"Image","x":-105,"y":232,"width":90,"height":52},
+		{"id":"0ace65ae3172c6d0","type":"text","text":"Image Blend","x":167,"y":171,"width":134,"height":60},
+		{"id":"c528955c505bb23b","type":"text","text":"UV -> UV","x":355,"y":172,"width":114,"height":60},
+		{"id":"bfb057fd3f564605","type":"text","text":"How do we propagate the second UV->UV across the Caching node? Which UVs should Image Blend use when sampling it's two input images?","x":-233,"y":0,"width":625,"height":60,"color":"2"},
+		{"id":"2be96034bd659700","x":-1100,"y":-820,"width":684,"height":529,"color":"5","type":"text","text":"non-affine transformations (like [circle inversion](https://youtu.be/hSsRcpIsunk?t=167) (might require that the input image is much higher res than the output one, because we might scale some parts of the input a lot. Ideally we could query on the fly the color at a given position instead of storing in images of given size => maybe we don't pass images around, but functions that ouput color (and they can have caching in the form of images) OMG: blur (and every effect based on the niehgboorhood of pixels) is wrong on the edges of an image because we lack the information of what is outside the image. Using functions that can give you color in any point in space would fix that. What about performance? We might really need the caching in form of an image. We could use `CachingStrategie`s: each layer can ask the input one for an image of a given size: for example blur could ask the input to generate an image slightly larger so that blur will have all the information it needs on the edges) Its not that big of a deal to store unused pixels (in case when a layer needs info from the input in a region that is not rectanglular, like circle inversion) as long as the images are not too big. We will need two different modes: when previewing we want to optimize for speed, but when exporting we want to minimize the memory we use, so in that case non-rectangular regions could be sampled on the fly instead of beeing cached in a texture. Problem with circle inversion: if the inverting circle is inside the image, it's center maps to infinity, which represents quite a lot of pixels: this is not a problem at all if we sample, but we absolutely cannot store this in a cache image)."}
+	],
+	"edges":[
+		{"id":"7783c27270654749","fromNode":"90ac361146f065f1","fromSide":"right","toNode":"0cbd9d891b2acbb7","toSide":"left"},
+		{"id":"aabdf9d82f049b52","fromNode":"0cbd9d891b2acbb7","fromSide":"right","toNode":"164368dccf598c37","toSide":"left"},
+		{"id":"7a01a29fe5b9e24d","fromNode":"bfa85d4d07bbb6be","fromSide":"right","toNode":"d37f2ae5c713faa9","toSide":"left"},
+		{"id":"7ad3c7789353586f","fromNode":"d37f2ae5c713faa9","fromSide":"right","toNode":"0ace65ae3172c6d0","toSide":"left","label":"Caching\nhere"},
+		{"id":"1aea875efad47f19","fromNode":"c850bf02500188f6","fromSide":"right","toNode":"0ace65ae3172c6d0","toSide":"left"},
+		{"id":"ac1345bbcabb3a48","fromNode":"0ace65ae3172c6d0","fromSide":"right","toNode":"c528955c505bb23b","toSide":"left"}
+	]
+}

@@ -4,7 +4,7 @@ use variables::prelude::VariableId;
 
 /// A single uniform buffer shared between one or more render passes. The
 /// runtime materializes this into a `wgpu::Buffer` of `size` bytes and refills
-/// the entries each frame from `uniforms`. See `Post-Mortems/6-Uniform Buffer
+/// the entries each frame from `uniforms`. See `6-Uniform Buffer
 /// as RuntimeNode.md`.
 #[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {

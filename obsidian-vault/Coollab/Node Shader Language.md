@@ -1,0 +1,1 @@
+Allow both GLSL and WGSL. Also [[WESL]] is very interesting, it's WGSL + imports (can import from [[Lygia]], etc.)

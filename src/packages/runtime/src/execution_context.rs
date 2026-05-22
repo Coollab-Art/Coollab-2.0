@@ -139,7 +139,7 @@ impl<'a> ExecutionContext<'a> {
     /// replaced by the caller-supplied pin outputs. Used by `RtnSubgraph`
     /// to feed parent-graph node outputs into the child graph's input pins.
     // TODO(Linker): the "Pure Node Inputs" refactor (see
-    // Obsidian-Vault/Coollab/Compiler.md) will delete this method -- once
+    // obsidian-vault/Coollab/Compiler.md) will delete this method -- once
     // every RuntimeNode receives inputs explicitly, subgraphs won't need a
     // separate input-pin channel in SharedContext at all.
     pub fn shared_context_with_input_pins<'b>(

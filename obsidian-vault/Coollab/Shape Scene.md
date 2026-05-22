@@ -1,0 +1,1 @@
+Might not be that useful, I don't think we should implement them at all. It will also simplify the mental model for users: [[Scene]] == a final self-contained blob that produces an image. (There are [[Post-Processing Scene]]s and [[Transition Scene]]s though, but at least they output an image)

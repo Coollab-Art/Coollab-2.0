@@ -1,0 +1,1 @@
+Make it easy to see all your current mappings (cf Anaïs request)

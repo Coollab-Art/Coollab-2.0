@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Coollab 360 — Résidence au Club</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="sheet">
+      <!-- ============================================================
+       PAGE 1 — Couverture + Pitch
+       ============================================================ -->
+      <section class="cover">
+        <figure class="banner">
+          <img src="images/banner.jpg" alt="Coollab banner" />
+        </figure>
+
+        <header class="cover-head">
+          <p class="kicker">Appel à projet — Le Club, Communale Saint-Ouen</p>
+          <h1>Coollab 360</h1>
+          <p class="subtitle">
+            Résidence au Club — Création immersive, R&amp;D, médiation
+          </p>
+        </header>
+
+        <p class="lede">
+          Une résidence qui transforme Le Club en laboratoire de création 360°.
+          Nous y développons des outils logiciels pour créer des visuels qui
+          exploitent pleinement l'aspect 360° du Club, nous les transmettons au
+          public via des ateliers, et nous en restituons le résultat dans une
+          soirée VJ + DJ entièrement conçue pour le dispositif.
+        </p>
+
+        <div class="three-volets">
+          <div class="volet-card volet-card--01">
+            <span class="volet-num">01</span>
+            <h3>R&amp;D</h3>
+            <p>
+              Des features dédiées aux visuels 360° dans
+              <a href="https://coollab-art.com/">Coollab</a> — logiciel open
+              source de création visuelle générative.
+            </p>
+          </div>
+          <div class="volet-card volet-card--02">
+            <span class="volet-num">02</span>
+            <h3>Médiation</h3>
+            <p>
+              Deux formats d'atelier — porte ouverte grand public &amp;
+              initiation VJ pour connaisseur·euses.
+            </p>
+          </div>
+          <div class="volet-card volet-card--03">
+            <span class="volet-num">03</span>
+            <h3>Restitution</h3>
+            <p>
+              Soirée VJ + DJ, création visuelle originale pour les 4 murs du
+              Club.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+       PAGE 2 — Le collectif + Pourquoi Le Club
+       ============================================================ -->
+      <section class="content-page">
+        <h2>Le collectif</h2>
+
+        <p>
+          Trois créateur·ices visuel·les réuni·es autour de
+          <a href="https://coollab-art.com/"><strong>Coollab</strong></a
+          >, un logiciel open source de création visuelle générative en
+          développement actif (temps réel, node-based, contrôle MIDI / audio).
+        </p>
+
+        <!-- TODO : remplacer par une photo des trois (Anaïs, Jules, Benoît) -->
+        <figure class="collectif-photo">
+          <img
+            src="images/collectif.jpg"
+            alt="Le collectif Coollab — Anaïs Sarata Gougne, Jules Fouchy, Benoît Baraille"
+          />
+        </figure>
+
+        <ul class="people">
+          <li>
+            <strong>Anaïs Sarata Gougne</strong>
+            <span class="alias">(Talia’Kah)</span> — VJ principale du collectif,
+            expérience confirmée en VJing sur Coollab.
+            <a
+              href="https://www.notion.so/Talia-Kah-Portfolio-2c14db2e70bd80e18fd4ca01d919af4c"
+              ><em>Portfolio</em></a
+            >.
+          </li>
+          <li>
+            <strong>Jules Fouchy</strong> — développeur principal de Coollab,
+            VJ.
+            <a href="https://julesfouchy.github.io/i-did-that"
+              ><em>Portfolio</em></a
+            >.
+          </li>
+          <li>
+            <strong>Benoît Baraille</strong> — communication, VJ et DJ.
+            <a href="https://benoit-baraille.fr"><em>Portfolio</em></a
+            >.
+          </li>
+        </ul>
+
+        <p class="note-test">
+          Nous avons déjà eu l'occasion de tester Coollab dans le Club, et nous
+          avons pu
+          <strong
+            >valider que la chaîne technique tournait bien dans cet
+            environnement</strong
+          >
+          (rendu sur les 4 murs à 14573×760, intégration en NDI avec
+          l'infrastructure du Club).
+        </p>
+
+        <h2 class="reverse">Pourquoi Le Club, pourquoi maintenant</h2>
+
+        <p>
+          Le mapping 4 murs en 14573×760 est un format <strong>rare</strong> en
+          région parisienne — peu d'outils de création VJ savent vraiment
+          l'exploiter. Coollab fait aujourd'hui du temps réel, du shader ISF /
+          GLSL, du contrôle MIDI / audio — mais comme la grande majorité des
+          outils de VJ, il a été pensé pour des écrans plats :
+          <strong
+            >rien ne garantit qu'une image bouclera proprement à 360°</strong
+          >.
+        </p>
+
+        <p>
+          La résidence est l'occasion de combler ce manque côté outil. Et comme
+          Coollab est <strong>open source</strong> :
+        </p>
+
+        <ul class="bullets">
+          <li>
+            Les features développées profitent à la communauté Coollab au-delà
+            de Communale.
+          </li>
+          <li>
+            Et si d'autres artistes utilisent Coollab à l'avenir pour créer des
+            visuels au Club, ils trouveront ces outils déjà disponibles.
+          </li>
+        </ul>
+      </section>
+
+      <!-- ============================================================
+       PAGE 3 — Les trois volets en détail
+       ============================================================ -->
+      <section class="content-page">
+        <h2>Les trois volets</h2>
+
+        <p class="volets-intro">
+          <em
+            >Cette proposition à trois volets est notre version idéale. Nous
+            sommes ouverts à en retirer, en alléger ou en repenser certains
+            selon vos besoins ou vos contraintes.</em
+          >
+        </p>
+
+        <!-- VOLET 1 ============================================== -->
+        <article class="volet volet--01">
+          <header class="volet-header">
+            <span class="volet-tag">Volet 01</span>
+            <h3>
+              <span class="volet-name">R&amp;D</span> — Un Coollab qui boucle
+              vraiment à 360°
+            </h3>
+          </header>
+
+          <figure class="volet-figure">
+            <img
+              src="images/v1-coollab.jpg"
+              alt="Capture Coollab — projet immersif"
+            />
+          </figure>
+
+          <p>
+            Aujourd'hui, faire tourner une image sur les 4 murs du Club implique
+            de tricher — étirer une 16/9, ou bricoler une image au bon format
+            mais avec une
+            <strong>coupure visible entre le début et la fin</strong>. Nous
+            voulons développer dans Coollab deux approches complémentaires pour
+            que l'image boucle nativement :
+          </p>
+
+          <ul class="bullets">
+            <li>
+              <strong
+                >Effets génératifs 2D pensés pour boucler sans coupure</strong
+              >
+              — particules, simulations physiques, motifs qui s'enroulent sur
+              eux-mêmes par construction, plutôt que par des astuces qui se
+              voient à l'image.
+            </li>
+            <li>
+              <strong
+                >Rendu de scènes 3D depuis une caméra panoramique 360°</strong
+              >
+              — on modélise une scène 3D, et une caméra cubemap capture les 360°
+              horizontaux d'un coup. L'image obtenue boucle naturellement quand
+              elle se referme sur elle-même.
+            </li>
+          </ul>
+        </article>
+
+        <!-- VOLET 2 ============================================== -->
+        <article class="volet volet--02">
+          <header class="volet-header">
+            <span class="volet-tag">Volet 02</span>
+            <h3>
+              <span class="volet-name">Médiation</span> — Deux formats d'atelier
+            </h3>
+          </header>
+
+          <figure class="volet-figure">
+            <img
+              src="images/v2-workshop.jpg"
+              alt="Workshop Coollab — Peckham Digital Festival"
+            />
+            <figcaption>
+              Workshop Coollab donné par Jules au Peckham Digital Festival
+              (Londres).
+            </figcaption>
+          </figure>
+
+          <h4>
+            Porte ouverte — visiteur·euses d'après-midi, enfants, familles
+          </h4>
+          <ul class="bullets">
+            <li>Passage libre 15–30 min, sans inscription, sans prérequis.</li>
+            <li>
+              Des projets Coollab tournent dans la salle ;
+              <strong>chacun·e peut intervenir</strong> via sliders et
+              contrôleurs MIDI et voir son action se traduire instantanément
+              dans le visuel 360° autour d'elle ou lui.
+            </li>
+            <li>
+              <strong
+                >Installations interactives pensées pour les enfants</strong
+              >
+              — boutons, manettes : ils touchent, ça réagit.
+            </li>
+            <li>
+              <strong>Nous sommes présent·es sur place pour accompagner</strong>
+              : expliquer comment ça marche, raconter le métier de VJ, montrer
+              brièvement le logiciel aux curieux, ou simplement mettre un
+              contrôleur MIDI dans les mains des gens.
+            </li>
+          </ul>
+
+          <h4>Initiation VJ — connaisseur·euses, sur inscription</h4>
+          <ul class="bullets">
+            <li>
+              Format ~2–3 h, public VJs / motion designers / étudiant·es en arts
+              numériques.
+            </li>
+            <li>
+              Démo approfondie de Coollab, avec un
+              <strong>focus sur les nouveaux outils de création 360°</strong>
+              développés pendant la résidence.
+            </li>
+            <li>
+              Les participant·es repartent en sachant créer du contenu pour un
+              lieu immersif comme Le Club.
+            </li>
+          </ul>
+        </article>
+
+        <!-- VOLET 3 ============================================== -->
+        <article class="volet volet--03">
+          <header class="volet-header">
+            <span class="volet-tag">Volet 03</span>
+            <h3>
+              <span class="volet-name">Restitution</span> — Soirée VJ + DJ,
+              entrée libre
+            </h3>
+          </header>
+
+          <figure class="volet-figure">
+            <img
+              src="images/v3-club.jpg"
+              alt="VJing de Anaïs à La Station - Gare Des Mines"
+            />
+            <figcaption>
+              VJing de Anaïs à <em>La Station - Gare Des Mines</em>.
+            </figcaption>
+          </figure>
+
+          <p>
+            Format classique de soirée club, mais avec une
+            <strong
+              >création visuelle originale conçue pour les 4 murs du
+              Club</strong
+            >. Les features 360° développées en volet 1 y sont mises à l'épreuve
+            en conditions réelles : c'est la première soirée publique pensée
+            nativement pour ce dispositif sur Coollab.
+          </p>
+
+          <ul class="bullets">
+            <li>
+              <strong>VJing live</strong> — Anaïs Sarata Gougne, Jules Fouchy,
+              Benoît Baraille.
+            </li>
+            <li>
+              <strong>DJs (line-up en discussion)</strong> — Sam Egan, Benoît
+              Baraille, Arthur Cuvillon.
+            </li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- ============================================================
+       PAGE 4 — Calendrier + À propos
+       ============================================================ -->
+      <section class="content-page">
+        <h2 class="reverse">Calendrier</h2>
+        <ul class="bullets">
+          <li>
+            <strong
+              >Date préférée : dans la deuxième moité de la fenêtre
+              proposée</strong
+            >
+            (printemps 2027) — pour laisser le temps au volet R&amp;D de mûrir
+            avant la restitution. Ceci dit, nous pourrons nous adapter à
+            n'importe quelle date.
+          </li>
+          <li>
+            Ateliers positionnés autour de la date selon le rythme du Club.
+          </li>
+        </ul>
+
+        <h2>Contact</h2>
+
+        <p class="contact">
+          Pour toute question :
+          <a href="mailto:coollab.lib@gmail.com">coollab.lib@gmail.com</a>
+        </p>
+      </section>
+    </div>
+  </body>
+</html>

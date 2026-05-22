@@ -1,0 +1,1 @@
+Surtout pour attirer les gens et leur parler, et puis récolter un peu d'argent

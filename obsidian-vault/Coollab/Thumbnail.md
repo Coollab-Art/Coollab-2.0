@@ -1,0 +1,5 @@
+For [[Nodes]], and [[Scene]].
+
+- [ ] For the [[Image Switcher (Launchpad Node)]] scenes, the thumbnail should be a screenshot of the UI (a grid with all the thumbnails of the other scenes)
+- [ ] Right-click on a scene -> "Regenerate thumbnail" (or do they live refresh regularly? E.g. when we save the scene?)
+- ISF Modifier/Transition thumbnails need sensible default input images, not magenta. The [[Linker]]'s `finalize_for_runtime` magenta-fills any unwired pin as a debug signal — fine for live editing where missing wires are bugs, wrong for previewing a Modifier in isolation. A Modifier that does color grading wants a test-color-pattern image; a spatial-distortion Modifier wants a grid of white lines; etc. Probably a `FallbackImageBank` keyed by an ISF-category hint, passed into a thumbnail-specific finalizer that replaces `finalize_for_runtime` for the preview case. Lands alongside whatever editor flow actually generates previews. See `71-Compiled Module and Linker.md`.

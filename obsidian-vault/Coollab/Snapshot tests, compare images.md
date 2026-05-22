@@ -1,0 +1,1 @@
+Store screenshots and ensure shaders still compile and render the same as on the screenshot

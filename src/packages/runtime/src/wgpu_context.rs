@@ -8,8 +8,8 @@ use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 /// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
 /// once per `Runtime` and threaded through every GPU node. Sets up custom
 /// error handlers so device-loss and uncaptured wgpu errors surface as
-/// `Result`s instead of panicking — see `Post-Mortems/27-Wgpu Error
-/// Handling.md` and `Post-Mortems/32-Device Loss Check in render().md`.
+/// `Result`s instead of panicking — see `27-Wgpu Error
+/// Handling.md` and `32-Device Loss Check in render().md`.
 // TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
 #[derive(Debug)]
 pub struct WgpuContext {

@@ -1,0 +1,1 @@
+- Partenariat [[Géode]] pour faire du [[VJ 360°]] avec Coollab (répondre au mail de [[Fabrice Lourie]] d'après la game jam pour essayer d'avoir un contact)

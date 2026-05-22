@@ -1,0 +1,23 @@
+Good review of expected shortcuts / controls: https://youtu.be/HPIt6ICjzGM?t=291
+Apparently people really like snapping to frames: https://discord.com/channels/823853172619083816/1422563314902499378
+Maybe we can add an arbitrary (and customizable) time interval, like 1/60 seconds, and snap keyframes to that (and allow to disable snapping, which should probably be disabled by default?)
+[Mo's review](https://youtu.be/gNCgKrY5sKY?t=620) (and follow up discussion in [TiXL Discord](https://discord.com/channels/823853172619083816/1422563314902499378))
+
+Interesting discussions in TiXL Discord:
+- https://discord.com/channels/823853172619083816/1439627750640975942
+
+## Bezier curves to describe functions (not only for keyframes)
+
+Check out https://github.com/gboisse/splines-lib
+
+See [Bezier Rgb Curves](https://github.com/CoolLibs/Cool/blob/main/src/Cool/RgbCurve/_README.md): https://www.youtube.com/embed/N03GNPn64kw
+And how do we send these curves to the shader ? Do we bake it into a texture ?
+
+### The quest for Bezier Curves representing 1D->1D functions
+
+Observations:
+- The case of Quadratic Bezier is trivial: just make sure the handle's x is between the two control points' x.
+- We want to make sure that `Bezier(t).x` is strictly increasing when `t` increases, meaning it's derivative has to be positive at all time.
+
+I implemented a solution that works very nicely: https://github.com/JulesFouchy/Bezier-Function-Editor
+Observation: no need to constrain the curve to make sure it's a proper function, it happens anyways and clamps very nicely with the way the code samples the curve as a function.

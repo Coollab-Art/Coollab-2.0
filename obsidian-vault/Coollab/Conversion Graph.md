@@ -1,0 +1,1 @@
+- TODO let users specify a weight for the conversions, so that for example no-op conversions from float to hue can have a weight of 0

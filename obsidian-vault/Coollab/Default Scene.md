@@ -1,0 +1,1 @@
+Should be an empty [[Image Switcher (Launchpad Node)]] on top of a black backgroun

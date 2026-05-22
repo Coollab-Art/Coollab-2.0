@@ -1,0 +1,3 @@
+- Maybe rendering the node graph is where the web perf could struggle? (Just like Figma needed to use WebGL to render their canvas (need to fact-check this story))
+- How much of the slowness of web apps comes from communicating with backend / database over internet, vs local frontend performance
+- Mentionner handmade hero talk "high-level is the goal"

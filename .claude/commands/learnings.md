@@ -1,10 +1,10 @@
 ---
-description: Record things we learned in project CLAUDE.md - coding rules we want to follow, or surprising library behavior we have to work around. Routes between Coding Guidelines subsections and the Gotchas section.
+description: Record things we learned in project AGENTS.md - coding rules we want to follow, or surprising library behavior we have to work around. Routes between Coding Guidelines subsections and the Gotchas section.
 ---
 
 ## Routing: rule or gotcha?
 
-Two flavors, both written to `CLAUDE.md` but to different sections:
+Two flavors, both written to `AGENTS.md` but to different sections:
 
 - **Coding rule we want to follow** - style, naming, error handling, type choice, code organization, Rust-specific patterns. Triggers: "we should always do X", "prefer A over B", "avoid Y". Goes in the relevant subsection of `## Coding Guidelines`.
 - **Surprising external behavior we have to work around** - library quirks, hidden invariants, non-obvious failure modes. Triggers: "library Z does this surprising thing", "this API panics if", "this pattern requires X". Goes in `## Gotchas`.
@@ -20,15 +20,15 @@ If the input doesn't actually fit either flavor:
 - **Decision record** (alternatives considered + rationale) -> run `/post-mortem`.
 - **Architectural explanation** of how a subsystem is organized (data flow, key types, module structure) -> run `/dev-doc` (it routes to a crate's `lib.rs` `//!` block, a co-located `README.md`, or a doc comment on the relevant type/trait).
 
-If you spot one of those, redirect - don't write to `CLAUDE.md`.
+If you spot one of those, redirect - don't write to `AGENTS.md`.
 
 ## Picking the section (rule flavor)
 
-Read the existing `CLAUDE.md` and pick the subsection of `## Coding Guidelines` the rule belongs in. Creating a new subsection is fine, and encouraged when the rule doesn't fit any existing one.
+Read the existing `AGENTS.md` and pick the subsection of `## Coding Guidelines` the rule belongs in. Creating a new subsection is fine, and encouraged when the rule doesn't fit any existing one.
 
 ## Duplicate check
 
-Before adding, grep `CLAUDE.md` for related entries:
+Before adding, grep `AGENTS.md` for related entries:
 - For rules: search for keywords from the rule (the type, the verb, the pattern name).
 - For gotchas: search for the library/API/tool name.
 
@@ -50,7 +50,7 @@ Match the existing style of each section.
 
 ## Section-split rule for Gotchas
 
-If the Gotchas section is getting too large to scan after this addition, propose splitting it into a separate file (e.g. `docs/Dev/Gotchas.md`) and linking from `CLAUDE.md`. Don't do it silently - surface to the user.
+If the Gotchas section is getting too large to scan after this addition, propose splitting it into a separate file (e.g. `docs/Dev/Gotchas.md`) and linking from `AGENTS.md`. Don't do it silently - surface to the user.
 
 ## After adding the rule
 
