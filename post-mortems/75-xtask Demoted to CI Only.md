@@ -16,6 +16,6 @@ The `ffmpeg-prebuilt` build script already prints a friendly error with two opti
 
 ## Trade-offs accepted
 
-- **Windows devs need a one-time setup step.** Documented in `CONTRIBUTING.md`. If they skip it, `ffmpeg-prebuilt`'s build script tells them the exact PowerShell line on first failure.
+- **Windows devs need a one-time setup step.** Documented in `GETTING_STARTED.md`. If they skip it, `ffmpeg-prebuilt`'s build script tells them the exact PowerShell line on first failure.
 - **CI keeps using xtask.** No per-runner setup, works on a fresh machine. The wrapper continues to exist in `src/xtask/` unchanged.
 - **`68-xtask Build Wrapper.md`'s framing is partially superseded.** The "smallest available friction" claim no longer reflects current convention - strikethrough applied there with a pointer back here.
