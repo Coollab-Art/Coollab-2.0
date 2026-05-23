@@ -1,6 +1,6 @@
 ---
 title: Square Pattern
-slug: /Demo Projects/square-pattern
+slug: /Examples/square-pattern
 description: Square Pattern demo project shared by Jules Fouchy
 keywords:
   - Coollab

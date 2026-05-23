@@ -4,7 +4,7 @@ const { authors, projects } = require("../data/demo-projects")
 
 const outputDir = path.resolve(
   __dirname,
-  "../../content/Tutorials/02-Demo Projects/02-All Projects",
+  "../../content/Examples/02-All Projects",
 )
 const thumbnailsDir = path.resolve(
   __dirname,
@@ -69,7 +69,7 @@ function generate() {
 
     const content = `---
 title: ${project.title}
-slug: /Demo Projects/${slug}
+slug: /Examples/${slug}
 description: ${project.title} demo project shared by ${authorName}
 keywords:
   - Coollab

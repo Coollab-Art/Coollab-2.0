@@ -1,6 +1,6 @@
 ---
 title: Particles 2
-slug: /Demo Projects/particles2
+slug: /Examples/particles2
 description: Particles 2 demo project shared by Jules Fouchy
 keywords:
   - Coollab

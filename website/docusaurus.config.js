@@ -103,6 +103,12 @@ const config = {
             label: "Tutorials",
           },
           {
+            to: "/Examples",
+            position: "left",
+            label: "Examples",
+            activeBaseRegex: "^/Examples(/|$)",
+          },
+          {
             to: "Gallery",
             position: "left",
             label: "Gallery",

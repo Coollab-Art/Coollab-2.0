@@ -1,6 +1,6 @@
 ---
 title: Suns
-slug: /Demo Projects/suns
+slug: /Examples/suns
 description: Suns demo project shared by Jules Fouchy
 keywords:
   - Coollab

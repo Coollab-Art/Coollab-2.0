@@ -18,7 +18,7 @@ export default function DemoProjectsGrid() {
           <DemoProjectCard
             key={project.slug}
             title={project.title}
-            slug={`/Demo Projects/${project.slug}`}
+            slug={`/Examples/${project.slug}`}
             author={author ? author.name : "Unknown"}
             authorLink={author?.link}
             image={thumbnail(project)}

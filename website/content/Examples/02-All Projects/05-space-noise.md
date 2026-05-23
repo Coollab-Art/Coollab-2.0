@@ -1,6 +1,6 @@
 ---
 title: Space Noise
-slug: /Demo Projects/space-noise
+slug: /Examples/space-noise
 description: Space Noise demo project shared by Jules Fouchy
 keywords:
   - Coollab

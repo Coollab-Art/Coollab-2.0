@@ -1,6 +1,6 @@
 ---
 title: Chromatic Aberration
-slug: /Demo Projects/chromatic-aberration
+slug: /Examples/chromatic-aberration
 description: Chromatic Aberration demo project shared by Jules Fouchy
 keywords:
   - Coollab

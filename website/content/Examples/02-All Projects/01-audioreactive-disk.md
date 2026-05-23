@@ -1,6 +1,6 @@
 ---
 title: Audioreactive Disk
-slug: /Demo Projects/audioreactive-disk
+slug: /Examples/audioreactive-disk
 description: Audioreactive Disk demo project shared by Jules Fouchy
 keywords:
   - Coollab
