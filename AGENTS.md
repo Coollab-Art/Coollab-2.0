@@ -10,6 +10,7 @@ V1 had a single node-based UI where each node corresponded to a small bit of sha
 
 - `src/` - Cargo workspace (all apps and packages). Run cargo commands from here, or from the repo root with `--manifest-path src/Cargo.toml`.
 - `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl). Kept separate to avoid workspace conflicts.
+- `website/` - Docusaurus website (coollab-art.com). Deployed to Cloudflare Pages via the GitHub Actions workflow at `.github/workflows/deploy-website.yml`. See `website/README.md` for build commands and gotchas.
 - `post-mortems/` - decision logs for hard problems; the gotchas below link into them.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas. Read freely for context.
 - `communication/` - submissions, press kit, shared communication assets.

@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         # submodules: false (default). The website build only reads from website/,
         # so we skip the private-notes submodule and avoid its credential issue.
+        # See post-mortems/76-Website Deploy.md.
 
       - uses: actions/setup-node@v4
         with:
