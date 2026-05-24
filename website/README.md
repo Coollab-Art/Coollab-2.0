@@ -10,6 +10,16 @@ npm run start    # dev server at http://localhost:3000 (HMR; no _redirects)
 npm run build    # production build into website/build/
 ```
 
+## Page metadata
+
+Frontmatter `image:` doubles as the social-share preview AND the card thumbnail wherever this page is listed. Ideally set on every doc, but in practice we only require it on:
+
+- **Main pages** (top-level sections like `/Examples`, `/Contribute`, `/Download`, `/Gallery`, `/Tutorials`) — use a **fullscreen screenshot of the page itself**, saved at `/img/page-<name>.webp`. Captures what the visitor will actually see when they land.
+- **Example project pages** — use the project's thumbnail (auto-handled by `example-projects-plugin.js`, which reads from `/img/example-project-thumbnails/<slug>.<ext>`).
+- **Blog posts** — use the post's cover image (the one shown at the top of the article or featured in its hero block), saved next to other blog assets under `/img/blog/<slug>/`.
+
+For deeper docs (individual tutorial steps, sub-pages) it's nice-to-have but skip if no good image is handy — they inherit the parent section's screenshot via Docusaurus defaults.
+
 ## Visual style
 
 The site has a small set of design rules that everything should follow so cards, buttons, and images feel consistent. **When in doubt, read this section before adding a new component.**
