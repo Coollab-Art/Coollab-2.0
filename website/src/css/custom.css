@@ -10,29 +10,42 @@
 :root {
   --ifm-code-font-size: 95%;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+  /* ==== BRAND COLORS ==== */
+  /* Hex versions for direct CSS use (borders, backgrounds, text). */
+  --brand-peach: #f4ad7f;
+  --brand-purple: #8656d7;
+  --brand-blue: #30a7f5;
+  /* RGB triplets (no `rgb()` wrapper) for use inside rgba()/rgb() with
+     a custom alpha, e.g. `rgba(var(--brand-purple-rgb), 0.28)`. */
+  --brand-peach-rgb: 244, 173, 127;
+  --brand-purple-rgb: 134, 86, 215;
+  --brand-blue-rgb: 48, 167, 245;
   /* ==== COLORS ==== */
   --coollab-gradient: linear-gradient(
     90deg,
-    #f4ad7f 0%,
-    #8656d7 50%,
-    #30a7f5 100%
+    var(--brand-peach) 0%,
+    var(--brand-purple) 50%,
+    var(--brand-blue) 100%
   );
   --coollab-gradient-vertical: linear-gradient(
     180deg,
-    #f4ad7f 0%,
-    #8656d7 50%,
-    #30a7f5 100%
+    var(--brand-peach) 0%,
+    var(--brand-purple) 50%,
+    var(--brand-blue) 100%
   );
   --coollab-gradient-reverse: linear-gradient(
     90deg,
-    #30a7f5 0%,
-    #8656d7 50%,
-    #f4ad7f 100%
+    var(--brand-blue) 0%,
+    var(--brand-purple) 50%,
+    var(--brand-peach) 100%
   );
   --coollab-primary-color: #27272a;
   --coollab-secondary-color: #1b1b1d;
   --coollab-light-color: #ffff;
-  --coollab-accent-color: #30a7f5;
+  --coollab-accent-color: var(--brand-blue);
+  /* Subtle white border used at rest by most cards on the site
+     (BlogListPage, Examples, Contributor, Gallery, LiveVisualsCards). */
+  --coollab-border-subtle: rgba(255, 255, 255, 0.14);
   /* ==== FONTS ==== */
   --font-title: "League Spartan", sans-serif;
   --font-body: "Roboto", sans-serif;
@@ -43,17 +56,17 @@
 
 /* For readability concerns, you should choose a lighter palette in dark mode. */
 [data-theme="dark"] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
+  --ifm-color-primary: #30a7f5;
+  --ifm-color-primary-dark: #1394e8;
+  --ifm-color-primary-darker: #128bdb;
+  --ifm-color-primary-darkest: #0f73b5;
+  --ifm-color-primary-light: #4eb5f7;
+  --ifm-color-primary-lighter: #5dbcf7;
+  --ifm-color-primary-lightest: #8ccdfa;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
 }
 .gradient-text {
-  background: linear-gradient(90deg, #f4ad7f 0%, #8656d7 50%, #30a7f5 100%);
+  background: var(--coollab-gradient);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -250,6 +263,7 @@ div[class*="docRoot"],
   padding-top: 6em;
 }
 
+
 .breadcrumbs__item--active .breadcrumbs__link {
   color: var(--coollab-light-color);
   font-weight: bold;
@@ -269,18 +283,18 @@ aside {
 .menu__link:hover,
 .menu__link--active {
   border-radius: var(--radius-mid);
-  background-color: rgba(255, 255, 255, 0.14) !important;
+  background-color: var(--coollab-border-subtle) !important;
 }
 
 .pagination-nav__link {
   border-radius: var(--radius-mid);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--coollab-border-subtle);
   transition: 0.2s ease-in;
 }
 
 .pagination-nav__link:hover {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--coollab-border-subtle);
+  background-color: var(--coollab-border-subtle);
 }
 
 div[class*="docSidebarContainer"] div[class*="sidebar_"] {
@@ -305,6 +319,59 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
 .markdown img {
   border-radius: var(--radius-mid);
   overflow: hidden;
+}
+
+/* ============================================================
+   Shared "fancy card" hover behavior.
+   Used by CardList, LiveVisualsCards, ExampleProjectCard,
+   BlogListPage cards — anywhere we want the brand-colored lift
+   + tinted shadow on hover.
+
+   Caller is responsible for setting `--card-brand-rgb` (an
+   "r, g, b" triplet, no parens) on the element — either inline
+   via React from a hex-to-RGB conversion, or via :nth-child for
+   pure-CSS cycling. Defaults to the purple brand color.
+   ============================================================ */
+.coollab-card-fancy {
+  --card-brand-rgb: var(--brand-purple-rgb);
+  transition: transform 180ms ease, filter 180ms ease,
+    border-color 180ms ease, background 180ms ease, color 180ms ease;
+  filter: drop-shadow(0 0 0 rgba(0, 0, 0, 0));
+}
+
+/* drop-shadow (filter) instead of box-shadow so the shadow follows the
+   element's visual after scale/translate. box-shadow renders from the
+   layout box and gets desynced from the transformed shape. */
+.coollab-card-fancy:hover {
+  transform: translateY(-4px);
+  filter: drop-shadow(0 8px 16px rgba(var(--card-brand-rgb), 0.45));
+}
+
+/* Cycle the three brand colors when applied to siblings in a flex/grid
+   container. Peach -> purple -> blue. */
+.coollab-card-cycle:nth-child(3n + 1) { --card-brand-rgb: var(--brand-peach-rgb); }
+.coollab-card-cycle:nth-child(3n + 2) { --card-brand-rgb: var(--brand-purple-rgb); }
+.coollab-card-cycle:nth-child(3n + 3) { --card-brand-rgb: var(--brand-blue-rgb); }
+
+/* Opt-in zoom effect on card images. Apply `coollab-card-img-zoom` to any
+   img inside a `.coollab-card-fancy` parent to get a subtle scale on hover. */
+.coollab-card-img-zoom {
+  transition: transform 320ms ease;
+}
+
+.coollab-card-fancy:hover .coollab-card-img-zoom {
+  transform: scale(1.03);
+}
+
+/* Transparent border at rest, brand color on hover. Apply alongside
+   `.coollab-card-fancy` to get the same "card lights up on hover" effect
+   used across the site (HoverImage, YouTube wrappers, etc.). */
+.coollab-hover-border {
+  border: 1px solid transparent;
+}
+
+.coollab-hover-border:hover {
+  border-color: rgb(var(--card-brand-rgb));
 }
 
 /* === Responsive === */
@@ -353,7 +420,7 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
 
   .navbar-sidebar__brand {
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    border-bottom: 1px solid var(--coollab-border-subtle);
   }
 
   .navbar-sidebar__items .menu {
@@ -418,7 +485,7 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
     display: flex;
     gap: 0.7rem;
     padding: 1rem 1.25rem 1.25rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid var(--coollab-border-subtle);
     margin-top: 0.25rem;
   }
 
@@ -432,7 +499,7 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
   }
 
   .navbar-sidebar .iconBtn:hover {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--coollab-border-subtle);
     filter: brightness(1.1);
     transform: translateY(-1px);
   }

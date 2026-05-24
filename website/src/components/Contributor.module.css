@@ -1,18 +1,25 @@
 .contributorCard {
   background: var(--coollab-secondary-color);
-  border: 1px solid var(--coollab-light-color);
+  border: 1px solid var(--coollab-border-subtle);
   border-radius: var(--radius-max);
   padding: 0.5em;
-  transition: 0.2s ease;
   display: flex;
   align-items: center;
   gap: 1em;
+  color: var(--coollab-light-color);
+  text-decoration: none;
 }
 
 .contributorCard:hover {
-  transform: translateY(-4px);
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--coollab-light-color);
+  text-decoration: none;
 }
+
+.contributorCard:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgb(var(--card-brand-rgb));
+}
+/* Lift + tinted shadow on hover come from the shared .coollab-card-fancy utility */
 
 .contributorAvatar {
   width: 80px;

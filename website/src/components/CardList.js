@@ -2,6 +2,7 @@ import React from "react"
 import style from "./CardList.module.css"
 import LinkExternal from "./LinkExternal"
 import LinkInternal from "./LinkInternal"
+import { hexToRgbTriplet, BRAND } from "./brandColor"
 
 // Only pass accentColor if you want to overwrite the one that will be set by CardList automatically
 export function Card({
@@ -12,8 +13,11 @@ export function Card({
   compactCards,
   children,
 }) {
+  const cardStyle = {
+    "--card-brand-rgb": hexToRgbTriplet(accentColor),
+  }
   const cardContent = (
-    <div className={style.card} style={{ borderColor: accentColor }}>
+    <div className={`${style.card} coollab-card-fancy`} style={cardStyle}>
       <div className={style.cardIcon}>{icon}</div>
       <div
         className={`${style.cardText} ${
@@ -47,7 +51,7 @@ export function Card({
 }
 
 export function CardList({ children, centered, compactCards }) {
-  const accentColors = ["#F4AD7F", "#8656D7", "#30A7F5"]
+  const accentColors = [BRAND.peach, BRAND.purple, BRAND.blue]
 
   return (
     <div className={`${style.cardList} ${centered && style.centered}`}>

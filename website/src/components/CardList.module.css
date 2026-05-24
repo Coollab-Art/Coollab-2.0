@@ -11,17 +11,21 @@
 .card {
   display: flex;
   align-items: center;
-  border: 1px solid;
+  border: 1px solid var(--coollab-border-subtle);
   border-radius: var(--radius-max);
   background-color: var(--coollab-secondary-color);
-  padding: 0.7rem;
-  transition: 0.2s ease-in-out;
+  padding: 0.7rem 0.7rem 0.8rem 0.8rem;
   color: inherit;
+  /* Brand-colored accent bars on the left and bottom edges,
+     inside the rounded border. */
+  box-shadow: inset 2px 0 0 rgb(var(--card-brand-rgb)),
+    inset 0 -2px 0 rgb(var(--card-brand-rgb));
 }
 
 .card:hover {
-  transform: translateY(-5px);
+  border-color: rgb(var(--card-brand-rgb));
 }
+/* Hover lift + tinted shadow comes from the shared .coollab-card-fancy utility */
 
 .cardIcon {
   min-width: 60px;

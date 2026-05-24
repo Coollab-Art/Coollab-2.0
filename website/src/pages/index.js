@@ -12,6 +12,8 @@ import SectionTitle from "../components/SectionTitle"
 import CenterH, { CenterText } from "../components/CenterH"
 import ImageGrid from "../components/ImageGrid"
 import Image from "../components/Image"
+import HoverImage from "../components/HoverImage"
+import { BRAND, BRAND_RGB } from "../components/brandColor"
 import LinkInternal from "../components/LinkInternal"
 import style from "./index.module.css"
 import { DesktopOnly } from "../components/Responsive"
@@ -56,12 +58,12 @@ export default function Home() {
         </DesktopOnly>
         <Spacer height="2.4rem" />
         <CenterH>
-          <Image
+          <HoverImage
             src="img/demo.webp"
-            style={{ borderRadius: "var(--radius-mid)" }}
             className={style.wideImage}
+            accentColor={BRAND.peach}
             noSmall
-          ></Image>
+          />
         </CenterH>
         {/*  */}
         <Spacer height="5rem" />
@@ -97,8 +99,10 @@ export default function Home() {
             style={{
               borderRadius: "var(--radius-mid)",
               overflow: "hidden",
+              border: "1px solid transparent",
+              "--card-brand-rgb": BRAND_RGB.purple,
             }}
-            className={style.wideImage}
+            className={`${style.wideImage} ${style.brandHoverBorder} coollab-card-fancy`}
           >
             <YoutubeVideo /* Trailer */ id="jsjkjCQCPno" />
           </div>
@@ -131,12 +135,12 @@ export default function Home() {
         </DesktopOnly>
         <Spacer height="2.4rem" />
         <CenterH>
-          <Image
+          <HoverImage
             src="img/team.jpg"
-            style={{ borderRadius: "var(--radius-mid)" }}
             className={style.wideImageSmaller}
+            accentColor={BRAND.blue}
             noSmall
-          ></Image>
+          />
         </CenterH>
         <DesktopOnly>
           <CenterText className={style.wideTextSmaller}>
@@ -165,12 +169,12 @@ export default function Home() {
         </CenterText>
         <Spacer height="2.4rem" />
         <CenterH>
-          <Image
+          <HoverImage
             src="img/custom-nodes.webp"
-            style={{ borderRadius: "var(--radius-mid)" }}
             className={style.wideImage}
+            accentColor={BRAND.peach}
             noSmall
-          ></Image>
+          />
         </CenterH>
         {/*  */}
         <Spacer height="5rem" />
@@ -188,8 +192,10 @@ export default function Home() {
             style={{
               borderRadius: "var(--radius-mid)",
               overflow: "hidden",
+              border: "1px solid transparent",
+              "--card-brand-rgb": BRAND_RGB.purple,
             }}
-            className={style.wideImage}
+            className={`${style.wideImage} ${style.brandHoverBorder} coollab-card-fancy`}
           >
             <YoutubeVideo /* What is Coollab? */ id="nkKj_MTBBRI" />
           </div>

@@ -4,8 +4,9 @@ hide_title: true
 import TextBlock from "@site/src/components/TextBlock"
 import Spacer from "@site/src/components/Spacer"
 import ContributorsList from "@site/src/components/ContributorsList"
+import { BRAND } from "@site/src/components/brandColor"
 
-<TextBlock imgSrc="/img/website.webp">
+<TextBlock imgSrc="/img/website.webp" accentColor={BRAND.peach}>
 
 ## Share Coollab
 
@@ -16,7 +17,7 @@ Tell your friends or community about Coollab!<br/>
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/share-your-stuff.webp" alignRight>
+<TextBlock imgSrc="/img/share-your-stuff.webp" alignRight accentColor={BRAND.purple}>
 <span className="move-title-anchor-to-the-left">
 
 ## Share what you do with Coollab
@@ -29,7 +30,7 @@ If you don't mind also sharing the project file, this is very cool to serve as e
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/vjfest.jpg">
+<TextBlock imgSrc="/img/vjfest.jpg" accentColor={BRAND.blue}>
 
 ## Take pictures
 
@@ -40,7 +41,7 @@ Via [Discord](https://discord.gg/SBS4fEPHbm), [GitHub](https://github.com/Coolla
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/tutorial.webp" alignRight>
+<TextBlock imgSrc="/img/tutorial.webp" alignRight accentColor={BRAND.peach}>
 <span className="move-title-anchor-to-the-left">
 
 ## Make tutorials
@@ -52,7 +53,7 @@ Videos are cool, but you can also write a text-based tutorial if you prefer that
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/workshop.jpg" caption={<>Workshop at Peckham Digital,<br/>Photo © Mati Granica</>}>
+<TextBlock imgSrc="/img/workshop.jpg" caption={<>Workshop at Peckham Digital,<br/>Photo © Mati Granica</>} accentColor={BRAND.purple}>
 
 ## Organize workshops
 

@@ -48,16 +48,26 @@ const config = {
           rehypePlugins: [rehypeKatex],
         },
         theme: {
-          customCss: [
-            "./src/css/custom.css",
-            "./src/css/icomoon.css",
-          ],
+          customCss: ["./src/css/custom.css", "./src/css/icomoon.css"],
         },
+        // Blog is disabled until we're ready to publicly announce.
+        // To re-enable, swap `blog: false` for the commented block below
+        // and add a `{ to: "/blog", position: "left", label: "Blog" }`
+        // entry back to the navbar items further down.
         blog: false,
+        // blog: {
+        //   showReadingTime: true,
+        //   feedOptions: {
+        //     type: "all",
+        //     title: "Coollab Blog",
+        //     description: "News and updates from the Coollab project",
+        //     copyright: `Copyright © ${new Date().getFullYear()} Coollab`,
+        //   },
+        // },
       }),
     ],
   ],
-  plugins: ["./src/plugins/demo-projects-plugin.js"],
+  plugins: ["./src/plugins/example-projects-plugin.js"],
   stylesheets: [
     {
       href: "https://cdn.jsdelivr.net/npm/katex@0.13.24/dist/katex.min.css",
@@ -118,6 +128,11 @@ const config = {
             position: "left",
             label: "Contribute",
           },
+          //   {
+          //     to: "/blog",
+          //     position: "left",
+          //     label: "Blog",
+          //   },
           {
             type: "html",
             position: "right",

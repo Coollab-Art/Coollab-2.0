@@ -2,7 +2,8 @@ import React from "react";
 import Link from "@docusaurus/Link";
 import {useDoc} from '@docusaurus/plugin-content-docs/client';
 import DownloadProjectButton from "@site/src/components/DownloadProjectButton";
-const { authors, projects, image, download } = require("@site/src/data/demo-projects");
+import { BRAND_RGB } from "@site/src/components/brandColor";
+const { authors, projects, image, download } = require("@site/src/data/example-projects");
 
 type Props = {
   title: string;
@@ -61,8 +62,13 @@ function MiniPaginator() {
   );
 }
 
-export default function DemoProjectContent({ title }: Props) {
-  const project = projects.find((p) => p.title === title);
+// Same cycle order the ExampleProjectCard grid uses via `coollab-card-cycle`
+// (peach / purple / blue, mapping to :nth-child(3n+1/2/3)).
+const CYCLE_COLORS_RGB = [BRAND_RGB.peach, BRAND_RGB.purple, BRAND_RGB.blue];
+
+export default function ExampleProjectContent({ title }: Props) {
+  const projectIndex = projects.findIndex((p) => p.title === title);
+  const project = projects[projectIndex];
   if (!project) {
     return <p>Project not found: {title}</p>;
   }
@@ -70,18 +76,28 @@ export default function DemoProjectContent({ title }: Props) {
   const author = authors[project.authorId];
   const authorName = author ? author.name : "Unknown";
   const authorLink = author?.link;
+  const brandRgb = CYCLE_COLORS_RGB[projectIndex % 3];
 
   return (
     <>
       <MiniPaginator />
 
-      <div style={{ marginBottom: "1.5rem" }}>
+      <div
+        className="coollab-card-fancy coollab-hover-border"
+        style={{
+          marginBottom: "1.5rem",
+          overflow: "hidden",
+          borderRadius: "var(--radius-mid)",
+          lineHeight: 0,
+          ["--card-brand-rgb" as any]: brandRgb,
+        }}
+      >
         <img
           src={image(project)}
           alt={project.title}
           style={{
             width: "100%",
-            borderRadius: "var(--radius-mid, 10px)",
+            display: "block",
           }}
         />
       </div>

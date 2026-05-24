@@ -4,8 +4,9 @@ hide_title: true
 import TextBlock from "@site/src/components/TextBlock"
 import Spacer from "@site/src/components/Spacer"
 import ContributorsList from "@site/src/components/ContributorsList"
+import { BRAND } from "@site/src/components/brandColor"
 
-<TextBlock imgSrc="/img/donations.svg">
+<TextBlock imgSrc="/img/donations.svg" accentColor={BRAND.peach}>
 
 ## Make a donation
 
@@ -16,7 +17,7 @@ We are on [Patreon](https://patreon.com/Coollab) and [GitHub Sponsor](https://gi
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/merch.jpg" alignRight>
+<TextBlock imgSrc="/img/merch.jpg" alignRight accentColor={BRAND.purple}>
 <span className="move-title-anchor-to-the-left">
 
 ## Buy merch

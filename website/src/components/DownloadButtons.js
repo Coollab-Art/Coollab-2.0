@@ -7,6 +7,7 @@ import BigButton from "./BigButton"
 import LinkExternal from "./LinkExternal"
 import LinkDownload from "./LinkDownload"
 import Tooltip from "./Tooltip"
+import { BRAND } from "./brandColor"
 
 const RELEASE_BASE =
   "https://github.com/coollab-art/launcher/releases/latest/download"
@@ -20,7 +21,9 @@ export default function () {
           to={`${RELEASE_BASE}/Coollab-Launcher-Windows.exe`}
           noDecoration
         >
-          <BigButton icon={<FaWindows />}>Windows</BigButton>
+          <BigButton icon={<FaWindows />} accentColor={BRAND.peach}>
+            Windows
+          </BigButton>
         </LinkDownload>
         {/* Linux */}
         <Tooltip
@@ -43,7 +46,9 @@ export default function () {
             to={`${RELEASE_BASE}/Coollab-Launcher.AppImage`}
             noDecoration
           >
-            <BigButton icon={<FaLinux />}>Linux</BigButton>
+            <BigButton icon={<FaLinux />} accentColor={BRAND.purple}>
+              Linux
+            </BigButton>
           </LinkDownload>
         </Tooltip>
         {/* MacOS */}
@@ -51,7 +56,9 @@ export default function () {
           to={`${RELEASE_BASE}/Coollab-Launcher-MacOS.zip`}
           noDecoration
         >
-          <BigButton icon={<FaApple />}>MacOS</BigButton>
+          <BigButton icon={<FaApple />} accentColor={BRAND.blue}>
+            MacOS
+          </BigButton>
         </LinkDownload>
       </div>{" "}
       <FFmpegLegalNotice />

@@ -1,13 +1,13 @@
 ---
 title: Chromatic Aberration
 slug: /Examples/chromatic-aberration
-description: Chromatic Aberration demo project shared by Jules Fouchy
+description: Chromatic Aberration example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/chromatic-aberration.png
+  - Coollab example
+image: /img/example-project-thumbnails/chromatic-aberration.png
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Chromatic Aberration" />
+<ExampleProjectContent title="Chromatic Aberration" />

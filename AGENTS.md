@@ -10,10 +10,10 @@ V1 had a single node-based UI where each node corresponded to a small bit of sha
 
 - `src/` - Cargo workspace (all apps and packages). Run cargo commands from here, or from the repo root with `--manifest-path src/Cargo.toml`.
 - `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl). Kept separate to avoid workspace conflicts.
-- `website/` - Docusaurus website (coollab-art.com). Deployed to Cloudflare Pages via the GitHub Actions workflow at `.github/workflows/deploy-website.yml`. See `website/README.md` for build commands and gotchas.
+- `website/` - Docusaurus website (coollab-art.com). Deployed to Cloudflare Pages via the GitHub Actions workflow at `.github/workflows/deploy-website.yml`. ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
 - `post-mortems/` - decision logs for hard problems; the gotchas below link into them.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas. Read freely for context.
-- `communication/` - submissions, press kit, shared communication assets.
+- `communication/` - discrete pieces of communication work (submissions, announcements, press kits), plus shared communication assets.
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
 
@@ -135,7 +135,7 @@ Cargo package names match directory names - no `coollab-` prefix:
 
 ### Conventions
 - The Obsidian vault (`obsidian-vault/Coollab/`) is read-only outside the `/obsidian-note` and `/todos-cleanup` commands. Don't edit it directly.
-- `communication/submissions/` holds residency / call-for-projects submissions. `communale-2026/` is a working template (HTML + CSS + `puppeteer-core` PDF export script). Copy that folder as a starting point for a new submission.
+- `communication/deliverables/` holds discrete pieces of communication work — residency / call-for-projects submissions, public announcements, press kits, etc. Each subfolder is one such piece. `communale-2026-application/` is a working template (HTML + CSS + `puppeteer-core` PDF export script): copy that folder as a starting point for a new submission. For announcements with multiple format variants (Instagram, Steam, blog), see `Coollab-2-0-Announcement/` for an example of the lighter HTML-cards layout.
 - `private/` is gitignored and is where each dev keeps their own personal scraps (e.g. `wip.md`). Don't edit other devs' files in here.
 - After implementing a plan, run `/end-session-recap` (or at minimum offer it as a one-line suggestion). Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).
 

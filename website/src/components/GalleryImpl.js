@@ -113,32 +113,36 @@ class GalleryImpl extends React.Component {
 
   render() {
     const images = this.state.images.map((image, i) => (
-      <div className={styles.galleryFrame} key={i}>
-        <img
-          src={image.url}
-          className={styles.galleryImg}
-          alt=""
-          onClick={() => this.openImg(i)}
-          style={{ animationDelay: `${i * 100}ms` }}
-        />
-
+      <div
+        className={`${styles.galleryFrame} coollab-card-fancy coollab-card-cycle`}
+        key={i}
+        onClick={() => this.openImg(i)}
+      >
+        <div className={styles.galleryImgWrap}>
+          <img
+            src={image.url}
+            className={styles.galleryImg}
+            alt=""
+            style={{ animationDelay: `${i * 100}ms` }}
+          />
+          {image.description && (
+            <div className={styles.galleryDescription}>{image.description}</div>
+          )}
+        </div>
         <div className={styles.galleryInfos}>
-          <h2>{image.title}</h2>
-          <h3>
-            {image.author_name || image.author_link ? (
-              <span>
-                by{" "}
-                {image.author_link ? (
-                  <LinkExternal to={image.author_link}>
-                    {image.author_name || "Unknown"}
-                  </LinkExternal>
-                ) : (
-                  image.author_name || "Unknown"
-                )}
-              </span>
-            ) : null}
-          </h3>
-          {image.description && <>{image.description}</>}
+          <h2 className={styles.galleryTitle}>{image.title}</h2>
+          {(image.author_name || image.author_link) && (
+            <p className={styles.galleryAuthor}>
+              by{" "}
+              {image.author_link ? (
+                <LinkExternal to={image.author_link}>
+                  {image.author_name || "Unknown"}
+                </LinkExternal>
+              ) : (
+                image.author_name || "Unknown"
+              )}
+            </p>
+          )}
         </div>
       </div>
     ))

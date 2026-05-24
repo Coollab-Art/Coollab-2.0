@@ -29,7 +29,7 @@ function SwitchingImage({ images, initialImage }) {
 
   return (
     <div
-      className={styles.wrapper}
+      className={`${styles.wrapper} coollab-card-fancy coollab-card-cycle`}
       onMouseEnter={switchImage}
       onClick={switchImage}
     >

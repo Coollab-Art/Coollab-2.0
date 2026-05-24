@@ -1,0 +1,17 @@
+.wrap {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-mid);
+  line-height: 0;
+}
+
+.wrap:hover {
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+.image {
+  width: 100%;
+  height: auto;
+  display: block;
+}

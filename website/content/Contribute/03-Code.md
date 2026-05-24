@@ -4,8 +4,9 @@ hide_title: true
 import TextBlock from "@site/src/components/TextBlock"
 import Spacer from "@site/src/components/Spacer"
 import ContributorsList from "@site/src/components/ContributorsList"
+import { BRAND } from "@site/src/components/brandColor"
 
-<TextBlock imgSrc="/img/shadertoy.webp">
+<TextBlock imgSrc="/img/shadertoy.webp" accentColor={BRAND.peach}>
 
 ## Write GLSL Shaders
 
@@ -17,7 +18,7 @@ You can share your nodes with the community on [Discord](https://discord.gg/p8DG
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/cpp.webp" alignRight>
+<TextBlock imgSrc="/img/cpp.webp" alignRight accentColor={BRAND.purple} bare>
 <span className="move-title-anchor-to-the-left">
 
 ## Contribute to the C++ codebase

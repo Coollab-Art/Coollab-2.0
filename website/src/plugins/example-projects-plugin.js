@@ -1,6 +1,6 @@
 const fs = require("fs")
 const path = require("path")
-const { authors, projects } = require("../data/demo-projects")
+const { authors, projects } = require("../data/example-projects")
 
 const outputDir = path.resolve(
   __dirname,
@@ -8,17 +8,17 @@ const outputDir = path.resolve(
 )
 const thumbnailsDir = path.resolve(
   __dirname,
-  "../../static/img/demo-project-thumbnails",
+  "../../static/img/example-project-thumbnails",
 )
 const imagesMapDir = path.resolve(
   __dirname,
-  "../../.docusaurus/demo-projects-plugin",
+  "../../.docusaurus/example-projects-plugin",
 )
 const imagesMapFile = path.join(imagesMapDir, "images.json")
 
 const STATIC_EXTS = ["png", "jpg", "jpeg", "webp", "avif"]
 const ANIMATED_EXTS = ["gif"]
-const THUMBNAILS_URL = "/img/demo-project-thumbnails"
+const THUMBNAILS_URL = "/img/example-project-thumbnails"
 
 function findFile(slug, exts) {
   for (const ext of exts) {
@@ -70,16 +70,16 @@ function generate() {
     const content = `---
 title: ${project.title}
 slug: /Examples/${slug}
-description: ${project.title} demo project shared by ${authorName}
+description: ${project.title} example project shared by ${authorName}
 keywords:
   - Coollab
-  - Coollab demo
+  - Coollab example
 image: ${frontMatterImage}${isFirst ? "\npagination_prev: null" : ""}${isLast ? "\npagination_next: null" : ""}
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="${project.title}" />
+<ExampleProjectContent title="${project.title}" />
 `
 
     const fileName = `${String(index).padStart(2, "0")}-${slug}.md`
@@ -87,9 +87,9 @@ import DemoProjectContent from '@site/src/components/DemoProjectContent'
   })
 }
 
-module.exports = function demoProjectsPlugin() {
+module.exports = function exampleProjectsPlugin() {
   generate()
   return {
-    name: "demo-projects-plugin",
+    name: "example-projects-plugin",
   }
 }

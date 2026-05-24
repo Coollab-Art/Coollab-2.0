@@ -2,8 +2,22 @@
   position: relative;
   display: inline-block;
   aspect-ratio: 1 / 1;
-
   cursor: pointer;
+  overflow: hidden;
+  /* Extend the shared transition list to also animate border-radius. */
+  transition: transform 180ms ease, box-shadow 180ms ease,
+    border-radius 180ms ease;
+}
+
+/* Override the shared `coollab-card-fancy` lift with a scale-in-place,
+   so squares pop without leaving holes in the tight grid. Use a brand
+   glow via filter so it grows with the scale (box-shadow stays stuck
+   to the layout box). */
+.wrapper:hover {
+  transform: scale(1.15);
+  z-index: 10;
+  border-radius: var(--radius-mid);
+  filter: drop-shadow(0 0 14px rgba(var(--card-brand-rgb), 0.65));
 }
 
 .img {
@@ -33,6 +47,22 @@
   grid-template-columns: repeat(7, 1fr);
   column-gap: 0;
   row-gap: 0;
+  /* No `overflow: hidden` — that would clip the hover scale + shadow on each
+     tile. The four corner tiles round one corner each (see :nth-child below)
+     to reproduce the rounded outer shape of the grid. */
+}
 
-  overflow: hidden; /* Make sure the corner-radius will apply to the child images */
+/* Round one outer corner on each of the four corner tiles, so the grid
+   visually has rounded corners without needing overflow: hidden. */
+.wrapper:nth-child(1) {
+  border-top-left-radius: var(--radius-mid);
+}
+.wrapper:nth-child(7) {
+  border-top-right-radius: var(--radius-mid);
+}
+.wrapper:nth-child(22) {
+  border-bottom-left-radius: var(--radius-mid);
+}
+.wrapper:nth-child(28) {
+  border-bottom-right-radius: var(--radius-mid);
 }

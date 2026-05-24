@@ -1,3 +1,7 @@
+.brandHoverBorder:hover {
+  border-color: rgb(var(--card-brand-rgb)) !important;
+}
+
 .wideText {
   max-width: 65%;
 }

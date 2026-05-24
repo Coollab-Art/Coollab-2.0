@@ -1,0 +1,51 @@
+.card {
+  display: block;
+  background-color: var(--coollab-secondary-color);
+  border: 1px solid var(--coollab-border-subtle);
+  border-radius: var(--radius-mid);
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+}
+
+.card:hover {
+  text-decoration: none;
+  color: inherit;
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+.imageWrap {
+  width: 100%;
+  height: 180px;
+  overflow: hidden;
+  border-radius: var(--radius-mid) var(--radius-mid) 0 0;
+}
+
+/* Two-class selector needed to outrank `.markdown img { border-radius }` —
+   otherwise the image keeps rounded bottom corners that don't match the
+   imageWrap's bottom (which is flat to sit flush against the body). */
+.imageWrap .image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 0;
+}
+
+.body {
+  padding: 1rem;
+}
+
+.title {
+  margin: 0 0 0.3rem;
+}
+
+.author {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.authorLink {
+  color: var(--coollab-accent-color);
+}

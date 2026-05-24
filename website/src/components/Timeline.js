@@ -1,6 +1,7 @@
 import React from "react"
 import styles from "./Timeline.module.css"
 import Image from "./Image"
+import { hexToRgbTriplet, BRAND } from "./brandColor"
 
 export default function () {
   return (
@@ -26,12 +27,12 @@ export default function () {
 
 function StepImage({ src, accentColor }) {
   return (
-    <Image
-      src={src}
-      alt={src}
-      className={styles.image}
-      style={{ borderColor: accentColor }}
-    />
+    <div
+      className={`${styles.imageWrap} coollab-card-fancy`}
+      style={{ "--card-brand-rgb": hexToRgbTriplet(accentColor) }}
+    >
+      <Image src={src} alt={src} className={styles.image} />
+    </div>
   )
 }
 
@@ -86,7 +87,7 @@ function Step({ img, accentColor, stepNumber, children }) {
 // TODO(Website2) find a way for the line to automatically start and stop on first and last bullets ? instead of just hardcoding a size
 
 function Timeline({ children }) {
-  const accentColors = ["#F4AD7F", "#8656D7", "#30A7F5"]
+  const accentColors = [BRAND.peach, BRAND.purple, BRAND.blue]
   return (
     <>
       <div className={styles.timeline}>

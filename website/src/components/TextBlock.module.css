@@ -21,6 +21,62 @@
     width: auto;
     flex-shrink: 0;
   }
+  .imageLarge {
+    height: 320px;
+  }
+}
+
+/* `featured` is the "hero / announcement" variant — colors the h2 in the
+   brand accent and bumps the image border. Decoupled from `large` so that
+   image dimensions and emphasis treatments stay orthogonal. */
+.featured h2 {
+  color: var(--accent-color);
+}
+
+/* Image hover wrapper: holds the image, clips its zoom, and uses the shared
+   .coollab-card-fancy utility for the lift + tinted shadow on hover. */
+.imageHoverWrap {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-mid);
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+/* Featured TextBlocks (the announcement post) get a slightly thicker
+   accent border than Contribute (2px vs 1px) so it reads against the
+   bright gradient-overlaid images. */
+.featured .imageHoverWrap {
+  border-width: 2px;
+}
+
+.imageHoverWrap:hover {
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+/* Need 2-class specificity to beat the global `.markdown img { border-radius }`
+   rule — otherwise the image keeps its rounded corners that don't match the
+   wrapper's inner clip radius. */
+.imageHoverWrap .imageInner {
+  display: block;
+  height: 100%;
+  width: auto;
+  border-radius: 0;
+}
+
+/* When `gradientOverlay` is set on the TextBlock (used by the announcement
+   post), drop a slight Coollab gradient overlay on the image, matching
+   the hero treatment. */
+.gradientOverlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--coollab-gradient);
+  opacity: 0.5;
+  mix-blend-mode: color-dodge;
+  pointer-events: none;
 }
 
 /* === Responsive === */

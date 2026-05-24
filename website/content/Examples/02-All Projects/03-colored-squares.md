@@ -1,13 +1,13 @@
 ---
 title: Colored Squares
 slug: /Examples/colored-squares
-description: Colored Squares demo project shared by Jules Fouchy
+description: Colored Squares example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/colored-squares.png
+  - Coollab example
+image: /img/example-project-thumbnails/colored-squares.png
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Colored Squares" />
+<ExampleProjectContent title="Colored Squares" />

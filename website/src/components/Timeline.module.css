@@ -7,10 +7,23 @@
   position: relative;
 }
 
-.image {
+.imageWrap {
+  display: inline-block;
   width: 300px;
+  border: 1px solid var(--coollab-border-subtle);
   border-radius: var(--radius-max);
-  border: 1px solid;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.imageWrap:hover {
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+.image {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
 .dot {
@@ -59,7 +72,7 @@
 }
 
 @media (max-width: 768px) {
-  .image {
+  .imageWrap {
     width: 150px;
   }
   .text {

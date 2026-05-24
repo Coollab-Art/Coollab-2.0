@@ -1,13 +1,13 @@
 ---
 title: Suns
 slug: /Examples/suns
-description: Suns demo project shared by Jules Fouchy
+description: Suns example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/suns.png
+  - Coollab example
+image: /img/example-project-thumbnails/suns.png
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Suns" />
+<ExampleProjectContent title="Suns" />

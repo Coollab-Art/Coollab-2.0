@@ -4,8 +4,9 @@ hide_title: true
 import TextBlock from "@site/src/components/TextBlock"
 import Spacer from "@site/src/components/Spacer"
 import ContributorsList from "@site/src/components/ContributorsList"
+import { BRAND } from "@site/src/components/brandColor"
 
-<TextBlock imgSrc="/img/ux.svg">
+<TextBlock imgSrc="/img/ux.svg" accentColor={BRAND.peach}>
 
 ## UI / UX design
 
@@ -18,7 +19,7 @@ Please contact us on [Discord](https://discord.gg/p8DGTZQnmW), [GitHub](https://
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/illustrations.svg" alignRight>
+<TextBlock imgSrc="/img/illustrations.svg" alignRight accentColor={BRAND.purple}>
 <span className="move-title-anchor-to-the-left">
 
 ## Illustrations
@@ -32,7 +33,7 @@ If you would be interested in helping (now or maybe in the future), let's discus
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/video.svg">
+<TextBlock imgSrc="/img/video.svg" accentColor={BRAND.blue}>
 
 ## Video
 

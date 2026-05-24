@@ -1,14 +1,14 @@
 ---
 title: Particles 2
 slug: /Examples/particles2
-description: Particles 2 demo project shared by Jules Fouchy
+description: Particles 2 example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/particles2.png
+  - Coollab example
+image: /img/example-project-thumbnails/particles2.png
 pagination_next: null
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Particles 2" />
+<ExampleProjectContent title="Particles 2" />

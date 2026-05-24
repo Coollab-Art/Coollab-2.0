@@ -5,4 +5,4 @@ A "Get Attribute" node (Color, Age, Position, etc.) needs to come in the graph s
 Here is an example:
 
 ![](./img/get-attribute.png)
-<DownloadProjectButton link="/demo-projects/particle_get_attribute.coollab"/>
+<DownloadProjectButton link="/example-projects/particle_get_attribute.coollab"/>

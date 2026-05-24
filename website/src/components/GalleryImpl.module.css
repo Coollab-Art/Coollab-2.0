@@ -29,25 +29,33 @@
 }
 
 .galleryFrame {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-max);
+  background-color: var(--coollab-secondary-color);
+  border: 1px solid var(--coollab-border-subtle);
+  border-radius: var(--radius-mid);
   cursor: pointer;
-  transition: transform 0.2s ease-out, filter 0.2s ease-out;
+  color: inherit;
+  text-decoration: none;
 }
 
 .galleryFrame:hover {
-  transform: scale(1.03);
-  filter: brightness(1.1);
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+.galleryImgWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
 }
 
 .galleryImg {
   width: 100%;
-  aspect-ratio: 16 / 10;
+  height: 100%;
   object-fit: cover;
   display: block;
-  border-radius: var(--radius-max);
-  transition: transform 0.3s ease, filter 0.3s ease;
   animation: fadeInZoom 0.6s ease forwards;
   opacity: 0;
 }
@@ -64,48 +72,55 @@
 }
 
 .galleryInfos {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.7), transparent);
-  padding: 1rem;
-  color: white;
-  opacity: 0;
-  transition: opacity 0.3s ease;
+  padding: 0.85rem 1rem 1rem;
   text-align: left;
-  pointer-events: none;
-}
-
-.galleryFrame:hover .galleryInfos {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.galleryInfos h2 {
-  font-size: 1rem;
-  margin: 0;
-  text-transform: uppercase;
   color: var(--coollab-light-color);
 }
 
-.galleryInfos h3 {
+/* Bump specificity to beat the page-level `.gallery h2 { font-size: 2.5rem }` */
+.galleryInfos .galleryTitle {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--coollab-light-color);
+  letter-spacing: 0.02em;
+}
+
+.galleryAuthor {
   font-size: 0.85rem;
-  margin: 0.3rem 0;
-  font-weight: normal;
+  margin: 0;
   color: rgba(255, 255, 255, 0.6);
 }
 
-.galleryInfos a {
-  color: var(--coollab-light-color);
-  text-decoration: underline;
-  font-size: 0.85rem;
+.galleryAuthor a {
+  color: var(--coollab-accent-color);
 }
 
-.galleryInfos p {
-  margin: 0.3rem 0 0 0;
+/* Description sits as an overlay over the image, fading in on hover so
+   it doesn't push other content around. */
+.galleryDescription {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 0.9rem;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.8) 0%,
+    rgba(0, 0, 0, 0.5) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  color: var(--coollab-light-color);
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.7);
+  line-height: 1.4;
+  opacity: 0;
+  transition: opacity 250ms ease;
+  pointer-events: none;
+}
+
+.galleryFrame:hover .galleryDescription {
+  opacity: 1;
 }
 
 .imgOverlay {
@@ -234,23 +249,18 @@
     gap: 0.75rem;
   }
 
-  .galleryFrame {
-    border-radius: var(--radius-mid);
-  }
-  .galleryImg {
+  .galleryImgWrap {
     aspect-ratio: 4 / 3;
-    border-radius: var(--radius-mid);
   }
 
   .galleryInfos {
     padding: 0.6rem 0.7rem;
   }
-  .galleryInfos h2 {
+  .galleryTitle {
     font-size: 0.9rem;
   }
-  .galleryInfos h3,
-  .galleryInfos a,
-  .galleryInfos p {
+  .galleryAuthor,
+  .galleryDescription {
     font-size: 0.75rem;
   }
 

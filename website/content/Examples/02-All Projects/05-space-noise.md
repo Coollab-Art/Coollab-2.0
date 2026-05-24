@@ -1,13 +1,13 @@
 ---
 title: Space Noise
 slug: /Examples/space-noise
-description: Space Noise demo project shared by Jules Fouchy
+description: Space Noise example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/space-noise.png
+  - Coollab example
+image: /img/example-project-thumbnails/space-noise.png
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Space Noise" />
+<ExampleProjectContent title="Space Noise" />

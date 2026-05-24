@@ -1,14 +1,14 @@
 ---
 title: Square Pattern
 slug: /Examples/square-pattern
-description: Square Pattern demo project shared by Jules Fouchy
+description: Square Pattern example project shared by Jules Fouchy
 keywords:
   - Coollab
-  - Coollab demo
-image: /img/demo-project-thumbnails/square-pattern.png
+  - Coollab example
+image: /img/example-project-thumbnails/square-pattern.png
 pagination_prev: null
 ---
 
-import DemoProjectContent from '@site/src/components/DemoProjectContent'
+import ExampleProjectContent from '@site/src/components/ExampleProjectContent'
 
-<DemoProjectContent title="Square Pattern" />
+<ExampleProjectContent title="Square Pattern" />

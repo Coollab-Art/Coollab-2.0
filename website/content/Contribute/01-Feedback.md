@@ -4,8 +4,9 @@ hide_title: true
 import TextBlock from "@site/src/components/TextBlock"
 import Spacer from "@site/src/components/Spacer"
 import ContributorsList from "@site/src/components/ContributorsList"
+import { BRAND } from "@site/src/components/brandColor"
 
-<TextBlock imgSrc="/img/bug.svg">
+<TextBlock imgSrc="/img/bug.svg" accentColor={BRAND.peach}>
 
 ## Report bugs
 
@@ -16,7 +17,7 @@ Via [Discord](https://discord.gg/p8DGTZQnmW), [GitHub](https://github.com/Coolla
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/idea.svg" alignRight>
+<TextBlock imgSrc="/img/idea.svg" alignRight accentColor={BRAND.purple}>
 <span className="move-title-anchor-to-the-left">
 
 ## Share your ideas and feature requests
@@ -30,7 +31,7 @@ You can also take the "**🐱‍🏍 Give your opinion**" role with the buttons 
 
 <Spacer height="2rem"/>
 
-<TextBlock imgSrc="/img/beta-tester.svg">
+<TextBlock imgSrc="/img/beta-tester.svg" accentColor={BRAND.blue}>
 
 ## Become a beta-tester
 

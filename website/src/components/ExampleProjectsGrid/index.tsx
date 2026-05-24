@@ -1,8 +1,8 @@
 import React from "react";
-import DemoProjectCard from "@site/src/components/DemoProjectCard/DemoProjectCard";
-const { authors, projects, thumbnail } = require("@site/src/data/demo-projects");
+import ExampleProjectCard from "@site/src/components/ExampleProjectCard/ExampleProjectCard";
+const { authors, projects, thumbnail } = require("@site/src/data/example-projects");
 
-export default function DemoProjectsGrid() {
+export default function ExampleProjectsGrid() {
   return (
     <div
       style={{
@@ -15,7 +15,7 @@ export default function DemoProjectsGrid() {
       {projects.map((project) => {
         const author = authors[project.authorId];
         return (
-          <DemoProjectCard
+          <ExampleProjectCard
             key={project.slug}
             title={project.title}
             slug={`/Examples/${project.slug}`}

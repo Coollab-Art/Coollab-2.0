@@ -1,0 +1,22 @@
+=== Instagram caption (carousel) =============================
+
+Coollab 2.0 is coming.
+
+A major new version with real tools for live performance, multi-display setups, and a whole new generation of effects.
+
+01 / Proper VJing setup -- scenes, transitions, a launchpad for your clips.
+02 / More outputs -- multi-window, mapping, dome, 360 deg, LEDs, plus standalone & engine exports.
+03 / A new generation of effects -- text, 3D, point clouds, gaussian splats, fluid sims, generative AI.
+
+Read the full announcement: coollab-art.com/blog/announcing-coollab-2-0
+
+Beta drops June 1st (early access for crowdfunding backers).
+Free & open-source release: September 1st.
+
+#vjing #generativeart #creativecoding #liveperformance #nodebased #opensource #coollab
+
+
+=== Steam -- short description (placeholder, deferred) ========
+
+Coollab is a free, open-source, node-based generative-art tool.
+Build scenes, layer them, and project anywhere -- multi-window, mapping, dome, 360 deg, LED. From shader sketches to full VJ sets.

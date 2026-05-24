@@ -10,8 +10,115 @@ npm run start    # dev server at http://localhost:3000 (HMR; no _redirects)
 npm run build    # production build into website/build/
 ```
 
+## Visual style
+
+The site has a small set of design rules that everything should follow so cards, buttons, and images feel consistent. **When in doubt, read this section before adding a new component.**
+
+### Brand colors
+
+The three brand colors are defined as CSS variables in [src/css/custom.css](src/css/custom.css) and as JS constants in [src/components/brandColor.js](src/components/brandColor.js). Always reference them — never hardcode the hex values.
+
+| Color  | Hex       | CSS var                                 | JS constant                         |
+| ------ | --------- | --------------------------------------- | ----------------------------------- |
+| Peach  | `#f4ad7f` | `--brand-peach` / `--brand-peach-rgb`   | `BRAND.peach` / `BRAND_RGB.peach`   |
+| Purple | `#8656d7` | `--brand-purple` / `--brand-purple-rgb` | `BRAND.purple` / `BRAND_RGB.purple` |
+| Blue   | `#30a7f5` | `--brand-blue` / `--brand-blue-rgb`     | `BRAND.blue` / `BRAND_RGB.blue`     |
+
+The `*-rgb` variants give the bare `r, g, b` triplet (no `rgb()` wrapper) so they can be slotted into `rgba(var(--brand-purple-rgb), 0.28)` with a custom alpha — used for tinted shadows and translucent fills.
+
+The full Coollab signature is the gradient peach → purple → blue: `var(--coollab-gradient)` (90deg) or `var(--coollab-gradient-vertical)` (180deg).
+
+### Hover effect (the universal pattern)
+
+Most interactive elements on the site share the same hover behavior:
+
+1. **Lift** — `transform: translateY(-4px)`
+2. **Brand-tinted drop shadow** — `filter: drop-shadow(0 8px 16px rgba(var(--card-brand-rgb), 0.45))`
+3. **Border color change** — `var(--coollab-border-subtle)` at rest → `rgb(var(--card-brand-rgb))` on hover
+
+This is wrapped in shared utility classes in [src/css/custom.css](src/css/custom.css):
+
+- **`coollab-card-fancy`** — applies the lift + drop-shadow on hover. Reads `--card-brand-rgb` for the shadow tint.
+- **`coollab-card-cycle`** — adds a `:nth-child(3n+1/2/3)` rule that cycles `--card-brand-rgb` peach → purple → blue across siblings. Only works when the elements are direct siblings under the same parent.
+- **`coollab-hover-border`** — transparent 1px border at rest, brand color on hover. No layout shift.
+- **`coollab-card-img-zoom`** — opt-in `scale(1.03)` on an image when its `.coollab-card-fancy` parent is hovered. Used sparingly — most cards just lift, the image inside doesn't zoom.
+
+The standard resting border color is `var(--coollab-border-subtle)` (a subtle 14%-white). Use it on any card-like component so the whole site shares one resting tone.
+
+Use **`filter: drop-shadow()`, not `box-shadow`** for the lifted shadow. `box-shadow` renders from the layout box and gets desynced when the element transforms (scaled or translated); `filter` is applied after the transform, so the shadow visually follows.
+
+### Setting the brand color on a card
+
+Three ways, pick whichever fits:
+
+1. **Cycle via siblings** — add `coollab-card-cycle` to the element and let `:nth-child` pick the color based on position in its parent. Use this for grids/lists of identical cards (blog index, Examples grid, Gallery, contributor list).
+2. **Explicit per-element via React prop** — pass `accentColor={BRAND.peach}` to a component that forwards it as an inline `--card-brand-rgb` CSS var (see `BigButton`, `HoverImage`, `TextBlock`). Use this when each card has a designated color (per-pillar on the announcement, per-platform on the Download buttons).
+3. **Inline CSS var** — `style={{ "--card-brand-rgb": BRAND_RGB.purple }}` directly on the wrapper. Use this for one-off wrappers (the homepage YouTube embeds).
+
+Default fallback (no var set anywhere) is purple — defined on `.coollab-card-fancy` itself.
+
+### Borders at rest
+
+- **Subtle white** — `1px solid var(--coollab-border-subtle)` for cards on dark backgrounds (blog cards, Examples, Gallery, Contributors, LiveVisualsCards, Contribute main page CardList). The pattern is "subtle at rest, brand-colored on hover".
+- **Transparent** — `1px solid transparent` for big images / YouTube embeds where a border at rest would compete with the image content (HoverImage, TextBlock image wrappers). Use with `coollab-hover-border` so the brand color shows up only on hover, with no layout shift.
+
+The hover border color always comes from `rgb(var(--card-brand-rgb))`.
+
+### Border thickness
+
+Default is `1px`. Bump to `2-3px` only when the image inside is bright/saturated enough that a thin border doesn't read against the edge — e.g. announcement images with their baked-in gradient overlay use 3px (see `.imageLarge .imageHoverWrap` in [src/components/TextBlock.module.css](src/components/TextBlock.module.css)).
+
+### Image hover treatments
+
+For card-like images on the site, wrap the `<img>` in an `overflow: hidden` div with rounded corners. The div carries `coollab-card-fancy` + (optionally) `coollab-hover-border`. Existing wrappers worth reusing:
+
+- **`<HoverImage>`** — for big page images. Has `accentColor` prop.
+- **`<TextBlock>`** — image + text row, used in the announcement and the Contribute pages. Has `accentColor`, `large`, `gradientOverlay`, `bare` props. `bare` skips the wrapper for non-square logos.
+- **`<BlogCard>`** — blog list card. Shared between `BlogListPage` and `BlogTagsPostsPage`.
+
+### Exceptions to the lift
+
+Some elements break from the standard `translateY(-4px)`:
+
+- **BigButton** — overrides to `transform: none` on hover. Lifting a button shifts its click target, making it harder to click while the mouse is already on it. The drop-shadow + brand-colored border still apply.
+- **ImageGrid tiles** (Tons of effects) — overrides to `transform: scale(1.15)` + `z-index: 10` + a centered glow instead of an offset shadow. Lifting individual tiles in a tight zero-gap grid would leave visible holes.
+
+### Image bottom corners
+
+The global `.markdown img { border-radius: var(--radius-mid) }` rule adds rounded corners to every image inside `.markdown` content. When a card image lives inside a wrapper with its own `overflow: hidden` clip, the image's rounded corners can disagree with the wrapper's inner-clip curve, leaving a visible gap between them. Cancel it on the inner image with a class that has higher specificity than `.markdown img`:
+
+```css
+.imageHoverWrap .imageInner {
+  border-radius: 0;
+}
+```
+
+(See `ExampleProjectCard.module.css` and `TextBlock.module.css` for examples.)
+
+### Orthogonal props on TextBlock
+
+`TextBlock` has three independent visual props — keep them that way rather than overloading one to mean multiple things:
+
+- `large` — image dimensions only (320px vs 150px height).
+- `featured` — "this block is the hero / announcement variant". Colors the h2 in the brand accent and bumps the image border to 3px so it reads against bright overlay images.
+- `bare` — render the raw image without the hover wrapper. For non-square / transparent logos.
+
+The announcement post passes `large featured` together; Contribute pages pass neither. They could be used separately if a future page wants only one effect.
+
+### CSS modules vs custom.css
+
+- **Component-specific styles** → CSS module next to the component (e.g. `HoverImage.module.css`).
+- **Cross-cutting utilities** that several components compose → global classes in `custom.css` (`coollab-card-fancy`, `coollab-card-cycle`, etc.).
+- **Global selectors** affecting Docusaurus theme elements (`.navbar`, `.menu__link`, etc.) → `custom.css`.
+
+**Watch the load order**: CSS modules load *after* `custom.css`. If a CSS module sets a `transition` (or any other "shorthand" property) on the same element where a shared utility also declares one, the module's rule wins entirely — they don't merge. Solution: declare the full transition list in the shared utility (it now covers `transform`, `filter`, `border-color`, `background`, `color`) and don't re-declare `transition` locally unless you really need a different timing.
+
 ## Gotchas
 
 - **`displayed_sidebar: null`, not `false`** - frontmatter to hide the sidebar entirely uses YAML null. Also disables pagination as a side-effect.
 - **`docItemCol` clamps content to 75% width** - our [src/theme/DocItem/Layout/](src/theme/DocItem/Layout/) swizzle applies `.docItemCol` (max-width 75%) whenever `hide_table_of_contents` isn't true, even on pages with no headings (no right TOC). Result: empty gap on the right. Per-page workaround: `hide_table_of_contents: true` in the frontmatter. Cleaner fix would be to change the swizzle condition so the clamp only applies when a TOC actually renders.
 - **Cross-origin downloads must not use `target="_blank"`** - use `<LinkDownload>` (a plain `<a href download>`), not `<LinkExternal>`. The browser respects GitHub's `Content-Disposition: attachment` and downloads in-place from the same tab. `target="_blank"` opens a new tab to start the download then auto-closes it - a visible flash. See `post-mortems/76-Website Deploy.md`.
+- **`box-shadow` desyncs from transforms** - `box-shadow` is rendered from the layout box, not the visual transformed box. When an element is scaled or translated on hover, the shadow stays at the original position/size. Use `filter: drop-shadow()` instead — it follows the visual.
+- **`.markdown img { border-radius }` leaks into card images** - the global rule from `custom.css` rounds every `<img>` inside markdown content. If you wrap an image in a clipped/rounded card wrapper, also reset the image's own `border-radius: 0` via a 2-class selector to outrank `.markdown img`.
+- **CSS modules override shared transitions** - the `transition` property doesn't merge across rules — last wins. CSS modules load after `custom.css`, so a module rule declaring `transition` on the same element kills the shared `.coollab-card-fancy` transition. Either include the full transition list in the module, or don't declare `transition` locally at all.
+- **Announcement image overlay is baked in** - the three pillar images at `static/img/blog/coollab-2-announcement/{vjing,outputs,effects}.jpg` have the Coollab gradient + color-dodge blend pre-applied via [bake_overlay.py](../communication/deliverables/Coollab-2-0-Announcement/bake_overlay.py). Source PNGs sit next to the script under `images/` (shared with the Instagram carousel); the raw full-size originals live on the team Drive. Re-run the script (changing `OPACITY` or `TARGET_WIDTH`) to regenerate. Don't apply the CSS `gradientOverlay` prop on top of these or the effect will double up.

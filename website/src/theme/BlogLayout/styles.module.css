@@ -9,3 +9,11 @@
   display: flex;
   width: 100%;
 }
+
+/* Match the docs' DocItem 75% clamp on the post body column,
+   leaving room for the TOC on the right. */
+@media (min-width: 997px) {
+  .blogPostCol {
+    max-width: 75% !important;
+  }
+}
