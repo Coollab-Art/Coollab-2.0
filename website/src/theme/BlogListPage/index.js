@@ -1,5 +1,6 @@
 import React from "react";
 import clsx from "clsx";
+import useBaseUrl from "@docusaurus/useBaseUrl";
 import BlogLayout from "@theme/BlogLayout";
 import BlogListPaginator from "@theme/BlogListPaginator";
 import SearchMetadata from "@theme/SearchMetadata";
@@ -15,6 +16,7 @@ export default function BlogListPage(props) {
   const { metadata, items, sidebar } = props;
   const title = metadata.blogTitle || "Blog";
   const description = metadata.blogDescription;
+  const image = useBaseUrl("/img/page-blog.webp");
 
   return (
     <HtmlClassNameProvider
@@ -23,7 +25,7 @@ export default function BlogListPage(props) {
         ThemeClassNames.page.blogListPage,
       )}
     >
-      <PageMetadata title={title} description={description} />
+      <PageMetadata title={title} description={description} image={image} />
       <SearchMetadata tag="blog_posts_list" />
       <BlogLayout sidebar={sidebar}>
         <header className={styles.header}>

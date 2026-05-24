@@ -60,7 +60,7 @@ const config = {
         //   feedOptions: {
         //     type: "all",
         //     title: "Coollab Blog",
-        //     description: "News and updates from the Coollab project",
+        //     description: "News and updates from Coollab",
         //     copyright: `Copyright © ${new Date().getFullYear()} Coollab`,
         //   },
         // },
