@@ -26,15 +26,34 @@
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
 
-## Docs
+### Comm
+
+- review instagram posts for 2.0 announcement
+- enable blog + make insta post
+- maybe release date plus tard que l'été, genre décembre (Noël)? ca laisse le temps de faire monter la hype, les gens se disent pas "ah bah ça sort gratuit dans 2 mois de toute façon", et aussi d'après mon community manager (eva) l'été c'est pas le meilleur moment pour faire du crowdfunding, les gens sont en vacances, ils sont moins sur les réseaux, etc Et puis ça nous laisse plus de temps pour bien dev le truc x)
+- post (blog + RS) "meet the team", faire une présentation de moi, de benoit, et de tous les stagiaries ! Et d'anaïs !
+
+- mettre logo coollab dans tous les matériaux de comm ?
+- donner les accès drive coollab à Claude, pour qu'il puisse m'aider à organiser les vidéos ? Et / ou faire en sorte qu'il ait plus facilement accès aux matériau de comm, et qu'il sache qui fait quoi (où est la banière qu'on utilise partout, etc)
+  - Passer toutes les images du drive sur le monorepo Coollab ? La place devrait être ok (c'est cb de stockage git lfs gratuit ? est-ce qu'on en a même besoin ? Est-ce qu'on va atteindre la limite de taille repo github ?) Et on garde juste les vidéos sur le drive, puisque de toute façon Claude pourra pas les utiliser. En tout cas au moins faire que Claude puisse m'aider à upload les images sur le drive. Mais je pense qu'avoir tout dans un repo git est pratique pour moi
+- setup un workflow pour que Claude m'aide à faire des jolis posts pour les différents réseaux sociaux ? Ou juste faire les matériaux image/vidéo et après je passe à Benôit et il gère ?
+  - Et écrire des articles de blog, et les cross-post sur patreon (etc ? maybe mastodon ? maybe making short teaser post on instagram with images of the new features ?)
+  - chaque post teaser / new feature doit dire "Try it now in early access" et donner lier vers patreon / crowdfunding, ou lien pour wishlist sur steam (on met en gratuit sur steam, juste on dit aux gens de wishlist pour que ça fasse de la comm sur steam si ils nous mettent en avant pck on a plein de wishlist? et puis ça)
+  - Et il faut avant chaque post avoir build la nouvelle version beta pour que les gens puissent la tester immédiatement
+  - Bouger le wording de description Coollab ici pour que Claude sache le réutiliser (avec des versions plus ou moins détaillées) Aussi ça pourrait être bien si il connaît tous les endroits où on a mis ce wording (alternatives.to, etc) pour pouvoir l'update dès qu'on le change, ou au moins me dire d'aller l'update. Lister tous nos sites/comptes à Claude pour qu'il ait le full pitcure.
+- voir avec claude pour décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?) avec claude ça devient réaliste de cross-post et de gérer plein de platformes. Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
+- consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
+- maybe split AGENTS.md into a file dedicated to code, and one dedicated to comm / website ? we already have the website/README for website instructions
+
+### Docs
 
 - reorganize structure of the docs folder ?
 
-## Profiling
+### Profiling
 
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
 
-## PR/publish
+### PR/publish
 
 - publish ISF extension
   - add ISF icon to vscode extension once vidvox answers
@@ -44,6 +63,12 @@
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
+
+##
+
+- start by a UI for the runtime graph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+  - Also allow to create/edit runtime graphs from that UI
+- Generate node thumbnails
 
 ##
 
@@ -58,8 +83,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 
 ##
 
-- start by a UI for the runtime graph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
-  - Also allow to create/edit runtime graphs from that UI
 - make a crate with all our wrapper ui on top of egui, so we can reuse it in all gui apps (test app? player?)
 - Coollab on Raspberry Pi !
   - [This model is the cheapest](https://raspberrypi.dk/en/product/raspberry-pi-5-1gb/), just need to check if 1GB of Ram is enough to run Coollab (especially when loading some images, and doing some python cpu stuff (can we run python on raspberry ? Or do we stay limited to Lua ?)) NB: all Raspberry 5 have the same GPU
@@ -123,7 +146,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 	- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
 - Coollab 1.x Export to ISF — could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1→v2 specifics
 - [[Serialization]]
-- Generate node thumbnails
 - Background for all web panes, and default preview to a black texture instead of transparent when we haven't rendered anything yet
 - [[Scene]]
 - [[Mapping]]
