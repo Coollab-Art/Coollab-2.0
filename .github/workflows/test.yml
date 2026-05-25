@@ -2,9 +2,11 @@ name: Tests
 
 on:
   schedule:
-    # 02:00 UTC = 03:00 Paris in winter (CET), 04:00 in summer (CEST).
+    # Sunday 02:00 UTC = 03:00 Paris in winter (CET), 04:00 in summer (CEST).
     # GitHub Actions cron is UTC-only, so DST shifts the local time by 1h twice a year.
-    - cron: '0 2 * * *'
+    # Weekly is enough because AGENTS.md/end-session-recap.md already require running
+    # the suite at the end of each session - this is the safety net, not the primary check.
+    - cron: '0 2 * * 0'
   workflow_dispatch:
 
 permissions:
@@ -23,13 +25,13 @@ jobs:
           fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
 
       # Only commits to src/ or src-external/ can change test output. On scheduled
-      # runs, skip if nothing relevant changed in the last 24h. Manual triggers
-      # always proceed.
-      - name: Skip if no code changes in last 24h
+      # runs, skip if nothing relevant changed in the last 7 days (matching the
+      # weekly cron). Manual triggers always proceed.
+      - name: Skip if no code changes in last 7 days
         if: github.event_name == 'schedule'
         run: |
-          if [ -z "$(git log --since='24 hours ago' --oneline -- src/ src-external/)" ]; then
-            echo "No code changes in src/ or src-external/ in the last 24h. Skipping."
+          if [ -z "$(git log --since='7 days ago' --oneline -- src/ src-external/)" ]; then
+            echo "No code changes in src/ or src-external/ in the last 7 days. Skipping."
             echo "skip=true" >> "$GITHUB_ENV"
           fi
 
