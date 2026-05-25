@@ -82,6 +82,10 @@ jobs:
         working-directory: src
         run: cargo test --workspace
 
+      # Debug profile (no --release) shares cargo artifacts with the clippy + test
+      # steps above (release would mean a full second compile of wgpu/winit/naga).
+      # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics
+      # instead of wrapping, and backtraces aren't munged by optimization.
       # WGPU_BACKEND=vulkan + the mesa-vulkan-drivers package routes wgpu to
       # lavapipe (software Vulkan). Strict pixel compare against refs/ may fail
       # on the first run; if so, add tolerance flags to image_comparison.rs.
@@ -90,7 +94,7 @@ jobs:
         working-directory: src
         env:
           WGPU_BACKEND: vulkan
-        run: cargo run -p tests --release
+        run: cargo run -p tests
 
       - name: Upload failed snapshot diffs
         if: failure() && env.skip != 'true'
