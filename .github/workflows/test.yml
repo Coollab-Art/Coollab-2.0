@@ -69,6 +69,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
+          cache-on-failure: true
 
       # Fail fast on any clippy lint. RUSTFLAGS=-D warnings (set at job level) also
       # turns compiler warnings into errors. Both apply to workspace code only - cargo
