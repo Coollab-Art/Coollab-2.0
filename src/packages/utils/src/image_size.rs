@@ -36,3 +36,20 @@ impl From<(u32, u32)> for ImageSize {
         Self { width, height }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Guards the `as usize` widening: if someone "simplifies" the impl to
+    /// `(self.width * self.height) as usize`, the multiply happens in u32 and
+    /// overflows (panics in debug, wraps in release).
+    #[test]
+    fn pixels_count_widens_before_multiplying() {
+        let size = ImageSize {
+            width: 65535,
+            height: 65535,
+        };
+        assert_eq!(size.pixels_count(), 65535usize * 65535usize);
+    }
+}

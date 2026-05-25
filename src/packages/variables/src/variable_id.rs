@@ -52,3 +52,22 @@ impl std::fmt::Display for VariableId {
         write!(f, "{}", self.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// The whole point of the `VariableId` / `VariableIdRef` pair is that a
+    /// `HashMap<VariableId, _>` can be queried with a `&VariableIdRef` (zero
+    /// alloc). This depends on `Borrow<VariableIdRef> + Hash + Eq` matching
+    /// between the owned and borrowed types; a wrong `Hash`/`Eq` impl on the
+    /// `#[repr(transparent)]` wrapper would silently make lookups miss.
+    #[test]
+    fn hashmap_lookup_with_borrowed_key_matches_owned_insert() {
+        let mut map: HashMap<VariableId, i32> = HashMap::new();
+        map.insert(VariableId("alpha".to_owned()), 1);
+        assert_eq!(map.get(VariableIdRef::new("alpha")), Some(&1));
+        assert!(!map.contains_key(VariableIdRef::new("missing")));
+    }
+}

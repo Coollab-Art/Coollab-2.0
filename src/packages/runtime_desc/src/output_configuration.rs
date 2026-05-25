@@ -130,3 +130,45 @@ impl OutputConfig {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_info_label_includes_name_and_dimensions() {
+        let info = MonitorInfo {
+            id: MonitorId {
+                name: Some("DELL U2723QE".to_owned()),
+                position: (0, 0),
+            },
+            size: ImageSize {
+                width: 3840,
+                height: 2160,
+            },
+        };
+        let label = info.display_label();
+        assert!(label.contains("DELL U2723QE"));
+        assert!(label.contains("3840"));
+        assert!(label.contains("2160"));
+    }
+
+    #[test]
+    fn monitor_info_label_is_non_empty_when_name_missing() {
+        let info = MonitorInfo {
+            id: MonitorId {
+                name: None,
+                position: (100, 200),
+            },
+            size: ImageSize {
+                width: 1920,
+                height: 1080,
+            },
+        };
+        let label = info.display_label();
+        // Still useful to display - must include the dimensions even without a name.
+        assert!(label.contains("1920"));
+        assert!(label.contains("1080"));
+        assert!(!label.is_empty());
+    }
+}

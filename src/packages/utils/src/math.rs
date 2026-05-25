@@ -5,3 +5,42 @@ pub fn lerp_int(normalized_value: f64, min: i64, max: i64) -> i64 {
     let count = (max - min + 1) as f64;
     min + (normalized_value * count) as i64
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lerp_int_zero_maps_to_min() {
+        assert_eq!(lerp_int(0.0, 0, 10), 0);
+        assert_eq!(lerp_int(0.0, -5, 5), -5);
+    }
+
+    #[test]
+    fn lerp_int_three_bins() {
+        // min=0, max=2: 0.0..0.333 -> 0, 0.333..0.666 -> 1, 0.666..1.0 -> 2
+        assert_eq!(lerp_int(0.0, 0, 2), 0);
+        assert_eq!(lerp_int(0.2, 0, 2), 0);
+        assert_eq!(lerp_int(0.4, 0, 2), 1);
+        assert_eq!(lerp_int(0.6, 0, 2), 1);
+        assert_eq!(lerp_int(0.7, 0, 2), 2);
+    }
+
+    #[test]
+    fn lerp_int_just_below_one_stays_in_range() {
+        // The "0.666..1.0 -> 2" bin: anything < 1.0 should land at max.
+        assert_eq!(lerp_int(0.999, 0, 2), 2);
+    }
+
+    #[test]
+    fn lerp_int_negative_range() {
+        assert_eq!(lerp_int(0.0, -3, 3), -3);
+        assert_eq!(lerp_int(0.5, -3, 3), 0);
+    }
+
+    #[test]
+    fn lerp_int_min_equals_max_returns_that_value() {
+        assert_eq!(lerp_int(0.0, 7, 7), 7);
+        assert_eq!(lerp_int(0.5, 7, 7), 7);
+    }
+}

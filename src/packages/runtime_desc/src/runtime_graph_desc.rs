@@ -49,3 +49,39 @@ impl RuntimeGraphDesc {
         index
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dummy_load_image() -> RuntimeNodeDesc {
+        RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+            label: None,
+            path: PathBuf::from("placeholder.png"),
+            is_hot_reloaded: false,
+        })
+    }
+
+    #[test]
+    fn add_node_assigns_sequential_indices() {
+        let mut graph = RuntimeGraphDesc::default();
+        let a = graph.add_node(dummy_load_image());
+        let b = graph.add_node(dummy_load_image());
+        let c = graph.add_node(dummy_load_image());
+        assert_eq!(a, RuntimeNodeIndex(0));
+        assert_eq!(b, RuntimeNodeIndex(1));
+        assert_eq!(c, RuntimeNodeIndex(2));
+        assert_eq!(graph.nodes.len(), 3);
+    }
+
+    #[test]
+    fn add_input_pin_returns_position() {
+        let mut graph = RuntimeGraphDesc::default();
+        assert_eq!(graph.add_input_pin("first".to_owned()), 0);
+        assert_eq!(graph.add_input_pin("second".to_owned()), 1);
+        assert_eq!(graph.input_pins.len(), 2);
+        assert_eq!(graph.input_pins[0].label, "first");
+        assert_eq!(graph.input_pins[1].label, "second");
+    }
+}

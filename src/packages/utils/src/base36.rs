@@ -25,3 +25,68 @@ pub fn format_base36(value: u64) -> String {
     result.reverse();
     String::from_utf8(result).unwrap() // Safe: DIGITS only contains ASCII characters
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_base36_zero() {
+        assert_eq!(format_base36(0), "0");
+    }
+
+    #[test]
+    fn format_base36_small_values() {
+        assert_eq!(format_base36(1), "1");
+        assert_eq!(format_base36(9), "9");
+        assert_eq!(format_base36(10), "a");
+        assert_eq!(format_base36(35), "z");
+        assert_eq!(format_base36(36), "10");
+        assert_eq!(format_base36(37), "11");
+    }
+
+    #[test]
+    fn format_base36_large_value() {
+        // 36^2 = 1296
+        assert_eq!(format_base36(1296), "100");
+        // u64::MAX should not panic
+        let _ = format_base36(u64::MAX);
+    }
+
+    #[test]
+    fn stable_hash_is_deterministic() {
+        let a = stable_hash_two_strings("foo", "bar");
+        let b = stable_hash_two_strings("foo", "bar");
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn stable_hash_distinguishes_swapped_inputs() {
+        let a = stable_hash_two_strings("foo", "bar");
+        let b = stable_hash_two_strings("bar", "foo");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn stable_hash_distinguishes_boundary_position() {
+        // The 0xFF separator must prevent "ab"+"c" colliding with "a"+"bc".
+        let a = stable_hash_two_strings("ab", "c");
+        let b = stable_hash_two_strings("a", "bc");
+        assert_ne!(a, b);
+    }
+
+    /// Stability across versions: do NOT change these constants when refactoring.
+    /// If this test fails after a refactor, project save-load is broken
+    /// (see `64-Project Save-Load.md`). Replacing FNV-1a with a different hash,
+    /// changing the separator byte, or switching to `DefaultHasher` would all
+    /// produce different outputs here.
+    #[test]
+    fn stable_hash_known_values() {
+        assert_eq!(stable_hash_two_strings("foo", "bar"), 0x546a396717cf7f5d);
+        assert_eq!(
+            stable_hash_two_strings("isf_name", "variable_NAME"),
+            0x4e139eae6d470a80
+        );
+        assert_eq!(stable_hash_two_strings("", ""), 0xaf64724c8602eb6e);
+    }
+}

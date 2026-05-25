@@ -117,3 +117,87 @@ fn lerp_color(a: ColorData, b: ColorData, t: f32) -> ColorData {
         a: a.a + (b.a - a.a) * t,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn approx_eq(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    fn color(r: f32, g: f32, b: f32, a: f32) -> ColorData {
+        ColorData { r, g, b, a }
+    }
+
+    #[test]
+    fn empty_gradient_returns_opaque_black() {
+        let gradient = ColorGradient { stops: vec![] };
+        let c = gradient.interpolate_color_at(0.5);
+        assert!(approx_eq(c.r, 0.0));
+        assert!(approx_eq(c.g, 0.0));
+        assert!(approx_eq(c.b, 0.0));
+        assert!(approx_eq(c.a, 1.0));
+    }
+
+    #[test]
+    fn single_stop_returns_that_color() {
+        let gradient = ColorGradient {
+            stops: vec![ColorStop {
+                position: 0.5,
+                color: color(0.25, 0.5, 0.75, 1.0),
+            }],
+        };
+        let c = gradient.interpolate_color_at(0.0);
+        assert!(approx_eq(c.r, 0.25));
+        assert!(approx_eq(c.g, 0.5));
+        assert!(approx_eq(c.b, 0.75));
+    }
+
+    #[test]
+    fn interpolation_clamps_out_of_range_input() {
+        let gradient = ColorGradient::default();
+        let below = gradient.interpolate_color_at(-1.0);
+        assert!(approx_eq(below.r, 0.0));
+        let above = gradient.interpolate_color_at(2.0);
+        assert!(approx_eq(above.r, 1.0));
+    }
+
+    #[test]
+    fn duplicate_position_does_not_divide_by_zero() {
+        let gradient = ColorGradient {
+            stops: vec![
+                ColorStop {
+                    position: 0.5,
+                    color: color(0.2, 0.0, 0.0, 1.0),
+                },
+                ColorStop {
+                    position: 0.5,
+                    color: color(0.8, 0.0, 0.0, 1.0),
+                },
+            ],
+        };
+        // At the shared position we pick the left stop, no NaN.
+        let c = gradient.interpolate_color_at(0.5);
+        assert!(c.r.is_finite());
+    }
+
+    #[test]
+    fn insert_stop_keeps_sorted_and_uses_interpolated_color() {
+        let mut gradient = ColorGradient::default();
+        gradient.insert_stop(0.5);
+        let positions: Vec<f32> = gradient.stops.iter().map(|s| s.position).collect();
+        assert_eq!(positions, vec![0.0, 0.5, 1.0]);
+        // Inserted color is the interpolated midpoint (0.5 gray).
+        let mid = &gradient.stops[1].color;
+        assert!(approx_eq(mid.r, 0.5));
+    }
+
+    #[test]
+    fn remove_stop_out_of_bounds_is_noop() {
+        // Guards against removing the explicit bounds check: without it
+        // `Vec::remove(99)` would panic.
+        let mut gradient = ColorGradient::default();
+        gradient.remove_stop(99);
+    }
+}

@@ -34,3 +34,42 @@ impl EventData {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EventMetadata {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trigger_delays_to_next_frame() {
+        let mut event = EventData::default();
+        event.trigger_on_next_frame();
+        // Same frame: still not visible.
+        assert!(!event.triggered());
+        event.on_frame_begin();
+        // Next frame: visible.
+        assert!(event.triggered());
+    }
+
+    #[test]
+    fn event_stays_true_for_one_frame_then_clears() {
+        let mut event = EventData::default();
+        event.trigger_on_next_frame();
+        event.on_frame_begin();
+        assert!(event.triggered());
+
+        // Without another trigger, the next frame clears it.
+        event.on_frame_begin();
+        assert!(!event.triggered());
+    }
+
+    #[test]
+    fn two_triggers_in_same_frame_still_only_fire_once() {
+        let mut event = EventData::default();
+        event.trigger_on_next_frame();
+        event.trigger_on_next_frame();
+        event.on_frame_begin();
+        assert!(event.triggered());
+        event.on_frame_begin();
+        assert!(!event.triggered());
+    }
+}

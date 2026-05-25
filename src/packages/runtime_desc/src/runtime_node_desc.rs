@@ -260,3 +260,35 @@ pub struct RtnVideoPlayerDesc {
     /// The Time variable this video syncs to. Created by the editor specifically for this video node.
     pub time_variable_id: VariableId,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_node_depends_on_input_node() {
+        let node = RuntimeNodeDesc::ResizeToRenderSize(RtnResizeToRenderSizeDesc {
+            label: None,
+            input_node: RuntimeNodeIndex(3),
+            behaviour: ResizeBehaviour {
+                placement: ResizePlacement::Fit,
+                filter: ResizeFilter::Linear,
+            },
+        });
+        assert_eq!(node.nodes_we_depend_on(), vec![RuntimeNodeIndex(3)]);
+    }
+
+    #[test]
+    fn subgraph_node_depends_on_wired_pins_only() {
+        let mut inner = RuntimeGraphDesc::default();
+        inner.add_input_pin("primary".to_owned());
+        inner.add_input_pin("secondary".to_owned());
+        let node = RuntimeNodeDesc::Subgraph(Box::new(RtnSubgraphDesc {
+            label: None,
+            graph: inner,
+            input_pin_sources: vec![Some(RuntimeNodeIndex(2)), None],
+        }));
+        // `None` pin is skipped; only wired sources appear.
+        assert_eq!(node.nodes_we_depend_on(), vec![RuntimeNodeIndex(2)]);
+    }
+}

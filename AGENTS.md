@@ -125,8 +125,13 @@ Many objects have two versions:
 - **Interpret failures as judgment calls** - when a test breaks, decide whether the change is intended or a regression. Weigh both options seriously. Ask the user whenever there is the slightest doubt before updating reference images
 - **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
 - **Prefer TDD for all non-UI code** - `compiler`, `runtime`, `utils`, `variables`, `runtime_desc`, every package except the `editor` app. Write the test first, then make it pass. For compiler changes especially, assert the expected `RuntimeGraphDesc` shape before writing the code that produces it. Only UI/glue code in the editor can skip TDD
-- **Add unit tests aggressively**, especially in the `compiler` crate - small, focused assertions on parsed/compiled structures are cheap and catch regressions the snapshot suite would miss
+- **Add many unit tests, but only for non-trivial logic**, especially in the `compiler` crate - arithmetic, branching, parsing, state machines, edge cases. See below for what to skip.
 - **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` - just check that an error occurred, don't over-specify the message
+- **Test behavior, not implementation.** Before writing a test, ask: *what bug would this catch that I can't see by reading the function?* If you can't answer concretely, skip the test. A good test fails on a real bug and survives cosmetic refactors. Specifically:
+  - **Skip tests for trivial wrappers.** One-line forwarders like `self.min.unwrap_or(0.0)`, `Self { width, height }` from a destructured tuple, derived `PartialEq` / `From`, or single-variant constructors like `new_ndi(id)` don't need tests. Reading the function tells you everything the test would.
+  - **Skip tests that mirror `Default::default()`, `pub const ZERO`, or a constructor's struct literal.** Asserting back the exact field values written in the definition catches no bug — only blocks legitimate refactors.
+  - **Don't assert on exact format strings.** `assert_eq!(label, "DELL - 3840x2160")` breaks when someone swaps `-` for `|` or changes spacing. Assert the meaningful parts are present (`label.contains("DELL")`, `label.contains("3840")`), not the whole rendered string. Same for user-facing names, log lines, and any "for display" output.
+  - **Do test:** edge cases (overflow, empty input, division by zero, boundary values), documented invariants (e.g. enum hash uses underlying int not index), real algorithms with pinned outputs (FNV-1a stability hashes) and error paths.
 
 ### Package names
 Cargo package names match directory names - no `coollab-` prefix:

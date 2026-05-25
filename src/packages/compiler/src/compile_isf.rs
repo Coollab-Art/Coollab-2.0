@@ -2866,4 +2866,248 @@ mod tests {
         pass.HEIGHT = None;
         assert!(has_custom_size(&pass));
     }
+
+    // =====================================================
+    // Word-boundary text helpers
+    // =====================================================
+
+    #[test]
+    fn replace_keyword_replaces_standalone_only() {
+        assert_eq!(replace_keyword("foo bar foo", "foo", "X"), "X bar X");
+    }
+
+    #[test]
+    fn replace_keyword_respects_word_boundaries() {
+        // `foobar` should NOT be touched.
+        assert_eq!(replace_keyword("foobar foo", "foo", "X"), "foobar X");
+        assert_eq!(replace_keyword("foo barfoo", "foo", "X"), "X barfoo");
+    }
+
+    #[test]
+    fn replace_keyword_at_start_and_end_of_string() {
+        assert_eq!(replace_keyword("foo", "foo", "X"), "X");
+        assert_eq!(replace_keyword("foo middle foo", "foo", "X"), "X middle X");
+    }
+
+    #[test]
+    fn replace_keyword_empty_input_returns_empty() {
+        assert_eq!(replace_keyword("", "foo", "X"), "");
+    }
+
+    #[test]
+    fn is_word_char_handles_ascii_correctly() {
+        assert!(is_word_char(b'a'));
+        assert!(is_word_char(b'Z'));
+        assert!(is_word_char(b'0'));
+        assert!(is_word_char(b'_'));
+        assert!(!is_word_char(b' '));
+        assert!(!is_word_char(b'('));
+        assert!(!is_word_char(b'.'));
+    }
+
+    // =====================================================
+    // Paren and comma scanners
+    // =====================================================
+
+    #[test]
+    fn find_matching_paren_simple() {
+        let code = "f(x)";
+        let open = code.find('(').unwrap();
+        assert_eq!(find_matching_paren(code.as_bytes(), open), Some(3));
+    }
+
+    #[test]
+    fn find_matching_paren_nested() {
+        let code = "f(g(x), y)";
+        let open = code.find('(').unwrap();
+        assert_eq!(find_matching_paren(code.as_bytes(), open), Some(9));
+    }
+
+    #[test]
+    fn find_matching_paren_unterminated_returns_none() {
+        let code = "f(x";
+        let open = code.find('(').unwrap();
+        assert_eq!(find_matching_paren(code.as_bytes(), open), None);
+    }
+
+    #[test]
+    fn first_top_level_arg_returns_only_arg() {
+        assert_eq!(first_top_level_arg("uv"), "uv");
+    }
+
+    #[test]
+    fn first_top_level_arg_splits_on_top_level_comma() {
+        assert_eq!(first_top_level_arg("a, b"), "a");
+    }
+
+    #[test]
+    fn first_top_level_arg_respects_nested_parens() {
+        // The inner comma is inside parens; the split should be on the outer one.
+        assert_eq!(
+            first_top_level_arg("sampler2D(tex, samp), uv"),
+            "sampler2D(tex, samp)"
+        );
+    }
+
+    #[test]
+    fn first_top_level_arg_trims_whitespace() {
+        assert_eq!(first_top_level_arg("  a  , b"), "a");
+    }
+
+    #[test]
+    fn find_top_level_comma_returns_top_level_position() {
+        let bytes = b"a(b, c), d";
+        let pos = find_top_level_comma(bytes);
+        assert_eq!(pos, Some(7));
+    }
+
+    #[test]
+    fn find_top_level_comma_none_when_no_top_level_comma() {
+        assert_eq!(find_top_level_comma(b"a(b, c)"), None);
+        assert_eq!(find_top_level_comma(b"abc"), None);
+    }
+
+    // =====================================================
+    // Render-size variable extraction
+    // =====================================================
+
+    #[test]
+    fn extract_render_size_variables_picks_up_width_height() {
+        let (depends, vars) = extract_variables_used_in_expression("$WIDTH/2");
+        assert!(depends);
+        assert!(vars.is_empty());
+    }
+
+    #[test]
+    fn extract_render_size_variables_picks_up_named_vars() {
+        let (depends, vars) = extract_variables_used_in_expression("$scale * 2");
+        assert!(!depends);
+        assert_eq!(vars, vec!["scale"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_dedupes_repeats() {
+        let (_, vars) = extract_variables_used_in_expression("$scale * $scale + $offset");
+        assert_eq!(vars, vec!["scale", "offset"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_mixed() {
+        let (depends, vars) = extract_variables_used_in_expression("floor($WIDTH/$scale)");
+        assert!(depends);
+        assert_eq!(vars, vec!["scale"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_no_dollars() {
+        let (depends, vars) = extract_variables_used_in_expression("floor(1.0 + 2.0)");
+        assert!(!depends);
+        assert!(vars.is_empty());
+    }
+
+    // =====================================================
+    // Matrix / varying helpers
+    // =====================================================
+
+    #[test]
+    fn matrix_location_count_known_types() {
+        assert_eq!(matrix_location_count("mat2"), Some(2));
+        assert_eq!(matrix_location_count("mat2x4"), Some(2));
+        assert_eq!(matrix_location_count("mat3"), Some(3));
+        assert_eq!(matrix_location_count("mat3x2"), Some(3));
+        assert_eq!(matrix_location_count("mat4"), Some(4));
+        assert_eq!(matrix_location_count("mat4x3"), Some(4));
+    }
+
+    #[test]
+    fn matrix_location_count_returns_none_for_non_matrix() {
+        assert_eq!(matrix_location_count("vec3"), None);
+        assert_eq!(matrix_location_count("float"), None);
+        assert_eq!(matrix_location_count("mat5"), None);
+    }
+
+    #[test]
+    fn parse_varying_recognises_in_vec2() {
+        let parsed = parse_varying("in vec2 left_coord;").unwrap();
+        let (qualifier, type_name, name, count) = parsed;
+        assert_eq!(qualifier, "in");
+        assert_eq!(type_name, "vec2");
+        assert_eq!(name, "left_coord");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn parse_varying_recognises_out_with_array() {
+        let parsed = parse_varying("out vec3 foo[5];").unwrap();
+        let (qualifier, type_name, name, _count) = parsed;
+        assert_eq!(qualifier, "out");
+        assert_eq!(type_name, "vec3");
+        // The trailing `[5]` is kept on the name.
+        assert!(name.contains("foo"));
+    }
+
+    #[test]
+    fn parse_varying_matrix_consumes_multiple_locations() {
+        let parsed = parse_varying("in mat2 m;").unwrap();
+        let (_, _, _, count) = parsed;
+        assert_eq!(count, 2);
+        let parsed = parse_varying("in mat4 m;").unwrap();
+        let (_, _, _, count) = parsed;
+        assert_eq!(count, 4);
+    }
+
+    #[test]
+    fn parse_varying_skips_already_located_lines() {
+        assert!(parse_varying("layout(location = 0) in vec2 uv;").is_none());
+        assert!(parse_varying("layout (location = 1) in vec2 uv;").is_none());
+    }
+
+    #[test]
+    fn parse_varying_returns_none_for_non_varying_line() {
+        assert!(parse_varying("void main() {}").is_none());
+        assert!(parse_varying("uniform vec4 foo;").is_none());
+    }
+
+    #[test]
+    fn assign_varying_locations_numbers_sequentially() {
+        let input = "in vec2 a;\nin vec3 b;\nin vec4 c;\n";
+        let output = assign_varying_locations(input, 0);
+        assert!(output.contains("layout(location = 0) in vec2 a;"));
+        assert!(output.contains("layout(location = 1) in vec3 b;"));
+        assert!(output.contains("layout(location = 2) in vec4 c;"));
+    }
+
+    #[test]
+    fn assign_varying_locations_dedupes_repeated_names() {
+        // Same name in two branches should get the same location.
+        let input = "in vec2 a;\nin vec2 a;\nin vec2 b;\n";
+        let output = assign_varying_locations(input, 0);
+        assert!(output.contains("layout(location = 0) in vec2 a;"));
+        assert!(output.contains("layout(location = 1) in vec2 b;"));
+    }
+
+    #[test]
+    fn assign_varying_locations_increments_by_matrix_size() {
+        let input = "in mat2 m;\nin vec2 v;\n";
+        let output = assign_varying_locations(input, 0);
+        assert!(output.contains("layout(location = 0) in mat2 m;"));
+        // m takes 2 locations, so v lands at 2.
+        assert!(output.contains("layout(location = 2) in vec2 v;"));
+    }
+
+    #[test]
+    fn has_varying_declarations_detects_in_keyword() {
+        assert!(has_varying_declarations("in vec2 uv;"));
+    }
+
+    #[test]
+    fn has_varying_declarations_detects_varying_keyword() {
+        assert!(has_varying_declarations("varying vec2 uv;"));
+    }
+
+    #[test]
+    fn has_varying_declarations_returns_false_for_no_varying() {
+        assert!(!has_varying_declarations("uniform vec4 foo;"));
+        assert!(!has_varying_declarations("void main() { }"));
+    }
 }

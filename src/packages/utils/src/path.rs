@@ -48,3 +48,46 @@ impl AsRef<Path> for CanonicalizedPath {
         &self.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn display_filename_returns_trailing_component() {
+        let path = PathBuf::from("foo/bar/baz.txt");
+        assert_eq!(display_filename(&path), "baz.txt");
+    }
+
+    #[test]
+    fn display_filename_handles_single_component() {
+        let path = PathBuf::from("baz.txt");
+        assert_eq!(display_filename(&path), "baz.txt");
+    }
+
+    #[test]
+    fn display_filename_falls_back_for_dotdot() {
+        let path = PathBuf::from("..");
+        // No file_name() component, fall back to the full display.
+        assert_eq!(display_filename(&path), "..");
+    }
+
+    #[test]
+    fn canonicalized_path_errors_on_missing_file() {
+        let result =
+            CanonicalizedPath::new(Path::new("this/path/definitely/does/not/exist_xyzzy_8462"));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn canonicalized_path_succeeds_on_existing_dir() {
+        // The current dir always exists.
+        let here = std::env::current_dir().expect("current dir should exist");
+        let canon =
+            CanonicalizedPath::new(&here).expect("canonicalizing current dir should succeed");
+        // Deref + AsRef both expose &Path
+        let _: &Path = canon.as_path();
+        let _: &Path = canon.as_ref();
+    }
+}

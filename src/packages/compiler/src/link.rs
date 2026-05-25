@@ -323,3 +323,153 @@ fn for_each_texture_source_mut(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_generator(label: &str) -> CompiledModule {
+        let mut graph = RuntimeGraphDesc::default();
+        // The linker requires `output_node_index` to be set; add a dummy node.
+        let idx = graph.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+            label: Some(label.to_owned()),
+            path: std::path::PathBuf::from("dummy.png"),
+            is_hot_reloaded: false,
+        }));
+        graph.set_output_node_index(idx);
+        CompiledModule {
+            graph,
+            signature: ModuleSignature::Generator,
+            auxiliary_image_pin_indices: Vec::new(),
+            label: label.to_owned(),
+        }
+    }
+
+    fn modifier(label: &str, pin: usize) -> CompiledModule {
+        let mut module = empty_generator(label);
+        module.signature = ModuleSignature::Modifier {
+            input_image_pin: pin,
+        };
+        // Declare the input pin so wrap_module_as_subgraph allocates a slot for it.
+        module.graph.add_input_pin("primary".to_owned());
+        module
+    }
+
+    fn transition(label: &str) -> CompiledModule {
+        let mut module = empty_generator(label);
+        module.signature = ModuleSignature::Transition {
+            from_image_pin: 0,
+            to_image_pin: 1,
+        };
+        module
+    }
+
+    #[test]
+    fn link_chain_rejects_empty_input() {
+        let result = link_chain(std::iter::empty());
+        assert!(result.is_err());
+    }
+
+    fn expect_err(result: Result<CompiledModule>) -> String {
+        match result {
+            Ok(_) => panic!("expected Err"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn link_chain_rejects_leading_modifier() {
+        let err = expect_err(link_chain(vec![modifier("mod", 0)]));
+        assert!(err.contains("Modifier"));
+    }
+
+    #[test]
+    fn link_chain_rejects_leading_transition() {
+        let err = expect_err(link_chain(vec![transition("trans")]));
+        assert!(err.contains("Transition"));
+    }
+
+    #[test]
+    fn link_chain_rejects_generator_after_first() {
+        let err = expect_err(link_chain(vec![empty_generator("a"), empty_generator("b")]));
+        assert!(err.contains("Generator"));
+    }
+
+    #[test]
+    fn link_chain_rejects_transition_in_middle() {
+        let err = expect_err(link_chain(vec![empty_generator("a"), transition("t")]));
+        assert!(err.contains("Transition"));
+    }
+
+    #[test]
+    fn link_chain_single_generator_returns_generator_module() {
+        let module = link_chain(vec![empty_generator("solo")]).unwrap();
+        assert!(matches!(module.signature, ModuleSignature::Generator));
+        assert!(module.graph.output_node_index.is_some());
+    }
+
+    #[test]
+    fn link_chain_generator_plus_modifier_links() {
+        let module = link_chain(vec![empty_generator("gen"), modifier("mod", 0)]).unwrap();
+        assert!(matches!(module.signature, ModuleSignature::Generator));
+        // Two subgraph nodes were created in the parent graph.
+        assert_eq!(module.graph.nodes.len(), 2);
+        // The output is the last appended subgraph.
+        let output = module
+            .graph
+            .output_node_index
+            .expect("expected output set");
+        assert_eq!(output.0, 1);
+    }
+
+    #[test]
+    fn link_modifier_chain_onto_rejects_generator() {
+        let mut parent = RuntimeGraphDesc::default();
+        let upstream = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+            label: None,
+            path: std::path::PathBuf::from("dummy.png"),
+            is_hot_reloaded: false,
+        }));
+        let result = link_modifier_chain_onto(&mut parent, upstream, vec![empty_generator("oops")]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn wire_input_pin_errors_on_out_of_bounds_node() {
+        let mut parent = RuntimeGraphDesc::default();
+        let bogus_node = RuntimeNodeIndex(999);
+        let source = RuntimeNodeIndex(0);
+        let result = wire_input_pin(&mut parent, bogus_node, 0, source);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn wire_input_pin_errors_when_node_is_not_subgraph() {
+        let mut parent = RuntimeGraphDesc::default();
+        let idx = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+            label: None,
+            path: std::path::PathBuf::from("dummy.png"),
+            is_hot_reloaded: false,
+        }));
+        let source = RuntimeNodeIndex(0);
+        let result = wire_input_pin(&mut parent, idx, 0, source);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn resolve_input_pins_in_module_graph_validates_length() {
+        let mut graph = RuntimeGraphDesc::default();
+        graph.add_input_pin("pin0".to_owned());
+        // Empty sources slice, but graph has 1 pin.
+        let result = resolve_input_pins_in_module_graph(&mut graph, &[]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn finalize_for_runtime_clears_top_level_input_pins() {
+        let mut module = empty_generator("gen");
+        module.graph.add_input_pin("foo".to_owned());
+        let graph = finalize_for_runtime(module);
+        assert!(graph.input_pins.is_empty());
+    }
+}

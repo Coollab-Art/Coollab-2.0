@@ -222,3 +222,146 @@ impl Node {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const GENERATOR_ISF: &str = r#"/*
+{
+  "DESCRIPTION": "test",
+  "CATEGORIES": [],
+  "INPUTS": []
+}
+*/
+void main() { gl_FragColor = vec4(1.0); }
+"#;
+
+    const POST_PROCESS_ISF: &str = r#"/*
+{
+  "DESCRIPTION": "modifier",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+void main() { gl_FragColor = vec4(0.0); }
+"#;
+
+    fn def_id(tab: &str, category: &str, name: &str) -> NodeDefinitionId {
+        NodeDefinitionId {
+            tab: tab.into(),
+            category: category.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn node_classifies_generator_when_no_input_image() {
+        let node = Node::new("gen".into(), GENERATOR_ISF.into()).unwrap();
+        assert!(!node.is_post_process);
+    }
+
+    #[test]
+    fn node_classifies_post_process_with_input_image() {
+        let node = Node::new("post".into(), POST_PROCESS_ISF.into()).unwrap();
+        assert!(node.is_post_process);
+    }
+
+    #[test]
+    fn add_generator_lands_in_generators_tab() {
+        let mut lib = NodesLibrary::default();
+        let id = def_id("2D", "Test", "generator");
+        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        assert!(lib.find(&id).is_some());
+        assert_eq!(lib.generators.len(), 1);
+        assert!(lib.post_process.is_empty());
+    }
+
+    #[test]
+    fn add_post_process_lands_in_post_process_tab() {
+        let mut lib = NodesLibrary::default();
+        let id = def_id("2D", "Test", "post");
+        lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
+            .unwrap();
+        assert!(lib.find(&id).is_some());
+        assert_eq!(lib.post_process.len(), 1);
+        assert!(lib.generators.is_empty());
+    }
+
+    #[test]
+    fn toggling_generator_to_post_process_moves_it() {
+        let mut lib = NodesLibrary::default();
+        let id = def_id("2D", "Test", "node");
+        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        assert_eq!(lib.generators[0].categories[0].nodes.len(), 1);
+        // Replace with post-process content -> should switch lists.
+        lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
+            .unwrap();
+        assert!(
+            lib.generators.is_empty()
+                || lib.generators[0]
+                    .categories
+                    .iter()
+                    .all(|c| c.nodes.is_empty())
+        );
+        assert_eq!(lib.post_process[0].categories[0].nodes.len(), 1);
+    }
+
+    #[test]
+    fn remove_node_clears_from_library() {
+        let mut lib = NodesLibrary::default();
+        let id = def_id("2D", "Test", "node");
+        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        lib.remove_node(&id);
+        assert!(lib.find(&id).is_none());
+    }
+
+    #[test]
+    fn find_returns_none_for_unknown_id() {
+        let lib = NodesLibrary::default();
+        assert!(lib.find(&def_id("2D", "Test", "missing")).is_none());
+    }
+
+    #[test]
+    fn add_two_nodes_in_same_category_keeps_them_sorted() {
+        let mut lib = NodesLibrary::default();
+        lib.add_or_replace_node(&def_id("2D", "Test", "zebra"), GENERATOR_ISF.into())
+            .unwrap();
+        lib.add_or_replace_node(&def_id("2D", "Test", "alpha"), GENERATOR_ISF.into())
+            .unwrap();
+        let names: Vec<&str> = lib.generators[0].categories[0]
+            .nodes
+            .iter()
+            .map(|n| n.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["alpha", "zebra"]);
+    }
+
+    #[test]
+    fn definition_id_from_path_extracts_three_components() {
+        let root = PathBuf::from("/tmp/nodes");
+        let path = PathBuf::from("/tmp/nodes/2D/Test ISF/coco.fs");
+        let id = NodeDefinitionId::from_path(&path, &root).unwrap();
+        assert_eq!(id.tab, "2D");
+        assert_eq!(id.category, "Test ISF");
+        assert_eq!(id.name, "coco.fs");
+    }
+
+    #[test]
+    fn definition_id_errors_if_path_not_under_root() {
+        let root = PathBuf::from("/tmp/nodes");
+        let path = PathBuf::from("/elsewhere/foo.fs");
+        assert!(NodeDefinitionId::from_path(&path, &root).is_err());
+    }
+
+    #[test]
+    fn definition_id_errors_if_depth_wrong() {
+        let root = PathBuf::from("/tmp/nodes");
+        // Only two components (tab/name) — missing category layer.
+        let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
+        assert!(NodeDefinitionId::from_path(&path, &root).is_err());
+    }
+}

@@ -73,3 +73,68 @@ impl Blackboard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::var_float::{FloatData, FloatMetadata};
+    use crate::variable::{NamedVariable, Variable};
+
+    fn make_var(value: f32, name: &str) -> NamedVariable {
+        NamedVariable {
+            name: name.to_owned(),
+            variable: Variable::Float(FloatData(value), FloatMetadata::default()),
+        }
+    }
+
+    fn float_value(named: &NamedVariable) -> f32 {
+        match &named.variable {
+            Variable::Float(data, _) => data.0,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn clear_non_system_keeps_only_exposed_prefix() {
+        let mut bb = Blackboard::default();
+        bb.register(
+            VariableId("/Exposed/Width".to_owned()),
+            make_var(1920.0, "Width"),
+        );
+        bb.register(VariableId("internal/foo".to_owned()), make_var(1.0, "foo"));
+        bb.register(VariableId("regular".to_owned()), make_var(2.0, "regular"));
+
+        bb.clear_non_system_variables();
+
+        assert!(bb.get(VariableIdRef::new("/Exposed/Width")).is_some());
+        assert!(bb.get(VariableIdRef::new("internal/foo")).is_none());
+        assert!(bb.get(VariableIdRef::new("regular")).is_none());
+    }
+
+    #[test]
+    fn restore_values_only_touches_matching_ids() {
+        let mut current = Blackboard::default();
+        current.register(VariableId("kept".to_owned()), make_var(0.0, "kept"));
+        current.register(
+            VariableId("untouched".to_owned()),
+            make_var(7.0, "untouched"),
+        );
+
+        let mut saved = Blackboard::default();
+        saved.register(VariableId("kept".to_owned()), make_var(42.0, "kept"));
+        saved.register(VariableId("only_in_saved".to_owned()), make_var(100.0, "x"));
+
+        current.restore_values_from(&saved);
+
+        assert_eq!(
+            float_value(current.get(VariableIdRef::new("kept")).unwrap()),
+            42.0
+        );
+        assert_eq!(
+            float_value(current.get(VariableIdRef::new("untouched")).unwrap()),
+            7.0
+        );
+        // IDs that didn't exist in `current` are NOT added (restore, not merge).
+        assert!(current.get(VariableIdRef::new("only_in_saved")).is_none());
+    }
+}

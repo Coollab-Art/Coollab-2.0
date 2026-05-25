@@ -97,3 +97,19 @@ impl Default for TimeMetadata {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `set_time_in_nanoseconds_i64` must subtract BEFORE overwriting
+    /// `time_in_nanoseconds`. Swapping the two lines would silently zero out
+    /// every delta and break time-derivative nodes.
+    #[test]
+    fn set_time_computes_delta_against_previous_value() {
+        let mut t = TimeData::ZERO;
+        t.set_time_in_nanoseconds_i64(1_000_000_000);
+        t.set_time_in_nanoseconds_i64(1_500_000_000);
+        assert!((t.delta_time_in_seconds_f64() - 0.5).abs() < 1e-9);
+    }
+}

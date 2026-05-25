@@ -254,3 +254,43 @@ impl VariableData {
         VariableDataRef::from(self).hash_data(hasher);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::hash::DefaultHasher;
+
+    /// The Enum variant of `hash_data` is the only one that's NOT just
+    /// "hash the raw bytes" — it must hash the *underlying int* (via metadata),
+    /// not the selection index. Otherwise editing an enum's value list
+    /// wouldn't invalidate cached node outputs. The other variants are
+    /// covered by the rule that `match` is exhaustive and each arm forwards
+    /// to `bytes_of(...)`.
+    #[test]
+    fn enum_hash_uses_underlying_int_not_index() {
+        fn hash(variable: &Variable) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            variable.hash_data(&mut hasher);
+            hasher.finish()
+        }
+        let meta_a = EnumMetadata {
+            default: 0,
+            identity: None,
+            values: vec![EnumValue {
+                as_int: 10,
+                as_string: "ten".to_owned(),
+            }],
+        };
+        let meta_b = EnumMetadata {
+            default: 0,
+            identity: None,
+            values: vec![EnumValue {
+                as_int: 999,
+                as_string: "ten".to_owned(),
+            }],
+        };
+        let a = Variable::Enum(EnumData::new(0), meta_a);
+        let b = Variable::Enum(EnumData::new(0), meta_b);
+        assert_ne!(hash(&a), hash(&b));
+    }
+}
