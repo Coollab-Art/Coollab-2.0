@@ -56,7 +56,7 @@ jobs:
           # ALSA: required by cpal/audio capture at compile time.
           # libblas3: dlopen'd at runtime by a transitive dep (compile passes without it, run does not).
           packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri libasound2-dev libblas3
-          version: 1.0  # cache key, not a package version - bump to force a cache refresh
+          version: 2.0  # cache key (bumped to invalidate a stale cache that predated libblas3 being added)
           execute_install_scripts: true  # run postinst scripts on cache restore so update-alternatives sets up libblas.so.3 symlink
 
       - name: Install Rust toolchain
