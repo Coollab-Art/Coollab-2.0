@@ -14,19 +14,26 @@ If you already cloned without `--recursive`:
 git submodule update --init --recursive
 ```
 
-## FFmpeg
+## Dependencies
 
-On Linux/MacOS, install FFmpeg + `pkg-config` via your package manager first:
+On Linux/macOS, install via your package manager:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install pkg-config libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev
+sudo apt install pkg-config \
+    libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev \
+    libasound2-dev
 
 # macOS
 brew install ffmpeg pkg-config
 ```
 
-On Windows, `ffmpeg-prebuilt` ships a bundled FFmpeg - you don't have to install anything, but you do need to point cargo at it once. From the repo root, in PowerShell:
+What each piece is for:
+- `pkg-config` — used by Rust build scripts to locate system libraries.
+- `libav*-dev` / `ffmpeg` — video and audio decoding (consumed by `ffmpeg-sys-the-third`).
+- `libasound2-dev` — ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.
+
+On Windows, `ffmpeg-prebuilt` ships a bundled FFmpeg — you don't have to install anything, but you do need to point cargo at it once. From the repo root, in PowerShell:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('FFMPEG_DIR', (Resolve-Path .\src\packages\ffmpeg-prebuilt).Path, 'User')

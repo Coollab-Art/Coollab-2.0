@@ -1,5 +1,8 @@
 name: Tests
 
+# Design rationale (schedule, lavapipe, skip-if-quiet, submodule handling, lint gating):
+# see post-mortems/77-CI Tests and Release Builds.md.
+
 on:
   schedule:
     # Sunday 02:00 UTC = 03:00 Paris in winter (CET), 04:00 in summer (CEST).
@@ -25,9 +28,11 @@ jobs:
           submodules: false
           fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
 
-      # Init only the public submodules the workspace needs (naga lives inside
-      # src-external/wgpu). private-notes is intentionally skipped - it's private
-      # and the default GITHUB_TOKEN can't auth it. See post-mortems/76-Website Deploy.md.
+      # Selective init: pull only the submodules the workspace path-deps need
+      # (naga inside src-external/wgpu, plus egui-snarl). The repo also has a
+      # private obsidian-vault/Coollab/private-notes submodule the workspace
+      # doesn't need - skipping it avoids any private-submodule auth question.
+      # See post-mortems/77-CI Tests and Release Builds.md.
       - name: Init required submodules
         run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
 
@@ -35,15 +40,16 @@ jobs:
       # runs, skip if nothing relevant changed in the last 7 days (matching the
       # weekly cron). Manual triggers always proceed.
       - name: Skip if no code changes in last 7 days
+        id: skip_check
         if: github.event_name == 'schedule'
         run: |
           if [ -z "$(git log --since='7 days ago' --oneline -- src/ src-external/)" ]; then
             echo "No code changes in src/ or src-external/ in the last 7 days. Skipping."
-            echo "skip=true" >> "$GITHUB_ENV"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install system libraries
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           # FFmpeg: video/audio decoding. Mesa/Vulkan: software rendering for wgpu (lavapipe).
@@ -52,13 +58,13 @@ jobs:
           version: 1.0  # cache key, not a package version - bump to force a cache refresh
 
       - name: Install Rust toolchain
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
       - name: Cache cargo registry, git deps, and target/
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
@@ -67,12 +73,12 @@ jobs:
       # turns compiler warnings into errors. Both apply to workspace code only - cargo
       # caps lints on dependencies, so third-party warnings won't block us.
       - name: Clippy
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Unit tests
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         run: cargo test --workspace
 
@@ -80,7 +86,7 @@ jobs:
       # lavapipe (software Vulkan). Strict pixel compare against refs/ may fail
       # on the first run; if so, add tolerance flags to image_comparison.rs.
       - name: Snapshot tests (lavapipe)
-        if: env.skip != 'true'
+        if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         env:
           WGPU_BACKEND: vulkan

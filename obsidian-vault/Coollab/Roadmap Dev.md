@@ -3,6 +3,7 @@
 ### Tests / CI
 
 - setup tests for all the new features
+- Extend the snapshot test runner to accept arbitrary `RuntimeGraphDesc` inputs — currently it only handles ISF via shader compilation. Prerequisite for testing non-ISF features (video decoding, NDI, MIDI, audio, project save/load, [[Lua]]/Python nodes). See `77-CI Tests and Release Builds.md`
 
 ### Error logging / debug options
 

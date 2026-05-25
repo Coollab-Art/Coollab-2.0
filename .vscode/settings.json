@@ -30,7 +30,10 @@
     "imageops",
     "isfbuiltin",
     "ISFVSN",
+    "lavapipe",
     "libc",
+    "libgl",
+    "libvulkan",
     "meval",
     "MOTIONBLUR",
     "naga",
@@ -38,6 +41,7 @@
     "nodeslib",
     "nokhwa",
     "NVVM",
+    "osxcross",
     "petgraph",
     "petgraphs",
     "reborrow",
@@ -52,6 +56,7 @@
     "walkdir",
     "wmidi",
     "xtask",
+    "zigbuild",
     "zoidberg"
   ],
   "files.exclude": {
@@ -69,6 +74,6 @@
     "statusBarItem.hoverBackground": "#1f6fd0",
     "statusBarItem.remoteBackground": "#1857a4",
     "statusBarItem.remoteForeground": "#e7e7e7"
-},
+  },
   "peacock.color": "#1857a4"
 }

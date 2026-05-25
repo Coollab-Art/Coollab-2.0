@@ -10,7 +10,8 @@ V1 had a single node-based UI where each node corresponded to a small bit of sha
 
 - `src/` - Cargo workspace (all apps and packages). Run cargo commands from here, or from the repo root with `--manifest-path src/Cargo.toml`.
 - `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl). Kept separate to avoid workspace conflicts.
-- `website/` - Docusaurus website (coollab-art.com). Deployed to Cloudflare Pages via the GitHub Actions workflow at `.github/workflows/deploy-website.yml`. ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
+- `website/` - Docusaurus website (coollab-art.com). Deployed to Cloudflare Pages via `.github/workflows/deploy-website.yml`. ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
+- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `post-mortems/77-CI Tests and Release Builds.md` for the design.
 - `post-mortems/` - decision logs for hard problems; the gotchas below link into them.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas. Read freely for context.
 - `communication/` - discrete pieces of communication work (submissions, announcements, press kits), plus shared communication assets.

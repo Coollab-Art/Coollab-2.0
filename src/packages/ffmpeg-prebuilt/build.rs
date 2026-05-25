@@ -19,10 +19,8 @@ fn check_ffmpeg_available() {
         .unwrap_or(false);
 
     match target_os.as_str() {
-        "windows" => {
-            if !ffmpeg_dir_set {
-                fail_windows_ffmpeg_dir_missing();
-            }
+        "windows" if !ffmpeg_dir_set => {
+            fail_windows_ffmpeg_dir_missing();
         }
         "linux" | "macos" => {
             // User-managed case (e.g. cross-compile with hand-sourced prebuilt): trust them.
