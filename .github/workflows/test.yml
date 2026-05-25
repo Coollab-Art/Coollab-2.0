@@ -54,7 +54,8 @@ jobs:
         with:
           # FFmpeg: video/audio decoding. Mesa/Vulkan: software rendering for wgpu (lavapipe).
           # ALSA: required by cpal/audio capture at compile time.
-          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri libasound2-dev
+          # libblas3: dlopen'd at runtime by a transitive dep (compile passes without it, run does not).
+          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri libasound2-dev libblas3
           version: 1.0  # cache key, not a package version - bump to force a cache refresh
 
       - name: Install Rust toolchain
@@ -97,7 +98,7 @@ jobs:
         run: cargo run -p tests
 
       - name: Upload failed snapshot diffs
-        if: failure() && env.skip != 'true'
+        if: failure() && steps.skip_check.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: snapshot-diffs
