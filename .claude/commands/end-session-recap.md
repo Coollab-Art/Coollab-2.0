@@ -17,15 +17,15 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 
 **Mental model:** Obsidian = the future, post-mortems = the past. Alternatives considered for work that has *shipped* go in a post-mortem. Alternatives considered for work that's still pending - even if leaning toward a choice - go in Obsidian until the work lands.
 
-| Finding                                                                                          | Destination                                             | How                                                  |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------- |
-| Hard decision **on shipped work** (alternatives considered, rejected, chosen, implemented)       | `post-mortems/`                                         | Run `/post-mortem`                                   |
-| TODO or HACK tied to a specific line or block of code                                            | The source file itself                                  | Add a `// TODO` or `// HACK` comment inline        |
-| Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code) | `obsidian-vault/Coollab/`                               | Run `/obsidian-note`                                 |
-| Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code) | Vault items + in-code comments                          | Run `/todos-cleanup`                                 |
-| Coding rule we want to follow, OR surprising library behavior / hidden invariant                 | Project `AGENTS.md` (right subsection, or `## Gotchas`) | Run `/learnings`                                     |
-| Architecture / code-structure documentation                                                      | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination)  |
-| Personal quirk specific to this user (e.g. "never edit `wip.md`")                                | `memory/MEMORY.md`                                      | Apply the auto-memory rules from the system prompt   |
+| Finding                                                                                                                                      | Destination                                                                                    | How                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Hard decision **on shipped work** (alternatives considered, rejected, chosen, implemented)                                                   | `post-mortems/`                                                                                | Run `/post-mortem`                                  |
+| TODO or HACK tied to a specific line or block of code                                                                                        | The source file itself                                                                         | Add a `// TODO` or `// HACK` comment inline         |
+| Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code) | `obsidian-vault/Coollab/`                                                                      | Run `/obsidian-note`                                |
+| Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code)                            | Vault items + in-code comments                                                                 | Run `/todos-cleanup`                                |
+| Coding rule we want to follow, OR surprising library behavior / hidden invariant                                                             | Project `AGENTS.md` (right subsection, or `## Gotchas`)                                        | Run `/learnings`                                    |
+| Architecture / code-structure documentation                                                                                                  | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination) |
+| Personal quirk specific to this user (e.g. "never edit `wip.md`")                                                                            | `memory/MEMORY.md`                                                                             | Apply the auto-memory rules from the system prompt  |
 
 A single session typically produces multiple findings across several buckets. Don't try to batch them - invoke each specialized command per finding (or per cluster of related findings going to the same destination), so each gets the attention its rules require.
 
@@ -62,16 +62,22 @@ Tell the user, in this order:
 - "Updated X, Y, Z to reflect changes" with a one-line summary of each fix made automatically.
 - "Found probably-stale at A, B - please review" for cases where a fix is needed but the right answer isn't obvious.
 
-## 5. Order
+## 5. Test sweep
+
+1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
+2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
+
+## 6. Order
 
 Run things in this order:
 
 1. Compaction check (above).
 2. Code review (above).
 3. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
-4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-5. Direct edits last: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+4. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
+5. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
+6. Direct edits last: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
 
-## 6. Tone
+## 7. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

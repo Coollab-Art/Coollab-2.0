@@ -1,0 +1,68 @@
+name: Release build
+
+# Manual-only. We trigger this when we have a feature worth releasing - blog post,
+# Patreon demo, campaign milestone. No schedule: the macOS 10x minute-multiplier
+# would burn quota on a private repo.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+          - os: macos-13
+            name: macos-x86_64
+          - os: macos-14
+            name: macos-aarch64
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install FFmpeg (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev
+          version: 1.0
+
+      - name: Install FFmpeg (macOS)
+        if: startsWith(matrix.os, 'macos')
+        run: brew install ffmpeg
+
+      # Windows uses the bundled src/packages/ffmpeg-prebuilt/ - no install step needed.
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry, git deps, and target/
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Release build
+        working-directory: src
+        run: cargo xtask build -p editor --release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coollab-editor-${{ matrix.name }}
+          path: |
+            src/target/release/editor
+            src/target/release/editor.exe
+          if-no-files-found: error

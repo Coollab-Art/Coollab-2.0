@@ -120,7 +120,11 @@ Many objects have two versions:
 
 ### Testing
 - **Add snapshot tests** when adding new compiler/runtime features or fixing rendering bugs
-- **Run the test suite** (`cargo run -p tests` from `src/`) after changes to `compiler` or `runtime` that could affect rendering output. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Run the test suite** (`cargo run -p tests` from `src/`) after any change that could affect its output - not just rendering. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Interpret failures as judgment calls** - when a test breaks, decide whether the change is intended or a regression. Weigh both options seriously. Ask the user whenever there is the slightest doubt before updating reference images
+- **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
+- **Prefer TDD for all non-UI code** - `compiler`, `runtime`, `utils`, `variables`, `runtime_desc`, every package except the `editor` app. Write the test first, then make it pass. For compiler changes especially, assert the expected `RuntimeGraphDesc` shape before writing the code that produces it. Only UI/glue code in the editor can skip TDD
+- **Add unit tests aggressively**, especially in the `compiler` crate - small, focused assertions on parsed/compiled structures are cheap and catch regressions the snapshot suite would miss
 - **Test assertions**: prefer `assert!(result.is_err())` over `assert!(error.contains("specific text"))` - just check that an error occurred, don't over-specify the message
 
 ### Package names
