@@ -1,5 +1,5 @@
 use crate::apply_variables::apply_variable_overrides;
-use crate::image_comparison::compare_pixels;
+use crate::image_comparison::{ComparisonTolerance, compare_pixels};
 use crate::test_config_json::{TestCase, load_test_cases};
 use colored::Colorize;
 use compiler::compile_isf::compile_isf;
@@ -63,17 +63,29 @@ impl TestsSummary {
 /// Discover and filter ISF test files in the given directory.
 /// The "failing" folder holds tests that are known to fail (e.g. unsupported features,
 /// driver bugs) - they are skipped unless the filters explicitly target them.
+/// `ignore_folders` and `ignore_files` let the caller drop specific folders or files by
+/// pattern (e.g. CI excludes raymarchers that drift on lavapipe).
+#[allow(clippy::too_many_arguments)] // Independent filter sets
 pub fn discover_isf_files(
     res_dir: &Path,
     folder_filters: &[String],
     file_filters: &[String],
+    ignore_folders: &[String],
+    ignore_files: &[String],
 ) -> Vec<PathBuf> {
     let all_files = collect_isf_files(res_dir);
     let stems_by_name = group_files_by_stem(&all_files);
 
     validate_filters_or_exit(res_dir, &all_files, &stems_by_name, folder_filters, file_filters);
 
-    let mut files = filter_isf_files(res_dir, all_files, folder_filters, file_filters);
+    let mut files = filter_isf_files(
+        res_dir,
+        all_files,
+        folder_filters,
+        file_filters,
+        ignore_folders,
+        ignore_files,
+    );
     files.sort();
 
     enforce_unique_stems_or_exit(&files, &stems_by_name);
@@ -150,23 +162,30 @@ fn validate_filters_or_exit(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Independent filter sets
 fn filter_isf_files(
     res_dir: &Path,
     all_files: Vec<PathBuf>,
     folder_filters: &[String],
     file_filters: &[String],
+    ignore_folders: &[String],
+    ignore_files: &[String],
 ) -> Vec<PathBuf> {
     all_files
         .into_iter()
         .filter(|path| {
+            let relative_dir = path
+                .parent()
+                .and_then(|parent| parent.strip_prefix(res_dir).ok())
+                .and_then(|relative| relative.to_str())
+                .map(|dir| dir.replace('\\', "/"));
+
             if !folder_filters.is_empty()
                 && !folder_filters.iter().any(|folder| {
                     let normalized = folder.replace('\\', "/");
-                    path.parent()
-                        .and_then(|parent| parent.strip_prefix(res_dir).ok())
-                        .and_then(|relative| relative.to_str())
-                        .map(|dir| dir.replace('\\', "/"))
-                        .is_some_and(|dir| folder_matches(&normalized, &dir))
+                    relative_dir
+                        .as_deref()
+                        .is_some_and(|dir| folder_matches(&normalized, dir))
                 })
             {
                 return false;
@@ -178,6 +197,28 @@ fn filter_isf_files(
                         .and_then(|s| s.to_str())
                         .is_some_and(|stem| matches_wildcard(filter, stem))
                 })
+            {
+                return false;
+            }
+
+            if !ignore_folders.is_empty()
+                && ignore_folders.iter().any(|folder| {
+                    let normalized = folder.replace('\\', "/");
+                    relative_dir
+                        .as_deref()
+                        .is_some_and(|dir| folder_matches(&normalized, dir))
+                })
+            {
+                return false;
+            }
+
+            if !ignore_files.is_empty()
+                && path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|stem| {
+                        ignore_files.iter().any(|skip| matches_wildcard(skip, stem))
+                    })
             {
                 return false;
             }
@@ -304,6 +345,7 @@ fn is_snake_case(s: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+#[allow(clippy::too_many_arguments)] // All args are independent test-run knobs, no natural sub-grouping
 pub fn run_all_tests(
     isf_files: &[PathBuf],
     reference_dir: &Path,
@@ -311,6 +353,7 @@ pub fn run_all_tests(
     reference_mode: ReferenceMode,
     verbose: bool,
     benchmark: bool,
+    tolerance: ComparisonTolerance,
 ) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
@@ -333,6 +376,7 @@ pub fn run_all_tests(
             reference_mode,
             verbose,
             benchmark,
+            tolerance,
         );
 
         for result in &results {
@@ -407,6 +451,7 @@ fn make_progress_bar(total: u64) -> ProgressBar {
 }
 
 /// Run all tests for a single ISF file.
+#[allow(clippy::too_many_arguments)] // Independent test-run knobs
 fn run_isf_tests(
     runtime: &mut Runtime,
     isf_path: &Path,
@@ -415,6 +460,7 @@ fn run_isf_tests(
     reference_mode: ReferenceMode,
     verbose: bool,
     benchmark: bool,
+    tolerance: ComparisonTolerance,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
@@ -539,6 +585,7 @@ fn run_isf_tests(
             reference_mode,
             verbose,
             benchmark,
+            tolerance,
         );
         results.extend(case_results);
     }
@@ -558,6 +605,7 @@ fn run_single_test_case(
     reference_mode: ReferenceMode,
     verbose: bool,
     benchmark: bool,
+    tolerance: ComparisonTolerance,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
     let test_name = isf_stem.to_owned();
@@ -632,6 +680,7 @@ fn run_single_test_case(
                 isf_stem,
                 test_case_index,
                 target_frame,
+                tolerance,
             )
         } else {
             save_reference(&cpu_image, reference_dir, &reference_path, verbose);
@@ -748,6 +797,7 @@ fn compare_with_reference(
     isf_stem: &str,
     test_case_index: usize,
     target_frame: u32,
+    tolerance: ComparisonTolerance,
 ) -> TestOutcome {
     let reference_image = match image::open(reference_path) {
         Ok(img) => img,
@@ -761,6 +811,7 @@ fn compare_with_reference(
         cpu_image.as_raw(),
         reference_pixels.as_raw(),
         ImageSize { width, height },
+        tolerance,
     );
 
     if comparison.passed {
