@@ -199,15 +199,15 @@ fn main() {
     }
     println!();
 
-    let summary = run_all_tests(
-        &files,
-        &reference_dir,
-        &tmp_dir,
-        args.reference_mode,
-        args.verbose,
-        args.benchmark,
-        args.tolerance,
-    );
+    let config = TestRunConfig {
+        reference_dir: &reference_dir,
+        tmp_dir: &tmp_dir,
+        reference_mode: args.reference_mode,
+        verbose: args.verbose,
+        benchmark: args.benchmark,
+        tolerance: args.tolerance,
+    };
+    let summary = run_all_tests(&files, &config);
 
     // Print summary
     println!();

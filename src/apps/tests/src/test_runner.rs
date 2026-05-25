@@ -49,6 +49,19 @@ pub struct TestsSummary {
     pub references_created: u32,
 }
 
+/// Configuration shared by every layer of a test run. Built once in `main` and
+/// threaded by reference through `run_all_tests` -> `run_isf_tests` ->
+/// `run_single_test_case`. Leaf comparison helpers take only the fields they
+/// need (`tmp_dir`, `tolerance`) rather than the whole config.
+pub struct TestRunConfig<'a> {
+    pub reference_dir: &'a Path,
+    pub tmp_dir: &'a Path,
+    pub reference_mode: ReferenceMode,
+    pub verbose: bool,
+    pub benchmark: bool,
+    pub tolerance: ComparisonTolerance,
+}
+
 impl TestsSummary {
     fn record(&mut self, result: &TestResult) {
         match &result.outcome {
@@ -345,16 +358,7 @@ fn is_snake_case(s: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-#[allow(clippy::too_many_arguments)] // All args are independent test-run knobs, no natural sub-grouping
-pub fn run_all_tests(
-    isf_files: &[PathBuf],
-    reference_dir: &Path,
-    tmp_dir: &Path,
-    reference_mode: ReferenceMode,
-    verbose: bool,
-    benchmark: bool,
-    tolerance: ComparisonTolerance,
-) -> TestsSummary {
+pub fn run_all_tests(isf_files: &[PathBuf], config: &TestRunConfig) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
@@ -368,20 +372,11 @@ pub fn run_all_tests(
         progress.set_position(file_index as u64 + 1);
         progress.set_message(display_name);
 
-        let results = run_isf_tests(
-            &mut runtime,
-            isf_path,
-            reference_dir,
-            tmp_dir,
-            reference_mode,
-            verbose,
-            benchmark,
-            tolerance,
-        );
+        let results = run_isf_tests(&mut runtime, isf_path, config);
 
         for result in &results {
             summary.record(result);
-            if let Some(line) = format_result_line(result, verbose) {
+            if let Some(line) = format_result_line(result, config.verbose) {
                 progress.println(line);
             }
         }
@@ -389,7 +384,7 @@ pub fn run_all_tests(
     }
     progress.finish_and_clear();
 
-    if benchmark {
+    if config.benchmark {
         print_benchmark_results(&all_results);
     }
 
@@ -451,16 +446,10 @@ fn make_progress_bar(total: u64) -> ProgressBar {
 }
 
 /// Run all tests for a single ISF file.
-#[allow(clippy::too_many_arguments)] // Independent test-run knobs
 fn run_isf_tests(
     runtime: &mut Runtime,
     isf_path: &Path,
-    reference_dir: &Path,
-    tmp_dir: &Path,
-    reference_mode: ReferenceMode,
-    verbose: bool,
-    benchmark: bool,
-    tolerance: ComparisonTolerance,
+    config: &TestRunConfig,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
@@ -545,22 +534,22 @@ fn run_isf_tests(
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
     // and the tmp diffs (so the user's manual review queue isn't polluted by
     // diffs we're about to overwrite).
-    if reference_mode == ReferenceMode::UpdateAll {
+    if config.reference_mode == ReferenceMode::UpdateAll {
         let prefix = format!("{isf_stem}_t");
-        remove_files_with_prefix(reference_dir, &prefix, |path, e| {
+        remove_files_with_prefix(config.reference_dir, &prefix, |path, e| {
             panic!(
                 "Failed to delete old reference file '{}':\n{e}",
                 path.display()
             )
         });
-        remove_files_with_prefix(tmp_dir, &prefix, |path, e| {
+        remove_files_with_prefix(config.tmp_dir, &prefix, |path, e| {
             eprintln!("Warning: failed to delete tmp file '{}': {e}", path.display())
         });
     }
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
-    if reference_mode == ReferenceMode::Compare
-        && let Some(stale) = find_stale_references(isf_stem, &test_cases, reference_dir)
+    if config.reference_mode == ReferenceMode::Compare
+        && let Some(stale) = find_stale_references(isf_stem, &test_cases, config.reference_dir)
     {
         results.push(TestResult {
             test_name: isf_stem.to_owned(),
@@ -578,14 +567,9 @@ fn run_isf_tests(
             runtime,
             isf_stem,
             &graph_desc,
-            reference_dir,
-            tmp_dir,
             case_index,
             test_case,
-            reference_mode,
-            verbose,
-            benchmark,
-            tolerance,
+            config,
         );
         results.extend(case_results);
     }
@@ -593,19 +577,13 @@ fn run_isf_tests(
     results
 }
 
-#[allow(clippy::too_many_arguments)] // All args are independent test-case context, no natural sub-grouping
 fn run_single_test_case(
     runtime: &mut Runtime,
     isf_stem: &str,
     graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
-    reference_dir: &Path,
-    tmp_dir: &Path,
     test_case_index: usize,
     test_case: &TestCase,
-    reference_mode: ReferenceMode,
-    verbose: bool,
-    benchmark: bool,
-    tolerance: ComparisonTolerance,
+    config: &TestRunConfig,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
     let test_name = isf_stem.to_owned();
@@ -620,7 +598,7 @@ fn run_single_test_case(
 
     // Reset the runtime, preserving the expensive wgpu context.
     // In benchmark mode, reset GPU caches so each test starts fair.
-    runtime.reset(benchmark /* reset_gpu_caches */);
+    runtime.reset(config.benchmark /* reset_gpu_caches */);
 
     // Set the runtime graph (must be done after reset to regenerate resources)
     if let Err(e) = runtime.set_runtime_graph(graph_desc) {
@@ -649,9 +627,9 @@ fn run_single_test_case(
 
     for &target_frame in &sorted_frames {
         let reference_image_name = format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
-        let reference_path = reference_dir.join(&reference_image_name);
+        let reference_path = config.reference_dir.join(&reference_image_name);
 
-        if reference_mode == ReferenceMode::CreateMissing && reference_path.exists() {
+        if config.reference_mode == ReferenceMode::CreateMissing && reference_path.exists() {
             continue;
         }
 
@@ -661,7 +639,7 @@ fn run_single_test_case(
             render_size,
             &mut current_frame,
             target_frame,
-            benchmark,
+            config.benchmark,
         ) {
             Ok(out) => out,
             Err(message) => {
@@ -670,20 +648,20 @@ fn run_single_test_case(
             }
         };
 
-        let outcome = if reference_mode == ReferenceMode::Compare {
+        let outcome = if config.reference_mode == ReferenceMode::Compare {
             compare_with_reference(
                 &cpu_image,
                 &reference_path,
                 test_case.width,
                 test_case.height,
-                tmp_dir,
+                config.tmp_dir,
                 isf_stem,
                 test_case_index,
                 target_frame,
-                tolerance,
+                config.tolerance,
             )
         } else {
-            save_reference(&cpu_image, reference_dir, &reference_path, verbose);
+            save_reference(&cpu_image, config.reference_dir, &reference_path, config.verbose);
             TestOutcome::ReferenceCreated
         };
 
