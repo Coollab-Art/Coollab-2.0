@@ -148,7 +148,10 @@ Cargo package names match directory names - no `coollab-` prefix:
 
 - Code quality is a top priority. Feel free to refactor all the existing code if it allows you to do what you need to do in a nicer way. Don't feel forced to work around existing code. You **MUST** always reconsider before proposing/implementing a workaround or hack, and try to find more elegant solutions, and propose both : the big refactor that makes things clean, and the simple hacky solution.
 - Prefer simplicity over abstraction: avoid convoluted systems that new developers would struggle to understand
-- **`src-external/` forks (e.g. naga, egui-snarl)**: edit them directly only for *deep problems* that can't be properly fixed without touching the fork (the alternative would be an ugly workaround on our side). For *minor issues* like deprecation warnings or clippy lints, leave them alone - wait for upstream to fix them so we can pull updates without merge pain
+- **`src-external/` forks (e.g. naga, egui-snarl)**: prefer leaving upstream code untouched so we can pull updates without merge pain. Two exceptions:
+  - **Deep problems** that can't be properly fixed without touching the fork (the alternative would be an ugly workaround on our side) - edit upstream code directly.
+  - **Lints/warnings in our own commits to the fork** (features we added on top of upstream, e.g. the `wip` commits on `Coollab-Art/egui-snarl`) - fix them like any other code we author. They're ours, not upstream's; there's no merge pain because the fix lands in our own patch.
+  - For lints/warnings in upstream code, prefer pinning to an older revision or submitting a fix upstream over patching the fork locally. If you must patch locally (e.g. CI is blocked), make the change as small as possible (`#[allow(...)]` with a comment is usually less disruptive than refactoring upstream code).
 - **User-facing error messages should propose a fix, not just describe the problem.** E.g. "FFmpeg not found - install via `brew install ffmpeg` or set `FFMPEG_DIR`", not "FFmpeg not found".
 - **Invest in debug tools.** They pay off later, and many of them (history viewers, registry inspectors, etc.) are also useful to power users - keep them in the final build rather than gating them behind a debug feature flag.
 
