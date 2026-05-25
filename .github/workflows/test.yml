@@ -24,6 +24,12 @@ jobs:
           submodules: false
           fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
 
+      # Init only the public submodules the workspace needs (naga lives inside
+      # src-external/wgpu). private-notes is intentionally skipped - it's private
+      # and the default GITHUB_TOKEN can't auth it. See post-mortems/76-Website Deploy.md.
+      - name: Init required submodules
+        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
+
       # Only commits to src/ or src-external/ can change test output. On scheduled
       # runs, skip if nothing relevant changed in the last 7 days (matching the
       # weekly cron). Manual triggers always proceed.

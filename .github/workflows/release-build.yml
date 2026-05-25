@@ -33,6 +33,11 @@ jobs:
         with:
           submodules: false
 
+      # Init only the public submodules the workspace needs. private-notes is
+      # intentionally skipped (private, no auth). See post-mortems/76-Website Deploy.md.
+      - name: Init required submodules
+        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
+
       - name: Install FFmpeg (Linux)
         if: matrix.os == 'ubuntu-latest'
         uses: awalsh128/cache-apt-pkgs-action@v1
