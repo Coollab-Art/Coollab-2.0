@@ -2,13 +2,7 @@
 
 ### Tests / CI
 
-- always run tests after changes that might change things. Especially ISF tests it's never ok if the image changes significantly, because we should always match what the reference ISF implementation does. And also run them once in the end-session-recap if we have not done it before
 - setup tests for all the new features
-- Tell Claude to add unit tests as much as possible (especially for the compiler). And also snapshot tests (this should maybe go to code-review ? But actually it should do **TDD** and write tests first and work with that)
-- Setup CI? (maybe can't until the repo is public, otherwise we would have to pay)
-  - Run snapshot tests every night if there were commits(and also allow manual triggers)
-  - Also make new nightly builds every night/week, so that our patreons can have access to them immediately!
-  - (To release executables, cross-compile from Linux to all targets ? (gets tricky with ffmpeg))
 
 ### Error logging / debug options
 

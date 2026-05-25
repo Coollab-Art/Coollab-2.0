@@ -18,6 +18,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings  # fail the job on any compiler warning, cascades to every cargo invocation below
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,22 +42,34 @@ jobs:
             echo "skip=true" >> "$GITHUB_ENV"
           fi
 
-      - name: Install FFmpeg and Mesa/Vulkan
+      - name: Install system libraries
         if: env.skip != 'true'
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
-          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri
-          version: 1.0
+          # FFmpeg: video/audio decoding. Mesa/Vulkan: software rendering for wgpu (lavapipe).
+          # ALSA: required by cpal/audio capture at compile time.
+          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri libasound2-dev
+          version: 1.0  # cache key, not a package version - bump to force a cache refresh
 
       - name: Install Rust toolchain
         if: env.skip != 'true'
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache cargo registry, git deps, and target/
         if: env.skip != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
+
+      # Fail fast on any clippy lint. RUSTFLAGS=-D warnings (set at job level) also
+      # turns compiler warnings into errors. Both apply to workspace code only - cargo
+      # caps lints on dependencies, so third-party warnings won't block us.
+      - name: Clippy
+        if: env.skip != 'true'
+        working-directory: src
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Unit tests
         if: env.skip != 'true'
