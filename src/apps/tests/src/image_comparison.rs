@@ -1,88 +1,91 @@
-use utils::ImageSize;
+use image::RgbaImage;
 
-/// Tolerance thresholds for snapshot comparisons. Both default to 0 so local
-/// runs stay strict; CI passes non-zero values to absorb lavapipe / cross-GPU
-/// noise. A pixel "differs" only when its max channel diff exceeds
-/// `max_channel_diff`. A comparison "passes" when the fraction of differing
-/// pixels is at most `max_pixel_diff_fraction`.
+/// Tolerance for snapshot comparisons. `min_ssim` is the lowest SSIM score the
+/// comparison will accept as a pass; defaults to 1.0 (strict, every pixel must
+/// match exactly) so local runs catch any regression. CI passes a smaller
+/// value (e.g. 0.97) to absorb the sub-perceptual drift between dev GPUs and
+/// software-rendered Vulkan (lavapipe).
+///
+/// SSIM was chosen over naive max-channel-diff / pixel-fraction tolerances
+/// because shaders like blur, bloom, and feedback effects produce images where
+/// nearly every pixel is off by a small amount (sub-pixel rounding cascading
+/// through the shader). Those are visually identical but fail any naive
+/// per-pixel cap. SSIM scores them correctly because it measures local
+/// structural similarity rather than global pixel equality.
 #[derive(Clone, Copy)]
 pub struct ComparisonTolerance {
-    pub max_channel_diff: u8,
-    pub max_pixel_diff_fraction: f64,
+    pub min_ssim: f64,
 }
 
 impl ComparisonTolerance {
-    pub const STRICT: Self = Self {
-        max_channel_diff: 0,
-        max_pixel_diff_fraction: 0.0,
-    };
+    pub const STRICT: Self = Self { min_ssim: 1.0 };
 }
 
-/// Result of comparing two images pixel-by-pixel.
+/// Result of comparing two images.
 pub struct ComparisonResult {
     pub passed: bool,
-    pub different_pixels: u32,
-    pub total_pixels: u32,
-    pub max_channel_difference: u8,
+    pub ssim: f64,
 }
 
 impl std::fmt::Display for ComparisonResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.passed {
-            write!(f, "PASSED")
-        } else {
-            write!(
-                f,
-                "FAILED: {}/{} pixels differ (max channel diff: {})",
-                self.different_pixels, self.total_pixels, self.max_channel_difference
-            )
-        }
+        let status = if self.passed { "PASSED" } else { "FAILED" };
+        write!(f, "{status} (SSIM {:.3})", self.ssim)
     }
 }
 
-/// Compare two RGBA8 pixel buffers. With strict tolerance (the default), any
-/// difference is a failure - that's the local-dev gate. CI passes a non-strict
-/// tolerance to absorb the noise floor of software-rendered Vulkan (lavapipe).
-// TODO(Tests) improve comparison by using Lab, or even better use an official smart method
-pub fn compare_pixels(
-    actual: &[u8],
-    reference: &[u8],
-    size: ImageSize,
+/// Compare two RGBA8 images via per-channel SSIM, averaged across R/G/B/A.
+/// Returns the mean SSIM and whether it meets the tolerance's `min_ssim`.
+pub fn compare_images(
+    actual: &RgbaImage,
+    reference: &RgbaImage,
     tolerance: ComparisonTolerance,
 ) -> ComparisonResult {
-    let total_pixels = size.pixels_count() as u32;
-
     assert_eq!(
-        actual.len(),
-        reference.len(),
-        "Actual and reference images have different sizes ({} vs {} bytes). \
-         Did the render size change? Regenerate references with --update-references.",
-        actual.len(),
-        reference.len()
+        actual.dimensions(),
+        reference.dimensions(),
+        "Actual and reference images have different sizes ({:?} vs {:?}). \
+         Did the render size change? Regenerate references with --update-refs.",
+        actual.dimensions(),
+        reference.dimensions()
     );
 
-    let mut different_pixels = 0u32;
-    let mut max_channel_difference = 0u8;
-
-    for (actual_pixel, reference_pixel) in actual.chunks(4).zip(reference.chunks(4)) {
-        let mut pixel_max_diff = 0u8;
-        for channel in 0..4 {
-            let diff = actual_pixel[channel].abs_diff(reference_pixel[channel]);
-            pixel_max_diff = pixel_max_diff.max(diff);
-        }
-        max_channel_difference = max_channel_difference.max(pixel_max_diff);
-        if pixel_max_diff > tolerance.max_channel_diff {
-            different_pixels += 1;
-        }
-    }
-
-    let differing_fraction = f64::from(different_pixels) / f64::from(total_pixels.max(1));
-    let passed = differing_fraction <= tolerance.max_pixel_diff_fraction;
-
+    let ssim = mean_ssim_rgba(actual, reference);
     ComparisonResult {
-        passed,
-        different_pixels,
-        total_pixels,
-        max_channel_difference,
+        passed: ssim >= tolerance.min_ssim,
+        ssim,
     }
+}
+
+/// Mean SSIM over the four RGBA channels treated as grayscale planes. Using
+/// `image-compare`'s grayscale SSIM per channel keeps the implementation
+/// straightforward and gives every channel equal weight, including alpha.
+fn mean_ssim_rgba(actual: &RgbaImage, reference: &RgbaImage) -> f64 {
+    let mut sum = 0.0;
+    for channel in 0..4 {
+        let actual_plane = extract_channel(actual, channel);
+        let reference_plane = extract_channel(reference, channel);
+        let result = image_compare::gray_similarity_structure(
+            &image_compare::Algorithm::MSSIMSimple,
+            &actual_plane,
+            &reference_plane,
+        )
+        .expect("gray_similarity_structure on equal-sized planes never fails");
+        sum += result.score;
+    }
+    sum / 4.0
+}
+
+// We have to deinterleave each channel into its own contiguous buffer because
+// `image-compare`'s gray SSIM needs `&GrayImage` and there's no strided-view
+// path - a single RGBA channel is stride-4 in memory, not contiguous.
+// `dssim-core` would let us skip the copy and uses multi-scale SSIM (more
+// accurate) but is AGPL-3.0, which would force the whole project under copyleft.
+fn extract_channel(image: &RgbaImage, channel_index: usize) -> image::GrayImage {
+    let (width, height) = image.dimensions();
+    let mut plane = image::GrayImage::new(width, height);
+    for (src, dst) in image.pixels().zip(plane.pixels_mut()) {
+        dst.0[0] = src.0[channel_index];
+    }
+    plane
 }

@@ -90,11 +90,10 @@ jobs:
       # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics
       # instead of wrapping, and backtraces aren't munged by optimization.
       # WGPU_BACKEND=vulkan + the mesa-vulkan-drivers package routes wgpu to
-      # lavapipe (software Vulkan).
-      # Tolerance flags absorb lavapipe's noise floor vs the dev-GPU refs/. Local
-      # runs stay strict (0/0 defaults). --ignore-file excludes shaders that drift
-      # structurally on lavapipe (raymarchers where small FP differences cascade);
-      # they still run locally on real GPUs.
+      # lavapipe (software Vulkan). --refs-override refs-ci layers a sparse set of
+      # lavapipe-specific override references on top of the primary refs/; --min-ssim
+      # stays high because the comparison is now lavapipe-against-lavapipe for
+      # any shader with an override (no more cross-renderer noise to absorb).
       - name: Snapshot tests (lavapipe)
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
@@ -102,9 +101,8 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           cargo run -p tests -- \
-            --max-channel-diff 3 \
-            --max-pixel-diff-fraction 0.05 \
-            --ignore-file weird_worms
+            --refs-override refs-ci \
+            --min-ssim 0.99
 
       - name: Upload failed snapshot diffs
         if: failure() && steps.skip_check.outputs.skip != 'true'

@@ -20,6 +20,8 @@ struct Args {
     files: Vec<String>,
     ignore_folders: Vec<String>,
     ignore_files: Vec<String>,
+    reference_dir: Option<PathBuf>,
+    reference_override_dir: Option<PathBuf>,
     reference_mode: ReferenceMode,
     verbose: bool,
     benchmark: bool,
@@ -37,15 +39,17 @@ fn print_help() {
     #[rustfmt::skip]
     println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Used by CI to exclude tests that drift on lavapipe");
     #[rustfmt::skip]
+    println!("  --refs <DIR>                   Reference image folder (default: apps/tests/refs/)");
+    #[rustfmt::skip]
+    println!("  --refs-override <DIR>          Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe");
+    #[rustfmt::skip]
     println!("  --update-refs                  Overwrite all reference images with current output");
     #[rustfmt::skip]
     println!("  --create-refs                  Generate references only for tests that don't have one yet");
     println!("  --benchmark                    Measure render time for each test");
     println!("  --verbose, -v                  Print each test name as it runs");
     #[rustfmt::skip]
-    println!("  --max-channel-diff <N>         Per-pixel tolerance: pixels with max channel diff <= N are not counted as differing (default 0)");
-    #[rustfmt::skip]
-    println!("  --max-pixel-diff-fraction <F>  Test passes when the fraction of differing pixels is <= F, where F is in [0, 1] (default 0)");
+    println!("  --min-ssim <F>                 Minimum mean-SSIM score to accept as a pass, F in [0, 1] (default 1.0, strict). Set < 1.0 in CI to absorb cross-GPU drift");
     println!("  --help, -h                     Show this help");
 }
 
@@ -55,6 +59,8 @@ fn parse_args() -> Args {
         files: Vec::new(),
         ignore_folders: Vec::new(),
         ignore_files: Vec::new(),
+        reference_dir: None,
+        reference_override_dir: None,
         reference_mode: ReferenceMode::Compare,
         verbose: false,
         benchmark: false,
@@ -96,30 +102,36 @@ fn parse_args() -> Args {
                     std::process::exit(1);
                 }
             }
-            "--max-channel-diff" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--max-channel-diff requires a value (0-255)");
+            "--refs" => {
+                if let Some(value) = iter.next() {
+                    args.reference_dir = Some(PathBuf::from(value));
+                } else {
+                    eprintln!("--refs requires a value");
                     std::process::exit(1);
-                });
-                args.tolerance.max_channel_diff = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--max-channel-diff: invalid u8 ({value:?}): {e}");
-                    std::process::exit(1);
-                });
+                }
             }
-            "--max-pixel-diff-fraction" => {
+            "--refs-override" => {
+                if let Some(value) = iter.next() {
+                    args.reference_override_dir = Some(PathBuf::from(value));
+                } else {
+                    eprintln!("--refs-override requires a value");
+                    std::process::exit(1);
+                }
+            }
+            "--min-ssim" => {
                 let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--max-pixel-diff-fraction requires a value in [0, 1]");
+                    eprintln!("--min-ssim requires a value in [0, 1]");
                     std::process::exit(1);
                 });
                 let parsed: f64 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--max-pixel-diff-fraction: invalid float ({value:?}): {e}");
+                    eprintln!("--min-ssim: invalid float ({value:?}): {e}");
                     std::process::exit(1);
                 });
                 if !(0.0..=1.0).contains(&parsed) {
-                    eprintln!("--max-pixel-diff-fraction must be in [0, 1], got {parsed}");
+                    eprintln!("--min-ssim must be in [0, 1], got {parsed}");
                     std::process::exit(1);
                 }
-                args.tolerance.max_pixel_diff_fraction = parsed;
+                args.tolerance.min_ssim = parsed;
             }
             "--update-refs" => args.reference_mode = ReferenceMode::UpdateAll,
             "--create-refs" => args.reference_mode = ReferenceMode::CreateMissing,
@@ -144,10 +156,32 @@ fn main() {
     let total_start = Instant::now();
     let args = parse_args();
 
-    // Resolve paths relative to the crate root (where Cargo.toml is)
+    // --refs-override only makes sense in Compare mode. In write modes the override
+    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
+    // would silently break that convention. Fail loudly instead of silently
+    // ignoring the flag.
+    if args.reference_override_dir.is_some() && args.reference_mode != ReferenceMode::Compare {
+        eprintln!(
+            "--refs-override cannot be combined with --update-refs or --create-refs. \
+             The override folder is curated manually; drop --refs-override to refresh \
+             the primary refs instead."
+        );
+        std::process::exit(1);
+    }
+
+    // Resolve paths relative to the crate root (where Cargo.toml is). CLI paths
+    // are resolved relative to the crate root too, so callers can use short names
+    // like `--refs refs-ci` and still hit the in-crate folder regardless of cwd.
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let res_dir = crate_dir.join("test-files");
-    let reference_dir = crate_dir.join("refs");
+    let reference_dir = args
+        .reference_dir
+        .as_ref()
+        .map_or_else(|| crate_dir.join("refs"), |path| crate_dir.join(path));
+    let reference_override_dir = args
+        .reference_override_dir
+        .as_ref()
+        .map(|path| crate_dir.join(path));
     let tmp_dir = crate_dir.join("tmp");
 
     // Clean the tmp directory on start, except in UpdateAll mode where the user
@@ -201,6 +235,7 @@ fn main() {
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
+        reference_override_dir: reference_override_dir.as_deref(),
         tmp_dir: &tmp_dir,
         reference_mode: args.reference_mode,
         verbose: args.verbose,

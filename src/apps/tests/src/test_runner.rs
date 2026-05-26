@@ -1,5 +1,5 @@
 use crate::apply_variables::apply_variable_overrides;
-use crate::image_comparison::{ComparisonTolerance, compare_pixels};
+use crate::image_comparison::{ComparisonTolerance, compare_images};
 use crate::test_config_json::{TestCase, load_test_cases};
 use colored::Colorize;
 use compiler::compile_isf::compile_isf;
@@ -53,8 +53,15 @@ pub struct TestsSummary {
 /// threaded by reference through `run_all_tests` -> `run_isf_tests` ->
 /// `run_single_test_case`. Leaf comparison helpers take only the fields they
 /// need (`tmp_dir`, `tolerance`) rather than the whole config.
+///
+/// `reference_override_dir` is checked before `reference_dir`: if a per-test
+/// override reference exists in that folder, the runner uses it; otherwise it
+/// falls back to `reference_dir`. CI uses this to keep a sparse set of
+/// lavapipe-specific override references on top of the primary dev-GPU
+/// references (only shaders that genuinely differ between renderers).
 pub struct TestRunConfig<'a> {
     pub reference_dir: &'a Path,
+    pub reference_override_dir: Option<&'a Path>,
     pub tmp_dir: &'a Path,
     pub reference_mode: ReferenceMode,
     pub verbose: bool,
@@ -627,9 +634,20 @@ fn run_single_test_case(
 
     for &target_frame in &sorted_frames {
         let reference_image_name = format!("{isf_stem}_t{test_case_index}_f{target_frame}.png");
-        let reference_path = config.reference_dir.join(&reference_image_name);
+        let primary_reference_path = config.reference_dir.join(&reference_image_name);
+        let override_reference_path = config
+            .reference_override_dir
+            .map(|dir| dir.join(&reference_image_name));
+        // Compare against the override if present, else the primary ref. Writes
+        // always target the primary - the override is curated, not generated.
+        let effective_reference_path = override_reference_path
+            .as_ref()
+            .filter(|path| path.exists())
+            .unwrap_or(&primary_reference_path);
 
-        if config.reference_mode == ReferenceMode::CreateMissing && reference_path.exists() {
+        if config.reference_mode == ReferenceMode::CreateMissing
+            && primary_reference_path.exists()
+        {
             continue;
         }
 
@@ -651,9 +669,7 @@ fn run_single_test_case(
         let outcome = if config.reference_mode == ReferenceMode::Compare {
             compare_with_reference(
                 &cpu_image,
-                &reference_path,
-                test_case.width,
-                test_case.height,
+                effective_reference_path,
                 config.tmp_dir,
                 isf_stem,
                 test_case_index,
@@ -661,7 +677,12 @@ fn run_single_test_case(
                 config.tolerance,
             )
         } else {
-            save_reference(&cpu_image, config.reference_dir, &reference_path, config.verbose);
+            save_reference(
+                &cpu_image,
+                config.reference_dir,
+                &primary_reference_path,
+                config.verbose,
+            );
             TestOutcome::ReferenceCreated
         };
 
@@ -769,8 +790,6 @@ fn save_reference(
 fn compare_with_reference(
     cpu_image: &image::RgbaImage,
     reference_path: &Path,
-    width: u32,
-    height: u32,
     tmp_dir: &Path,
     isf_stem: &str,
     test_case_index: usize,
@@ -785,12 +804,7 @@ fn compare_with_reference(
     };
     let reference_pixels = reference_image.to_rgba8();
 
-    let comparison = compare_pixels(
-        cpu_image.as_raw(),
-        reference_pixels.as_raw(),
-        ImageSize { width, height },
-        tolerance,
-    );
+    let comparison = compare_images(cpu_image, &reference_pixels, tolerance);
 
     if comparison.passed {
         TestOutcome::Passed

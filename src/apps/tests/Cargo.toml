@@ -12,6 +12,7 @@ variables = {path = "../../packages/variables"}
 # External
 colored = {workspace = true}
 image = {workspace = true}
+image-compare = {workspace = true}
 indicatif = {workspace = true}
 json5 = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
