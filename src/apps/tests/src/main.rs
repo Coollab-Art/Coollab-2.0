@@ -1,8 +1,9 @@
-//! Snapshot-test runner for the compiler+runtime stack. Walks the `tests/`
+//! Snapshot-test runner for the compiler+runtime stack. Walks the `test-files/`
 //! folder of input files, compiles each through the active compiler, renders
-//! one frame headlessly, and compares the output against a reference image.
-//! Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
-//! or `--folder dir`. See `29-Snapshot Test Infrastructure.md`.
+//! one frame headlessly, and compares the output against a reference image
+//! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
+//! or `--folder dir`; see `--help` for the full flag list. Design rationale in
+//! `29-Snapshot Test Infrastructure.md` and `77-CI Tests and Release Builds.md`.
 
 mod apply_variables;
 mod image_comparison;
@@ -159,7 +160,7 @@ fn main() {
     // --refs-override only makes sense in Compare mode. In write modes the override
     // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
     // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag.
+    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
     if args.reference_override_dir.is_some() && args.reference_mode != ReferenceMode::Compare {
         eprintln!(
             "--refs-override cannot be combined with --update-refs or --create-refs. \

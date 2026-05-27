@@ -786,7 +786,6 @@ fn save_reference(
     }
 }
 
-#[allow(clippy::too_many_arguments)] // All args are independent comparison inputs, no natural sub-grouping
 fn compare_with_reference(
     cpu_image: &image::RgbaImage,
     reference_path: &Path,

@@ -23,15 +23,46 @@ Chose Sunday 02:00 UTC weekly (≈03:00 Paris in winter, 04:00 in summer — Git
 
 The skip-if-quiet check (window matched to the schedule, 7 days) cuts further on weeks with no `src/` or `src-external/` activity.
 
-## Snapshot tests in CI: lavapipe with tolerance fallback
+## Snapshot tests in CI: lavapipe with ~~tolerance fallback~~ override references
 
-Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/apps/tests/src/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).
+Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. ~~If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/apps/tests/src/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).~~
 
-Alternatives rejected:
+Alternatives rejected initially:
 
 - **Skip snapshot suite in CI entirely.** The user explicitly pushed back on my initial pessimism. Visual regression is the highest-value test the project has.
-- **Parallel `refs-ci/` directory rendered from lavapipe.** Doubles maintenance — every visual change updates two ref sets. Would also require a `--refs <dir>` flag on the test runner. Tolerance is one ref set, one source of truth.
+- ~~**Parallel `refs-ci/` directory rendered from lavapipe.** Doubles maintenance — every visual change updates two ref sets. Would also require a `--refs <dir>` flag on the test runner. Tolerance is one ref set, one source of truth.~~ Reversed below.
 - **Self-hosted GPU runner.** Operational overhead too high for a solo project.
+
+### Evolution: naive tolerance → SSIM → override references
+
+The "tolerance fallback" plan didn't survive contact with the data. First attempt shipped `--max-channel-diff 3 --max-pixel-diff-fraction 0.05` and got 53/112 of the previously-failing diffs to pass. The remaining 59 failed in two distinct clusters that the naive metric couldn't separate: "shifted blur" (visually identical, every pixel off by 7-26 channel values from sub-pixel rounding cascading through the shader) and "structurally different output" (raymarcher precision drift). Both look like "almost every pixel differs by a chunk" to a naive comparator. Bumping the thresholds high enough to absorb the shifted-blur case would also accept genuine regressions.
+
+**Switched to SSIM** via the [`image-compare`](https://crates.io/crates/image-compare) crate. Compares per-channel SSIM averaged across R/G/B/A. A small `ComparisonTolerance { min_ssim: f64 }` replaces the two old tolerance fields; defaults to `1.0` (strict) locally; CI sets `0.95+`. SSIM scores shifted-blur cases ≥ 0.99 while real structural drift drops to < 0.7, cleanly separating the two clusters.
+
+**Library choice: `image-compare` over `dssim-core`.** `dssim-core` offers multi-scale SSIM (more accurate, particularly on the flat/sparse images that confused vanilla SSIM at first — clouds and game_of_life scored near zero despite looking similar; the user later confirmed they ARE meaningfully different and SSIM had caught it) plus SIMD parallelization. Rejected because **dssim-core is AGPL-3.0**: linking against it would force Coollab itself under copyleft. Coollab's license isn't settled yet (see Obsidian `License` notes); pulling in an AGPL dep closes that door. `image-compare` is MIT, no strings.
+
+Inline comment in [src/apps/tests/src/image_comparison.rs](../src/apps/tests/src/image_comparison.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
+
+### Evolution: ignore-list → sparse override references (`refs-ci/`)
+
+Initial SSIM ship: `--min-ssim 0.85` + 13 `--ignore-file <stem>` entries for shaders that drift dramatically on lavapipe. Worked but the ignore-list was a smell — 13 shaders had zero CI coverage on the most important axis (visual output).
+
+Replaced with the previously-rejected `refs-ci/` directory idea, refined: keep it **sparse**. The test runner takes `--refs-override <DIR>` (checked first, falls back to `--refs`); only shaders that genuinely render differently on lavapipe get a committed entry. Comparison for those shaders is now lavapipe-against-lavapipe, so we can crank `--min-ssim` up to 0.95+ and no shader is excluded. The sparseness also makes `refs-ci/` self-documenting: its contents are the canonical list of "shaders that aren't deterministic across renderers".
+
+### Manual curation, not automated
+
+Briefly built a `curate_refs_ci` bin (161 lines) plus a `regenerate-refs` workflow mode that auto-generated `refs-ci/` from a lavapipe CI run. Dropped both. At our scale (~13 divergent shaders today, expected growth of 1-2/year as new ISFs land), manual curation is cheap enough that the automation isn't worth its weight: download the `snapshot-diffs` artifact from a failed CI run, eyeball the `_new.png`, copy to `refs-ci/` dropping the `_new` suffix. The flow is documented in [src/apps/tests/refs-ci/README.md](../src/apps/tests/refs-ci/README.md).
+
+### `--refs-override` + write modes is a hard error
+
+CLI refuses `--refs-override` combined with `--update-refs` or `--create-refs`. The override folder is manually curated; auto-writing to it would silently break the convention. Considered "warn and write to primary" — rejected because silent flag-ignoring is a footgun. Fail-fast catches the mistake; the message tells the user how to refresh primary refs instead.
+
+### Snapshot tests run in debug, not release
+
+CI runs `cargo run -p tests` (no `--release`). Two reasons:
+
+- **Cache reuse**: the clippy + `cargo test --workspace` steps earlier in the same job already populated `target/debug/`. Release would trigger a full second compile of wgpu/winit/naga (~8-10 min cold). Debug reuses the existing artifacts.
+- **Catches more bugs**: `debug_assert!` fires, integer arithmetic panics on overflow instead of wrapping, backtraces aren't munged by optimization. Slower per-frame runtime is acceptable for a CI safety net.
 
 ## Cross-compile vs native matrix
 

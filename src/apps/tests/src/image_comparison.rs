@@ -81,6 +81,7 @@ fn mean_ssim_rgba(actual: &RgbaImage, reference: &RgbaImage) -> f64 {
 // path - a single RGBA channel is stride-4 in memory, not contiguous.
 // `dssim-core` would let us skip the copy and uses multi-scale SSIM (more
 // accurate) but is AGPL-3.0, which would force the whole project under copyleft.
+// See `77-CI Tests and Release Builds.md` for the full library-choice rationale.
 fn extract_channel(image: &RgbaImage, channel_index: usize) -> image::GrayImage {
     let (width, height) = image.dimensions();
     let mut plane = image::GrayImage::new(width, height);
