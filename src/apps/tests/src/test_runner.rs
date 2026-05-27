@@ -23,7 +23,6 @@ pub enum ReferenceMode {
     CreateMissing,
 }
 
-#[derive(Default)]
 pub struct TestResult {
     pub test_name: String,
     pub test_case_index: Option<usize>,
@@ -33,15 +32,11 @@ pub struct TestResult {
     pub render_duration: Option<Duration>,
 }
 
-#[derive(Default)]
 pub enum TestOutcome {
     /// Comparison ran and met the SSIM threshold.
-    Passed {
-        ssim: f64,
-    },
+    Passed { ssim: f64 },
     /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
     Failed(String),
-    #[default]
     MissingReference,
     ReferenceCreated,
 }
@@ -500,8 +495,10 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
+                test_case_index: None,
+                frame: None,
                 outcome: TestOutcome::Failed(format!("Failed to read ISF file: {e}")),
-                ..Default::default()
+                render_duration: None,
             });
             return results;
         }
@@ -514,8 +511,10 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
+                test_case_index: None,
+                frame: None,
                 outcome: TestOutcome::Failed(format!("Failed to load test config: {e}")),
-                ..Default::default()
+                render_duration: None,
             });
             return results;
         }
@@ -549,8 +548,10 @@ fn run_isf_tests(
             if let Err(e) = resolve_input_pins_in_module_graph(&mut module.graph, &sources) {
                 results.push(TestResult {
                     test_name: isf_stem.to_owned(),
+                    test_case_index: None,
+                    frame: None,
                     outcome: TestOutcome::Failed(format!("Failed to wire input pins: {e}")),
-                    ..Default::default()
+                    render_duration: None,
                 });
                 return results;
             }
@@ -559,8 +560,10 @@ fn run_isf_tests(
         Err(e) => {
             results.push(TestResult {
                 test_name: isf_stem.to_owned(),
+                test_case_index: None,
+                frame: None,
                 outcome: TestOutcome::Failed(format!("Compilation failed: {e}")),
-                ..Default::default()
+                render_duration: None,
             });
             return results;
         }
@@ -591,11 +594,13 @@ fn run_isf_tests(
     {
         results.push(TestResult {
             test_name: isf_stem.to_owned(),
+            test_case_index: None,
+            frame: None,
             outcome: TestOutcome::Failed(format!(
                 "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
                 stale.join(", ")
             )),
-            ..Default::default()
+            render_duration: None,
         });
         return results;
     }
@@ -631,7 +636,7 @@ fn run_single_test_case(
         test_case_index: Some(test_case_index),
         frame,
         outcome: TestOutcome::Failed(message),
-        ..Default::default()
+        render_duration: None,
     };
 
     // Reset the runtime, preserving the expensive wgpu context.
