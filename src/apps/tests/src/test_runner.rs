@@ -7,6 +7,7 @@ use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
 use runtime_desc::prelude::{RtnLoadImageDesc, RuntimeNodeDesc, RuntimeNodeIndex};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use utils::ImageSize;
@@ -96,7 +97,13 @@ pub fn discover_isf_files(
     let all_files = collect_isf_files(res_dir);
     let stems_by_name = group_files_by_stem(&all_files);
 
-    validate_filters_or_exit(res_dir, &all_files, &stems_by_name, folder_filters, file_filters);
+    validate_filters_or_exit(
+        res_dir,
+        &all_files,
+        &stems_by_name,
+        folder_filters,
+        file_filters,
+    );
 
     let mut files = filter_isf_files(
         res_dir,
@@ -123,9 +130,7 @@ fn collect_isf_files(res_dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn group_files_by_stem(
-    files: &[PathBuf],
-) -> std::collections::HashMap<String, Vec<PathBuf>> {
+fn group_files_by_stem(files: &[PathBuf]) -> std::collections::HashMap<String, Vec<PathBuf>> {
     let mut stems: std::collections::HashMap<String, Vec<PathBuf>> =
         std::collections::HashMap::new();
     for file in files {
@@ -169,7 +174,10 @@ fn validate_filters_or_exit(
         }
     }
     for file in file_filters {
-        if !stems_by_name.keys().any(|stem| matches_wildcard(file, stem)) {
+        if !stems_by_name
+            .keys()
+            .any(|stem| matches_wildcard(file, stem))
+        {
             eprintln!(
                 "ERROR: Requested file '{file}' does not match any test file in {}",
                 res_dir.display()
@@ -370,26 +378,40 @@ pub fn run_all_tests(isf_files: &[PathBuf], config: &TestRunConfig) -> TestsSumm
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
 
-    let progress = make_progress_bar(isf_files.len() as u64);
+    // Progress bar only makes sense for a TTY (local dev). In CI / piped output
+    // its ANSI cursor-clear escapes can wipe the failure lines we print in
+    // between bar redraws, hiding the per-test SSIM scores from the CI log.
+    // None when not a TTY: callers use plain println instead.
+    let progress_bar: Option<ProgressBar> = std::io::stderr()
+        .is_terminal()
+        .then(|| make_progress_bar(isf_files.len() as u64));
+
     for (file_index, isf_path) in isf_files.iter().enumerate() {
         let display_name = isf_path
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "<unknown>".to_owned());
-        progress.set_position(file_index as u64 + 1);
-        progress.set_message(display_name);
+        if let Some(progress_bar) = &progress_bar {
+            progress_bar.set_position(file_index as u64 + 1);
+            progress_bar.set_message(display_name);
+        }
 
         let results = run_isf_tests(&mut runtime, isf_path, config);
 
         for result in &results {
             summary.record(result);
             if let Some(line) = format_result_line(result, config.verbose) {
-                progress.println(line);
+                match &progress_bar {
+                    Some(progress_bar) => progress_bar.println(line),
+                    None => println!("{line}"),
+                }
             }
         }
         all_results.extend(results);
     }
-    progress.finish_and_clear();
+    if let Some(progress_bar) = &progress_bar {
+        progress_bar.finish_and_clear();
+    }
 
     if config.benchmark {
         print_benchmark_results(&all_results);
@@ -444,12 +466,12 @@ fn print_benchmark_results(results: &[TestResult]) {
 }
 
 fn make_progress_bar(total: u64) -> ProgressBar {
-    let progress = ProgressBar::new(total);
+    let progress_bar = ProgressBar::new(total);
     let style = ProgressStyle::with_template("[{bar:30}] {pos}/{len}: {msg}")
         .unwrap() // unwrap() is safe: hardcoded template, parses at startup or never
         .progress_chars("=> ");
-    progress.set_style(style);
-    progress
+    progress_bar.set_style(style);
+    progress_bar
 }
 
 /// Run all tests for a single ISF file.
@@ -497,8 +519,7 @@ fn run_isf_tests(
     // upstream layer, so every ISF image input (primary or auxiliary) is
     // wired to a shared default image so shaders that sample inputs render
     // meaningful content matching the official ISF preview website.
-    let test_image_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("test-files/test_image.png");
+    let test_image_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-files/test_image.png");
 
     let graph_desc = match compile_isf(isf_folder, &isf_content, &format!("{isf_stem}.fs")) {
         Ok(mut module) => {
@@ -509,13 +530,14 @@ fn run_isf_tests(
             let sources: Vec<Option<RuntimeNodeIndex>> = if pin_count == 0 {
                 Vec::new()
             } else {
-                let shared_load = module.graph.add_node(RuntimeNodeDesc::LoadImage(
-                    RtnLoadImageDesc {
-                        label: Some("INPUT image (test default)".to_owned()),
-                        path: test_image_path,
-                        is_hot_reloaded: false,
-                    },
-                ));
+                let shared_load =
+                    module
+                        .graph
+                        .add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
+                            label: Some("INPUT image (test default)".to_owned()),
+                            path: test_image_path,
+                            is_hot_reloaded: false,
+                        }));
                 vec![Some(shared_load); pin_count]
             };
             if let Err(e) = resolve_input_pins_in_module_graph(&mut module.graph, &sources) {
@@ -550,7 +572,10 @@ fn run_isf_tests(
             )
         });
         remove_files_with_prefix(config.tmp_dir, &prefix, |path, e| {
-            eprintln!("Warning: failed to delete tmp file '{}': {e}", path.display())
+            eprintln!(
+                "Warning: failed to delete tmp file '{}': {e}",
+                path.display()
+            )
         });
     }
 
@@ -645,8 +670,7 @@ fn run_single_test_case(
             .filter(|path| path.exists())
             .unwrap_or(&primary_reference_path);
 
-        if config.reference_mode == ReferenceMode::CreateMissing
-            && primary_reference_path.exists()
+        if config.reference_mode == ReferenceMode::CreateMissing && primary_reference_path.exists()
         {
             continue;
         }
@@ -828,11 +852,7 @@ fn compare_with_reference(
     }
 }
 
-fn remove_files_with_prefix(
-    dir: &Path,
-    prefix: &str,
-    on_error: impl Fn(&Path, std::io::Error),
-) {
+fn remove_files_with_prefix(dir: &Path, prefix: &str, on_error: impl Fn(&Path, std::io::Error)) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
