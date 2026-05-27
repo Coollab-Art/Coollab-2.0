@@ -35,9 +35,13 @@ pub struct TestResult {
 
 #[derive(Default)]
 pub enum TestOutcome {
-    #[default]
-    Passed,
+    /// Comparison ran and met the SSIM threshold.
+    Passed {
+        ssim: f64,
+    },
+    /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
     Failed(String),
+    #[default]
     MissingReference,
     ReferenceCreated,
 }
@@ -73,7 +77,7 @@ pub struct TestRunConfig<'a> {
 impl TestsSummary {
     fn record(&mut self, result: &TestResult) {
         match &result.outcome {
-            TestOutcome::Passed => self.passed += 1,
+            TestOutcome::Passed { .. } => self.passed += 1,
             TestOutcome::Failed(_) => self.failed += 1,
             TestOutcome::MissingReference => self.missing_references += 1,
             TestOutcome::ReferenceCreated => self.references_created += 1,
@@ -423,8 +427,10 @@ pub fn run_all_tests(isf_files: &[PathBuf], config: &TestRunConfig) -> TestsSumm
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
     let name = format_test_result_name(result).bold();
     match &result.outcome {
-        TestOutcome::Passed => verbose.then(|| format!("  {}: {name}", "SUCCESS".green())),
-        TestOutcome::Failed(msg) => Some(format!("  {}: {name}: {msg}", "FAILURE".red())),
+        TestOutcome::Passed { ssim } => {
+            verbose.then(|| format!("  {}: {name} (SSIM {ssim:.3})", "SUCCESS".green()))
+        }
+        TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
         TestOutcome::MissingReference => Some(format!(
             "  {}: {name}: run with --update-refs to generate it",
             "MISSING REFERENCE".yellow()
@@ -830,7 +836,9 @@ fn compare_with_reference(
     let comparison = compare_images(cpu_image, &reference_pixels, tolerance);
 
     if comparison.passed {
-        TestOutcome::Passed
+        TestOutcome::Passed {
+            ssim: comparison.ssim,
+        }
     } else {
         // Save failed image and copy reference for easy comparison
         let prefix = format!("{isf_stem}_t{test_case_index}_f{target_frame}");
@@ -848,7 +856,7 @@ fn compare_with_reference(
             )
         });
 
-        TestOutcome::Failed(comparison.to_string())
+        TestOutcome::Failed(format!("SSIM {:.3}", comparison.ssim))
     }
 }
 

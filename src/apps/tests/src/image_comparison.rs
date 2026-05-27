@@ -27,13 +27,6 @@ pub struct ComparisonResult {
     pub ssim: f64,
 }
 
-impl std::fmt::Display for ComparisonResult {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let status = if self.passed { "PASSED" } else { "FAILED" };
-        write!(f, "{status} (SSIM {:.3})", self.ssim)
-    }
-}
-
 /// Compare two RGBA8 images via per-channel SSIM, averaged across R/G/B/A.
 /// Returns the mean SSIM and whether it meets the tolerance's `min_ssim`.
 pub fn compare_images(
