@@ -81,3 +81,17 @@ The workspace path-deps live inside `src-external/wgpu` (naga) and `src-external
 Chose: keep `submodules: false` on `actions/checkout@v4`, then explicitly `git submodule update --init --recursive src-external/wgpu src-external/egui-snarl`. Selective init is unambiguous — we pull exactly what the workspace needs and nothing more.
 
 Untested alternative: `submodules: true` might just work via the default `GITHUB_TOKEN`. The Cloudflare-specific failure documented in `76-Website Deploy.md` was about Cloudflare's clone token not propagating to submodule fetches, which doesn't necessarily apply here. GitHub's docs suggest cross-repo private submodules need a PAT, but we didn't verify against `private-notes`. Selective init dodges the question either way.
+
+## System libraries: plain apt, no caching
+
+CI needs `libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev` (FFmpeg), `mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri` (lavapipe), `libasound2-dev` (compile-time `cpal` dep), and `libblas3` (`dlopen`'d at runtime by Ubuntu's FFmpeg `libavfilter`; the binary fails to start without it).
+
+Chose: plain `sudo apt-get update && sudo apt-get install -y --no-install-recommends ...` in both [test.yml](../.github/workflows/test.yml) and [release-build.yml](../.github/workflows/release-build.yml). ~30s of fresh download per run, no caching.
+
+Rejected after multiple attempts: caching via [`awalsh128/cache-apt-pkgs-action@v1`](https://github.com/awalsh128/cache-apt-pkgs-action). Sequence of failures:
+
+1. First attempt failed at runtime with `libblas.so.3: cannot open shared object file` — even though `libblas3` was in the package list. Hypothesis: the cached install state was missing `libblas3` because we'd added it after a prior cache snapshot.
+2. Added `execute_install_scripts: true` (the action's flag for re-running postinst on cache restore — `libblas3` uses `update-alternatives` to create the `/usr/lib/x86_64-linux-gnu/libblas.so.3` symlink). Still failed.
+3. Bumped `version: 2.0` to force the cache key to invalidate. Still failed.
+
+Plain apt sidesteps every cache-restore edge case: the install runs naturally with all postinst scripts firing. The 30s cost is negligible for a weekly job, and any future system-lib addition is one line in the apt invocation — no version bumps, no postinst worries, no third-party action to debug.
