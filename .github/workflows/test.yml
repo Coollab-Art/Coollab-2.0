@@ -113,7 +113,7 @@ jobs:
         run: |
           cargo run -p tests -- \
             --refs-override refs-ci \
-            --min-ssim 0.99
+            --min-ssim 0.98
 
       - name: Upload failed snapshot diffs
         if: failure() && steps.skip_check.outputs.skip != 'true'

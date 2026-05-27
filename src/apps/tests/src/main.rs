@@ -232,7 +232,6 @@ fn main() {
         ReferenceMode::CreateMissing => println!("Mode: creating missing reference images"),
         ReferenceMode::Compare => {}
     }
-    println!();
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
@@ -246,7 +245,6 @@ fn main() {
     let summary = run_all_tests(&files, &config);
 
     // Print summary
-    println!();
     match args.reference_mode {
         ReferenceMode::UpdateAll | ReferenceMode::CreateMissing => {
             let references = format!(
