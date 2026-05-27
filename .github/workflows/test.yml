@@ -48,16 +48,27 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # FFmpeg: video/audio decoding (libav*-dev). Mesa/Vulkan: software
+      # rendering for wgpu via lavapipe (mesa-vulkan-drivers, libvulkan1,
+      # libgl1-mesa-dri). ALSA: required by cpal at compile time
+      # (libasound2-dev). libblas3: dlopen'd at runtime via Ubuntu's FFmpeg
+      # libavfilter on this distro - compile succeeds without it, the binary
+      # then fails to start with "libblas.so.3: cannot open shared object file".
+      #
+      # No caching. We tried `awalsh128/cache-apt-pkgs-action@v1` and burnt
+      # multiple CI runs on its edge cases (stale keys, postinst scripts
+      # silently skipped on restore breaking libblas3's update-alternatives
+      # symlink). Plain apt installs in ~30s; reliability over speed for a
+      # weekly job.
       - name: Install system libraries
         if: steps.skip_check.outputs.skip != 'true'
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          # FFmpeg: video/audio decoding. Mesa/Vulkan: software rendering for wgpu (lavapipe).
-          # ALSA: required by cpal/audio capture at compile time.
-          # libblas3: dlopen'd at runtime by a transitive dep (compile passes without it, run does not).
-          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri libasound2-dev libblas3
-          version: 2.0  # cache key (bumped to invalidate a stale cache that predated libblas3 being added)
-          execute_install_scripts: true  # run postinst scripts on cache restore so update-alternatives sets up libblas.so.3 symlink
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
+            mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
+            libasound2-dev \
+            libblas3
 
       - name: Install Rust toolchain
         if: steps.skip_check.outputs.skip != 'true'

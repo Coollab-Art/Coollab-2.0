@@ -38,13 +38,15 @@ jobs:
       - name: Init required submodules
         run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
 
+      # No caching - plain apt for reliability. See test.yml for the rationale.
       - name: Install system libraries (Linux)
         if: matrix.os == 'ubuntu-latest'
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          # FFmpeg: video/audio decoding. ALSA: required by cpal/audio capture at compile time.
-          packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev libasound2-dev
-          version: 1.0  # cache key, not a package version - bump to force a cache refresh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
+            libasound2-dev \
+            libblas3
 
       - name: Install FFmpeg (macOS)
         if: startsWith(matrix.os, 'macos')
