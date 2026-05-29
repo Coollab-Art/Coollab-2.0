@@ -1,3 +1,6 @@
+//! Thin wrapper around naga's GLSL frontend: parse + validate -> `naga::Module`,
+//! and the inverse `naga::Module` -> WGSL string for handoff to the runtime.
+
 use crate::error::*;
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -6,7 +9,7 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 /// dedicated 8MB-stack thread because naga's GLSL frontend uses deep recursion
 /// that overflows the default thread stack on large shaders. `defines` are
 /// passed through to the GLSL preprocessor as `naga::FastHashMap` (NOT
-/// `std::HashMap` — see the gotcha in CLAUDE.md).
+/// `std::HashMap` -- see the gotcha in CLAUDE.md).
 pub fn glsl_to_naga_module(
     glsl_code: &str,
     shader_stage: naga::ShaderStage,

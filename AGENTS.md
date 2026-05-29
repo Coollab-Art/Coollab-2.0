@@ -103,6 +103,7 @@ Many objects have two versions:
 - Prefer tuples over single-use wrapper structs for function return types
 - Avoid implicit boolean proxies - don't use numeric comparisons like `count > 3` to mean "has custom X". Add an explicit boolean field
 - Don't duplicate data across structs - if struct A produces struct B, don't copy fields to B that the caller can read from A directly
+- File organization in library crates: group tightly-coupled files into a folder, especially when most of them are implementation details behind a small public API - `mod.rs` re-exports the entry points via `pub use`, implementation files stay private. Otherwise keep files flat at the crate root. The decision is about directory layout, not namespacing - a `pub use` statement can flatten any namespace later, so what matters is where files live on disk. Example: `compiler::isf` is a 7-file folder hiding the implementation details of the public `compile` entry point (see `78-ISF Compiler Split.md`).
 - Flatten submodules in library crates (e.g. `utils`) - declare them with `mod foo;` and re-export with `pub use foo::*;` so callers write `utils::display_filename(...)`, not `utils::path::display_filename(...)`. Only keep a submodule public (`pub mod foo;`) when its name actually adds disambiguation at the call site (e.g. `utils::foldwatch::Watcher`)
 
 ### Rust-specific
@@ -122,6 +123,8 @@ Many objects have two versions:
 ### Testing
 - **Add snapshot tests** when adding new compiler/runtime features or fixing rendering bugs
 - **Run the test suite** (`cargo run -p tests` from `src/`) after any change that could affect its output - not just rendering. Tests are slow, so prefer targeting specific files/folders (`--file Name` or `--folder dir`) when possible
+- **Run tests in debug, never `--release`** - CI runs them in debug, and debug catches more (overflow checks, `debug_assert!`s firing). Release would skip exactly the assertions a refactor wants to surface
+- **Don't run `cargo clippy` mid-task** - `/end-session-recap` runs it once at the end. Repeating it in between is wasted minutes on a slow machine. Plain `cargo build` already surfaces compiler warnings; clippy adds the lint pass on top and belongs at the recap boundary
 - **Interpret failures as judgment calls** - when a test breaks, decide whether the change is intended or a regression. Weigh both options seriously. Ask the user whenever there is the slightest doubt before updating reference images
 - **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
 - **Prefer TDD for all non-UI code** - `compiler`, `runtime`, `utils`, `variables`, `runtime_desc`, every package except the `editor` app. Write the test first, then make it pass. For compiler changes especially, assert the expected `RuntimeGraphDesc` shape before writing the code that produces it. Only UI/glue code in the editor can skip TDD

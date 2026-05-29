@@ -1,6 +1,6 @@
-use crate::compile_isf::compile_isf;
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::error::*;
+use crate::isf;
 use crate::link::{finalize_for_runtime, link_chain, link_modifier_chain_onto};
 use runtime_desc::prelude::*;
 use std::path::Path;
@@ -126,7 +126,7 @@ fn compile_layer(layer: &Layer, nodes_base: &Path) -> Result<CompiledModule> {
         compile_video(std::path::Path::new(video_path))
     } else {
         let (folder, content) = read_layer_source(layer, nodes_base)?;
-        compile_isf(&folder, &content, &layer.name)
+        isf::compile(&folder, &content, &layer.name)
     }
 }
 

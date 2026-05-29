@@ -1,0 +1,22 @@
+# ISF Compiler Split
+
+*2026 May 29*
+
+`src/packages/compiler/src/compile_isf.rs` had grown to 3117 lines, mixing ISF parsing glue, generic GLSL byte-level utilities, OpenGL→Vulkan compatibility fixes, ISF macro expansion, `ShaderCodeBuilder` preamble assembly, multi-pass node construction, and ISF metadata→Variable conversion in one file.
+
+## Alternatives considered
+
+**Flat siblings (`isf_compile.rs`, `isf_parse.rs`, ...) vs subfolders.** ~~The project's general rule is "flatten unless the submodule name actually adds disambiguation at the call site" (AGENTS.md).~~ The AGENTS.md rule was broadened after this PM landed: prefer flat when the submodules are independent helpers, but group into a folder when a cluster is strongly tied together AND most of it is implementation details behind a small public API. The ISF case fits the latter — one public entry point (`compile_isf`, now `isf::compile`), six private siblings.
+
+**`glsl::external_compat` as a named boundary vs free functions in `glsl::source`.** `opengl_to_vulkan_compat`, `strip_bare_uniforms`, `assign_varying_locations`, `flip_y_in_texture_calls` could have sat next to the byte-level utilities in `glsl/source.rs`. Chose a separate `external_compat` module so the rule "these fixes are ONLY for external GLSL (ISF, future Shadertoy); Coollab-authored GLSL nodes must NOT route through them" is encoded in the module name. A future Coollab-native GLSL node compiler can call `glsl::to_naga::glsl_to_naga_module` directly and get naga's strict errors back, which is what helps the node author find their mistake. ISF, by contrast, comes from arbitrary third-party authors and needs the leniency. Naming the boundary makes the rule grep-able and self-enforcing.
+
+**What's generic vs what's ISF-specific.** Several things lived in `compile_isf.rs` only because that's where they were first needed:
+
+- `add_system_variables` — adds `Date` and `Global Time Speed` to any graph. Its own doc comment already noted non-ISF callers use it. Moved to `compiler::system_variables`.
+- `ModuleSignature::from_pins` — the three-way `(input/start/end) → Generator/Modifier/Transition` dispatch is generic; the name-based detection of `inputImage`/`startImage`/`endImage` is ISF-specific. Split: `ModuleSignature::from_pins` on `compiled_module.rs` does the generic dispatch and returns `None` for malformed combinations; ISF's `derive_module_signature` wraps it with the ISF-flavoured error message. A future Shadertoy or Coollab-native signature derivation calls `from_pins` directly with its own pin-discovery and error wording.
+- `UboLayout`, `ubo_layout`, `glsl_type`, `ubo_type_override` — all read field offsets from a `naga::Module` or map `VariableDataRef` to GLSL types. No ISF knowledge. Moved to `glsl::ubo_layout`.
+- `ImageInputClassification` *stayed* in `isf::compile`. The naming conventions (`inputImage`/`startImage`/`endImage`) ARE ISF-specific; only the generic three-way dispatch was lifted.
+
+**`ShaderCodeBuilder` into its own file vs kept inside `isf::compile`.** Initial plan had it in `isf/shader_builder.rs`. Kept in `isf::compile` (final file ~789 lines, navigable). The builder has one user (`compile`), one purpose (assemble that ISF's preamble), no external API — a separate file would force a `pub(super)` boundary without organisational gain. Easy to extract later if it grows.
+
+**AST-based GLSL preprocessing vs preserve the text-based passes.** The text-based pipeline (`strip_glsl_comments` → `replace_keyword` → `expand_isf_image_calls` → `flip_y_in_texture_calls` → `opengl_to_vulkan_compat` → ...) makes ~30 full-source traversals per ISF compile and carries documented hazards like `bytes[i] as char` exponentially re-encoding non-ASCII bytes (see `26-Early Comment Stripping.md`). Researched `glsl-lang` and Dimitri Sabadie's `glsl` crate; both can parse + reprint GLSL. User explicitly scoped AST out. Rationale for two-phase: don't conflate a structural reshuffle with a behavioural rewrite; preserve a well-tested pipeline; let the structural split *localise* the future AST swap so it only touches `glsl/source.rs`, `glsl/external_compat.rs`, and `isf/macros.rs`. The `// TODO(ISF): bytes[i] as char` breadcrumbs are preserved verbatim in those files for exactly that reason.

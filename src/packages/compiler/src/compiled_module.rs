@@ -61,3 +61,30 @@ pub enum ModuleSignature {
         to_image_pin: usize,
     },
 }
+
+impl ModuleSignature {
+    /// Derive a signature from the three pin candidates (input / start / end).
+    /// Returns `None` for malformed combinations (a start without an end, both
+    /// `input` and `start`/`end` set, etc.) so the caller can produce its own
+    /// context-specific error message.
+    ///
+    /// - `(None, None, None)` -> `Generator`
+    /// - `(Some, None, None)` -> `Modifier`
+    /// - `(None, Some, Some)` -> `Transition`
+    /// - anything else -> `None`
+    pub fn from_pins(
+        input_image_pin: Option<usize>,
+        start_image_pin: Option<usize>,
+        end_image_pin: Option<usize>,
+    ) -> Option<Self> {
+        match (input_image_pin, start_image_pin, end_image_pin) {
+            (None, None, None) => Some(Self::Generator),
+            (Some(input_image_pin), None, None) => Some(Self::Modifier { input_image_pin }),
+            (None, Some(from_image_pin), Some(to_image_pin)) => Some(Self::Transition {
+                from_image_pin,
+                to_image_pin,
+            }),
+            _ => None,
+        }
+    }
+}

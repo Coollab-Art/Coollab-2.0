@@ -68,8 +68,6 @@
 ##
 
 - support running debug exe outside of the ide (node path problems)
-- compile_isf starts to be a bit of a big file, would be nice to split it a bit, maybe extract a file with some more generic OpenGL code handling (will be reused in the future by a ShaderToy compiler, etc), generic source code handling (e.g. replace_keyword, etc.) Also do the TODO in isf.rs telling to move it next to compile_isf.rs. Also the generic glsl code handling is duplicated between fragment and vertex shader (opengl_to_vulkan_compat, reorder_functions, etc.). NB: all these compat fix should only be applied to glsl code that comes from external sources (ISF, Shadertoy,etc), for Coollab nodes (even if written by users) (even if in glsl) we should be strict, because the dev writing the node will see the errors and can fix them easily, unlike the user importing an ISF from Internet. Also i wonder if, given all the text-based hacks we had to do, it wouldn't be better to have generated some sort of AST once and for all. There are probably libraries that exist for that, or maybe we can write it ourselves if existing libraries struggle on the same edge cases as naga ?
-- also can we optimize ? I think there are many times where we go over the whole shader code to do text replacements (if it's not a big perf problem then keep it as is the code is simpler)
 - investigate quality of hash used when choosing var id (important, saved in project file)
 - sometimes we use version(), sometimes we use hash, maybe always using hash is better? But how to handle "always changes"? (nb: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
 - tell it that we are cross platform and shouldn't acceept something that works just on windows 
@@ -125,8 +123,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 		- make a publisher account at marketplace.visualstudio.com with the coollab publisher name
 		- add this extension to recommended extensions for the repo
 	- publish our DATE ISF shader on the online ISF browsing site
-	- compile_isf is getting big — split it. Extract a file with generic OpenGL code handling (will be reused by a ShaderToy compiler etc.) and another with generic source code handling (e.g. `replace_keyword`). Also do the TODO in `isf.rs` telling to move it next to `compile_isf.rs`. The generic glsl code handling is duplicated between fragment and vertex shader (`opengl_to_vulkan_compat`, `reorder_functions`, etc.) — extract that too. NB: all these compat fixes should only be applied to glsl code that comes from external sources (ISF, Shadertoy, etc); for Coollab nodes (even if written by users, even if in glsl) we should be strict, because the dev writing the node will see the errors and can fix them easily, unlike the user importing an ISF from the Internet
 	- Wonder if it wouldn't be better to generate some sort of AST once and for all instead of text-based hacks? There are probably libraries that exist for that, or maybe we can write it ourselves if existing libraries struggle on the same edge cases as naga?
+		- scope/crates/constraints captured in [[GLSL AST]] after the `78-ISF Compiler Split.md` refactor
 	- cleanup ISF download code
 		- how easy would it be to create the same UI in Dioxus?
 		- button "Add to collection" with a tooltip saying it copies file locally

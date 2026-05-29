@@ -1,9 +1,13 @@
+//! ISF source parsing: split the embedded JSON metadata from the GLSL body,
+//! deserialize the metadata into [`Meta`], tolerate real-world quirks the spec
+//! doesn't document (lowercase keys, version numbers as JSON numbers, literal
+//! newlines inside DESCRIPTION strings, booleans as numbers/strings, the v1
+//! `PERSISTENT_BUFFERS` layout). The returned `code` borrows from the input.
+
 use crate::error::Result;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
-
-// TODO(ISF) rename the file as parse_isf, and put it in the same folder as compile_isf
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum IsfVersion {

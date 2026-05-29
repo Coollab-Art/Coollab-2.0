@@ -7,7 +7,7 @@ Walked through every agent / dev-debug task. Almost none require a running edito
 
 - File-based (no editor needed):
 	- Run snapshot tests => `cargo run -p tests`
-	- Inspect compiler output for an ISF => tiny CLI on `compile_isf`
+	- Inspect compiler output for an ISF => tiny CLI on `isf::compile`
 	- Inspect compiler output for a v2 project => headless project CLI, once project format exists
 	- Render a project to PNG => headless project CLI / extend tests
 	- Reproduce a user-reported bug => project file -> headless CLI -> PNG
@@ -20,7 +20,7 @@ Pattern: file-based covers almost everything. Live-state matters only for the li
 
 ## Headless project CLI
 
-- Extension of `apps/tests` so it can also work on full v2 projects (not just ISF files). Currently `Runtime::new_headless()` + `compile_isf` is the file-in / PNG-out pipeline for ISFs; same shape extends naturally once a v2 project format exists.
+- Extension of `apps/tests` so it can also work on full v2 projects (not just ISF files). Currently `Runtime::new_headless()` + `isf::compile` is the file-in / PNG-out pipeline for ISFs; same shape extends naturally once a v2 project format exists.
 - Useful regardless of agents — CI, batch render, reproducibility, snapshot diffs for projects.
 - Concrete shape when the time comes:
 	- Either extend `apps/tests` to accept project files alongside ISFs
