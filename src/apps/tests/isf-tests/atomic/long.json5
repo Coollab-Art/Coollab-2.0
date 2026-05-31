@@ -1,20 +1,26 @@
 [
   {
+    name: "red",
     variables: { "Some Long": 0 },
   },
   {
+    name: "green",
     variables: { "Some Long": 1 },
   },
   {
+    name: "blue",
     variables: { "Some Long": 2 },
   },
   {
+    name: "red_again", // Duplicate dropdown value still resolves to red
     variables: { "Some Long": 3 },
   },
   {
+    name: "mint_green", // Distinct mint (0, 1, 0.4), not pure green
     variables: { "Some Long": 4 },
   },
   {
+    name: "out_of_range_gray",
     variables: { "Some Long": 5 }, // Outside of the range
   },
 ]

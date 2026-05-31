@@ -1,8 +1,10 @@
 [
   {
+    name: "false_red",
     variables: { "Some Bool": false },
   },
   {
+    name: "true_green",
     variables: { "Some Bool": true },
   },
 ]
