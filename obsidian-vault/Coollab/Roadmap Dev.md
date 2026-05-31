@@ -2,7 +2,6 @@
 
 ### Tests / CI
 
-- Extend the snapshot test runner to accept arbitrary `RuntimeGraphDesc` inputs — currently it only handles ISF via shader compilation. Prerequisite for testing non-ISF features (video decoding, NDI, MIDI, audio, project save/load, [[Lua]]/Python nodes). See `77-CI Tests and Release Builds.md`
 - setup tests for all the new features
 
 ### Error logging / debug options
@@ -32,13 +31,19 @@
 - donner les accès drive coollab à Claude, pour qu'il puisse m'aider à organiser les vidéos ? Et / ou faire en sorte qu'il ait plus facilement accès aux matériau de comm, et qu'il sache qui fait quoi (où est la banière qu'on utilise partout, etc)
   - Passer toutes les images du drive sur le monorepo Coollab ? La place devrait être ok (c'est cb de stockage git lfs gratuit ? est-ce qu'on en a même besoin ? Est-ce qu'on va atteindre la limite de taille repo github ?) Et on garde juste les vidéos sur le drive, puisque de toute façon Claude pourra pas les utiliser. En tout cas au moins faire que Claude puisse m'aider à upload les images sur le drive. Mais je pense qu'avoir tout dans un repo git est pratique pour moi
 - setup un workflow pour que Claude m'aide à faire des jolis posts pour les différents réseaux sociaux ? Ou juste faire les matériaux image/vidéo et après je passe à Benôit et il gère ?
-  - Et écrire des articles de blog, et les cross-post sur patreon (etc ? maybe mastodon ? maybe making short teaser post on instagram with images of the new features ?)
+  - Et écrire des articles de blog, et les cross-post sur patreon (etc ? maybe mastodon ? maybe making short teaser post on instagram with images of the new features ?) Et aussi discord "dev news" pour les trucs plus tech
   - chaque post teaser / new feature doit dire "Try it now in early access" et donner lier vers patreon / crowdfunding, ou lien pour wishlist sur steam (on met en gratuit sur steam, juste on dit aux gens de wishlist pour que ça fasse de la comm sur steam si ils nous mettent en avant pck on a plein de wishlist? et puis ça)
   - Et il faut avant chaque post avoir build la nouvelle version beta pour que les gens puissent la tester immédiatement
   - Bouger le wording de description Coollab ici pour que Claude sache le réutiliser (avec des versions plus ou moins détaillées) Aussi ça pourrait être bien si il connaît tous les endroits où on a mis ce wording (alternatives.to, etc) pour pouvoir l'update dès qu'on le change, ou au moins me dire d'aller l'update. Lister tous nos sites/comptes à Claude pour qu'il ait le full pitcure.
 - voir avec claude pour décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?) avec claude ça devient réaliste de cross-post et de gérer plein de platformes. Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
 - consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
 - maybe split AGENTS.md into a file dedicated to code, and one dedicated to comm / website ? we already have the website/README for website instructions
+
+##
+
+- start by a UI for the runtime graph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+  - Also allow to create/edit runtime graphs from that UI
+- Generate node thumbnails
 
 ### Docs
 
@@ -58,12 +63,6 @@
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
-
-##
-
-- start by a UI for the runtime graph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
-  - Also allow to create/edit runtime graphs from that UI
-- Generate node thumbnails
 
 ##
 

@@ -1,14 +1,26 @@
-//! Snapshot-test runner for the compiler+runtime stack. Walks the `test-files/`
-//! folder of input files, compiles each through the active compiler, renders
-//! one frame headlessly, and compares the output against a reference image
+//! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
+//! two sources - ISF `.fs` files under `test-isf/` and Rust-defined
+//! `RuntimeGraphTestSpec`s in `test_runtime_graph/` - renders one frame
+//! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
-//! `29-Snapshot Test Infrastructure.md` and `77-CI Tests and Release Builds.md`.
+//! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
+//! and `80-Runtime Graph Snapshot Tests.md` (the runtime-graph extension).
 
 mod apply_variables;
 mod image_comparison;
 mod test_config_json;
+mod test_isf;
 mod test_runner;
+mod test_runtime_graph;
+
+/// Test-infra `Result`: errors are simple `String` messages (the
+/// graph builders, comparison helpers, and config loaders don't need the
+/// richer `utils::Error` since their errors never cross a stable API).
+/// Shadowing the prelude `Result` at crate root makes the one-type-param
+/// form work crate-wide; for the few two-param uses, write
+/// `std::result::Result<T, E>` explicitly.
+pub type Result<T> = std::result::Result<T, String>;
 
 use colored::Colorize;
 use image_comparison::ComparisonTolerance;
@@ -17,10 +29,7 @@ use std::time::Instant;
 use test_runner::*;
 
 struct Args {
-    folders: Vec<String>,
-    files: Vec<String>,
-    ignore_folders: Vec<String>,
-    ignore_files: Vec<String>,
+    filters: Filters,
     reference_dir: Option<PathBuf>,
     reference_override_dir: Option<PathBuf>,
     reference_mode: ReferenceMode,
@@ -36,9 +45,11 @@ fn print_help() {
     #[rustfmt::skip]
     println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
     #[rustfmt::skip]
+    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf' or 'rtgraph' (repeatable)");
+    #[rustfmt::skip]
     println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Used by CI to exclude tests that drift on lavapipe");
+    println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine");
     #[rustfmt::skip]
     println!("  --refs <DIR>                   Reference image folder (default: apps/tests/refs/)");
     #[rustfmt::skip]
@@ -56,10 +67,7 @@ fn print_help() {
 
 fn parse_args() -> Args {
     let mut args = Args {
-        folders: Vec::new(),
-        files: Vec::new(),
-        ignore_folders: Vec::new(),
-        ignore_files: Vec::new(),
+        filters: Filters::default(),
         reference_dir: None,
         reference_override_dir: None,
         reference_mode: ReferenceMode::Compare,
@@ -73,7 +81,7 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--folder" => {
                 if let Some(value) = iter.next() {
-                    args.folders.push(value);
+                    args.filters.folders.push(value);
                 } else {
                     eprintln!("--folder requires a value");
                     std::process::exit(1);
@@ -81,15 +89,26 @@ fn parse_args() -> Args {
             }
             "--file" => {
                 if let Some(value) = iter.next() {
-                    args.files.push(value);
+                    args.filters.files.push(value);
                 } else {
                     eprintln!("--file requires a value");
                     std::process::exit(1);
                 }
             }
+            "--kind" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--kind requires a value ('isf' or 'rtgraph')");
+                    std::process::exit(1);
+                });
+                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
+                    eprintln!("--kind: {e}");
+                    std::process::exit(1);
+                });
+                args.filters.kinds.push(kind);
+            }
             "--ignore-folder" => {
                 if let Some(value) = iter.next() {
-                    args.ignore_folders.push(value);
+                    args.filters.ignore_folders.push(value);
                 } else {
                     eprintln!("--ignore-folder requires a value");
                     std::process::exit(1);
@@ -97,7 +116,7 @@ fn parse_args() -> Args {
             }
             "--ignore-file" => {
                 if let Some(value) = iter.next() {
-                    args.ignore_files.push(value);
+                    args.filters.ignore_files.push(value);
                 } else {
                     eprintln!("--ignore-file requires a value");
                     std::process::exit(1);
@@ -174,7 +193,6 @@ fn main() {
     // are resolved relative to the crate root too, so callers can use short names
     // like `--refs refs-ci` and still hit the in-crate folder regardless of cwd.
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let res_dir = crate_dir.join("test-files");
     let reference_dir = args
         .reference_dir
         .as_ref()
@@ -198,33 +216,27 @@ fn main() {
         std::process::exit(1);
     }
 
-    let files = discover_isf_files(
-        &res_dir,
-        &args.folders,
-        &args.files,
-        &args.ignore_folders,
-        &args.ignore_files,
-    );
-    if files.is_empty() {
+    let tests = discover_tests(&args.filters);
+    if tests.is_empty() {
         println!("No test files found.");
         return;
     }
 
-    let plural = if files.len() == 1 { "" } else { "s" };
+    let plural = if tests.len() == 1 { "" } else { "s" };
     let preview_count = 5;
-    let names: Vec<&str> = files
+    let files: Vec<&str> = tests
         .iter()
         .take(preview_count)
-        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()))
+        .map(|test| test.file())
         .collect();
-    let preview = names.join(", ");
-    if files.len() <= preview_count {
-        println!("Running {} test file{plural}: {preview}", files.len());
+    let preview = files.join(", ");
+    if tests.len() <= preview_count {
+        println!("Running {} test{plural}: {preview}", tests.len());
     } else {
-        let remaining = files.len() - preview_count;
+        let remaining = tests.len() - preview_count;
         println!(
-            "Running {} test file{plural}: {preview} (and {remaining} more)",
-            files.len()
+            "Running {} test{plural}: {preview} (and {remaining} more)",
+            tests.len()
         );
     }
     match args.reference_mode {
@@ -242,7 +254,7 @@ fn main() {
         benchmark: args.benchmark,
         tolerance: args.tolerance,
     };
-    let summary = run_all_tests(&files, &config);
+    let summary = run_all_tests(&tests, &config);
 
     // Print summary
     match args.reference_mode {

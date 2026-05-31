@@ -62,5 +62,5 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 - **Version optimization** ([[Performance]]): Hash `active_subgraph_index + active scene's output version` instead of `AlwaysChanges`.
 - **Transitions**: Currently cut-only. Transition effects (hardware blending or shader-based) need a transition subgraph that takes two Images and a Percentage.
 - **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution).
-- **Snapshot Tests**: Should evolve to allow testing not only ISFs, but any project / runtime graph (testing the Switcher feature).
+- **Snapshot Tests for Switcher**: the runtime-graph test infrastructure landed (see [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)); a Switcher-specific test case still needs to be written.
 - **Graph outputs are not settled**: Currently `output_node_index` lives inside `RuntimeGraphDesc` and `execute_graph()` returns `Option<RuntimeData>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `RuntimeGraphDesc`, with the caller specifying which node(s) to read from after execution.

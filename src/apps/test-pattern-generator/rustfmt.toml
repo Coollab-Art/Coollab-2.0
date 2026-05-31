@@ -1,0 +1,7 @@
+# Scoped to this crate only (rustfmt uses the nearest config when walking up
+# from each file). The generator has many small drawing calls with several
+# short positional args; the default 100 / fn_call_width 60 wraps them one-arg-
+# per-line, which is noisier than letting them sit on one line. fn_call_width is
+# set to max_width so calls only ever wrap at the real line limit.
+max_width = 110
+fn_call_width = 110

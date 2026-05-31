@@ -1,0 +1,7 @@
+[package]
+edition = "2024"
+name = "test-pattern-generator"
+
+[dependencies]
+ab_glyph = {workspace = true}
+image = {workspace = true}

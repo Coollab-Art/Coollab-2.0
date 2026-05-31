@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "apps/editor",
+  "apps/test-pattern-generator",
   "apps/tests",
   "packages/compiler",
   "packages/ffmpeg-prebuilt",
@@ -14,6 +15,7 @@ exclude = ["apps/editor-dioxus"] # Deprecated, kept as reference only — see CL
 resolver = "3"
 
 [workspace.dependencies]
+ab_glyph = "0.2.32"
 bytemuck = "1.25"
 chrono = "0.4"
 colored = "3"

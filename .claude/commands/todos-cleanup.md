@@ -32,6 +32,7 @@ False positives are recoverable - git can undo any deletion. False negatives are
 Delete candidates without asking the user first.
 
 **Vault items:**
+- **History belongs in post-mortems, not the vault.** Once work ships, the note must be left containing only still-forward-looking content (or deleted entirely if nothing remains). Delete the rationale, alternatives-considered, answered open questions, and any "Progress" / "Reversal" / "Done" narration - that record lives in the post-mortem. The vault tracks the future; the post-mortem tracks what happened.
 - Remove the bullet line. For nested children, evaluate each one individually - delete the implemented ones, keep any that are still open (and keep the parent, since it provides context).
 - For whole sections (`## Heading`): remove the heading and the section's content together. Confirm the heading-level removal extra carefully - sections often contain bullets that aren't all done.
 - For whole-file matches (the entire note describes one feature that's now done): before deleting, verify every bullet/section in the file is actually implemented - one open item is enough reason to keep the file. If safe to delete, leave `[[wikilinks]]` to it in other notes alone (they become unresolved, which is fine and preserves the historical context).

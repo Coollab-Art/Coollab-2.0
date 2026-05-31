@@ -11,7 +11,7 @@ We need automated snapshot tests that render ISF shaders and compare output imag
 ### Reference image storage: flat folder vs nested
 
 **Alternatives:**
-- **Nested folders** (reference images next to their ISF files in `test-files/`): harder to tell which folders are tests vs references; browsing all references at once is inconvenient
+- **Nested folders** (reference images next to their ISF files in `test-isf/`): harder to tell which folders are tests vs references; browsing all references at once is inconvenient
 - **Flat `refs/` folder** (chosen): all reference PNGs in one place with naming convention `{isf_stem}_test_{idx}_frame_{frame}.png` (Problem: when testing one specific file, it's a been annoying to have to look for the reference images that are far away)
 
 ### Default test resolution: 128x96
@@ -44,7 +44,7 @@ DATE had to moved as a regular blackboard variable to allow tests to set it, all
 
 ### Known-failing tests
 
-`test-files/failing/` folder holds tests that are expected to fail (unsupported features, driver bugs). Skipped by default, included only when explicitly targeted via `--folder` or `--file` flags.
+`test-isf/failing/` folder holds tests that are expected to fail (unsupported features, driver bugs). Skipped by default, included only when explicitly targeted via `--folder` or `--file` flags.
 
 **Should failing tests always run and alert when they pass?** We discussed this: the idea is that when a failing test starts passing (e.g. after a bug fix or feature addition), we'd want to know so we can move it out of `failing/`. However, we decided NOT to do this: it would be annoying when we explicitly run the failing test to see if it now succeeds: we would have to know that SUCCESS means it's still failing which is confusing.
 

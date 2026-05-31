@@ -2,10 +2,10 @@
     "ISFVSN": "2.0",
     "IMPORTED": {
         "importedImage": {
-            "PATH": "../test_image.png"
+            "PATH": "../../test-images/isf_test_image.png"
         },
         "importedImage2": {
-            "PATH": "../gradient.tiff"
+            "PATH": "gradient.tiff"
         }
     }
 }*/

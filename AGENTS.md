@@ -26,12 +26,15 @@ Apps live in `src/apps/`:
 - `editor-dioxus` - **deprecated**, kept for reference only.
 - `playground` - local-only setup for trying things without rebuilding the main app. Don't commit changes here.
 - `tests` - automated test suite.
+- `test-pattern-generator` - manual-only utility that draws the snapshot tests' input PNGs into `tests/test-images/`. Own crate so its font + `ab_glyph` dep don't clutter `tests`.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 
 Shared code lives in `src/packages/` (`compiler`, `runtime`, `runtime_desc`, `utils`, `variables`, `ffmpeg-prebuilt`). Every app and package must be declared as a workspace member in `src/Cargo.toml`.
 
 Only create a new package when the code genuinely needs to be reused across multiple apps. Otherwise it belongs inside the app or package that uses it.
+
+This gate is about creating new packages, not about adding to the existing shared `utils` crate. A small, generic, domain-agnostic helper (a string/path/math predicate like `is_snake_case`) goes straight into `utils` even when only one caller uses it today - it's low-level and likely to be reused, and `utils` is the obvious place to look for it. Keep code local to the app only when it's specific to that app's domain (test-runner logic, editor widgets, etc.).
 
 ## Commit messages
 
@@ -90,13 +93,14 @@ Many objects have two versions:
 
 ### Code organization
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level
+- When a variable (or a few) is only used within a small contiguous section of a larger function, wrap that section in a bare `{ }` block so the binding's scope matches its use and doesn't leak into the rest of the function. Extracting a named helper function is sometimes the better answer, but a bare block is fine when the code is simple and doesn't earn a name and doesn't clutter the function too much.
 - Don't delete existing TODO comments when refactoring, nor all the other comments. It's VERY IMPORTANT to preserve them as much as possible. Only remove TODO comments when we are done implementing them.
 - TODOs/HACKs tied to a specific line or block of code go as `// TODO` or `// HACK` comments inline; larger ideas, future work, or open questions not tied to one spot go in `obsidian-vault/Coollab/` via `/obsidian-note`
 - Tag TODO/HACK comments with their topic: `// TODO(Audio)`, `// HACK(Compiler)`. Lets you grep all TODOs for a topic when working on it
 - Don't add obvious/redundant comments - trust the code to be readable. Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
 - Doc comments (`///`) describe *what* and *why*, not *how*. Implementation details go in regular comments (`//`) above the relevant code
 - **Write `///` doc comments on every `pub` item in a library crate** (types, traits, functions, methods) **unless** the name plus signature fully self-documents (a reader can understand the contract from name + types alone). This overrides the global "default to no comments" rule for public APIs in library crates. Doc comments describe contracts callers can rely on, not implementation. Private items only get doc comments when the *why* is non-obvious.
-- **Each crate's entry point gets a `//!` block** (`lib.rs` for libraries, `main.rs` for apps) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem.
+- **Each crate's entry point gets a `//!` block** (`lib.rs` for libraries, `main.rs` for apps) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem - and nothing more. Not a usage / how-to-run guide, and not a feature or per-section rundown that duplicates the comments living next to the code.
 - Comment placement: a comment explaining *why* a specific line is the way it is (an annotation on that line) goes to the right of it. A comment explaining *what* the following code does (introducing a block) goes on its own line above.
 - Always use `ImageSize` instead of separate `width`/`height` fields
 - Hardcode constants when values don't need runtime configurability - use `const` at module level only when there are multiple uses or when the name adds clarity that isn't obvious from context
@@ -181,3 +185,4 @@ Cargo package names match directory names - no `coollab-` prefix:
 - **Lock ordering** - in `render_loop.rs`, acquire Runtime first, then Blackboard, and only hold Blackboard long enough to clone a snapshot for `render()`. Never hold Blackboard while blocking on Runtime. See `post-mortems/60-Lock Contention and Image Preloading.md`
 - **Surface color space** - `TextureBlitter::blit()`'s `src_is_srgb` parameter chooses between two fragment entry points. Surface format is picked by `prefer_non_srgb_surface_format()` to avoid the conversion. See `post-mortems/59-Surface Color Space Handling.md`
 - **Command encoder batching** - consecutive GPU nodes share one `wgpu::CommandEncoder`. Flushed only when a CPU node depends on a GPU node's output, or at end-of-frame. CPU/GPU `kind()` drives the decision
+- **RuntimeGraphDesc needs system variables** - the runtime panics with `global_time_speed system variable missing or wrong type` if Date / global_time_speed aren't on the graph. `compile_isf` adds them internally; any other producer (runtime graph tests, future scene loaders, future deserializers) must call `compiler::system_variables::add_system_variables` themselves. In the test infrastructure use the `new_graph()` helper instead of `RuntimeGraphDesc::default()`. See `80-Runtime Graph Snapshot Tests.md`.
