@@ -1,9 +1,9 @@
-//! ISF-specific test input: walking `test-isf/` for `.fs` files and turning
+//! ISF-specific test input: walking `isf-tests/` for `.fs` files and turning
 //! them into `RuntimeGraphDesc`s via the compiler. The runner side
 //! (`test_runner`) calls these from the `TestInput::Isf` branch.
 
+use crate::test_config_json::{load_test_cases, TestCase};
 use crate::Result;
-use crate::test_config_json::{TestCase, load_test_cases};
 use compiler::isf;
 use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
 use runtime_desc::prelude::{
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 /// Root directory holding every ISF test source.
 pub fn isf_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("test-isf")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("isf-tests")
 }
 
 /// Walk the ISF root recursively for `.fs` source files.

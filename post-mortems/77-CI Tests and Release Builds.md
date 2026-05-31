@@ -25,7 +25,7 @@ The skip-if-quiet check (window matched to the schedule, 7 days) cuts further on
 
 ## Snapshot tests in CI: lavapipe with ~~tolerance fallback~~ override references
 
-Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. ~~If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/apps/tests/src/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).~~
+Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. ~~If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/apps/tests/src/test_runner/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).~~
 
 Alternatives rejected initially:
 
@@ -41,7 +41,7 @@ The "tolerance fallback" plan didn't survive contact with the data. First attemp
 
 **Library choice: `image-compare` over `dssim-core`.** `dssim-core` offers multi-scale SSIM (more accurate, particularly on the flat/sparse images that confused vanilla SSIM at first — clouds and game_of_life scored near zero despite looking similar; the user later confirmed they ARE meaningfully different and SSIM had caught it) plus SIMD parallelization. Rejected because **dssim-core is AGPL-3.0**: linking against it would force Coollab itself under copyleft. Coollab's license isn't settled yet (see Obsidian `License` notes); pulling in an AGPL dep closes that door. `image-compare` is MIT, no strings.
 
-Inline comment in [src/apps/tests/src/image_comparison.rs](../src/apps/tests/src/image_comparison.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
+Inline comment in [src/apps/tests/src/test_runner/image_comparison.rs](../src/apps/tests/src/test_runner/image_comparison.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
 
 ### Evolution: ignore-list → sparse override references (`refs-ci/`)
 

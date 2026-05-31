@@ -2,7 +2,7 @@
 
 *2026 May 30*
 
-The snapshot runner used to only accept ISF `.fs` files. This session extended it to accept Rust-defined `RuntimeGraphDesc`s so we can write tests for non-ISF features (the resize node here, eventually video/audio/NDI/MIDI/Lua/Python). Final shape: each test is a Rust function in `src/apps/tests/src/test_runtime_graph/<folder>/<file>.rs`, optionally paired with a sidecar `<file>.json5` of test cases. The runner discovers ISF files and graph specs together and runs both through one per-test-case pipeline.
+The snapshot runner used to only accept ISF `.fs` files. This session extended it to accept Rust-defined `RuntimeGraphDesc`s so we can write tests for non-ISF features (the resize node here, eventually video/audio/NDI/MIDI/Lua/Python). Final shape: each test is a Rust function in `src/apps/tests/src/rtgraph_tests/<folder>/<file>.rs`, optionally paired with a sidecar `<file>.json5` of test cases. The runner discovers ISF files and graph specs together and runs both through one per-test-case pipeline.
 
 ## Rust builders, not serialized RuntimeGraphDesc
 
@@ -46,12 +46,12 @@ Test pattern strategy: a `cargo run -p test-pattern-generator` binary draws the 
 - **Embed in test runner directly** (generate at test time, never commit a PNG): rejected. Would couple the runner to the font dependency and add ~50ms of generation to every CI run for content that doesn't actually change between runs. Also wouldn't work to test the LoadImage which actually needs a file on disk to load.
 - ~~The bin is kept as a separate target with `default-run = "tests"` set on the crate so `cargo run -p tests` still picks the runner.~~ Superseded later the same session: the generator moved to its own `apps/test-pattern-generator` crate. A `bin` inside `tests` put the embedded font + `ab_glyph` dep in the test crate (reads as "why is there a font here?"), and welded the generator to the test harness's heavy dep graph (regenerating a PNG recompiled wgpu/runtime). A standalone crate (deps: just `image` + `ab_glyph`) isolates both. It writes to the sibling `apps/tests/test-images/`. The "only make a package for cross-app reuse" guideline (AGENTS.md) was overridden here on the readability + build-isolation grounds, not reuse. Generator is manual-only, never on the CI path.
 
-## Test asset layout: `test-isf/` + `test-images/`
+## Test asset layout: `isf-tests/` + `test-images/`
 
-The runner accepting more than ISF forced a directory rename. `test-files/` (which held an `isf/` subfolder plus loose input images) became `test-isf/`, and the `isf/` wrapper was flattened away - contents are now `test-isf/atomic/`, `test-isf/complex/`, `test-isf/failing/`.
+The runner accepting more than ISF forced a directory rename. `test-files/` (which held an `isf/` subfolder plus loose input images) became `test-isf/`, and the `isf/` wrapper was flattened away - contents are now `test-isf/atomic/`, `test-isf/complex/`, `test-isf/failing/`. *(Update 2026 May 31: `test-isf/` was itself renamed `isf-tests/` so the asset dir shares a `-tests` suffix with the `rtgraph_tests/` module - see the symmetry section below.)*
 
 - **Keep `test-files/isf/`**: rejected. With the runner no longer ISF-only, "test-files" no longer says what the folder holds, and the `isf/` nesting is redundant when the entire folder is ISF. Flattening also fixed a latent bug: the README advertised `--folder complex`, but with the `isf/` prefix that filter matched nothing - `folder_matches` requires the filter to be a leading path-component prefix of the test's relative dir, which was `isf/complex`, so you'd have had to type `--folder isf/complex`.
-- **Chosen**: `test-isf/` holds only ISF `.fs` tests (+ sidecar `.json5`). Each future file-based test kind gets its own sibling `test-<kind>/` (Lua, Python, ...), mirroring the `test_isf` / `test_runtime_graph` module split.
+- ~~**Chosen**: `test-isf/` holds only ISF `.fs` tests (+ sidecar `.json5`). Each future file-based test kind gets its own sibling `test-<kind>/` (Lua, Python, ...), mirroring the `test_isf` / `test_runtime_graph` module split.~~ **Chosen** (names updated 2026 May 31): `isf-tests/` holds only ISF `.fs` tests (+ sidecar `.json5`). Each future file-based test kind gets its own sibling `<kind>-tests/` (Lua, Python, ...). See the symmetry section below for why the suffix moved from prefix `test-` to suffix `-tests`.
 
 Shared input images moved to a sibling `test-images/`.
 
@@ -102,7 +102,7 @@ Filter tests sort as `filter_downscale_linear`, `filter_downscale_nearest`, `fil
 
 ## `test_isf` + `test_runtime_graph` symmetry
 
-The ISF compile path and the runtime-graph builder path live in symmetrically-named modules — `src/apps/tests/src/test_isf.rs` and `src/apps/tests/src/test_runtime_graph/`. Earlier names were `isf_input.rs` and `graph_tests/`, asymmetric and load-bearing on "input" framing. Renamed because the modules ARE the two kinds of tests, not "inputs" feeding something else.
+~~The ISF compile path and the runtime-graph builder path live in symmetrically-named modules — `src/apps/tests/src/test_isf.rs` and `src/apps/tests/src/test_runtime_graph/`.~~ *Update 2026 May 31:* the runtime-graph module was renamed `src/apps/tests/src/rtgraph_tests/` and the ISF asset dir `test-isf/` -> `isf-tests/`. The lasting symmetry is now asset-dir `isf-tests/` <-> module `rtgraph_tests/` (shared `-tests` suffix), NOT the two Rust modules to each other - the ISF loader module deliberately stays `test_isf.rs` (it's the compile-path code, not the asset dir). Earlier names were `isf_input.rs` and `graph_tests/`, asymmetric and load-bearing on "input" framing. Renamed because the modules ARE the two kinds of tests, not "inputs" feeding something else.
 
 ## Stale-reference detection: recognize refs structurally, not against current cases
 

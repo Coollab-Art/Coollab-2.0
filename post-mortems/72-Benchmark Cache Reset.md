@@ -2,7 +2,7 @@
 
 *2026 May 18*
 
-The snapshot test suite runs in two modes (`src/apps/tests/src/test_runner.rs`): normal mode, where one `Runtime` is reused across all tests with its caches warm, and benchmark mode, where `Runtime::reset(true)` wipes per-graph GPU caches between tests so render-time numbers compare apples-to-apples. The question that came up: should `image_library` be one of the things `clear_gpu_caches` wipes?
+The snapshot test suite runs in two modes (`src/apps/tests/src/test_runner/mod.rs`): normal mode, where one `Runtime` is reused across all tests with its caches warm, and benchmark mode, where `Runtime::reset(true)` wipes per-graph GPU caches between tests so render-time numbers compare apples-to-apples. The question that came up: should `image_library` be one of the things `clear_gpu_caches` wipes?
 
 We kept the wipe. The doc comment on `clear_gpu_caches` in `src/packages/runtime/src/runtime.rs` now explains the reasoning.
 

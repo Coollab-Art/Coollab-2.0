@@ -1,9 +1,19 @@
+mod apply_variables;
+mod discovery;
+mod image_comparison;
+mod reference_files;
+
+pub use discovery::{Filters, discover_tests};
+pub use image_comparison::ComparisonTolerance;
+
+use apply_variables::apply_variable_overrides;
+use image_comparison::compare_images;
+use reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
+
 use crate::Result;
-use crate::apply_variables::apply_variable_overrides;
-use crate::image_comparison::{ComparisonTolerance, compare_images};
 use crate::test_config_json::TestCase;
-use crate::test_isf::{build_isf_graph, collect_isf_files, isf_relative_dir, load_isf_test_cases};
-use crate::test_runtime_graph::{RuntimeGraphTestSpec, all_runtime_graph_tests};
+use crate::test_isf::{build_isf_graph, isf_relative_dir};
+use crate::rtgraph_tests::RuntimeGraphTestSpec;
 use colored::Colorize;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
@@ -11,7 +21,7 @@ use runtime_desc::prelude::RuntimeGraphDesc;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use utils::{ImageSize, is_snake_case};
+use utils::ImageSize;
 use variables::prelude::*;
 
 /// One discovered test, ready to run. Both variants flow through the same
@@ -50,8 +60,8 @@ impl Test {
     }
 
     /// True if any segment of the test's `relative_dir` is `failing` -
-    /// ISF tests under `test-isf/failing/`, runtime graph tests under
-    /// `test_runtime_graph/failing/`, future Lua/Python tests with the
+    /// ISF tests under `isf-tests/failing/`, runtime graph tests under
+    /// `rtgraph_tests/failing/`, future Lua/Python tests with the
     /// same convention. Failing tests are skipped by default and only run
     /// when filters explicitly target them.
     pub fn is_in_failing_folder(&self) -> bool {
@@ -82,8 +92,8 @@ impl Test {
 }
 
 /// Test kind, the variant axis behind `--kind`. ISF tests live under
-/// `test-isf/` and compile through the shader pipeline; RuntimeGraph tests
-/// are Rust-defined builders under `test_runtime_graph/`. CLI accepts the
+/// `isf-tests/` and compile through the shader pipeline; RuntimeGraph tests
+/// are Rust-defined builders under `rtgraph_tests/`. CLI accepts the
 /// short forms (`isf`, `rtgraph`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -105,132 +115,6 @@ impl Kind {
     }
 }
 
-#[derive(Default)]
-pub struct Filters {
-    /// `--folder <PATTERN>`: include only tests whose `relative_dir` is
-    /// matched by one of these (`*` wildcards allowed).
-    pub folders: Vec<String>,
-    /// `--file <PATTERN>`: include only tests whose file matches one of
-    /// these (`*` wildcards allowed).
-    pub files: Vec<String>,
-    /// `--kind <isf|rtgraph>`: include only tests of one of these kinds.
-    /// Orthogonal to `folders` (folders are kind-agnostic).
-    pub kinds: Vec<Kind>,
-    /// `--ignore-folder <PATTERN>`: exclude tests whose `relative_dir`
-    /// matches one of these (same matching rules as `folders`,
-    /// `*` wildcards allowed).
-    pub ignore_folders: Vec<String>,
-    /// `--ignore-file <PATTERN>`: exclude tests whose file matches one of
-    /// these (`*` wildcards allowed).
-    pub ignore_files: Vec<String>,
-}
-
-impl Filters {
-    /// True if `test` passes every filter.
-    pub fn keep(&self, test: &Test) -> bool {
-        let relative_dir = test.relative_dir();
-        let file = test.file();
-
-        if !self.folders.is_empty()
-            && !self.folders.iter().any(|folder| {
-                let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, &relative_dir)
-            })
-        {
-            return false;
-        }
-
-        if !self.files.is_empty()
-            && !self
-                .files
-                .iter()
-                .any(|filter| matches_wildcard(filter, file))
-        {
-            return false;
-        }
-
-        if !self.kinds.is_empty() && !self.kinds.contains(&test.kind()) {
-            return false;
-        }
-
-        if !self.ignore_folders.is_empty()
-            && self.ignore_folders.iter().any(|folder| {
-                let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, &relative_dir)
-            })
-        {
-            return false;
-        }
-
-        if !self.ignore_files.is_empty()
-            && self
-                .ignore_files
-                .iter()
-                .any(|skip| matches_wildcard(skip, file))
-        {
-            return false;
-        }
-
-        // Skip the "failing" folder unless filters explicitly target something
-        // inside it. `--folder` and `--file` unlock failing tests (the user
-        // asked for a specific path or file); `--kind` does NOT unlock (you
-        // can ask for "all rtgraph tests" without that meaning "include the
-        // broken ones").
-        let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
-        if test.is_in_failing_folder() && !has_failing_unlock {
-            return false;
-        }
-
-        true
-    }
-
-    pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
-        &self,
-        all_tests: &[Test],
-    ) -> Vec<String> {
-        let all_dirs: Vec<String> = all_tests.iter().map(|test| test.relative_dir()).collect();
-        let mut errors = Vec::new();
-        let folder_does_not_match = |pattern: &str| {
-            let normalized = pattern.replace('\\', "/");
-            !all_dirs.iter().any(|dir| folder_matches(&normalized, dir))
-        };
-        let file_does_not_match = |pattern: &str| {
-            !all_tests
-                .iter()
-                .any(|test| matches_wildcard(pattern, test.file()))
-        };
-        for folder in &self.folders {
-            if folder_does_not_match(folder) {
-                errors.push(format!(
-                    "--folder '{folder}' does not match any ISF folder under test-isf/ or any runtime graph folder in src/test_runtime_graph"
-                ));
-            }
-        }
-        for folder in &self.ignore_folders {
-            if folder_does_not_match(folder) {
-                errors.push(format!(
-                    "--ignore-folder '{folder}' does not match any ISF folder under test-isf/ or any runtime graph folder in src/test_runtime_graph"
-                ));
-            }
-        }
-        for filter in &self.files {
-            if file_does_not_match(filter) {
-                errors.push(format!(
-                    "--file '{filter}' does not match any file (.fs under test-isf/ or .rs in src/test_runtime_graph)"
-                ));
-            }
-        }
-        for filter in &self.ignore_files {
-            if file_does_not_match(filter) {
-                errors.push(format!(
-                    "--ignore-file '{filter}' does not match any file (.fs under test-isf/ or .rs in src/test_runtime_graph)"
-                ));
-            }
-        }
-        errors
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub enum ReferenceMode {
     /// Run tests and compare against existing references. Error if a reference is missing.
@@ -242,7 +126,7 @@ pub enum ReferenceMode {
 }
 
 pub struct TestResult {
-    /// Same string used as the reference image stem (see `reference_stem`):
+    /// Same string used as the reference image stem (see `full_test_case_name`):
     /// `{test_name}[-{case_id}][-frame{n}]`. Reused verbatim for CLI output
     /// so what you see in the terminal matches the filename on disk.
     pub full_test_case_name: String,
@@ -301,162 +185,6 @@ impl TestsSummary {
     }
 }
 
-/// Discover and filter all tests: ISF `.fs` files under the ISF root plus
-/// the registered runtime graph specs in test_runtime_graph. The "failing" folder holds tests that
-/// are known to fail (e.g. unsupported features, driver bugs) - they are
-/// skipped unless `filters.folders` / `filters.files` explicitly target them.
-/// `filters.ignore_folders` / `filters.ignore_files` let the caller drop
-/// specific folders or tests by pattern, useful for skipping tests that are
-/// known broken on the current machine.
-pub fn discover_tests(filters: &Filters) -> Vec<Test> {
-    let mut all_tests: Vec<Test> = collect_isf_files()
-        .into_iter()
-        .map(|path| {
-            // Load ISF test cases at discovery so a malformed sidecar surfaces
-            // before any test runs, matching RuntimeGraphTestSpec's behaviour.
-            let test_cases = load_isf_test_cases(&path).unwrap_or_else(|e| {
-                panic!(
-                    "Failed to load ISF test config for '{}': {e}",
-                    path.display()
-                )
-            });
-            Test::Isf { path, test_cases }
-        })
-        .chain(
-            all_runtime_graph_tests()
-                .into_iter()
-                .map(Test::RuntimeGraph),
-        )
-        .collect();
-
-    let filter_errors =
-        filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
-    if !filter_errors.is_empty() {
-        for error in &filter_errors {
-            eprintln!("ERROR: {error}");
-        }
-        std::process::exit(1);
-    }
-
-    // Uniqueness must be checked on the pre-filter set: a duplicate file in
-    // `failing/` or one excluded by `--ignore-file` is still a real conflict.
-    // It would otherwise only surface the next time someone runs with
-    // different filters, by which point two tests are silently overwriting
-    // each other's reference image.
-    enforce_unique_files_or_exit(&all_tests);
-
-    all_tests.retain(|test| filters.keep(test));
-    all_tests.sort_by(|a, b| a.file().cmp(b.file()));
-
-    // Run only on filtered tests: when adding several with non-snake_case files
-    // at once but running just one for now, we don't want every other unformatted
-    // file blocking the test run.
-    enforce_snake_case_files_or_exit(&all_tests);
-
-    all_tests
-}
-
-fn enforce_unique_files_or_exit(tests: &[Test]) {
-    let mut by_file: std::collections::HashMap<&str, Vec<&Test>> = std::collections::HashMap::new();
-    for test in tests {
-        by_file.entry(test.file()).or_default().push(test);
-    }
-    let mut has_errors = false;
-    for (file, dupes) in &by_file {
-        if dupes.len() > 1 {
-            eprintln!("ERROR: Multiple tests with file name '{file}', please rename:");
-            for test in dupes {
-                match test {
-                    Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                    Test::RuntimeGraph(spec) => {
-                        eprintln!("  graph test (folder '{}')", spec.folder)
-                    }
-                }
-            }
-            has_errors = true;
-        }
-    }
-    if has_errors {
-        std::process::exit(1);
-    }
-}
-
-fn enforce_snake_case_files_or_exit(tests: &[Test]) {
-    let bad: Vec<&Test> = tests
-        .iter()
-        .filter(|test| !is_snake_case(test.file()))
-        .collect();
-    if !bad.is_empty() {
-        eprintln!(
-            "{}: Test files must be snake_case. Just for the sake of consistency, and also - is forbidden because it is used to delimitate `test name` from `test case name` and from `frame index`.",
-            "ERROR".red()
-        );
-        for test in &bad {
-            match test {
-                Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                Test::RuntimeGraph(spec) => {
-                    eprintln!("  graph test '{}' (folder '{}')", spec.file, spec.folder)
-                }
-            }
-        }
-        std::process::exit(1);
-    }
-}
-
-/// Checks if a file's relative directory starts with the given folder filter.
-/// Both the filter and dir should use `/` as separator.
-/// The filter supports `*` wildcards on each path component.
-/// E.g. filter `atom*` matches dir `atomic` and `atomic/sub`.
-fn folder_matches(filter: &str, dir: &str) -> bool {
-    let filter_parts: Vec<&str> = filter.split('/').collect();
-    let dir_parts: Vec<&str> = dir.split('/').collect();
-    if filter_parts.len() > dir_parts.len() {
-        return false;
-    }
-    filter_parts
-        .iter()
-        .zip(dir_parts.iter())
-        .all(|(pattern, actual)| matches_wildcard(pattern, actual))
-}
-
-/// Matches `text` against a `pattern` that may contain `*` wildcards.
-/// Each `*` matches any sequence of characters (including empty).
-fn matches_wildcard(pattern: &str, text: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    if parts.len() == 1 {
-        return text == pattern; // No wildcard, exact match
-    }
-
-    let mut remaining = text;
-
-    for (i, part) in parts.iter().enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        if i == 0 {
-            // First segment must match at the start
-            if !remaining.starts_with(part) {
-                return false;
-            }
-            remaining = &remaining[part.len()..];
-        } else if i == parts.len() - 1 {
-            // Last segment must match at the end
-            if !remaining.ends_with(part) {
-                return false;
-            }
-            remaining = &remaining[..remaining.len() - part.len()];
-        } else {
-            // Middle segments must appear in order
-            match remaining.find(part) {
-                Some(pos) => remaining = &remaining[pos + part.len()..],
-                None => return false,
-            }
-        }
-    }
-
-    true
-}
-
 pub fn run_all_tests(tests: &[Test], config: &TestRunConfig) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
@@ -508,7 +236,7 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
         }
         TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
         TestOutcome::MissingReference => Some(format!(
-            "  {}: {name}: run with --update-refs to generate it",
+            "  {}: {name}: run with --create-refs to generate it",
             "MISSING REFERENCE".yellow()
         )),
         TestOutcome::ReferenceCreated => None,
@@ -879,167 +607,5 @@ fn compare_with_reference(
         });
 
         TestOutcome::Failed(format!("SSIM {:.3}", comparison.ssim))
-    }
-}
-
-/// Build the case-and-frame stem used everywhere a test needs a stable
-/// identity for (test, case, frame). Format:
-/// `{test_name}[-{case_id}][-frame{n}]` where:
-///
-/// - the `-{case_id}` segment is the case's name when set, else `case{idx}`,
-///   and is OMITTED when the test has exactly one case AND that case is
-///   unnamed (no need to disambiguate)
-/// - the `-frame{n}` segment is OMITTED when the case's `frames` is just
-///   `[0]` (the implicit single-frame default), or when `frame` is `None`
-///   (used for failure results produced before any frame ran)
-fn full_test_case_name(
-    test_name: &str,
-    test_case_index: usize,
-    test_case: &TestCase,
-    is_single_unnamed_case: bool,
-    frame: Option<u32>,
-) -> String {
-    let mut stem = test_name.to_owned();
-    if !is_single_unnamed_case {
-        match &test_case.name {
-            Some(name) => stem.push_str(&format!("-{name}")),
-            None => stem.push_str(&format!("-case{test_case_index}")),
-        }
-    }
-    if let Some(frame) = frame
-        && test_case.frames.as_slice() != [0]
-    {
-        stem.push_str(&format!("-frame{frame}"));
-    }
-    stem
-}
-
-/// True iff `filename` is a reference image belonging to test `test_name`,
-/// regardless of which case or frame it was generated for. Recognises the
-/// `{test_name}.png` and `{test_name}-<case_id and/or frame>.png` forms
-/// structurally, WITHOUT consulting the current test cases - so a ref left
-/// behind by a removed or renamed case is still recognised as belonging to
-/// this test, and thus reported as stale (or cleaned up in `--update-refs`).
-fn is_reference_file_for_test(filename: &str, test_name: &str) -> bool {
-    // Test names are snake_case (no `-`), so a leading `-` right after the prefix
-    // is always our own case/frame separator, never a sibling test whose name
-    // happens to share this prefix.
-    let Some(rest) = filename.strip_prefix(test_name) else {
-        return false;
-    };
-    // Bare `{test_name}.png` (single unnamed default case), or
-    // `{test_name}-...png` carrying a case id and/or `-frame{n}` segment.
-    rest == ".png"
-        || rest
-            .strip_prefix('-')
-            .is_some_and(|after_dash| after_dash.ends_with(".png"))
-}
-
-fn remove_reference_files(dir: &Path, test_name: &str, on_error: impl Fn(&Path, std::io::Error)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| is_reference_file_for_test(name, test_name))
-            && let Err(e) = std::fs::remove_file(entry.path())
-        {
-            on_error(&entry.path(), e);
-        }
-    }
-}
-
-/// Returns the list of stale reference image filenames for this test, if any.
-fn find_stale_references(
-    test_name: &str,
-    test_cases: &[TestCase],
-    reference_dir: &Path,
-) -> Option<Vec<String>> {
-    if !reference_dir.exists() {
-        return None;
-    }
-
-    let is_single_unnamed_case = test_cases.len() == 1 && test_cases[0].name.is_none();
-    let expected: std::collections::HashSet<String> = test_cases
-        .iter()
-        .enumerate()
-        .flat_map(|(case_index, test_case)| {
-            test_case.frames.iter().map(move |&frame| {
-                format!(
-                    "{}.png",
-                    full_test_case_name(
-                        test_name,
-                        case_index,
-                        test_case,
-                        is_single_unnamed_case,
-                        Some(frame),
-                    )
-                )
-            })
-        })
-        .collect();
-
-    let entries = std::fs::read_dir(reference_dir).ok()?;
-    let stale: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
-            if is_reference_file_for_test(&name, test_name) && !expected.contains(&name) {
-                Some(name)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if stale.is_empty() { None } else { Some(stale) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn is_reference_for_test_recognises_every_filename_form() {
-        // Bare single-case, named case, indexed case, and frame variants.
-        assert!(is_reference_file_for_test("load_image.png", "load_image"));
-        assert!(is_reference_file_for_test("resize-fit_x.png", "resize"));
-        assert!(is_reference_file_for_test("resize-case1.png", "resize"));
-        assert!(is_reference_file_for_test(
-            "resize-case2-frame10.png",
-            "resize"
-        ));
-        assert!(is_reference_file_for_test(
-            "game_of_life-frame50.png",
-            "game_of_life"
-        ));
-        assert!(is_reference_file_for_test(
-            "resize-fit_x-frame3.png",
-            "resize"
-        ));
-    }
-
-    #[test]
-    fn is_reference_for_test_recognises_renamed_or_removed_case() {
-        // The whole point of going through the filename structurally rather than
-        // the current test cases: a ref left over from a case that was renamed or
-        // deleted must still be claimed, so it gets flagged stale / cleaned up.
-        assert!(is_reference_file_for_test(
-            "resize-old_case_name.png",
-            "resize"
-        ));
-    }
-
-    #[test]
-    fn is_reference_for_test_does_not_claim_a_sibling_test() {
-        // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
-        // a sibling's name continues with snake_case chars, never our `-` separator.
-        assert!(!is_reference_file_for_test("foo_bar.png", "foo"));
-        assert!(!is_reference_file_for_test("foo_bar-case.png", "foo"));
-        assert!(!is_reference_file_for_test("foobar.png", "foo"));
-        // And an unrelated file is rejected outright.
-        assert!(!is_reference_file_for_test("unrelated.png", "foo"));
     }
 }

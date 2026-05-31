@@ -6,8 +6,8 @@ mod atomic;
 mod complex;
 mod failing;
 
+use crate::test_config_json::{load_test_cases, TestCase};
 use crate::Result;
-use crate::test_config_json::{TestCase, load_test_cases};
 use compiler::system_variables::add_system_variables;
 use runtime_desc::prelude::RuntimeGraphDesc;
 use std::path::{Path, PathBuf};
@@ -47,10 +47,10 @@ macro_rules! runtime_graph_tests {
         $(
             mod $module;
         )*
-        pub fn tests() -> Vec<$crate::test_runtime_graph::RuntimeGraphTestSpec> {
+        pub fn tests() -> Vec<$crate::rtgraph_tests::RuntimeGraphTestSpec> {
             vec![
                 $(
-                    $crate::test_runtime_graph::RuntimeGraphTestSpec::new(
+                    $crate::rtgraph_tests::RuntimeGraphTestSpec::new(
                         concat!(module_path!(), "::", stringify!($module)),
                         $module::test,
                     ),
@@ -71,9 +71,9 @@ pub struct RuntimeGraphTestSpec {
     /// (this matters because all tests share the same `refs/` directory).
     pub file: &'static str,
     /// Folder path for `--folder` filter matching, "/"-separated. Matches
-    /// the actual folder layout under `test_runtime_graph/`: crate name AND
-    /// the kind module (`test_runtime_graph`) are both dropped from the
-    /// module path, so a test in `test_runtime_graph::atomic::load_image`
+    /// the actual folder layout under `rtgraph_tests/`: crate name AND
+    /// the kind module (`rtgraph_tests`) are both dropped from the
+    /// module path, so a test in `rtgraph_tests::atomic::load_image`
     /// ends up with folder "atomic". Symmetric with ISF's `relative_dir`
     /// (also "atomic", "failing", ...) so `--folder failing` matches both
     /// kinds uniformly. To narrow by kind use `--kind isf` / `--kind rtgraph`.
@@ -90,7 +90,7 @@ pub struct RuntimeGraphTestSpec {
 
 impl RuntimeGraphTestSpec {
     /// Build a spec by deriving `file` and `folder` from `module_path!()` at
-    /// the call site. For a test in `test_runtime_graph::atomic::load_image`,
+    /// the call site. For a test in `rtgraph_tests::atomic::load_image`,
     /// this gives `file = "load_image"` and `folder = "atomic"`. Use this
     /// instead of constructing the struct literally so file names stay the
     /// single source of truth for test identity.
@@ -104,7 +104,7 @@ impl RuntimeGraphTestSpec {
             segments.remove(0); // drop the crate name (e.g. "tests")
         }
         if !segments.is_empty() {
-            segments.remove(0); // drop the kind module (e.g. "test_runtime_graph")
+            segments.remove(0); // drop the kind module (e.g. "rtgraph_tests")
         }
         // What's left is the in-kind folder path: "atomic", "complex",
         // "failing", "atomic/subfolder", etc. - symmetric with ISF's
@@ -112,7 +112,7 @@ impl RuntimeGraphTestSpec {
         let folder = segments.join("/");
 
         // Optional sidecar config next to the source file, e.g.
-        //   src/test_runtime_graph/atomic/load_image.json5
+        //   src/rtgraph_tests/atomic/load_image.json5
         // mirrors the ISF convention of `foo.fs` + `foo.json5`.
         // `load_test_cases` returns the default single case if the file is
         // absent; only a malformed file panics.
@@ -135,8 +135,8 @@ impl RuntimeGraphTestSpec {
 
 /// Path to the sidecar JSON5 config for a test, derived from its
 /// `module_path!()`. Convention: file modules under `src/` map 1:1 to the
-/// module path, so `tests::test_runtime_graph::atomic::load_image` lives at
-/// `<crate-root>/src/test_runtime_graph/atomic/load_image.rs` and its
+/// module path, so `tests::rtgraph_tests::atomic::load_image` lives at
+/// `<crate-root>/src/rtgraph_tests/atomic/load_image.rs` and its
 /// sidecar is `load_image.json5` in the same folder.
 fn sidecar_json5_path(module_path: &str) -> PathBuf {
     let mut segments: Vec<&str> = module_path.split("::").collect();

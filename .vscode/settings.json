@@ -62,6 +62,7 @@
     "SMPTE",
     "Swatinem",
     "tailwindcss",
+    "termcolor",
     "toposort",
     "typetag",
     "vdom",

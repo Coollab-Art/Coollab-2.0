@@ -1,18 +1,16 @@
 //! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
-//! two sources - ISF `.fs` files under `test-isf/` and Rust-defined
-//! `RuntimeGraphTestSpec`s in `test_runtime_graph/` - renders one frame
+//! two sources - ISF `.fs` files under `isf-tests/` and Rust-defined
+//! `RuntimeGraphTestSpec`s in `rtgraph_tests/` - renders one frame
 //! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the runtime-graph extension).
 
-mod apply_variables;
-mod image_comparison;
 mod test_config_json;
 mod test_isf;
 mod test_runner;
-mod test_runtime_graph;
+mod rtgraph_tests;
 
 /// Test-infra `Result`: errors are simple `String` messages (the
 /// graph builders, comparison helpers, and config loaders don't need the
@@ -23,7 +21,6 @@ mod test_runtime_graph;
 pub type Result<T> = std::result::Result<T, String>;
 
 use colored::Colorize;
-use image_comparison::ComparisonTolerance;
 use std::path::PathBuf;
 use std::time::Instant;
 use test_runner::*;
