@@ -9,7 +9,7 @@ If the conversation was compacted (look for a summary message mentioning compact
 ## 2. Code review
 
 - Invoke the `/code-review` skill on the work done this session.
-- Then prompt the user to do their own pass before continuing.
+- Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
 
 ## 3. Walk the session and classify findings
 
@@ -67,7 +67,17 @@ Tell the user, in this order:
 1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
-## 6. Order
+## 6. Split-candidate flag
+
+Among the files this session created or grew substantially, flag any that have become `/split` candidates - judge with the same criteria as `/split` (multiple distinct concerns AND large enough that separating them would help a reader). Scope this to files this session actually touched; this is not a whole-repo sweep.
+
+Do NOT run `/split` here. A split is a structural move that should land on a clean working tree as its own reviewable commit - tangling it into this session's diff makes both harder to review. Just surface the candidates:
+
+- "Consider running `/split <file>` after you commit - it grew to handle <concern A> and <concern B> this session."
+
+If nothing grew enough to qualify, say nothing.
+
+## 7. Order
 
 Run things in this order:
 
@@ -76,8 +86,9 @@ Run things in this order:
 3. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
 4. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
 5. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-6. Direct edits last: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+6. Direct edits: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+7. Split-candidate flag (above) last - it only surfaces a suggestion to run `/split` after committing; it dispatches/runs nothing.
 
-## 7. Tone
+## 8. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

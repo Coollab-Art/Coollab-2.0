@@ -1,0 +1,541 @@
+//! ISF-specific AST transforms (generic glsl compat lives in `glsl::foreign_glsl_fixes`).
+
+use crate::error::*;
+use crate::glsl::ast::{
+    self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast,
+};
+
+/// Some v2 shaders in the wild still ship the v1 spellings. See `20-ISF Versions.md`.
+pub fn isf_v1_to_v2(translation_unit: &mut ast::TranslationUnit) {
+    ast::rename_identifiers(
+        translation_unit,
+        &[
+            ("vv_FragNormCoord", "isf_FragNormCoord"),
+            ("vv_vertShaderInit", "isf_vertShaderInit"),
+        ],
+    );
+}
+
+pub fn rename_vertex_main(translation_unit: &mut ast::TranslationUnit) {
+    ast::rename_identifiers(
+        translation_unit,
+        &[
+            ("gl_Position", "_isf_gl_Position"),
+            ("main", "_isf_user_main"),
+        ],
+    );
+}
+
+/// Run the image-dependent passes in the order they must happen: expand ISF image macros,
+/// alias bare image names to `sampler2D(...)` (leaving only genuine sampler uses), then
+/// verify nothing image-like was left unexpanded. Run once per stage, after `image_names`
+/// are known.
+pub fn apply_image_passes(
+    translation_unit: &mut ast::TranslationUnit,
+    image_names: &[String],
+) -> Result<()> {
+    expand_image_calls(translation_unit, image_names);
+    sampler_alias(translation_unit, image_names);
+    verify_no_unexpanded_image_calls(translation_unit, image_names)
+}
+
+/// Only calls whose first argument is a known image name are expanded; anything else is left in
+/// place for `verify_no_unexpanded_image_calls` to flag. See `21-ISF Image Sampling Macro Expansion.md`.
+fn expand_image_calls(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
+    if image_names.is_empty() {
+        return;
+    }
+
+    struct Expand<'a> {
+        image_names: &'a [String],
+    }
+    impl VisitorMut for Expand<'_> {
+        fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
+            let replacement = match &expr.content {
+                glsl_ast::ExprData::FunCall(fun_identifier, args) => {
+                    fun_identifier.content.as_ident().and_then(|ident| {
+                        expand_one_image_call(ident.content.0.as_str(), args, self.image_names)
+                    })
+                }
+                glsl_ast::ExprData::Variable(identifier) => {
+                    expand_img_rect(identifier.content.0.as_str(), self.image_names)
+                }
+                _ => None,
+            };
+            if let Some(new_expr) = replacement {
+                *expr = new_expr;
+            }
+            // Keep descending so nested image calls (e.g. in a coord argument) expand too.
+            Visit::Children
+        }
+    }
+    translation_unit.visit_mut(&mut Expand { image_names });
+}
+
+/// Returns `None` (left for the check to flag) when the name isn't an ISF image
+/// function or the first argument isn't a known image.
+fn expand_one_image_call(
+    name: &str,
+    args: &[glsl_ast::Expr],
+    image_names: &[String],
+) -> Option<glsl_ast::Expr> {
+    let image = first_arg_image_name(args, image_names)?;
+    match name {
+        "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => {
+            Some(ast::function_call(
+                &format!("_coollab_img_norm_pixel_{image}"),
+                vec![ast::variable("isf_FragNormCoord")],
+            ))
+        }
+        "IMG_SIZE" => Some(ast::variable(&format!("{image}CoollabSize"))),
+        "IMG_NORM_PIXEL" => Some(ast::function_call(
+            &format!("_coollab_img_norm_pixel_{image}"),
+            vec![args.get(1)?.clone()],
+        )),
+        // texture2DRect samples in pixel coords, like IMG_PIXEL. Vulkan has no rectangle
+        // textures, so we emulate it with the per-image pixel helper. See `79-GLSL AST.md`.
+        "IMG_PIXEL" | "texture2DRect" => Some(ast::function_call(
+            &format!("_coollab_img_pixel_{image}"),
+            vec![args.get(1)?.clone()],
+        )),
+        _ => None,
+    }
+}
+
+/// Inline direct uses of `_<img>_imgRect`, an ISF-spec internal per-image `vec4` that some shaders
+/// incorrectly read instead of `IMG_SIZE()`. See `21-ISF Image Sampling Macro Expansion.md`.
+fn expand_img_rect(name: &str, image_names: &[String]) -> Option<glsl_ast::Expr> {
+    let image = image_names
+        .iter()
+        .find(|image| name == format!("_{image}_imgRect"))?;
+    // ISF's image-rect vec4 has its origin at .xy and size at .zw; origin is always
+    // (0,0) in out case
+    Some(ast::function_call(
+        "vec4",
+        vec![
+            glsl_ast::ExprData::FloatConst(0.0).into(),
+            glsl_ast::ExprData::FloatConst(0.0).into(),
+            ast::variable(&format!("{image}CoollabSize")),
+        ],
+    ))
+}
+
+/// Lets an image be passed as a `sampler2D` value to user-defined functions (e.g.
+/// `tex3D(iChannel0, ...)`). Runs after `expand_image_calls`, so the only bare
+/// image-name references left are genuine sampler uses. See `41-Sampler Alias and Inline Y-Flip.md`.
+fn sampler_alias(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
+    // TODO(ISF) by-name match, not scope-aware: a local/global that shadows an image
+    // name would be wrongly rewritten to a sampler2D(...). Fixing needs AST scope
+    // analysis; doesn't occur in real ISF shaders. See `79-GLSL AST.md`.
+    if image_names.is_empty() {
+        return;
+    }
+
+    struct SamplerAlias<'a> {
+        image_names: &'a [String],
+    }
+    impl VisitorMut for SamplerAlias<'_> {
+        fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
+            let image = if let glsl_ast::ExprData::Variable(identifier) = &expr.content {
+                let name = identifier.content.0.as_str();
+                self.image_names
+                    .iter()
+                    .find(|image| image.as_str() == name)
+                    .cloned()
+            } else {
+                None
+            };
+            if let Some(image) = image {
+                *expr = ast::function_call(
+                    "sampler2D",
+                    vec![
+                        ast::variable(&format!("{image}CoollabTexture")),
+                        ast::variable(&format!("{image}CoollabSampler")),
+                    ],
+                );
+            }
+            // The replacement's args (`<img>CoollabTexture/Sampler`) don't match any
+            // image name, so descending into them is safe (no re-trigger).
+            Visit::Children
+        }
+    }
+    translation_unit.visit_mut(&mut SamplerAlias { image_names });
+}
+
+/// Direct `texture` sampling is NOT checked: a non-image first argument there is valid
+/// (it may be a `sampler2D` function parameter). See `21-ISF Image Sampling Macro Expansion.md`.
+fn verify_no_unexpanded_image_calls(
+    translation_unit: &ast::TranslationUnit,
+    image_names: &[String],
+) -> Result<()> {
+    if image_names.is_empty() {
+        return Ok(());
+    }
+
+    struct Check {
+        found: Option<(String, String)>,
+    }
+    impl Visitor for Check {
+        fn visit_expr(&mut self, expr: &glsl_ast::Expr) -> Visit {
+            if self.found.is_some() {
+                return Visit::Parent;
+            }
+            if let glsl_ast::ExprData::FunCall(fun_identifier, args) = &expr.content
+                && let Some(ident) = fun_identifier.content.as_ident()
+                && is_checked_image_function(ident.content.0.as_str())
+            {
+                self.found = Some((
+                    ident.content.0.as_str().to_owned(),
+                    first_arg_description(args),
+                ));
+                return Visit::Parent;
+            }
+            Visit::Children
+        }
+    }
+
+    let mut check = Check { found: None };
+    translation_unit.visit(&mut check);
+    let Some((func_name, first_arg)) = check.found else {
+        return Ok(());
+    };
+    let available_images = format!("Available images: {}", image_names.join(", "));
+    Err(format!(
+        r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}".
+Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with correct Y-coordinate handling. {available_images}"#
+    )
+    .into())
+}
+
+fn is_checked_image_function(name: &str) -> bool {
+    matches!(
+        name,
+        "IMG_NORM_THIS_PIXEL"
+            | "IMG_THIS_NORM_PIXEL"
+            | "IMG_THIS_PIXEL"
+            | "IMG_SIZE"
+            | "IMG_NORM_PIXEL"
+            | "IMG_PIXEL"
+            // Expanded per-image like the macros - it needs the image size for pixel->normalized conversion.
+            | "texture2DRect"
+    )
+}
+
+fn first_arg_image_name(args: &[glsl_ast::Expr], image_names: &[String]) -> Option<String> {
+    let glsl_ast::ExprData::Variable(identifier) = &args.first()?.content else {
+        return None;
+    };
+    let name = identifier.content.0.as_str();
+    image_names
+        .iter()
+        .find(|image| image.as_str() == name)
+        .cloned()
+}
+
+fn first_arg_description(args: &[glsl_ast::Expr]) -> String {
+    match args.first().map(|arg| &arg.content) {
+        Some(glsl_ast::ExprData::Variable(identifier)) => identifier.content.0.as_str().to_owned(),
+        _ => "...".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs only this file's passes (`apply_image_passes`) on input already in the Vulkan +
+    /// ISF convention (`texture` not `texture2D`, coords pre-flipped). The `texture2D` rename
+    /// and Y-flip are `foreign_glsl_fixes`' job, tested over there - so these stay pure unit tests
+    /// of the image passes.
+    fn process(code: &str, image_names: &[&str]) -> Result<String> {
+        let names: Vec<String> = image_names.iter().map(|name| (*name).to_owned()).collect();
+        let mut translation_unit = ast::parse(code)?;
+        apply_image_passes(&mut translation_unit, &names)?;
+        Ok(ast::emit(&translation_unit))
+    }
+
+    /// As [`process`], wrapping a statement fragment in a `main` body so bare
+    /// expressions (the natural unit of these tests) form a valid translation unit.
+    fn process_body(body: &str, image_names: &[&str]) -> Result<String> {
+        process(&format!("void main() {{ {body} }}"), image_names)
+    }
+
+    fn ok_body(body: &str, image_names: &[&str]) -> String {
+        process_body(body, image_names).unwrap()
+    }
+
+    // glsl-lang's transpiler normalizes formatting (e.g. `2.0`->`2.`, drops
+    // indentation), so these assert semantic invariants via `.contains` rather than
+    // exact strings. See `79-GLSL AST.md`.
+
+    #[test]
+    fn expand_img_norm_pixel() {
+        assert!(
+            ok_body("vec4 c = IMG_NORM_PIXEL(my_image, uv);", &["my_image"])
+                .contains("_coollab_img_norm_pixel_my_image(uv)")
+        );
+    }
+
+    #[test]
+    fn expand_img_pixel() {
+        assert!(
+            ok_body(
+                "vec4 c = IMG_PIXEL(my_image, gl_FragCoord.xy);",
+                &["my_image"]
+            )
+            .contains("_coollab_img_pixel_my_image(gl_FragCoord.xy)")
+        );
+    }
+
+    #[test]
+    fn expand_img_this_pixel() {
+        assert!(
+            ok_body("vec4 c = IMG_THIS_PIXEL(my_image);", &["my_image"])
+                .contains("_coollab_img_norm_pixel_my_image(isf_FragNormCoord)")
+        );
+    }
+
+    #[test]
+    fn expand_img_norm_this_pixel() {
+        assert!(
+            ok_body("vec4 c = IMG_NORM_THIS_PIXEL(my_image);", &["my_image"])
+                .contains("_coollab_img_norm_pixel_my_image(isf_FragNormCoord)")
+        );
+    }
+
+    #[test]
+    fn expand_img_this_norm_pixel() {
+        assert!(
+            ok_body("vec4 c = IMG_THIS_NORM_PIXEL(my_image);", &["my_image"])
+                .contains("_coollab_img_norm_pixel_my_image(isf_FragNormCoord)")
+        );
+    }
+
+    #[test]
+    fn expand_img_size() {
+        assert!(
+            ok_body("vec2 s = IMG_SIZE(my_image);", &["my_image"]).contains("my_imageCoollabSize")
+        );
+    }
+
+    #[test]
+    fn expand_texture_direct_call() {
+        // texture(imageName, coord) -> the image name becomes a sampler2D(...) alias.
+        let result = ok_body("vec4 c = texture(iChannel0, uv);", &["iChannel0"]);
+        assert!(
+            result.contains("sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn expand_texture_does_not_match_sampler2d() {
+        // texture(sampler2D(...), ...) must NOT get a sampler alias - sampler2D is not an
+        // image name, so the inner constructor is left as-is.
+        let result = ok_body(
+            "vec4 c = texture(sampler2D(tex, sampler), uv);",
+            &["my_image"],
+        );
+        assert!(result.contains("sampler2D(tex, sampler)"), "{result}");
+    }
+
+    #[test]
+    fn expand_nested_parens_in_coord() {
+        assert!(
+            ok_body(
+                "vec4 c = IMG_NORM_PIXEL(my_image, vec2(a, b));",
+                &["my_image"]
+            )
+            .contains("_coollab_img_norm_pixel_my_image(vec2(a, b))")
+        );
+    }
+
+    #[test]
+    fn expand_deeply_nested_parens() {
+        assert!(
+            ok_body(
+                "vec4 c = IMG_PIXEL(my_image, foo(bar(x, y), z));",
+                &["my_image"]
+            )
+            .contains("_coollab_img_pixel_my_image(foo(bar(x, y), z))")
+        );
+    }
+
+    #[test]
+    fn expand_multiple_calls_on_same_line() {
+        let result = ok_body(
+            "vec4 c = mix(IMG_NORM_PIXEL(a, uv1), IMG_NORM_PIXEL(b, uv2), 0.5);",
+            &["a", "b"],
+        );
+        assert!(
+            result.contains("_coollab_img_norm_pixel_a(uv1)"),
+            "{result}"
+        );
+        assert!(
+            result.contains("_coollab_img_norm_pixel_b(uv2)"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn expand_multiple_images() {
+        let result = ok_body(
+            "vec4 c = IMG_THIS_PIXEL(inputImage) + IMG_PIXEL(feedbackBuffer, loc);",
+            &["inputImage", "feedbackBuffer"],
+        );
+        assert!(
+            result.contains("_coollab_img_norm_pixel_inputImage(isf_FragNormCoord)"),
+            "{result}"
+        );
+        assert!(
+            result.contains("_coollab_img_pixel_feedbackBuffer(loc)"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn expand_unknown_image_name_gives_error() {
+        let err = process_body("vec4 c = IMG_NORM_PIXEL(unknown1234, uv);", &["my_image"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown1234"), "{err}");
+        assert!(err.contains("my_image"), "{err}");
+    }
+
+    #[test]
+    fn expand_partial_image_name_gives_error() {
+        // "my_image" must not match "my_imageExtra", so my_imageExtra stays unexpanded and errors.
+        let err = process_body("vec4 c = IMG_THIS_PIXEL(my_imageExtra);", &["my_image"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("my_imageExtra"), "{err}");
+    }
+
+    #[test]
+    fn expand_img_size_in_expression() {
+        assert!(
+            ok_body(
+                "vec2 s = IMG_SIZE(my_image) / vec2(1000, 562);",
+                &["my_image"]
+            )
+            .contains("my_imageCoollabSize")
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_swizzle_zw() {
+        assert!(
+            ok_body("vec2 x = _inputImage_imgRect.zw * uv;", &["inputImage"])
+                .contains("vec4(0., 0., inputImageCoollabSize).zw")
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_single_component() {
+        assert!(
+            ok_body("float x = _my_image_imgRect.z / 2.0;", &["my_image"])
+                .contains("vec4(0., 0., my_imageCoollabSize).z")
+        );
+    }
+
+    #[test]
+    fn expand_img_rect_multiple_images() {
+        let result = ok_body(
+            "vec2 x = _inputImage_imgRect.zw + _maskImage_imgRect.zw;",
+            &["inputImage", "maskImage"],
+        );
+        assert!(
+            result.contains("vec4(0., 0., inputImageCoollabSize).zw"),
+            "{result}"
+        );
+        assert!(
+            result.contains("vec4(0., 0., maskImageCoollabSize).zw"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn expand_no_images_leaves_calls_unexpanded_without_error() {
+        // No images defined -> no expansion and no check error (naga reports it later).
+        let result = ok_body("vec4 c = IMG_NORM_PIXEL(my_image, uv);", &[]);
+        assert!(result.contains("IMG_NORM_PIXEL"), "{result}");
+    }
+
+    #[test]
+    fn expand_texture2d_rect_uses_pixel_coords() {
+        assert!(
+            ok_body(
+                "vec4 c = texture2DRect(my_image, pixelCoord);",
+                &["my_image"]
+            )
+            .contains("_coollab_img_pixel_my_image(pixelCoord)")
+        );
+    }
+
+    #[test]
+    fn expand_texture_and_texture2d_rect_coexist() {
+        // texture(my_image, ...) -> sampler alias; texture2DRect(my_image, ...) -> per-image pixel helper.
+        let result = ok_body(
+            "vec4 c = texture(my_image, normCoord) + texture2DRect(my_image, pixelCoord);",
+            &["my_image"],
+        );
+        assert!(
+            result.contains("sampler2D(my_imageCoollabTexture, my_imageCoollabSampler)"),
+            "{result}"
+        );
+        assert!(
+            result.contains("_coollab_img_pixel_my_image(pixelCoord)"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn expand_texture2d_rect_unknown_image_gives_error() {
+        let err = process_body("vec4 c = texture2DRect(badName, coord);", &["my_image"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("badName"), "{err}");
+    }
+
+    #[test]
+    fn expand_texture_unknown_name_not_an_error() {
+        // texture() with a non-image first arg is valid (could be a sampler2D parameter):
+        // not flagged, and the unknown name is left untouched.
+        let result = ok_body("vec4 c = texture(typo, uv);", &["my_image"]);
+        assert!(result.contains("texture(typo, uv)"), "{result}");
+    }
+
+    #[test]
+    fn expand_texture_with_bias_forwards_bias() {
+        // A third LOD-bias argument is preserved when the image name is aliased.
+        let result = ok_body("vec4 c = texture(my_image, uv, 2.0);", &["my_image"]);
+        assert!(
+            result.contains("sampler2D(my_imageCoollabTexture, my_imageCoollabSampler)"),
+            "{result}"
+        );
+        assert!(result.contains("2."), "bias forwarded: {result}");
+    }
+
+    #[test]
+    fn user_defined_texture_function_not_flagged() {
+        // User defines their own texture() and calls it - should not error.
+        let code = "vec4 texture(vec2 p) { return vec4(p, 0., 1.); }\n vec4 c = texture(uv);";
+        assert!(process(code, &["startImage"]).is_ok());
+    }
+
+    #[test]
+    fn user_defined_texture_still_expands_image_calls() {
+        let code = "vec4 texture(vec2 p) { return IMG_NORM_PIXEL(my_image, p); }\nvoid main() {}";
+        let result = process(code, &["my_image"]).unwrap();
+        assert!(
+            result.contains("_coollab_img_norm_pixel_my_image(p)"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn isf_image_functions_still_flagged_with_user_defined_texture() {
+        let code = "vec4 texture(vec2 p) { return vec4(0.); }\nvoid main() { IMG_NORM_PIXEL(unknown, uv); }";
+        assert!(process(code, &["my_image"]).is_err());
+    }
+}

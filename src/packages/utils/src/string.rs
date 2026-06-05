@@ -14,6 +14,30 @@ pub fn is_snake_case(s: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// Check if `keyword` appears in `text` as a standalone identifier (word-boundary aware),
+/// not as part of a larger word - e.g. `contains_keyword("TIMEDELTA", "TIME")` is false.
+pub fn contains_keyword(text: &str, keyword: &str) -> bool {
+    let keyword = keyword.as_bytes();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i + keyword.len() <= bytes.len() {
+        if &bytes[i..i + keyword.len()] == keyword {
+            let before_ok = i == 0 || !is_word_char(bytes[i - 1]);
+            let after_ok =
+                i + keyword.len() == bytes.len() || !is_word_char(bytes[i + keyword.len()]);
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -35,5 +59,21 @@ mod tests {
         assert!(!is_snake_case("CamelCase"));
         assert!(!is_snake_case("has space"));
         assert!(!is_snake_case("dash-ed"));
+    }
+
+    #[test]
+    fn contains_keyword_does_not_confuse_prefixes() {
+        assert!(!contains_keyword("TIMEDELTA", "TIME"));
+        assert!(contains_keyword("TIMEDELTA", "TIMEDELTA"));
+        assert!(contains_keyword("x + TIME * 2.0", "TIME"));
+        assert!(!contains_keyword("x + TIME * 2.0", "TIMEDELTA"));
+    }
+
+    #[test]
+    fn contains_keyword_respects_word_boundaries() {
+        assert!(!contains_keyword("MY_FRAMEINDEX", "FRAMEINDEX"));
+        assert!(!contains_keyword("FRAMEINDEX_2", "FRAMEINDEX"));
+        assert!(contains_keyword("if (FRAMEINDEX == 0)", "FRAMEINDEX"));
+        assert!(contains_keyword("FRAMEINDEX", "FRAMEINDEX"));
     }
 }

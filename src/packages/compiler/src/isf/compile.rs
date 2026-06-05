@@ -1,14 +1,14 @@
 //! ISF compilation orchestrator. Walks an ISF shader source + optional vertex
-//! shader through the full pipeline: external-GLSL fix-ups, ISF v1->v2
+//! shader through the full pipeline: foreign-GLSL fix-ups, ISF v1->v2
 //! aliases, input/variable/image/audio discovery, preamble assembly, multi-
 //! pass UBO/render-pass node construction, and final wrap-up into a
 //! `CompiledModule`.
 
+use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
     add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
     add_isf_variable_inputs,
 };
-use super::macros::{expand_isf_image_calls, isf_v1_to_v2_compat};
 use super::parse as isf;
 use super::pass_nodes::{
     create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
@@ -16,9 +16,8 @@ use super::pass_nodes::{
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::error::*;
 use crate::glsl::{
-    apply_external_glsl_fixes, assign_varying_locations, glsl_to_naga_module,
-    has_varying_declarations, opengl_to_vulkan_compat, opengl_to_vulkan_compat_vertex,
-    replace_keyword, ShaderStage,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
+    VaryingRewrite,
 };
 use crate::system_variables::add_system_variables;
 use runtime_desc::prelude::*;
@@ -26,6 +25,7 @@ use runtime_desc::wgpu;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
+use utils::contains_keyword;
 use variables::prelude::*;
 
 /// Bind group index for the shared group (main UBO + input images/audio).
@@ -67,8 +67,31 @@ pub fn compile(
 
     let raw_custom_vertex_code =
         load_custom_vertex_shader(path_to_folder_containing_node, base_name)?;
-    let (fragment_code, custom_vertex_code) =
-        preprocess_isf_source(isf.code, raw_custom_vertex_code, base_name)?;
+
+    // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
+    // image-dependent passes (image-call expansion, sampler aliasing) run later in
+    // `ShaderCodeBuilder::build`, once the image names are known.
+    let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+    let custom_vertex_tu = raw_custom_vertex_code
+        .as_deref()
+        .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
+        .transpose()?;
+
+    // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
+    if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
+        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+    }
+
+    // Preprocessed, comment-free source used only for keyword detection (TIME,
+    // FRAMEINDEX, ...); the actual transforms run on the ASTs above.
+    let combined_code = {
+        let mut code = ast::emit(&fragment_tu);
+        if let Some(vertex_tu) = &custom_vertex_tu {
+            code.push('\n');
+            code.push_str(&ast::emit(vertex_tu));
+        }
+        code
+    };
 
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph_desc);
@@ -84,15 +107,14 @@ pub fn compile(
         image_classification,
     } = build_shader_code(
         &isf,
-        &fragment_code,
+        &combined_code,
         path_to_folder_containing_node,
-        custom_vertex_code.as_deref(),
         &named_buffers,
         &mut graph_desc,
         isf_name,
     )?;
 
-    let shader_code = code_builder.build(&fragment_code, custom_vertex_code.as_deref())?;
+    let shader_code = code_builder.build(fragment_tu, custom_vertex_tu)?;
     // TODO(ISF) print shader code only when there is a compilation error of the shader
     // println!("{}", shader_code.fragment);
 
@@ -198,33 +220,55 @@ fn load_custom_vertex_shader(
     }
 }
 
-/// Run all GLSL pre-processing passes on the fragment + (optional) vertex code.
-///
-/// External-GLSL fix-ups (comment stripping, ASCII check, bare-uniform stripping,
-/// OpenGL->Vulkan compat) are bundled in `glsl::apply_external_glsl_fixes` --
-/// applied to ISF sources because they come from arbitrary authors. Coollab-
-/// native GLSL nodes must not use this lenient pipeline.
-fn preprocess_isf_source(
-    raw_fragment_code: &str,
-    raw_custom_vertex_code: Option<String>,
-    base_name: &str,
-) -> Result<(String, Option<String>)> {
-    let fragment_code = apply_external_glsl_fixes(raw_fragment_code, ShaderStage::Fragment)?;
-    let custom_vertex_code = raw_custom_vertex_code
-        .map(|code| apply_external_glsl_fixes(&code, ShaderStage::Vertex))
-        .transpose()?;
+/// Parse one ISF shader stage and apply the fixes that don't need the image names. The
+/// image-call expansion and sampler aliasing run later, in `ShaderCodeBuilder::build`,
+/// once the image names are known.
+fn parse_and_adapt_isf_glsl(
+    raw_code: &str,
+    stage: naga::ShaderStage,
+) -> Result<ast::TranslationUnit> {
+    // PASSINDEX in a directive can't be resolved (we preprocess with it undefined),
+    // so reject it early on the raw source, before parsing strips directives.
+    check_no_pass_index_in_directives(raw_code)?;
 
+    let mut translation_unit = ast::parse(raw_code)
+        .map_err(|error| -> Error { format!("In the {stage:?} shader: {error}").into() })?;
+
+    apply_foreign_glsl_fixes(
+        &mut translation_unit,
+        stage,
+        ForeignGlslFixes {
+            // ISF shaders are OpenGL-style GLSL.
+            opengl_to_vulkan: true,
+            // location 0 is reserved for the host's isf_FragNormCoord varying.
+            rewrite_varyings: VaryingRewrite::FromLocation(1),
+            // ISF has a fixed input set, so any bare `uniform` is never fed -> zero it.
+            strip_unknown_uniforms: true,
+            // ISF shaders use OpenGL's bottom-left Y origin. See `41-Sampler Alias and Inline Y-Flip.md`.
+            flip_y: true,
+        },
+    )?;
     // ISF-specific aliases: `vv_*` from v1 stay valid in v2 shaders that still ship
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
-    let fragment_code = isf_v1_to_v2_compat(&fragment_code);
-    let custom_vertex_code = custom_vertex_code.map(|code| isf_v1_to_v2_compat(&code));
+    isf_v1_to_v2(&mut translation_unit);
+    Ok(translation_unit)
+}
 
-    // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
-    if custom_vertex_code.is_none() && has_varying_declarations(&fragment_code) {
-        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+/// Reject shaders that branch on `PASSINDEX` inside a preprocessor directive: we
+/// preprocess once with `PASSINDEX` undefined, so the directive would silently resolve to
+/// the wrong pass. Must run on the raw source, before parsing strips directives. See `79-GLSL AST.md`.
+fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
+    for line in code.lines() {
+        let trimmed = line.trim_start();
+        let is_conditional_directive = trimmed.starts_with("#if")
+            || trimmed.starts_with("#elif")
+            || trimmed.starts_with("#ifdef")
+            || trimmed.starts_with("#ifndef");
+        if is_conditional_directive && contains_keyword(trimmed, "PASSINDEX") {
+            return Err("This ISF shader branches on PASSINDEX inside a preprocessor directive, which we do not support. Use a runtime `if (PASSINDEX == ...)` instead.".into());
+        }
     }
-
-    Ok((fragment_code, custom_vertex_code))
+    Ok(())
 }
 
 /// Build the two bind group layouts an ISF render pipeline needs:
@@ -333,9 +377,8 @@ struct ShaderCodeBuildOutput {
 
 fn build_shader_code(
     isf: &isf::Isf,
-    fragment_code: &str,
+    combined_code: &str,
     path_to_folder_containing_node: &Path,
-    custom_vertex_code: Option<&str>,
     named_buffers: &[NamedBuffer],
     graph_desc: &mut RuntimeGraphDesc,
     isf_name: &str,
@@ -344,17 +387,8 @@ fn build_shader_code(
     let mut uniforms = Vec::<UniformDesc>::new();
     let mut shared_image_entries = Vec::<BindGroupEntryDesc>::new();
 
-    let combined_code = {
-        let mut code = fragment_code.to_owned();
-        if let Some(vertex_code) = custom_vertex_code {
-            code.push('\n');
-            code.push_str(vertex_code);
-        }
-        code
-    };
-
     add_builtin_isf_uniforms(
-        &combined_code,
+        combined_code,
         isf_name,
         &mut code_builder,
         &mut uniforms,
@@ -458,7 +492,10 @@ fn compile_passes(shader_code: &BuiltShaderCode, num_passes: usize) -> Result<Co
         .map(|pass_index| {
             let mut defines = naga::FastHashMap::default();
             defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-            defines.insert("__VERSION__".to_owned(), "450".to_owned());
+            defines.insert(
+                "__VERSION__".to_owned(),
+                crate::glsl::GLSL_VERSION.to_string(),
+            );
             glsl_to_naga_module(&shader_code.fragment, naga::ShaderStage::Fragment, defines)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -469,7 +506,10 @@ fn compile_passes(shader_code: &BuiltShaderCode, num_passes: usize) -> Result<Co
             .map(|pass_index| {
                 let mut defines = naga::FastHashMap::default();
                 defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-                defines.insert("__VERSION__".to_owned(), "450".to_owned());
+                defines.insert(
+                    "__VERSION__".to_owned(),
+                    crate::glsl::GLSL_VERSION.to_string(),
+                );
                 glsl_to_naga_module(&shader_code.vertex, naga::ShaderStage::Vertex, defines)
             })
             .collect::<Result<Vec<_>>>()?
@@ -668,8 +708,8 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     pub(super) fn build(
         self,
-        fragment_code: &str,
-        custom_vertex_code: Option<&str>,
+        mut fragment_tu: ast::TranslationUnit,
+        custom_vertex_tu: Option<ast::TranslationUnit>,
     ) -> Result<BuiltShaderCode> {
         let ubo_fields = &self.ubo_fields;
         let texture_declarations = &self.texture_declarations;
@@ -698,31 +738,25 @@ layout (set = {PER_PASS_BIND_GROUP}, binding = 0) uniform _coollab_RenderSizeUBO
 }};
 {texture_declarations}
 {image_functions}
-vec2 _coollab_flip_y(vec2 coord) {{ return vec2(coord.x, 1.0 - coord.y); }}
 {ubo_type_conversions}
 "
         );
 
-        // Build both shaders, applying OpenGL -> Vulkan GLSL compatibility replacements
-        // and assigning explicit varying locations (required by Vulkan GLSL).
-        let (fragment_code, vertex_code, vertex_count) = match custom_vertex_code {
-            Some(vertex_code) => {
-                let fragment_code = replace_keyword(fragment_code, "varying", "in");
-                let fragment_code = assign_varying_locations(&fragment_code, 1); // location 0 is isf_FragNormCoord
+        // The image-dependent ISF passes (the generic fixes already ran in
+        // `parse_and_adapt_isf_glsl`).
+        let has_custom_vertex_shader = custom_vertex_tu.is_some();
+        apply_image_passes(&mut fragment_tu, &self.image_names)?;
+        let fragment_code = ast::emit(&fragment_tu);
 
-                let vertex_code = replace_keyword(vertex_code, "varying", "out");
-                let vertex_code = assign_varying_locations(&vertex_code, 1);
-                let vertex_code = expand_isf_image_calls(&vertex_code, &self.image_names)?;
-                let vertex_code = opengl_to_vulkan_compat(&vertex_code);
-                let vertex_code = opengl_to_vulkan_compat_vertex(&vertex_code);
-
-                // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders
-                // read it back after isf_vertShaderInit() sets it. Redirect all usage
-                // to a readable variable, then copy to gl_Position via a wrapper main().
-                let vertex_code = replace_keyword(&vertex_code, "gl_Position", "_isf_gl_Position");
-                let vertex_code = replace_keyword(&vertex_code, "main", "_isf_user_main");
+        let (vertex_code, vertex_count) = match custom_vertex_tu {
+            Some(mut vertex_tu) => {
+                apply_image_passes(&mut vertex_tu, &self.image_names)?;
+                // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders read
+                // it back after isf_vertShaderInit() sets it. Redirect to a readable
+                // variable, then copy to gl_Position via the wrapper main() below.
+                rename_vertex_main(&mut vertex_tu);
+                let vertex_code = ast::emit(&vertex_tu);
                 (
-                    fragment_code,
                     format!(
                         "\
 {CUSTOM_VERTEX_HEADER}
@@ -737,14 +771,8 @@ void main() {{
                     6,
                 )
             }
-            None => (
-                fragment_code.to_owned(),
-                DEFAULT_VERTEX_SHADER.to_owned(),
-                3,
-            ),
+            None => (DEFAULT_VERTEX_SHADER.to_owned(), 3),
         };
-        let fragment_code = expand_isf_image_calls(&fragment_code, &self.image_names)?;
-        let fragment_code = opengl_to_vulkan_compat(&fragment_code);
 
         // HACK(ISF) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
         let fragment = format!(
@@ -760,7 +788,7 @@ out vec4 gl_FragColor;
             fragment,
             vertex: vertex_code,
             vertex_count,
-            has_custom_vertex_shader: custom_vertex_code.is_some(),
+            has_custom_vertex_shader,
         })
     }
 }
@@ -768,6 +796,23 @@ out vec4 gl_FragColor;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passindex_in_directive_is_rejected() {
+        // A directive branching on PASSINDEX would bake in the wrong pass - reject it.
+        assert!(
+            check_no_pass_index_in_directives("#if PASSINDEX == 0\nvoid main() {}\n#endif")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn passindex_in_runtime_if_is_allowed() {
+        // The spec-compliant usage: PASSINDEX in a runtime `if`, not a directive.
+        assert!(
+            check_no_pass_index_in_directives("void main() { if (PASSINDEX == 0) {} }").is_ok()
+        );
+    }
 
     #[test]
     #[allow(clippy::field_reassign_with_default)]

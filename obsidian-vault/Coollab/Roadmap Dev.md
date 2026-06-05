@@ -1,16 +1,25 @@
 ## Cleanup
 
-### Tests / CI
+### Tests
 
 - setup tests for all the new features
 
 ### Error logging / debug options
 
+- read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
 - setup proper error handling system
+- maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
 - `dir_has_entries` should return an internal error when dir is not found / no right to read
 - always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
 - "debug options" system (claude should feel free to create some, also it can use them for debugging (need a way to enable / disable them programmatically) Claude should know the list of them to know the debugging tools available to it when it needs to debug something) ((cf `69-MCP - HTTP - AI Agent Integration.md`))
+  - Criterion for the system:
+    - can set them via CLI flags
+    - can set them programmatically
+    - can set them from the UI, and they are serialized (is it a good idea ? it would conflict with setting them from CLI. And do users want it ? They probably only enable it because i tell them to, and then they forget to disable it. If we do so, we should make sure that useful things like framerate are not in debug options)
+    - each app has it's own
+    - each "module" can declare it's own, so that eg any app using the Compiler crate gets the Compiler debug options
+    - must be very easy to add new debug options (use macros ? or a stringly-typed system)
   - debug option to print whenever we rerender
   - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
   - debug option to output the runtime graph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
@@ -122,8 +131,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 		- make a publisher account at marketplace.visualstudio.com with the coollab publisher name
 		- add this extension to recommended extensions for the repo
 	- publish our DATE ISF shader on the online ISF browsing site
-	- Wonder if it wouldn't be better to generate some sort of AST once and for all instead of text-based hacks? There are probably libraries that exist for that, or maybe we can write it ourselves if existing libraries struggle on the same edge cases as naga?
-		- scope/crates/constraints captured in [[GLSL AST]] after the `78-ISF Compiler Split.md` refactor
 	- cleanup ISF download code
 		- how easy would it be to create the same UI in Dioxus?
 		- button "Add to collection" with a tooltip saying it copies file locally

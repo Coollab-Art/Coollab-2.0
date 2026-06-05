@@ -4,6 +4,8 @@ description: Consider whether an oversized source file deserves to be split, ide
 
 Target file: `$ARGUMENTS` if given; otherwise the file in focus (IDE-open file, or the file just discussed/edited). If ambiguous, ask which file.
 
+Best run on a clean working tree, so the move lands as its own reviewable commit instead of tangling into unrelated changes. If the tree is dirty, suggest committing first.
+
 ## 1. Decide whether it deserves a split
 
 Read the whole file and judge. A file is a split candidate when BOTH hold:

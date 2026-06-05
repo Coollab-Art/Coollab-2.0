@@ -14,17 +14,17 @@ If you find yourself writing more than a paragraph in any of these, the content 
 
 ## What does NOT go here
 
-| Type of content                                                                           | Where it actually belongs                                                       |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Decision record (alternatives considered, what we chose, why we rejected)                 | `post-mortems/` - run `/post-mortem`                                            |
-| Coding rule, naming convention, style guideline                                           | Project `AGENTS.md` - run `/learnings`                                          |
-| Surprising library behavior, hidden invariant, gotcha                                     | `## Gotchas` section of project `AGENTS.md` - run `/learnings`                  |
-| TODO or HACK tied to a specific line or block of code                                     | Add a `// TODO` or `// HACK` comment in the source file itself                  |
-| TODO, future work, idea-for-later, open question (not tied to one specific spot)          | `obsidian-vault/Coollab/` - run `/obsidian-note`                                |
-| Operational / how-to ("how to run X", "how to build Y")                                   | Edit (or create) a `README.md` colocated with the tool or script                |
-| File listing, struct field walk, per-phase code walk                                      | Nowhere - the code is the listing. Read the file.                               |
-| Per-feature data flow ("when the user clicks X, then Y, then Z")                          | Usually a Post-Mortem - run `/post-mortem`                                      |
-| "How a module is structured: key types and what they're for"                              | The `///` doc comments on each of those types                                   |
+| Type of content                                                                  | Where it actually belongs                                        |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Decision record (alternatives considered, what we chose, why we rejected)        | `post-mortems/` - run `/post-mortem`                             |
+| Coding rule, naming convention, style guideline                                  | Project `AGENTS.md` - run `/learnings`                           |
+| Surprising library behavior, hidden invariant, gotcha                            | `## Gotchas` section of project `AGENTS.md` - run `/learnings`   |
+| TODO or HACK tied to a specific line or block of code                            | Add a `// TODO` or `// HACK` comment in the source file itself   |
+| TODO, future work, idea-for-later, open question (not tied to one specific spot) | `obsidian-vault/Coollab/` - run `/obsidian-note`                 |
+| Operational / how-to ("how to run X", "how to build Y")                          | Edit (or create) a `README.md` colocated with the tool or script |
+| File listing, struct field walk, per-phase code walk                             | Nowhere - the code is the listing. Read the file.                |
+| Per-feature data flow ("when the user clicks X, then Y, then Z")                 | Usually a Post-Mortem - run `/post-mortem`                       |
+| "How a module is structured: key types and what they're for"                     | The `///` doc comments on each of those types                    |
 
 If you spot one of those, redirect.
 
@@ -41,8 +41,7 @@ Walk down this list; stop at the first match:
 
 Length and contract-vs-implementation rules live in `AGENTS.md` (Coding Guidelines / Code organization) - follow them. The conventions specific to writing docs:
 
-- **No code extracts of type declarations or struct bodies.** They go stale fast and force you to keep two copies in sync. Mention type names instead and let the reader open the source.
-- **Cross-link to post-mortems** with the filename in backticks (e.g. `27-Wgpu Error Handling.md`) when an item has non-trivial design rationale. Don't repeat the rationale - just point.
+- **Cross-link to post-mortems** when an item has non-trivial design rationale - don't repeat the rationale, just point.
 - **Reference files with relative paths** (e.g. `runtime/src/midi.rs`).
 
 ## After writing

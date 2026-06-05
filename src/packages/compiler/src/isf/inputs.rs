@@ -2,16 +2,16 @@
 //! and the ShaderCodeBuilder: variable UBO fields, image input pins, audio
 //! capture/FFT/Volume nodes, and IMPORTED image-loading nodes.
 
-use super::compile::{ImageInputClassification, SHARED_BIND_GROUP, ShaderCodeBuilder};
+use super::compile::{ImageInputClassification, ShaderCodeBuilder, SHARED_BIND_GROUP};
 use super::parse as isf;
 use crate::error::*;
-use crate::glsl::{contains_keyword, glsl_type, ubo_type_override};
+use crate::glsl::{glsl_type, ubo_type_override};
 use runtime_desc::prelude::*;
 use runtime_desc::wgpu;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
-use utils::{format_base36, stable_hash_two_strings};
+use utils::{contains_keyword, format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
 /// Add only built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) actually used by the shader.
@@ -29,6 +29,10 @@ pub(super) fn add_builtin_isf_uniforms(
     graph_desc: &mut RuntimeGraphDesc,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
+    // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
+    // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
+    // AST identifier scan has the same false positive); doesn't occur in real ISF shaders.
+    // See `79-GLSL AST.md`.
     let uses_time = contains_keyword(combined_code, "TIME");
     let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {

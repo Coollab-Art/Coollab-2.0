@@ -20,6 +20,10 @@ IMPORTANT: First check if the conversation was compacted (look for a summary mes
 
 A single session can produce more than one post-mortem. If the work touched two (or more) genuinely unrelated topics that each have their own decisions and alternatives, write a separate file for each — don't bundle them. The test: would a future reader looking for the decision on topic B think to open a file titled after topic A? If no, split. Example: shipping a compiler refactor and incidentally deciding how benchmark caches reset = two post-mortems, not one big file with a benchmark section tacked on.
 
+## Match the format of existing post-mortems
+
+Before writing, read the most recent one or two files in `post-mortems/` and mirror their shape. The established format is a short problem-stating intro paragraph under the title/date, then the decisions - most often as a `## Alternatives considered` section of bold-lead paragraphs (`**Decision, framed as the choice or the X-vs-Y.** ...`). Don't invent a new structure (a flat list of findings, a feature changelog, nested bullets) when the siblings share one.
+
 ## What goes in a post-mortem
 
 A post-mortem captures **one** kind of content:
@@ -47,18 +51,19 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 
 When a later decision invalidates something an existing post-mortem said, **never delete the old text**. Wrap the now-wrong sentences (or paragraphs, or bullets) in `~~strikethrough~~` and add the new text immediately after. A post-mortem is a record of what was decided at a point in time; deleting old conclusions erases the history that makes the record useful.
 
-When you add the replacement text, cite the post-mortem that supersedes the old decision (just give the name in backticks, e.g. `73-IMPORTED Image Sampling.md`), so a reader can chase the chain forward.
+When you add the replacement text, cite the post-mortem that supersedes the old decision, so a reader can chase the chain forward.
 
 ## Self-check before saving
 
 Run through every section and ask:
 1. Is every section a decision record (alternatives, trade-offs, what we chose, why)? If not, drop it or send it to the right destination via the table above.
-2. Is the H1 title concrete (not generic, no filler words)?
-3. Is the date present as an italic line directly under the H1?
-4. Is the filename `N-Topic.md` with the next sequential N?
+2. Does the structure mirror the most recent post-mortems (intro + decision-framed paragraphs), not a new ad-hoc shape?
+3. Is the H1 title concrete (not generic, no filler words)?
+4. Is the date present as an italic line directly under the H1?
+5. Is the filename `N-Topic.md` with the next sequential N?
 
 If any answer fails the test, fix before saving.
 
 ## After writing the post-mortem
 
-Go through the code and add comments mentioning this post-mortem in all the relevant places (just give the name of the document, inside backticks: e.g. `29-Snapshot Test Infrastructure.md`) (DON'T mention post-mortems in code in src-external folder)
+Go through the code and add comments referencing this post-mortem in all the relevant places. DON'T add references in code in the `src-external/` folder.

@@ -2,6 +2,10 @@
 
 *2026 March 8*
 
+> **Largely moot since `79-GLSL AST.md`.** The external-GLSL pipeline now preprocesses
+> with glsl-lang up front; its lexer strips comments and handles non-ASCII natively, so
+> the `strip_glsl_comments` byte pass (and its `bytes[i] as char` blow-up) is gone.
+
 ## Problem
 
 Compiling `soft_blur.fs` caused the application to freeze. The ISF file contained an en-dash (`–`, 3 UTF-8 bytes) in a GLSL comment.

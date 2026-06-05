@@ -75,3 +75,10 @@
 - **Thumbnail generation**: Complex, low priority.
 - **ISF editor category filtering**: `?category=NAME` parameter.
 - **ISF editor featured/starred sorting**: API supports `?featured=true` and `?sort=stars`.
+
+## Compile multi-pass shaders once instead of per-pass
+
+- Today the compiler passes `PASSINDEX` to naga as a preprocessor *define* and compiles a separate naga module per pass (N modules), so naga const-folds `if (PASSINDEX == N)` and strips the dead branches per pass. See [[GLSL AST]] / `79-GLSL AST.md`.
+- But the ISF spec declares `PASSINDEX` as a `uniform int` (https://docs.isf.video/ref_variables.html), not a define. So we could instead declare it as a real per-pass uniform and compile each shader **once** (one module, all branches kept, runtime branch on the uniform).
+- Pro: less compile work (1 module instead of N), fully spec-aligned, simpler [[Compiler]] code. Con: loses per-pass dead-branch elimination -> dynamic branching at runtime (likely negligible for these shaders).
+- Low priority - the current per-pass-define approach works and renders correctly. Only worth it if multi-pass compile time becomes a concern.
