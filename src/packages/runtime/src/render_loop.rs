@@ -4,6 +4,7 @@ use crate::gpu::texture_blitter::TextureBlitter;
 use crate::image_data::ImageData;
 use crate::runtime::Runtime;
 use runtime_desc::output_configuration::SizeConstraint;
+use runtime_desc::prelude::ResizePlacement;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::{ImageSize, Rect};
@@ -300,44 +301,16 @@ fn apply_size_constraint(
     }
 }
 
-/// Compute a centered rect inside `destination` that preserves `src_aspect`.
-fn letterbox(src_aspect: f32, destination: &Rect<f32>) -> Rect<f32> {
-    let dst_aspect = destination.w / destination.h;
-
-    if src_aspect > dst_aspect {
-        let fitted_height = destination.w / src_aspect;
-        Rect {
-            x: destination.x,
-            y: destination.y + (destination.h - fitted_height) / 2.0,
-            w: destination.w,
-            h: fitted_height,
-        }
-    } else {
-        let fitted_width = destination.h * src_aspect;
-        Rect {
-            x: destination.x + (destination.w - fitted_width) / 2.0,
-            y: destination.y,
-            w: fitted_width,
-            h: destination.h,
-        }
-    }
-}
-
 fn letterbox_rect_from_size(image_size: ImageSize, surface_size: ImageSize) -> Rect<f32> {
-    let destination = Rect {
-        x: 0.0,
-        y: 0.0,
-        w: surface_size.width as f32,
-        h: surface_size.height as f32,
-    };
-    letterbox(image_size.aspect_ratio(), &destination)
+    ResizePlacement::Fit
+        .destination_rect(image_size.aspect_ratio(), Rect::from_size(surface_size))
 }
 
 /// Compute a centered rect inside `viewport` that preserves the image's aspect ratio.
 pub fn letterbox_rect(image_data: &ImageData, viewport: &Rect<f32>) -> Rect<f32> {
     let image_size = match image_data.size() {
         Ok(size) => size,
-        Err(_) => return viewport.clone(),
+        Err(_) => return *viewport,
     };
-    letterbox(image_size.aspect_ratio(), viewport)
+    ResizePlacement::Fit.destination_rect(image_size.aspect_ratio(), *viewport)
 }

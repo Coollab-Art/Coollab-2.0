@@ -154,25 +154,16 @@ fn compile_video(video_path: &Path) -> Result<CompiledModule> {
         },
     );
 
+    // The video node produces frames at the video's native resolution. The runtime
+    // fits the graph output to the requested render_size at the output boundary
+    // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
+    // no resize node is needed here.
     let video_node = graph.add_node(RuntimeNodeDesc::VideoPlayer(RtnVideoPlayerDesc {
         label: Some(file_name.to_owned()),
         path: video_path.to_path_buf(),
         time_variable_id,
     }));
-
-    // TODO(Switcher) the resize node should be at the end of the render graph, not just after the video node.
-    // Resize to render size with letterboxing so the video adapts to the output window size.
-    let resize_node = graph.add_node(RuntimeNodeDesc::ResizeToRenderSize(
-        RtnResizeToRenderSizeDesc {
-            label: Some(format!("Resize '{file_name}'")),
-            input_node: video_node,
-            behaviour: ResizeBehaviour {
-                placement: ResizePlacement::Fit,
-                filter: ResizeFilter::Linear,
-            },
-        },
-    ));
-    graph.set_output_node_index(resize_node);
+    graph.set_output_node_index(video_node);
 
     Ok(CompiledModule {
         graph,

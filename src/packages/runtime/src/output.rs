@@ -78,7 +78,7 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            Some(preview_rect.0.clone()),
+            Some(preview_rect.0),
             true, // Shaders output sRGB
         );
 

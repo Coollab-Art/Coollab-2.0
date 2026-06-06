@@ -13,7 +13,7 @@ pub struct TestCase {
     /// (`{test_name}-{case_name}.png` when present; falls back to
     /// `{test_name}-case{idx}.png` otherwise). Lets a reviewer read what
     /// each case is testing straight off the filename, e.g.
-    /// `resize_to_render_size-imghorizontal_fit_x.png` vs the opaque
+    /// `resize_image-imghorizontal_fit_x.png` vs the opaque
     /// `-case2.png`.
     #[serde(default)]
     pub name: Option<String>,

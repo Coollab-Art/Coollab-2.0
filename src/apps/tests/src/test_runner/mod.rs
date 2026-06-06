@@ -11,9 +11,9 @@ use image_comparison::compare_images;
 use reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
 
 use crate::Result;
+use crate::rtgraph_tests::RuntimeGraphTestSpec;
 use crate::test_config_json::TestCase;
 use crate::test_isf::{build_isf_graph, isf_relative_dir};
-use crate::rtgraph_tests::RuntimeGraphTestSpec;
 use colored::Colorize;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;

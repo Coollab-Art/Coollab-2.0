@@ -2,6 +2,8 @@
 
 *2026 March 15*
 
+> **Superseded by `81-Render Size at the Output Boundary.md`.** Fitting the graph output to the requested render size is no longer done by a compiler-injected resize node - the runtime does it at the output boundary in `Runtime::render()`. The node described below was repurposed into a general-purpose `RtnResizeImage` (explicit `target_size`, no longer injected). The decision below stands as the record of why we *originally* chose a graph node; read `81` for why we moved it to the runtime.
+
 ## Problem
 
 When an ISF pass specifies a custom render size (e.g. `"WIDTH": "4", "HEIGHT": "4"`), the RuntimeGraph's output node produces an image at that custom size, not at the render size requested by the caller. The output should always match the requested render size.

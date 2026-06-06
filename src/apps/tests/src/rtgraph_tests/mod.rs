@@ -34,7 +34,7 @@ pub fn all_runtime_graph_tests() -> Vec<RuntimeGraphTestSpec> {
 ///
 /// ```ignore
 /// // atomic/mod.rs
-/// runtime_graph_tests!(load_image, resize_to_render_size);
+/// runtime_graph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
 /// pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc> {

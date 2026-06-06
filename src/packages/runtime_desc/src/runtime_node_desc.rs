@@ -1,5 +1,6 @@
 use crate::prelude::*;
 use std::time::Duration;
+use utils::ImageSize;
 use variables::prelude::VariableId;
 
 /// A single uniform buffer shared between one or more render passes. The
@@ -51,11 +52,16 @@ pub enum UniformSourceDesc {
     RenderSize(RenderSizeDesc),
 }
 
-/// See `33-Resize Node in RuntimeGraph.md`
+/// Resizes its input image to an explicit `target_size`, using the given
+/// placement and filter. Fitting the *graph output* to the requested render
+/// size is done by the runtime at the output boundary (see `Runtime::render`),
+/// so this node is for deliberate, in-graph resizing to a chosen resolution.
+/// See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug, Clone)]
-pub struct RtnResizeToRenderSizeDesc {
+pub struct RtnResizeImageDesc {
     pub label: Option<String>,
     pub input_node: RuntimeNodeIndex,
+    pub target_size: ImageSize,
     pub behaviour: ResizeBehaviour,
 }
 
@@ -99,7 +105,7 @@ pub enum RuntimeNodeDesc {
     RenderPass(Box<RtnRenderPassDesc>),
     LoadImage(RtnLoadImageDesc),
     UniformBuffer(RtnUniformBufferDesc),
-    ResizeToRenderSize(RtnResizeToRenderSizeDesc),
+    ResizeImage(RtnResizeImageDesc),
     Switcher(RtnSwitcherDesc),
     // Boxed because Subgraph wraps a full RuntimeGraphDesc, much larger than the other variants
     Subgraph(Box<RtnSubgraphDesc>),
@@ -128,7 +134,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::RenderPass(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
-            RuntimeNodeDesc::ResizeToRenderSize(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::ResizeImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Switcher(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::Subgraph(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::AudioInput(desc) => desc.label.as_deref(),
@@ -148,7 +154,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::RenderPass(_)
             | RuntimeNodeDesc::LoadImage(_)
             | RuntimeNodeDesc::UniformBuffer(_)
-            | RuntimeNodeDesc::ResizeToRenderSize(_)
+            | RuntimeNodeDesc::ResizeImage(_)
             | RuntimeNodeDesc::AudioInput(_)
             | RuntimeNodeDesc::FFT(_)
             | RuntimeNodeDesc::Volume(_)
@@ -179,7 +185,7 @@ impl RuntimeNodeDesc {
                 deps
             }
             RuntimeNodeDesc::LoadImage(_) => vec![],
-            RuntimeNodeDesc::ResizeToRenderSize(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::ResizeImage(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Switcher(_) => vec![],
             RuntimeNodeDesc::Subgraph(desc) => {
                 desc.input_pin_sources.iter().flatten().copied().collect()
@@ -267,9 +273,13 @@ mod tests {
 
     #[test]
     fn resize_node_depends_on_input_node() {
-        let node = RuntimeNodeDesc::ResizeToRenderSize(RtnResizeToRenderSizeDesc {
+        let node = RuntimeNodeDesc::ResizeImage(RtnResizeImageDesc {
             label: None,
             input_node: RuntimeNodeIndex(3),
+            target_size: ImageSize {
+                width: 1920,
+                height: 1080,
+            },
             behaviour: ResizeBehaviour {
                 placement: ResizePlacement::Fit,
                 filter: ResizeFilter::Linear,

@@ -27,7 +27,7 @@ impl ColorSpace {
 /// Image data with optional CPU and GPU representations.
 /// GPU textures are cached per format via interior mutability - clones share the same cache,
 /// so converting to GPU in one clone makes it available to all others.
-/// See `23-ImageData and 3-ImageLibrary.md`.
+/// See `23-ImageData.md` and `3-ImageLibrary.md`.
 #[derive(Clone)]
 pub struct ImageData {
     cpu: Option<CpuImage>,
@@ -124,7 +124,9 @@ impl ImageData {
             return Ok(self.clone());
         }
 
-        let dst_rect = compute_destination_rect(source_size, target_size, settings.placement);
+        let dst_rect = settings
+            .placement
+            .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
         // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         if !self.gpu_cache.lock().unwrap().is_empty() {
@@ -569,58 +571,5 @@ fn convert_image_to_format(
             Ok((bytes, 16))
         }
         _ => Err(format!("Unsupported texture format for CPU->GPU conversion: {format:?}").into()),
-    }
-}
-
-fn compute_destination_rect(
-    source_size: ImageSize,
-    target_size: ImageSize,
-    placement: ResizePlacement,
-) -> Rect<f32> {
-    let source_w = source_size.width as f32;
-    let source_h = source_size.height as f32;
-    let target_w = target_size.width as f32;
-    let target_h = target_size.height as f32;
-
-    match placement {
-        ResizePlacement::Fit => {
-            let scale_x = target_w / source_w;
-            let scale_y = target_h / source_h;
-            let scale = scale_x.min(scale_y);
-            let scaled_w = source_w * scale;
-            let scaled_h = source_h * scale;
-            Rect {
-                x: (target_w - scaled_w) / 2.,
-                y: (target_h - scaled_h) / 2.,
-                w: scaled_w,
-                h: scaled_h,
-            }
-        }
-        ResizePlacement::FitX => {
-            let scale = target_w / source_w;
-            let scaled_h = source_h * scale;
-            Rect {
-                x: 0.,
-                y: (target_h - scaled_h) / 2.,
-                w: target_w,
-                h: scaled_h,
-            }
-        }
-        ResizePlacement::FitY => {
-            let scale = target_h / source_h;
-            let scaled_w = source_w * scale;
-            Rect {
-                x: (target_w - scaled_w) / 2.,
-                y: 0.,
-                w: scaled_w,
-                h: target_h,
-            }
-        }
-        ResizePlacement::Stretch => Rect {
-            x: 0.,
-            y: 0.,
-            w: target_w,
-            h: target_h,
-        },
     }
 }

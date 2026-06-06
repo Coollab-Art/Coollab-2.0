@@ -2,6 +2,7 @@ use super::super::{horizontal_pattern, new_graph, small_pattern, vertical_patter
 use crate::Result;
 use crate::test_config_json::TestCase;
 use runtime_desc::prelude::*;
+use utils::ImageSize;
 use variables::prelude::VariableId;
 
 pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc> {
@@ -30,13 +31,18 @@ pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc> {
         path: source_path,
         is_hot_reloaded: false,
     }));
-    let resize_index = graph.add_node(RuntimeNodeDesc::ResizeToRenderSize(
-        RtnResizeToRenderSizeDesc {
-            label: Some("resize to render size".to_owned()),
-            input_node: load_image_index,
-            behaviour: ResizeBehaviour { placement, filter },
+    // Resize to the case's render size so the node's output is the final output
+    // (the runtime's output-boundary fit is then a no-op and the reference image
+    // reflects this node's placement/filter directly).
+    let resize_index = graph.add_node(RuntimeNodeDesc::ResizeImage(RtnResizeImageDesc {
+        label: Some("resize image".to_owned()),
+        input_node: load_image_index,
+        target_size: ImageSize {
+            width: case.width, // TODO once we do the variable refactor and stop building one graph per case, we need to get the render size via a pin (plug the RenderSize node into it ?) Need to decide how we get rendersize (simplify buffer creation which hardcodes rendersize as one of the options)
+            height: case.height,
         },
-    ));
+        behaviour: ResizeBehaviour { placement, filter },
+    }));
     graph.set_output_node_index(resize_index);
     Ok(graph)
 }
@@ -47,4 +53,3 @@ fn case_str<'a>(case: &'a TestCase, key: &str) -> Result<&'a str> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| format!("test case missing string variable '{key}'"))
 }
-

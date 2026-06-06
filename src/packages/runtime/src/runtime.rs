@@ -265,10 +265,29 @@ impl Runtime {
             return Err(error.into());
         }
 
+        // Enforce the invariant that the graph always outputs an image at the
+        // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
+        // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
+        // them into render_size here, in one place, instead of injecting a resize node
+        // into the graph. `resized()` is a no-op clone when sizes already match.
+        // See `81-Render Size at the Output Boundary.md`.
+        let fit_to_render_size = ResizeBehaviour {
+            placement: ResizePlacement::Fit,
+            filter: ResizeFilter::Linear,
+        };
         match output {
-            Some(RuntimeData::Image(image_data)) => Ok(image_data),
+            Some(RuntimeData::Image(image_data)) => {
+                image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
+            }
             Some(_) => Err("Output node should produce an Image".into()),
-            None => Ok(self.image_library.get_flat_color(0., 0., 0., 0.)),
+            // HACK: a graph with no output node has no image to size, so we stretch a
+            // transparent 1x1 up to render_size just to return the requested dimensions.
+            // The no-output-image case needs a proper design at some point.
+            None => self.image_library.get_flat_color(0., 0., 0., 0.).resized(
+                render_size,
+                fit_to_render_size,
+                &mut self.texture_context(),
+            ),
         }
     }
 

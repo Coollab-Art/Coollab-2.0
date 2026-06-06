@@ -110,11 +110,13 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                     }
                 }
             }
-            RuntimeNodeDesc::ResizeToRenderSize(resize_desc) => {
+            RuntimeNodeDesc::ResizeImage(resize_desc) => {
                 writeln!(
                     out,
-                    "  [N{i}{label_str}] ResizeToRenderSize(input={}, placement={:?}, filter={:?}){output_marker}",
+                    "  [N{i}{label_str}] ResizeImage(input={}, target_size={}x{}, placement={:?}, filter={:?}){output_marker}",
                     format_node_ref(resize_desc.input_node, &desc.nodes),
+                    resize_desc.target_size.width,
+                    resize_desc.target_size.height,
                     resize_desc.behaviour.placement,
                     resize_desc.behaviour.filter,
                 )

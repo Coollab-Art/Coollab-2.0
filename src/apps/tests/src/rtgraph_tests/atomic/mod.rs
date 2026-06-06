@@ -4,4 +4,4 @@
 
 use crate::runtime_graph_tests;
 
-runtime_graph_tests!();
+runtime_graph_tests!(load_image, resize_image);

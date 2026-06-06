@@ -6,7 +6,7 @@ use crate::rtn_per_channel::RtnPerChannel;
 use crate::rtn_volume::RtnVolume;
 use crate::version_context::VersionContext;
 use crate::{
-    gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeToRenderSize,
+    gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeImage,
     gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
     rtn_subgraph::RtnSubgraph, rtn_switcher::RtnSwitcher, runtime_node::RuntimeNode,
 };
@@ -192,7 +192,7 @@ fn create_runtime_node(wgpu: &WgpuContext, desc: &RuntimeNodeDesc) -> Result<Box
         RuntimeNodeDesc::RenderPass(desc) => Box::new(RtnRenderPass::new(wgpu, desc)?),
         RuntimeNodeDesc::LoadImage(desc) => Box::new(RtnLoadImage::new(desc)),
         RuntimeNodeDesc::UniformBuffer(desc) => Box::new(RtnUniformBuffer::new(desc)?),
-        RuntimeNodeDesc::ResizeToRenderSize(desc) => Box::new(RtnResizeToRenderSize::new(desc)),
+        RuntimeNodeDesc::ResizeImage(desc) => Box::new(RtnResizeImage::new(desc)),
         RuntimeNodeDesc::Switcher(desc) => Box::new(RtnSwitcher::new(wgpu, desc)?),
         RuntimeNodeDesc::Subgraph(desc) => Box::new(RtnSubgraph::new(wgpu, desc)?),
         RuntimeNodeDesc::AudioInput(desc) => Box::new(RtnAudioInput::new(desc)),

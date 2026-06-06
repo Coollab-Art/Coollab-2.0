@@ -10,6 +10,7 @@ If the conversation was compacted (look for a summary message mentioning compact
 
 - Invoke the `/code-review` skill on the work done this session.
 - Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
+- **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 5).
 
 ## 3. Walk the session and classify findings
 

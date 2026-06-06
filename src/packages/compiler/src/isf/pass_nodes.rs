@@ -8,7 +8,7 @@
 //! - `create_pass_nodes` walks the passes top-down, building the two bind groups
 //!   each pass needs (shared = main UBO and input images, per-pass = RENDERSIZE
 //!   UBO and named buffer textures) and threading named-buffer reads through
-//!   subsequent passes. See post-mortems 31 and 33.
+//!   subsequent passes. See `31-Persistent Buffer Multipass Ordering.md`.
 
 use super::compile::{CompiledPasses, NamedBuffer};
 use super::parse as isf;
@@ -304,25 +304,10 @@ pub(super) fn create_pass_nodes(
 
     let output_node_index = output_node_index.ok_or("ISF must have at least one pass")?;
 
-    // If the output pass has a custom render size, inject a Resize node to guarantee
-    // the graph outputs an image at the requested render_size.
-    // See `33-Resize Node in RuntimeGraph.md`
-    let last_pass = passes.last().ok_or("ISF must have at least one pass")?;
-    let has_custom_output_size = last_pass.WIDTH.is_some() || last_pass.HEIGHT.is_some();
-    if has_custom_output_size {
-        let resize_node_idx = graph_desc.add_node(RuntimeNodeDesc::ResizeToRenderSize(
-            RtnResizeToRenderSizeDesc {
-                label: Some(format!("'{isf_name}' Resize to render size")),
-                input_node: output_node_index,
-                behaviour: ResizeBehaviour {
-                    placement: ResizePlacement::Fit,
-                    filter: ResizeFilter::Linear,
-                },
-            },
-        ));
-        return Ok(resize_node_idx);
-    }
-
+    // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
+    // fits the graph output to the requested render_size at the output boundary
+    // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
+    // no resize node is injected here.
     Ok(output_node_index)
 }
 

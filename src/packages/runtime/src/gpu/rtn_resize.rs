@@ -1,37 +1,42 @@
-// See `33-Resize Node in RuntimeGraph.md`
+// See `33-Resize Node in RuntimeGraph.md` and `81-Render Size at the Output Boundary.md`
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use utils::ImageSize;
 
 // TODO(GPU) The CPU/GPU node distinction forces an encoder flush before this node runs;
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
 // how encoders are shared across nodes.
 
-/// Runtime materialization of `RtnResizeToRenderSizeDesc`. Resizes its input
-/// image to match the active `render_size` using the configured placement and
-/// filter. See `33-Resize Node in RuntimeGraph.md`.
+/// Runtime materialization of `RtnResizeImageDesc`. Resizes its input image to
+/// an explicit `target_size` using the configured placement and filter.
+/// Fitting the graph *output* to the requested render size is handled by the
+/// runtime at the output boundary, not by this node.
+/// See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug)]
-pub struct RtnResizeToRenderSize {
+pub struct RtnResizeImage {
     label: String,
     input_node_idx: RuntimeNodeIndex,
+    target_size: ImageSize,
     behaviour: ResizeBehaviour,
 }
 
-impl RtnResizeToRenderSize {
-    pub fn new(desc: &RtnResizeToRenderSizeDesc) -> Self {
+impl RtnResizeImage {
+    pub fn new(desc: &RtnResizeImageDesc) -> Self {
         let label = desc
             .label
             .clone()
-            .unwrap_or_else(|| "ResizeToRenderSize".to_string());
+            .unwrap_or_else(|| "ResizeImage".to_string());
         Self {
             label,
             input_node_idx: desc.input_node,
+            target_size: desc.target_size,
             behaviour: desc.behaviour,
         }
     }
 }
 
-impl RuntimeNode for RtnResizeToRenderSize {
+impl RuntimeNode for RtnResizeImage {
     fn label(&self) -> &str {
         &self.label
     }
@@ -40,9 +45,9 @@ impl RuntimeNode for RtnResizeToRenderSize {
         let input_idx = self.input_node_idx;
         let input_output = ctx.node_outputs[input_idx.0]
             .as_ref()
-            .ok_or("ResizeToRenderSize node: input not found in cache")?;
+            .ok_or("ResizeImage node: input not found in cache")?;
         let RuntimeData::Image(input_image) = &input_output.data else {
-            return Err("ResizeToRenderSize node: input is not an image".into());
+            return Err("ResizeImage node: input is not an image".into());
         };
         // Clone to release the borrow on ctx so we can pass ctx fields to resized().
         let input_image = input_image.clone();
@@ -53,9 +58,8 @@ impl RuntimeNode for RtnResizeToRenderSize {
         // instead of the slow CPU resize path (important for large video frames).
         input_image.as_gpu_texture(&mut ctx.texture_context())?;
 
-        let render_size = ctx.render_size;
         let resized =
-            input_image.resized(render_size, self.behaviour, &mut ctx.texture_context())?;
+            input_image.resized(self.target_size, self.behaviour, &mut ctx.texture_context())?;
         Ok(RuntimeData::Image(resized))
     }
 
@@ -66,7 +70,7 @@ impl RuntimeNode for RtnResizeToRenderSize {
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         ctx.hash_inputs([&self.input_node_idx], &mut hasher)?;
-        ctx.render_size.hash(&mut hasher);
+        self.target_size.hash(&mut hasher);
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }
 }
