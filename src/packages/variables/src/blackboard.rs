@@ -15,6 +15,10 @@ pub trait VariableStore {
     /// Register a new variable (will assert if you accidentally replace an existing variable)
     fn register(&mut self, id: VariableId, variable: NamedVariable);
     /// Visit every variable mutably.
+    // TODO(Variables): the `dyn` constraint forces this callback style and blocks returning
+    // `impl Iterator`. The trait may only be needed because the Dioxus non-immediate GUI wraps
+    // things in signals - if that wrapping goes away, consider making this generic or using
+    // `Blackboard` directly so callers get real iterators back.
     fn for_each_mut(&mut self, f: &mut dyn FnMut(&VariableId, &mut NamedVariable));
 }
 
