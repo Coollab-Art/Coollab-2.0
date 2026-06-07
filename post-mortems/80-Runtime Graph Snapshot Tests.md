@@ -25,9 +25,11 @@ Chose Rust builder functions over JSON-serialized graphs.
 Build signature: `fn(&TestCase) -> Result<RuntimeGraphDesc, String>`. The runner calls it once per test case (was: once per test, reused across cases).
 
 - **Single call per test, multiple cases share the graph**: rejected. Each case in a parameterized test (resize variants) needs a different graph topology — placement and filter are construction-time fields on `RtnResizeToRenderSize`, not runtime variables. Sharing the graph would force the variants apart into separate test files.
-- **Build per case, builder reads `case.variables`**: chosen. Mirrors how ISF tests work (variables in JSON5 select inputs); a parameterized test becomes one builder + one JSON5 listing the combinations. The cost is that the graph is rebuilt per case — cheap for runtime-graph tests, irrelevant since ISF still compiles only once (separate code path that prebuilds the ISF graph and reuses it across cases).
+- ~~**Build per case, builder reads `case.variables`**: chosen. Mirrors how ISF tests work (variables in JSON5 select inputs); a parameterized test becomes one builder + one JSON5 listing the combinations. The cost is that the graph is rebuilt per case — cheap for runtime-graph tests, irrelevant since ISF still compiles only once (separate code path that prebuilds the ISF graph and reuses it across cases).~~ **Superseded by `83-Node Parameters as Variables.md`**: the builder is now `fn()`, built once and reused across cases like ISF. The reason build-once was rejected here — placement/filter being construction-time fields — no longer holds: they're `Source`-bound blackboard variables, so per-case variation is pure override and the topology doesn't change.
 
 ## `apply_variable_overrides` skips unknown keys silently
+
+> **Superseded by `83-Node Parameters as Variables.md`**: reverted to strict (errors on an unmatched key, listing the available variables). The permissive mode below was only needed because runtime-graph builders consumed `case.variables` as build-time config; now every override key is a real blackboard variable (`source`/`placement`/`filter` are `Variable::Path`/`Enum`), so an unmatched key is unambiguously a typo and the "two-field TestCase" idea below was avoided by making the build-config keys *be* variables.
 
 Changed from "error if key isn't on the blackboard" to "skip if key isn't on the blackboard".
 

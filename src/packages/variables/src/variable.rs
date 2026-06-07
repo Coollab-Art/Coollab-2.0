@@ -7,6 +7,8 @@ use crate::var_event::*;
 use crate::var_float::*;
 use crate::var_frame_index::*;
 use crate::var_int::*;
+use crate::var_path::*;
+use crate::var_string::*;
 use crate::var_time::*;
 use crate::var_vec2::*;
 use crate::var_vec4::*;
@@ -27,6 +29,8 @@ pub enum Variable {
     Date(DateData, DateMetadata),
     Time(TimeData, TimeMetadata),
     FrameIndex(FrameIndexData, FrameIndexMetadata),
+    String(StringData, StringMetadata),
+    Path(PathData, PathMetadata),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -50,6 +54,8 @@ pub enum VariableData {
     Date(DateData),
     Time(TimeData),
     FrameIndex(FrameIndexData),
+    String(StringData),
+    Path(PathData),
 }
 
 /// Just the metadata part, without data.
@@ -66,6 +72,8 @@ pub enum VariableMetadata {
     Date(DateMetadata),
     Time(TimeMetadata),
     FrameIndex(FrameIndexMetadata),
+    String(StringMetadata),
+    Path(PathMetadata),
 }
 
 /// Borrowed view of just the data part of a Variable.
@@ -81,6 +89,8 @@ pub enum VariableDataRef<'a> {
     Date(&'a DateData),
     Time(&'a TimeData),
     FrameIndex(&'a FrameIndexData),
+    String(&'a StringData),
+    Path(&'a PathData),
 }
 
 impl VariableDataRef<'_> {
@@ -105,6 +115,8 @@ impl VariableDataRef<'_> {
             Self::Date(data) => hasher.write(bytemuck::bytes_of(&data.0)),
             Self::Time(data) => hasher.write(bytemuck::bytes_of(&data.time_in_nanoseconds_i64())),
             Self::FrameIndex(data) => hasher.write(bytemuck::bytes_of(&data.frame_index())),
+            Self::String(data) => hasher.write(data.0.as_bytes()),
+            Self::Path(data) => hasher.write(data.raw().to_string_lossy().as_bytes()),
         }
     }
 }
@@ -123,6 +135,8 @@ impl<'a> From<&'a VariableData> for VariableDataRef<'a> {
             VariableData::Date(data) => VariableDataRef::Date(data),
             VariableData::Time(data) => VariableDataRef::Time(data),
             VariableData::FrameIndex(data) => VariableDataRef::FrameIndex(data),
+            VariableData::String(data) => VariableDataRef::String(data),
+            VariableData::Path(data) => VariableDataRef::Path(data),
         }
     }
 }
@@ -140,6 +154,8 @@ pub enum VariableDataMutRef<'a> {
     Date(&'a mut DateData),
     Time(&'a mut TimeData),
     FrameIndex(&'a mut FrameIndexData),
+    String(&'a mut StringData),
+    Path(&'a mut PathData),
 }
 
 impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
@@ -156,6 +172,8 @@ impl<'a> From<VariableDataMutRef<'a>> for VariableDataRef<'a> {
             VariableDataMutRef::Date(data) => VariableDataRef::Date(data),
             VariableDataMutRef::Time(data) => VariableDataRef::Time(data),
             VariableDataMutRef::FrameIndex(data) => VariableDataRef::FrameIndex(data),
+            VariableDataMutRef::String(data) => VariableDataRef::String(data),
+            VariableDataMutRef::Path(data) => VariableDataRef::Path(data),
         }
     }
 }
@@ -174,6 +192,8 @@ impl<'a> From<&'a mut VariableData> for VariableDataMutRef<'a> {
             VariableData::Date(data) => VariableDataMutRef::Date(data),
             VariableData::Time(data) => VariableDataMutRef::Time(data),
             VariableData::FrameIndex(data) => VariableDataMutRef::FrameIndex(data),
+            VariableData::String(data) => VariableDataMutRef::String(data),
+            VariableData::Path(data) => VariableDataMutRef::Path(data),
         }
     }
 }
@@ -192,6 +212,8 @@ impl Variable {
             Self::Date(data, _) => VariableDataRef::Date(data),
             Self::Time(data, _) => VariableDataRef::Time(data),
             Self::FrameIndex(data, _) => VariableDataRef::FrameIndex(data),
+            Self::String(data, _) => VariableDataRef::String(data),
+            Self::Path(data, _) => VariableDataRef::Path(data),
         }
     }
 
@@ -209,6 +231,8 @@ impl Variable {
             (Self::Date(data, _), VariableData::Date(new)) => *data = new.clone(),
             (Self::Time(data, _), VariableData::Time(new)) => *data = new.clone(),
             (Self::FrameIndex(data, _), VariableData::FrameIndex(new)) => *data = new.clone(),
+            (Self::String(data, _), VariableData::String(new)) => *data = new.clone(),
+            (Self::Path(data, _), VariableData::Path(new)) => *data = new.clone(),
             _ => {
                 debug_assert!(
                     false,
@@ -231,6 +255,8 @@ impl Variable {
             Self::Date(data, _) => VariableDataMutRef::Date(data),
             Self::Time(data, _) => VariableDataMutRef::Time(data),
             Self::FrameIndex(data, _) => VariableDataMutRef::FrameIndex(data),
+            Self::String(data, _) => VariableDataMutRef::String(data),
+            Self::Path(data, _) => VariableDataMutRef::Path(data),
         }
     }
 
@@ -290,6 +316,21 @@ mod tests {
         };
         let a = Variable::Enum(EnumData::new(0), meta_a);
         let b = Variable::Enum(EnumData::new(0), meta_b);
+        assert_ne!(hash(&a), hash(&b));
+    }
+
+    /// String variables must participate in cache invalidation: a different
+    /// value must hash differently (otherwise a node reading a String variable
+    /// would serve stale output when the string changes).
+    #[test]
+    fn string_hash_changes_with_value() {
+        fn hash(variable: &Variable) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            variable.hash_data(&mut hasher);
+            hasher.finish()
+        }
+        let a = Variable::String(StringData("a/b.png".to_owned()), StringMetadata::default());
+        let b = Variable::String(StringData("a/c.png".to_owned()), StringMetadata::default());
         assert_ne!(hash(&a), hash(&b));
     }
 }

@@ -49,7 +49,10 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
 
         match node_desc {
             RuntimeNodeDesc::LoadImage(img) => {
-                let filename = utils::display_filename(&img.path);
+                let filename = match &img.path {
+                    Source::Constant(path) => utils::display_filename(path.raw()),
+                    Source::Variable(id) => format!("variable {id}"),
+                };
                 writeln!(
                     out,
                     "  [N{i}{label_str}] LoadImage(\"{filename}\"){output_marker}"
@@ -111,12 +114,14 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 }
             }
             RuntimeNodeDesc::ResizeImage(resize_desc) => {
+                let target = match resize_desc.target_size {
+                    ResizeTarget::Fixed(size) => format!("{}x{}", size.width, size.height),
+                    ResizeTarget::RenderSize => "render_size".to_owned(),
+                };
                 writeln!(
                     out,
-                    "  [N{i}{label_str}] ResizeImage(input={}, target_size={}x{}, placement={:?}, filter={:?}){output_marker}",
+                    "  [N{i}{label_str}] ResizeImage(input={}, target_size={target}, placement={:?}, filter={:?}){output_marker}",
                     format_node_ref(resize_desc.input_node, &desc.nodes),
-                    resize_desc.target_size.width,
-                    resize_desc.target_size.height,
                     resize_desc.behaviour.placement,
                     resize_desc.behaviour.filter,
                 )

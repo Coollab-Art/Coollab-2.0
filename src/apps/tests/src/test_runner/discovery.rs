@@ -1,5 +1,5 @@
 use super::{Kind, Test};
-use crate::rtgraph_tests::all_runtime_graph_tests;
+use crate::rtgraph_tests::{all_rtgraph_source_file_stems, all_runtime_graph_tests};
 use crate::test_isf::{collect_isf_files, load_isf_test_cases};
 use colored::Colorize;
 use utils::is_snake_case;
@@ -158,6 +158,12 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
         )
         .collect();
 
+    // Catch a graph test file that was never added to a `runtime_graph_tests!`
+    // list - it isn't `mod`-declared, so it silently never runs. Checked before
+    // the filter-match errors below so a dev running `--file my_test` gets "you
+    // forgot to register it" instead of the misleading "no such file".
+    enforce_all_rtgraph_files_registered_or_exit(&all_tests);
+
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
     if !filter_errors.is_empty() {
@@ -183,6 +189,31 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
     enforce_snake_case_files_or_exit(&all_tests);
 
     all_tests
+}
+
+/// Exits if a `.rs` file under `rtgraph_tests/` isn't registered as a test -
+/// the convention is that every non-`mod.rs` file there is a graph test, and an
+/// unregistered one (missing from its `runtime_graph_tests!` list) never runs.
+fn enforce_all_rtgraph_files_registered_or_exit(tests: &[Test]) {
+    let registered: std::collections::HashSet<&str> = tests
+        .iter()
+        .filter_map(|test| match test {
+            Test::RuntimeGraph(spec) => Some(spec.file),
+            Test::Isf { .. } => None,
+        })
+        .collect();
+    let unregistered: Vec<String> = all_rtgraph_source_file_stems()
+        .into_iter()
+        .filter(|stem| !registered.contains(stem.as_str()))
+        .collect();
+    if !unregistered.is_empty() {
+        eprintln!(
+            "{}: rtgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `runtime_graph_tests!(...)` list in its folder's mod.rs.",
+            "ERROR".red(),
+            unregistered.join(", ")
+        );
+        std::process::exit(1);
+    }
 }
 
 fn enforce_unique_files_or_exit(tests: &[Test]) {

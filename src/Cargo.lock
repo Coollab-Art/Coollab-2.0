@@ -4875,6 +4875,16 @@ dependencies = [
  "bytemuck",
  "glam",
  "serde",
+ "utils",
+ "variables_derive",
+]
+
+[[package]]
+name = "variables_derive"
+version = "0.0.0"
+dependencies = [
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]

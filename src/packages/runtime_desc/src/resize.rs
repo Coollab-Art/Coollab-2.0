@@ -1,13 +1,33 @@
-use utils::Rect;
+use crate::source::Source;
+use utils::{ImageSize, Rect};
 
+/// The resolved placement+filter the runtime hands to the resize itself, after
+/// reading any Variable-bound `ResizeBehaviourDesc` fields off the blackboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResizeBehaviour {
     pub placement: ResizePlacement,
     pub filter: ResizeFilter,
 }
 
-/// How the source image is placed within the target area.
+/// The desc form of `ResizeBehaviour`: each field may be hardcoded or driven by
+/// a Blackboard Variable. The runtime resolves it to a `ResizeBehaviour` per frame.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ResizeBehaviourDesc {
+    pub placement: Source<ResizePlacement>,
+    pub filter: Source<ResizeFilter>,
+}
+
+/// What size a `ResizeImage` node resizes to. `RenderSize` reads the ambient
+/// per-frame render size (a parameter of `Runtime::render`, not a Variable);
+/// `Fixed` pins a chosen resolution. See `81-Render Size at the Output Boundary.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ResizeTarget {
+    Fixed(ImageSize),
+    RenderSize,
+}
+
+/// How the source image is placed within the target area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, variables::EnumVariableBridge)]
 pub enum ResizePlacement {
     /// Scales the image to fit entirely within the target while preserving the original aspect ratio (like CSS `object-fit: contain`).
     Fit,
@@ -46,7 +66,7 @@ impl ResizePlacement {
 }
 
 /// Interpolation filter used when resizing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, variables::EnumVariableBridge)]
 pub enum ResizeFilter {
     /// Bilinear interpolation; smooth result. Good for photographic content and general use.
     Linear,

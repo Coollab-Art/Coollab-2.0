@@ -1,3 +1,4 @@
+use crate::variable::Variable;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -62,6 +63,64 @@ impl Default for EnumMetadata {
             identity: None,
             values: Vec::new(),
         }
+    }
+}
+
+/// Bridges a Rust enum to its `Variable::Enum` representation in both
+/// directions, so the two can't drift: the enum is the single source of truth
+/// for the dropdown's labels. Derive it with `#[derive(EnumVariableBridge)]`,
+/// not by hand.
+pub trait EnumVariableBridge: Sized + Copy + PartialEq + 'static {
+    /// All variants, in dropdown order.
+    fn variants() -> &'static [Self];
+    /// The variant's Rust identifier - also the key `from_enum_variable` matches on.
+    fn label(self) -> &'static str;
+    fn from_label(label: &str) -> Option<Self>;
+
+    /// An `Enum` Variable selected at `self`, its dropdown values built from
+    /// this enum's variants (labels are the variant names).
+    fn to_enum_variable(self) -> Variable {
+        let values = Self::variants()
+            .iter()
+            .enumerate()
+            .map(|(index, variant)| EnumValue {
+                as_int: index as i32,
+                as_string: variant.label().to_owned(),
+            })
+            .collect();
+        let index = Self::variants()
+            .iter()
+            .position(|v| *v == self)
+            .unwrap_or(0);
+        Variable::Enum(
+            EnumData::new(index),
+            EnumMetadata {
+                default: index,
+                identity: None,
+                values,
+            },
+        )
+    }
+
+    /// Resolve an `Enum` Variable's current selection back to the Rust enum, by
+    /// label. The error (relative, so the caller can prefix the variable name)
+    /// covers both a non-`Enum` variable and a label that isn't a variant, the
+    /// latter listing the valid options.
+    fn from_enum_variable(variable: &Variable) -> Result<Self, String> {
+        let Variable::Enum(data, metadata) = variable else {
+            return Err("is not an Enum variable".to_owned());
+        };
+        let label = data.as_str(metadata);
+        Self::from_label(label).ok_or_else(|| {
+            let options: Vec<&str> = Self::variants()
+                .iter()
+                .map(|&variant| variant.label())
+                .collect();
+            format!(
+                "value '{label}' is not a valid option (expected one of: {})",
+                options.join(", ")
+            )
+        })
     }
 }
 

@@ -38,6 +38,14 @@ pub fn glsl_type(data: &VariableDataRef) -> &'static str {
         VariableDataRef::Bool(_) | VariableDataRef::Event(_) => "bool",
         VariableDataRef::Vec2(_) => "vec2",
         VariableDataRef::Vec4(_) | VariableDataRef::Color(_) | VariableDataRef::Date(_) => "vec4",
+        // String/Path are CPU-only (text, a file path) and never become UBO
+        // fields, so this is unreachable. Fail loud rather than silent: the
+        // debug_assert catches it in tests, and the bogus type breaks shader
+        // compilation (caught by the wgpu error scope) if it ever leaks to release.
+        VariableDataRef::String(_) | VariableDataRef::Path(_) => {
+            debug_assert!(false, "String/Path variables cannot be represented in GLSL");
+            "_cpu_only_not_a_gpu_type"
+        }
     }
 }
 
@@ -56,6 +64,11 @@ pub fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'stat
         | VariableDataRef::Date(_)
         | VariableDataRef::Time(_)
         | VariableDataRef::FrameIndex(_) => None,
+        // CPU-only, never a UBO field (see `glsl_type`).
+        VariableDataRef::String(_) | VariableDataRef::Path(_) => {
+            debug_assert!(false, "String/Path variables cannot be represented in a UBO");
+            None
+        }
     }
 }
 

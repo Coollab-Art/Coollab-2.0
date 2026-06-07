@@ -10,6 +10,7 @@ pub mod prelude;
 pub mod print_runtime_graph_desc;
 mod resize;
 mod resource_desc;
+mod source;
 mod resource_id;
 mod runtime_graph_desc;
 mod runtime_node_desc;

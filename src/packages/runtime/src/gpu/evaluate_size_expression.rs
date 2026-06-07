@@ -112,5 +112,7 @@ fn variable_as_f64(variable: &Variable) -> Option<f64> {
         Variable::Date(_, _) => None,
         Variable::Time(data, _) => Some(data.time_in_seconds_f64()),
         Variable::FrameIndex(data, _) => Some(data.frame_index() as f64),
+        Variable::String(_, _) => None,
+        Variable::Path(_, _) => None,
     }
 }

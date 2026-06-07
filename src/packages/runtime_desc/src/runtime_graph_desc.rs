@@ -51,12 +51,12 @@ impl RuntimeGraphDesc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use variables::prelude::PathData;
 
     fn dummy_load_image() -> RuntimeNodeDesc {
         RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: None,
-            path: PathBuf::from("placeholder.png"),
+            path: Source::Constant(PathData::new("placeholder.png")),
             is_hot_reloaded: false,
         })
     }

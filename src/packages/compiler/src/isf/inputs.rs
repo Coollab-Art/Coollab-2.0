@@ -263,7 +263,7 @@ fn add_image_node(
 ) {
     let node_idx = graph_desc.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some(label),
-        path,
+        path: Source::Constant(PathData::new(path)),
         is_hot_reloaded: false, // TODO(ISF) should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {

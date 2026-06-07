@@ -316,6 +316,8 @@ pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
         Variable::Date(_, _) => {}       // TODO(MIDI) log an error?
         Variable::Time(_, _) => {}       // TODO(MIDI) log an error?
         Variable::FrameIndex(_, _) => {} // TODO(MIDI) log an error?
+        Variable::String(_, _) => {}     // TODO(MIDI) log an error?
+        Variable::Path(_, _) => {}       // TODO(MIDI) log an error?
     }
 }
 

@@ -1,25 +1,42 @@
 use std::collections::HashMap;
 use variables::prelude::*;
 
-/// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or
-/// the display name (i.e. the LABEL, or the NAME if there is no LABEL).
-/// HACK(Variables): Keys that don't match any registered variable are silently skipped:
-/// runtime graph tests use TestCase variables as build-time config that the
-/// builder consumes before the runtime sees them, so the same key set can
-/// legitimately be empty on the blackboard at apply time.
+/// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or the
+/// display name (i.e. the LABEL, or the NAME if there is no LABEL). An unmatched
+/// key is a hard error (a typo'd override key would otherwise silently do
+/// nothing): the message lists the registered variables to guide the author.
 pub fn apply_variable_overrides(
     blackboard: &mut Blackboard,
     overrides: &HashMap<VariableId, serde_json::Value>,
 ) -> utils::Result<()> {
     for (key, json_value) in overrides {
         let Some(resolved_id) = find_variable_id(blackboard, key) else {
-            continue;
+            return Err(format!(
+                "Variable override '{key}' does not match any registered variable. Available: {}",
+                available_variables(blackboard)
+            )
+            .into());
         };
         let named_var = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
         apply_json_value_to_variable(&mut named_var.variable, json_value)
             .map_err(|e| format!("Failed to apply override for variable '{key}': {e}"))?;
     }
     Ok(())
+}
+
+fn available_variables(blackboard: &Blackboard) -> String {
+    let mut names: Vec<String> = blackboard
+        .iter()
+        .map(|(id, named_var)| {
+            if named_var.name == id.as_str() {
+                named_var.name.clone()
+            } else {
+                format!("{} (id {id})", named_var.name)
+            }
+        })
+        .collect();
+    names.sort();
+    names.join(", ")
 }
 
 fn find_variable_id(blackboard: &Blackboard, key: &VariableId) -> Option<VariableId> {
@@ -51,13 +68,48 @@ fn apply_json_value_to_variable(
                 .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?
                 as i32;
         }
-        Variable::Enum(data, _meta) => {
-            let index = json_value.as_u64().ok_or_else(|| {
-                format!(
-                    "Expected a non-negative integer (index) for Enum variable, got {json_value}"
+        Variable::Enum(data, meta) => {
+            // A number selects by index (the only unambiguous selector when an
+            // ISF dropdown has duplicate labels/values, and the way to reach an
+            // out-of-range index); a string selects by label.
+            if let Some(index) = json_value.as_u64() {
+                data.set_index(index as usize);
+            } else if let Some(label) = json_value.as_str() {
+                let matching: Vec<usize> = meta
+                    .values
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| value.as_string == label)
+                    .map(|(index, _)| index)
+                    .collect();
+                match matching.as_slice() {
+                    [index] => data.set_index(*index),
+                    [] => {
+                        let labels: Vec<&str> = meta
+                            .values
+                            .iter()
+                            .map(|value| value.as_string.as_str())
+                            .collect();
+                        return Err(format!(
+                            "Enum variable has no value labeled '{label}' (valid labels: {})",
+                            labels.join(", ")
+                        )
+                        .into());
+                    }
+                    _ => {
+                        return Err(format!(
+                            "Enum label '{label}' is ambiguous - {} values share it; select it by integer index instead",
+                            matching.len()
+                        )
+                        .into());
+                    }
+                }
+            } else {
+                return Err(format!(
+                    "Expected an integer index or a label string for Enum variable, got {json_value}"
                 )
-            })?;
-            data.set_index(index as usize);
+                .into());
+            }
         }
         Variable::Bool(data, _meta) => {
             data.0 = json_value
@@ -150,7 +202,105 @@ fn apply_json_value_to_variable(
             })? as i32;
             data.set_frame_index(value);
         }
+        Variable::String(data, _meta) => {
+            data.0 = json_value
+                .as_str()
+                .ok_or_else(|| format!("Expected a string for String variable, got {json_value}"))?
+                .to_owned();
+        }
+        Variable::Path(data, _meta) => {
+            let path = json_value
+                .as_str()
+                .ok_or_else(|| format!("Expected a string for Path variable, got {json_value}"))?;
+            *data = PathData::new(path);
+        }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn enum_with_labels(labels: &[&str]) -> Variable {
+        Variable::Enum(
+            EnumData::new(0),
+            EnumMetadata {
+                default: 0,
+                identity: None,
+                values: labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| EnumValue {
+                        as_int: i as i32,
+                        as_string: (*label).to_owned(),
+                    })
+                    .collect(),
+            },
+        )
+    }
+
+    fn enum_index(variable: &Variable) -> usize {
+        // Re-resolve the selected index by reading the underlying int back out.
+        match variable {
+            Variable::Enum(data, meta) => data.as_int(meta) as usize,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn enum_override_by_label_resolves_to_index() {
+        let mut variable = enum_with_labels(&["red", "green", "blue"]);
+        apply_json_value_to_variable(&mut variable, &serde_json::json!("blue")).unwrap();
+        assert_eq!(enum_index(&variable), 2);
+    }
+
+    #[test]
+    fn enum_override_by_index_still_works() {
+        let mut variable = enum_with_labels(&["red", "green", "blue"]);
+        apply_json_value_to_variable(&mut variable, &serde_json::json!(1)).unwrap();
+        assert_eq!(enum_index(&variable), 1);
+    }
+
+    #[test]
+    fn enum_override_by_unknown_label_errors() {
+        let mut variable = enum_with_labels(&["red", "green"]);
+        assert!(apply_json_value_to_variable(&mut variable, &serde_json::json!("purple")).is_err());
+    }
+
+    #[test]
+    fn enum_override_by_ambiguous_label_errors_but_index_works() {
+        // Two values share the label "green" (like ISF dropdowns can) - selecting
+        // by label is ambiguous and must error; selecting by index still works.
+        let mut variable = enum_with_labels(&["red", "green", "green"]);
+        assert!(apply_json_value_to_variable(&mut variable, &serde_json::json!("green")).is_err());
+        apply_json_value_to_variable(&mut variable, &serde_json::json!(2)).unwrap();
+        assert_eq!(enum_index(&variable), 2);
+    }
+
+    #[test]
+    fn string_override_round_trips() {
+        let mut variable = Variable::String(StringData(String::new()), StringMetadata::default());
+        apply_json_value_to_variable(&mut variable, &serde_json::json!("a/b/c.png")).unwrap();
+        match variable {
+            Variable::String(data, _) => assert_eq!(data.0, "a/b/c.png"),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn unmatched_override_key_is_an_error() {
+        let mut blackboard = Blackboard::default();
+        blackboard.register(
+            VariableId("source".to_owned()),
+            NamedVariable {
+                name: "source".to_owned(),
+                variable: Variable::Bool(BoolData(false), BoolMetadata::default()),
+            },
+        );
+        let mut overrides = HashMap::new();
+        overrides.insert(VariableId("sorce".to_owned()), serde_json::json!(true)); // typo
+        assert!(apply_variable_overrides(&mut blackboard, &overrides).is_err());
+    }
 }

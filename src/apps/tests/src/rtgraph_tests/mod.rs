@@ -25,17 +25,18 @@ pub fn all_runtime_graph_tests() -> Vec<RuntimeGraphTestSpec> {
 /// Declare every runtime graph test under a folder in one go. Each listed
 /// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
 /// builder with the fixed signature
-/// `pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc>`. Each spec's
-/// `file`/`folder` is derived from the file's compile-time module path.
-/// If a `<test_name>.json5` sits next to the source file, it's loaded as the
-/// test cases (same convention as ISF).
+/// `pub fn test() -> Result<RuntimeGraphDesc>`. Each spec's `file`/`folder` is
+/// derived from the file's compile-time module path. If a `<test_name>.json5`
+/// sits next to the source file, it's loaded as the test cases (same convention
+/// as ISF); cases vary purely by the variable overrides they apply, so the
+/// graph is built once and reused for all of them.
 ///
 /// ```ignore
 /// // atomic/mod.rs
 /// runtime_graph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
-/// pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc> {
+/// pub fn test() -> Result<RuntimeGraphDesc> {
 ///     // build the graph
 /// }
 /// ```
@@ -80,10 +81,10 @@ pub struct RuntimeGraphTestSpec {
     /// next to the Rust source if present, otherwise a single 128x96 frame
     /// at index 0 with no variable overrides.
     pub test_cases: Vec<TestCase>,
-    /// Produces the graph for one test case. Called once per `test_cases`
-    /// entry; the implementation can read `case.variables` to parameterize
-    /// the graph (mirrors the ISF model where each case can swap inputs).
-    pub build: fn(&TestCase) -> Result<RuntimeGraphDesc>,
+    /// Produces the graph. Called once and reused for every case; per-case
+    /// variation comes from the variable overrides applied to the blackboard,
+    /// not from rebuilding the graph (mirrors the ISF model).
+    pub build: fn() -> Result<RuntimeGraphDesc>,
 }
 
 impl RuntimeGraphTestSpec {
@@ -92,10 +93,7 @@ impl RuntimeGraphTestSpec {
     /// this gives `file = "load_image"` and `folder = "atomic"`. Use this
     /// instead of constructing the struct literally so file names stay the
     /// single source of truth for test identity.
-    pub fn new(
-        module_path: &'static str,
-        build: fn(&TestCase) -> Result<RuntimeGraphDesc>,
-    ) -> Self {
+    pub fn new(module_path: &'static str, build: fn() -> Result<RuntimeGraphDesc>) -> Self {
         let mut segments: Vec<&str> = module_path.split("::").collect();
         let file = segments.pop().unwrap_or(module_path);
         if !segments.is_empty() {
@@ -168,20 +166,36 @@ pub fn new_graph() -> RuntimeGraphDesc {
 }
 
 /// Path to the 16:9 procedurally-generated test pattern. Regenerate
-/// via `cargo run -p test-pattern-generator` from `src/`.
+/// via `cargo run -p test-pattern-generator` from `src/`. Tests that select an
+/// image through a `source` variable name it by relative path in their sidecar
+/// json5 instead (the runner pins the crate root as the working directory).
 pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
 
-/// 9:16 sibling of `horizontal_pattern` - same content, opposite orientation,
-/// so each placement / resize mode can be confirmed in both axes.
-pub(crate) fn vertical_pattern() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_vertical.png")
-}
-
-/// Tiny 64x36 high-contrast pattern for tests that need an upscale source.
-/// At the default 128x96 render that's a ~2x linear upscale - large enough
-/// to make nearest-vs-linear filtering produce visibly different output.
-pub(crate) fn small_pattern() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_small.png")
+/// Every non-`mod.rs` file stem under `rtgraph_tests/`. The discovery check
+/// compares this against the registered specs to catch a test file that was
+/// never added to a `runtime_graph_tests!` list.
+pub fn all_rtgraph_source_file_stems() -> Vec<String> {
+    let mut stems = Vec::new();
+    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rtgraph_tests")];
+    while let Some(dir) = dirs.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("Failed to read {}: {e}", dir.display()));
+        for entry in entries {
+            let path = entry.expect("read dir entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default();
+                if stem != "mod" {
+                    stems.push(stem.to_owned());
+                }
+            }
+        }
+    }
+    stems
 }

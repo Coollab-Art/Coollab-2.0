@@ -285,17 +285,19 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
 
     let test_cases = test.test_cases();
 
-    // For ISF, compile once and reuse the same graph for every case (cases
-    // only differ by variable overrides at render time). For runtime graph
-    // tests, the builder is parameterized by `&TestCase`, so the graph is
-    // rebuilt per case - matching the ISF model where each case can swap
-    // in different inputs.
-    let prebuilt_isf_graph = match test {
+    // Both kinds build the graph once and reuse it for every case; cases differ
+    // only by the variable overrides applied to the blackboard at render time.
+    let prebuilt_graph = match test {
         Test::Isf { path, .. } => match build_isf_graph(path) {
-            Ok(graph) => Some(graph),
+            Ok(graph) => graph,
             Err(message) => return fail_early(message),
         },
-        Test::RuntimeGraph(_) => None,
+        Test::RuntimeGraph(spec) => match (spec.build)() {
+            Ok(graph) => graph,
+            Err(message) => {
+                return fail_early(format!("Graph builder '{}' failed: {message}", spec.file))
+            }
+        },
     };
 
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
@@ -342,26 +344,7 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
                 frame,
             )
         };
-        let graph_desc = match (test, &prebuilt_isf_graph) {
-            (Test::Isf { .. }, Some(graph)) => graph.clone(),
-            (Test::RuntimeGraph(spec), _) => match (spec.build)(test_case) {
-                Ok(graph) => graph,
-                Err(e) => {
-                    results.push(TestResult {
-                        full_test_case_name: name_for_frame(None),
-                        outcome: TestOutcome::Failed(format!(
-                            "Graph builder '{}' failed: {e}",
-                            spec.file
-                        )),
-                        render_duration: None,
-                    });
-                    continue;
-                }
-            },
-            (Test::Isf { .. }, None) => {
-                unreachable!("ISF graph is always prebuilt above when test is Isf")
-            }
-        };
+        let graph_desc = prebuilt_graph.clone();
         results.extend(run_single_test_case(
             runtime,
             &graph_desc,

@@ -68,3 +68,11 @@
 	- `RuntimeGraphDesc::default()` itself registers the built-ins (loses the "this is just a plain default" semantics, but matches what every caller actually wants).
 	- Move the well-known variables out of the graph entirely — make them implicit on the [[Blackboard]] and have the runtime inject them at render time. Removes the per-graph registration step but couples the Blackboard to the runtime's notion of "well-known vars".
 	- Type-level distinction: `RuntimeGraphDesc::with_system_variables()` named constructor (explicit) vs a `MinimalRuntimeGraphDesc` for cases that genuinely don't want them.
+
+## Followups from [83-Node Parameters as Variables](../../post-mortems/83-Node%20Parameters%20as%20Variables.md)
+
+- The "type as metadata" idea (line above: a Float whose type is Slider/Angle/Hue) was tried for file paths — a `String` with `kind: FreeText | FilePath` — and abandoned: a path has behavior (canonicalize + memoize) a bare string can't justify, so `Path` became its own `Variable` variant with canonicalization memoized on a `PathData` newtype. So `String` stays plain free-text. The general type-as-metadata question (Float -> Slider/Angle/Hue) is still open and unconfirmed — paths just turned out to want a real type, not a tag.
+- `Date` should probably stop being a `Variable`: it's derived from the wall clock, not user-set state, so it has the same smell as render size (an ambient input, not persistent blackboard state). `global_time_speed` *is* a genuine Variable and stays. Fixing Date touches ISF `DATE`, `system_variables`, and the test's Date-locking.
+- Render size is deliberately NOT a Variable — it's a per-`render()`-call ambient parameter, kept out of the [[Blackboard]] (which is for persistent global state). In the [[Two-Graph Architecture]] it becomes a producer-node/pin, not a variable.
+- "Every parameter controllable by a Variable" is the north star; the generic mechanism (pins plugged into any node) lives in [[Two-Graph Architecture]]. `Source<T> = Constant | Variable` is the shipped down-payment.
+- The `for_each_variable_variant!` macro (above) is now overdue: `String` and `Path` were both added this session by hand-editing every match arm. The cost of adding a variant is now very visible.

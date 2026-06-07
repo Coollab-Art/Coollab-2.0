@@ -239,5 +239,11 @@ fn write_var_data_ubo_bytes(data: &VariableDataRef, buffer: &mut Vec<u8>) {
         VariableDataRef::FrameIndex(data) => {
             buffer.extend_from_slice(bytemuck::bytes_of(&data.frame_index()))
         }
+        // String/Path are CPU-only (text, a file path); binding one to a shader
+        // uniform is a compiler bug. Writing nothing keeps the buffer sane; the
+        // debug_assert catches the misuse in tests.
+        VariableDataRef::String(_) | VariableDataRef::Path(_) => {
+            debug_assert!(false, "String/Path variables cannot be written to a UBO");
+        }
     }
 }

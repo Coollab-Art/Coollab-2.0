@@ -1,7 +1,6 @@
 use crate::prelude::*;
 use std::time::Duration;
-use utils::ImageSize;
-use variables::prelude::VariableId;
+use variables::prelude::{PathData, VariableId};
 
 /// A single uniform buffer, which may be shared between several render passes.
 /// See `6-Uniform Buffer as RuntimeNode.md`.
@@ -56,8 +55,8 @@ pub enum UniformSourceDesc {
 pub struct RtnResizeImageDesc {
     pub label: Option<String>,
     pub input_node: RuntimeNodeIndex,
-    pub target_size: ImageSize,
-    pub behaviour: ResizeBehaviour,
+    pub target_size: ResizeTarget,
+    pub behaviour: ResizeBehaviourDesc,
 }
 
 /// See `54-Switcher Node.md`
@@ -191,7 +190,7 @@ impl RuntimeNodeDesc {
 pub struct RtnLoadImageDesc {
     pub label: Option<String>,
     // TODO(LoadImage) The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
-    pub path: PathBuf, // TODO(LoadImage) should be a Variable, so that we can change it with OSC at runtime
+    pub path: Source<PathData>,
     pub is_hot_reloaded: bool,
 }
 
@@ -255,19 +254,20 @@ pub struct RtnVideoPlayerDesc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use utils::ImageSize;
 
     #[test]
     fn resize_node_depends_on_input_node() {
         let node = RuntimeNodeDesc::ResizeImage(RtnResizeImageDesc {
             label: None,
             input_node: RuntimeNodeIndex(3),
-            target_size: ImageSize {
+            target_size: ResizeTarget::Fixed(ImageSize {
                 width: 1920,
                 height: 1080,
-            },
-            behaviour: ResizeBehaviour {
-                placement: ResizePlacement::Fit,
-                filter: ResizeFilter::Linear,
+            }),
+            behaviour: ResizeBehaviourDesc {
+                placement: Source::Constant(ResizePlacement::Fit),
+                filter: Source::Constant(ResizeFilter::Linear),
             },
         });
         assert_eq!(node.nodes_we_depend_on(), vec![RuntimeNodeIndex(3)]);

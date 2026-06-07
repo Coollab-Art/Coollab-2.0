@@ -1,21 +1,21 @@
 [
     // Placement on horizontal (16:9) source rendered at default 4:3.
-    { name: "imghorizontal_fit",     variables: { source: "horizontal", placement: "Fit",     filter: "Linear" } },
-    { name: "imghorizontal_fit_x",   variables: { source: "horizontal", placement: "FitX",    filter: "Linear" } },
-    { name: "imghorizontal_fit_y",   variables: { source: "horizontal", placement: "FitY",    filter: "Linear" } },
-    { name: "imghorizontal_stretch", variables: { source: "horizontal", placement: "Stretch", filter: "Linear" } },
+    { name: "imghorizontal_fit",     variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit",     filter: "Linear" } },
+    { name: "imghorizontal_fit_x",   variables: { source: "test-images/test_pattern_horizontal.png", placement: "FitX",    filter: "Linear" } },
+    { name: "imghorizontal_fit_y",   variables: { source: "test-images/test_pattern_horizontal.png", placement: "FitY",    filter: "Linear" } },
+    { name: "imghorizontal_stretch", variables: { source: "test-images/test_pattern_horizontal.png", placement: "Stretch", filter: "Linear" } },
 
     // Placement on vertical (9:16) source rendered at default 4:3.
-    { name: "imgvertical_fit",       variables: { source: "vertical",   placement: "Fit",     filter: "Linear" } },
-    { name: "imgvertical_fit_x",     variables: { source: "vertical",   placement: "FitX",    filter: "Linear" } },
-    { name: "imgvertical_fit_y",     variables: { source: "vertical",   placement: "FitY",    filter: "Linear" } },
-    { name: "imgvertical_stretch",   variables: { source: "vertical",   placement: "Stretch", filter: "Linear" } },
+    { name: "imgvertical_fit",     variables: { source: "test-images/test_pattern_vertical.png", placement: "Fit",     filter: "Linear" } },
+    { name: "imgvertical_fit_x",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitX",    filter: "Linear" } },
+    { name: "imgvertical_fit_y",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitY",    filter: "Linear" } },
+    { name: "imgvertical_stretch", variables: { source: "test-images/test_pattern_vertical.png", placement: "Stretch", filter: "Linear" } },
 
     // Filter:
     // - downscale renders the 1280x720 horizontal pattern at 64x36 (~/20 ratio)
     // - upscale renders the 64x36 small pattern at the default 128x96 (~2x linear upscale).
-    { name: "filter_downscale_linear",  width: 64, height: 36, variables: { source: "horizontal", placement: "Fit", filter: "Linear" } },
-    { name: "filter_downscale_nearest", width: 64, height: 36, variables: { source: "horizontal", placement: "Fit", filter: "Nearest" } },
-    { name: "filter_upscale_linear",                           variables: { source: "small",      placement: "Fit", filter: "Linear" } },
-    { name: "filter_upscale_nearest",                          variables: { source: "small",      placement: "Fit", filter: "Nearest" } },
+    { name: "filter_downscale_linear",  width: 64, height: 36, variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit", filter: "Linear" } },
+    { name: "filter_downscale_nearest", width: 64, height: 36, variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit", filter: "Nearest" } },
+    { name: "filter_upscale_linear",                           variables: { source: "test-images/test_pattern_small.png",      placement: "Fit", filter: "Linear" } },
+    { name: "filter_upscale_nearest",                          variables: { source: "test-images/test_pattern_small.png",      placement: "Fit", filter: "Nearest" } },
 ]

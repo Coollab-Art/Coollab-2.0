@@ -16,8 +16,17 @@ mod var_event;
 mod var_float;
 mod var_frame_index;
 mod var_int;
+mod var_path;
+mod var_string;
 mod var_time;
 mod var_vec2;
 mod var_vec4;
 mod variable;
 mod variable_id;
+
+// Re-exported at the crate root (not just `prelude`) so `#[derive(variables::
+// EnumVariableBridge)]` resolves the macro and the impl it generates resolves
+// the trait - both by the same `variables::EnumVariableBridge` path. Same
+// trait+derive-share-a-name pattern as `serde::Serialize`.
+pub use var_enum::EnumVariableBridge;
+pub use variables_derive::EnumVariableBridge;

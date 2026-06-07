@@ -33,7 +33,7 @@ Interface design, settled after some back-and-forth:
 
 ## Decision: repurpose the node into `RtnResizeImage`
 
-With the boundary owning output-fit, `RtnResizeToRenderSize` had no injector left. Rather than delete it (and lose the placement x filter snapshot coverage), it became a general-purpose `RtnResizeImage` with an explicit `target_size: ImageSize` - a deliberate in-graph resize to a chosen resolution, no longer tied to render_size (`version()` hashes `target_size`). The `resize_to_render_size` test became `resize_image`. Future: allow `target_size` to be render-size-relative expressions (an in-code TODO marks where the test hardcodes it pending the variable refactor).
+With the boundary owning output-fit, `RtnResizeToRenderSize` had no injector left. Rather than delete it (and lose the placement x filter snapshot coverage), it became a general-purpose `RtnResizeImage` with an explicit `target_size: ImageSize` - a deliberate in-graph resize to a chosen resolution, no longer tied to render_size (`version()` hashes `target_size`). The `resize_to_render_size` test became `resize_image`. Future: allow `target_size` to be render-size-relative expressions (an in-code TODO marks where the test hardcodes it pending the variable refactor). *Update: `83-Node Parameters as Variables.md` delivered the first step - `target_size` is now `ResizeTarget { Fixed(ImageSize) | RenderSize }`, the test uses `RenderSize` (reads ambient `ctx.render_size`), and the hardcoded `case.width/height` is gone.*
 
 ## Naming: target vs destination
 

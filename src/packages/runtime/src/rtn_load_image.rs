@@ -2,6 +2,7 @@
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use variables::prelude::{PathData, Variable, VariableStore};
 
 /// Runtime materialization of `RtnLoadImageDesc`. Caches its `ImageData` so a
 /// graph that hasn't been touched in a while doesn't re-decode the file from
@@ -10,28 +11,49 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 #[derive(Debug)]
 pub struct RtnLoadImage {
     label: String,
-    /// Cached canonicalize result. `Err` means the path could not be resolved
-    /// at construction (e.g. file missing); `execute()` re-emits the stored message.
-    // TODO(LoadImage) source path should be a Variable so it can change via OSC at runtime
-    canonical_path: std::result::Result<CanonicalizedPath, String>,
+    path_source: Source<PathData>,
     // TODO(LoadImage) if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
     #[allow(dead_code)] // TODO(LoadImage) wire up file watcher and reload when this is true
     is_hot_reloaded: bool,
-    cached_image: Option<ImageData>,
+    /// The resolved path and its decoded image, kept so a re-execute with an
+    /// unchanged path skips re-decoding. Invalidated when the resolved path differs.
+    cached_image: Option<(CanonicalizedPath, ImageData)>,
 }
 
 impl RtnLoadImage {
     pub fn new(desc: &RtnLoadImageDesc) -> Self {
-        let default = format!("LoadImage ({})", utils::display_filename(&desc.path));
-        let canonical_path = CanonicalizedPath::new(&desc.path).map_err(|e| e.to_string());
+        let default = match &desc.path {
+            Source::Constant(path) => {
+                format!("LoadImage ({})", utils::display_filename(path.raw()))
+            }
+            Source::Variable(id) => format!("LoadImage (variable {id})"),
+        };
         Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
                 None => default,
             },
-            canonical_path,
+            path_source: desc.path.clone(),
             is_hot_reloaded: desc.is_hot_reloaded,
             cached_image: None,
+        }
+    }
+
+    fn path_data<'a>(
+        &'a self,
+        variables: &'a dyn VariableStore,
+    ) -> std::result::Result<&'a PathData, String> {
+        match &self.path_source {
+            Source::Constant(path_data) => Ok(path_data),
+            Source::Variable(id) => {
+                let named_variable = variables
+                    .get(id)
+                    .ok_or_else(|| format!("LoadImage: variable '{id}' not found"))?;
+                match &named_variable.variable {
+                    Variable::Path(path_data, _) => Ok(path_data),
+                    _ => Err(format!("LoadImage: variable '{id}' is not a Path")),
+                }
+            }
         }
     }
     // fn on_file_change() {
@@ -47,12 +69,14 @@ impl RuntimeNode for RtnLoadImage {
 
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        if let Some(image_data) = &self.cached_image {
+        let canonical_path = self.path_data(ctx.variables)?.canonical()?.clone();
+        if let Some((cached_path, image_data)) = &self.cached_image
+            && *cached_path == canonical_path
+        {
             return Ok(RuntimeData::Image(image_data.clone()));
         }
-        let canonical_path = self.canonical_path.as_ref().map_err(|e| e.clone())?;
-        let image_data = ctx.image_library.get_from_file(canonical_path)?;
-        self.cached_image = Some(image_data.clone());
+        let image_data = ctx.image_library.get_from_file(&canonical_path)?;
+        self.cached_image = Some((canonical_path, image_data.clone()));
         Ok(RuntimeData::Image(image_data))
     }
 
@@ -60,11 +84,16 @@ impl RuntimeNode for RtnLoadImage {
         if self.cached_image.is_some() {
             return;
         }
-        let Ok(canonical_path) = self.canonical_path.as_ref() else {
-            return; // Real error will surface from execute().
+        // Only the constant path can be preloaded; a Variable path needs the
+        // blackboard, which isn't available here, so it loads on first execute.
+        let Source::Constant(path_data) = &self.path_source else {
+            return;
+        };
+        let Ok(canonical_path) = path_data.canonical() else {
+            return; // Real error (if any) will surface from execute().
         };
         match image_library.get_from_file(canonical_path) {
-            Ok(image_data) => self.cached_image = Some(image_data),
+            Ok(image_data) => self.cached_image = Some((canonical_path.clone(), image_data)),
             Err(error) => {
                 tracing::warn!(
                     "Failed to preload image '{}': {error}",
@@ -79,17 +108,28 @@ impl RuntimeNode for RtnLoadImage {
     }
 
     fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        // Hash the path itself, not just its library version: when the source
-        // path becomes a Variable (future OSC support), two different paths
-        // whose library entries happen to both be at version 0 would otherwise
-        // look identical to the cache.
         let mut hasher = DefaultHasher::new();
-        match &self.canonical_path {
-            Ok(canonical_path) => {
-                canonical_path.hash(&mut hasher);
-                ctx.image_library_version(canonical_path).hash(&mut hasher);
-            }
-            Err(error) => error.hash(&mut hasher),
+        match &self.path_source {
+            // Constant path: hash the path plus its library version, so two
+            // different paths whose library entries happen to both be at version
+            // 0 don't look identical to the cache.
+            Source::Constant(path_data) => match path_data.canonical() {
+                Ok(canonical_path) => {
+                    canonical_path.hash(&mut hasher);
+                    ctx.image_library_version(canonical_path).hash(&mut hasher);
+                }
+                Err(error) => error.hash(&mut hasher),
+            },
+            // Variable path: hash only the path string (the variable's value),
+            // NOT the library version. version() runs every frame against a
+            // fresh blackboard snapshot, so resolving canonical() here to read
+            // the library version would canonicalize every frame.
+            // TODO(LoadImage) when implementing hot-reload: a content change to a
+            // variable-bound path isn't picked up yet (only path-string changes
+            // are), because we don't hash the library version here. Don't "fix"
+            // it by canonicalizing in version() (per-frame I/O) - resolve the
+            // per-frame canonicalize-vs-content-invalidation tradeoff deliberately.
+            Source::Variable(id) => ctx.variable_hash(id).hash(&mut hasher),
         }
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }

@@ -50,6 +50,19 @@ impl<'a> VersionContext<'a> {
         hasher.finish()
     }
 
+    /// Hash a `Source<T>` parameter: the literal for `Constant`, the bound
+    /// variable's current value for `Variable`. Use this in `version()` so a
+    /// Variable change invalidates the node's cached output. A node that needs
+    /// a richer hash for the `Constant` case (e.g. `RtnLoadImage` hashes the
+    /// canonicalized path plus its image-library version) can match the
+    /// `Source` itself instead of going through here.
+    pub fn hash_source<T: Hash>(&self, source: &Source<T>, hasher: &mut DefaultHasher) {
+        match source {
+            Source::Constant(value) => value.hash(hasher),
+            Source::Variable(id) => self.variable_hash(id).hash(hasher),
+        }
+    }
+
     pub fn resource_version(&self, id: &ResourceIndex) -> Result<u64> {
         self.resource_store.resource_version(id)
     }

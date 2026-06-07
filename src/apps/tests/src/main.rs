@@ -169,6 +169,18 @@ fn parse_args() -> Args {
 
 fn main() {
     let total_start = Instant::now();
+
+    // Pin the working directory to the crate root so test data referenced by a
+    // relative path (e.g. a LoadImage `source` variable like
+    // "test-images/foo.png") resolves the same way no matter how the binary was
+    // launched - from `src/`, the repo root, or CI. The runner's own paths are
+    // already crate-root-relative (see `reference_dir`/`tmp_dir` below), so this
+    // only fixes up CWD-relative paths that flow in through test data.
+    if let Err(e) = std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")) {
+        eprintln!("Failed to set the working directory to the crate root: {e}");
+        std::process::exit(1);
+    }
+
     let args = parse_args();
 
     // --refs-override only makes sense in Compare mode. In write modes the override
