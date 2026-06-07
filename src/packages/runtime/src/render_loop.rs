@@ -21,7 +21,6 @@ pub enum RenderMessage {
     Close,
 }
 
-/// Configuration for how the render loop behaves.
 pub struct RenderLoopConfig {
     /// HACK(Runtime): If true, this render loop calls `update_variables()` each frame to drive time.
     pub is_time_driver: bool,
@@ -36,9 +35,7 @@ pub struct RenderLoopConfig {
     pub clear_before_blit: bool,
 }
 
-/// Manages a render thread that renders to a wgpu surface.
-/// Used for both output windows and preview surfaces.
-/// App-agnostic: does not depend on any windowing system.
+/// Manages a render thread that blits to a wgpu surface.
 pub struct RenderLoop {
     sender: mpsc::Sender<RenderMessage>,
     last_frame: Option<Arc<Mutex<Option<ImageData>>>>,
@@ -260,8 +257,7 @@ fn run(
     }
 }
 
-/// Given a size constraint and the window's surface size, returns the render size
-/// and an optional letterbox blit rect.
+/// Returns the render size and, when the constraint forces letterboxing, the blit rect.
 fn apply_size_constraint(
     constraint: &SizeConstraint,
     surface_size: ImageSize,
@@ -302,8 +298,7 @@ fn apply_size_constraint(
 }
 
 fn letterbox_rect_from_size(image_size: ImageSize, surface_size: ImageSize) -> Rect<f32> {
-    ResizePlacement::Fit
-        .destination_rect(image_size.aspect_ratio(), Rect::from_size(surface_size))
+    ResizePlacement::Fit.destination_rect(image_size.aspect_ratio(), Rect::from_size(surface_size))
 }
 
 /// Compute a centered rect inside `viewport` that preserves the image's aspect ratio.

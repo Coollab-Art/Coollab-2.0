@@ -66,9 +66,7 @@ impl<'a> VersionContext<'a> {
         Ok(pin.version)
     }
 
-    /// Hash the cached versions of every input node into `hasher`. Use this
-    /// from `RuntimeNode::version()` when a node depends on a known set of
-    /// upstream nodes.
+    /// Hashes the cached version (not the data) of each input node.
     pub fn hash_inputs<'b, I>(&self, inputs: I, hasher: &mut DefaultHasher) -> Result<()>
     where
         I: IntoIterator<Item = &'b RuntimeNodeIndex>,
@@ -79,7 +77,6 @@ impl<'a> VersionContext<'a> {
         Ok(())
     }
 
-    /// Hash everything a `RenderSizeEvaluator` depends on into `hasher`
     pub fn hash_render_size_dependencies(
         &self,
         evaluator: &RenderSizeEvaluator,

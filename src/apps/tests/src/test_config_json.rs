@@ -9,12 +9,8 @@ use variables::prelude::VariableId;
 /// `.json5`) and graph tests (built in Rust). See `test_runner` for how it's used.
 #[derive(Deserialize, Debug, Clone)]
 pub struct TestCase {
-    /// Optional descriptive name used in the reference image filename
-    /// (`{test_name}-{case_name}.png` when present; falls back to
-    /// `{test_name}-case{idx}.png` otherwise). Lets a reviewer read what
-    /// each case is testing straight off the filename, e.g.
-    /// `resize_image-imghorizontal_fit_x.png` vs the opaque
-    /// `-case2.png`.
+    /// Goes into the reference image filename (`{test_name}-{case_name}.png`
+    /// when present; falls back to `{test_name}-case{idx}.png` otherwise).
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default = "default_width")]
@@ -51,8 +47,7 @@ impl Default for TestCase {
     }
 }
 
-/// Load test cases from a JSON file.
-/// If the file doesn't exist, returns a single default test case.
+/// Returns a single default test case when the file doesn't exist.
 /// Errors if a case name isn't snake_case (it ends up in a reference filename).
 pub fn load_test_cases(json_path: &Path) -> Result<Vec<TestCase>> {
     if !json_path.exists() {

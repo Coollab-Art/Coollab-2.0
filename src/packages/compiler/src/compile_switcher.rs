@@ -12,7 +12,6 @@ use variables::prelude::*;
 /// One layer in a switcher scene or post-process stack: either an ISF
 /// shader (by file path) or a video (by `video:<path>` prefix).
 pub struct Layer {
-    /// Human-readable label for logs / errors.
     pub name: String,
     /// Path relative to the nodes base (e.g. `"2D/Test ISF/coco_lasers.fs"`),
     /// or `"video:<path>"` for a video layer.
@@ -22,7 +21,6 @@ pub struct Layer {
 /// A scene: an ordered stack of layers compiled and chained together.
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers.
 pub struct Scene {
-    /// Human-readable scene name, used in error messages.
     pub name: String,
     /// Ordered layer stack (bottom-up).
     pub layers: Vec<Layer>,
@@ -42,7 +40,6 @@ pub struct SwitcherSource {
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
-/// Result of compiling the switcher.
 pub struct CompiledSwitcher {
     /// The fully compiled top-level graph, ready to hand to `Runtime::new`.
     pub graph_desc: RuntimeGraphDesc,
@@ -50,7 +47,6 @@ pub struct CompiledSwitcher {
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
-/// Compile a full switcher configuration into a `RuntimeGraphDesc`.
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
     let mut top_graph = RuntimeGraphDesc::default();
     let mut all_variables = Vec::new();
@@ -98,10 +94,8 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
     })
 }
 
-/// Compile a single scene (one or more layers) into a `RuntimeGraphDesc`
-/// ready to be plugged into `RtnSwitcherDesc::subgraphs`. Layer 0 must be
-/// a Generator; subsequent layers must be Modifiers (per `link_chain`'s
-/// contract).
+/// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
+/// `link_chain`'s contract).
 fn compile_scene(
     scene: &Scene,
     nodes_base: &Path,
@@ -120,7 +114,6 @@ fn compile_layers(layers: &[Layer], nodes_base: &Path) -> Result<Vec<CompiledMod
         .collect()
 }
 
-/// Compile a single layer (ISF shader, or `video:...` placeholder for a video layer).
 fn compile_layer(layer: &Layer, nodes_base: &Path) -> Result<CompiledModule> {
     if let Some(video_path) = layer.node_path.strip_prefix("video:") {
         compile_video(std::path::Path::new(video_path))
@@ -130,7 +123,6 @@ fn compile_layer(layer: &Layer, nodes_base: &Path) -> Result<CompiledModule> {
     }
 }
 
-/// Compile a video player as a Generator (produces an image, no input pins).
 fn compile_video(video_path: &Path) -> Result<CompiledModule> {
     let file_name = video_path
         .file_name()
@@ -173,7 +165,6 @@ fn compile_video(video_path: &Path) -> Result<CompiledModule> {
     })
 }
 
-/// Read an ISF layer's content from disk.
 fn read_layer_source(layer: &Layer, nodes_base: &Path) -> Result<(std::path::PathBuf, String)> {
     let file_path = nodes_base.join(&layer.node_path);
     let content = std::fs::read_to_string(&file_path)

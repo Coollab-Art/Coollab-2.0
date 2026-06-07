@@ -111,7 +111,6 @@ pub enum MidiAction {
     MapContinuous { variable_id: VariableId },
 }
 
-/// Manages MIDI connections, mappings, and event processing.
 pub struct MidiManager {
     connections: Vec<midir::MidiInputConnection<()>>,
     event_queue: Arc<Mutex<VecDeque<MidiEvent>>>,
@@ -185,8 +184,7 @@ impl MidiManager {
         Ok(())
     }
 
-    /// Check for port changes and refresh if needed. Internally throttled to once per second,
-    /// safe to call every frame.
+    /// Internally throttled to once per second, safe to call every frame.
     pub fn refresh_ports_if_changed(&mut self) -> utils::Result<()> {
         if self.last_port_check.elapsed() < std::time::Duration::from_secs(1) {
             return Ok(());
@@ -202,7 +200,6 @@ impl MidiManager {
         Ok(())
     }
 
-    /// Drain all queued events.
     pub fn drain_events(&self) -> Vec<MidiEvent> {
         let Ok(mut queue) = self.event_queue.lock() else {
             return Vec::new();
@@ -243,12 +240,11 @@ impl MidiManager {
         &self.mappings
     }
 
-    /// Replace all mappings (used by project load). See `64-Project Save-Load.md`.
+    /// Replace all mappings. See `64-Project Save-Load.md`.
     pub fn set_mappings(&mut self, mappings: HashMap<MidiEventId, MidiAction>) {
         self.mappings = mappings;
     }
 
-    /// Check if any mapping targets a given variable.
     pub fn has_mapping_for_variable(&self, variable_id: &VariableId) -> bool {
         self.mappings.values().any(|action| match action {
             MidiAction::SetValue {
@@ -258,7 +254,6 @@ impl MidiManager {
         })
     }
 
-    /// Find which variable(s) a MIDI event maps to, if any.
     pub fn variable_for_event(&self, event_id: &MidiEventId) -> Option<&VariableId> {
         self.mappings.get(event_id).map(|action| match action {
             MidiAction::SetValue { variable_id, .. }

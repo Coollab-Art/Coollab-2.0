@@ -1,7 +1,5 @@
-/// Width/height pair in pixels. Used everywhere a 2D size is needed: textures,
-/// render targets, viewports, image data. Pass this around instead of separate
-/// `width: u32, height: u32` arguments. `#[repr(C)]` and `bytemuck::Pod` so it
-/// can be uploaded directly to GPU uniforms.
+/// Pass this around instead of separate `width: u32, height: u32` arguments.
+/// `#[repr(C)]` and `bytemuck::Pod` so it can be uploaded directly to GPU uniforms.
 // TODO(Utils) ensure that width and height are >= 1?
 #[derive(
     Clone,

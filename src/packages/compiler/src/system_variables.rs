@@ -7,8 +7,6 @@
 use runtime_desc::prelude::*;
 use variables::prelude::*;
 
-/// Add the global system variables (`Date`, `global_time_speed`) that the
-/// runtime expects on every graph it executes.
 pub fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
     graph_desc.add_variable(
         VariableId("/Exposed/date".to_owned()),

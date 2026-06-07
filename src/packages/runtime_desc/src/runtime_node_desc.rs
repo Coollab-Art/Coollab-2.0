@@ -3,10 +3,8 @@ use std::time::Duration;
 use utils::ImageSize;
 use variables::prelude::VariableId;
 
-/// A single uniform buffer shared between one or more render passes. The
-/// runtime materializes this into a `wgpu::Buffer` of `size` bytes and refills
-/// the entries each frame from `uniforms`. See `6-Uniform Buffer
-/// as RuntimeNode.md`.
+/// A single uniform buffer, which may be shared between several render passes.
+/// See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone)]
 pub struct RtnUniformBufferDesc {
     pub label: Option<String>,
@@ -14,17 +12,15 @@ pub struct RtnUniformBufferDesc {
     pub uniforms: Vec<UniformDesc>,
 }
 
-/// One value packed into the uniform buffer at byte `offset`, sourced from
-/// either a Blackboard variable, another node's output, or render size.
 #[derive(Debug, Clone)]
 pub struct UniformDesc {
-    /// Offset inside the buffer to send to the GPU
+    /// Byte offset inside the buffer.
     pub offset: u32,
     pub source: UniformSourceDesc,
 }
 
-/// Selects a specific field from a compound variable type for GPU uniform reads.
-/// When `None` is used in `BlackboardVariable::field`, the whole variable data is written.
+/// A single field to extract from a compound variable for a GPU uniform read;
+/// `None` in `BlackboardVariable::field` writes the whole variable instead.
 /// See `65-Time and FrameIndex Variable Types.md`.
 #[derive(Debug, Clone)]
 pub enum VariableField {
@@ -52,10 +48,9 @@ pub enum UniformSourceDesc {
     RenderSize(RenderSizeDesc),
 }
 
-/// Resizes its input image to an explicit `target_size`, using the given
-/// placement and filter. Fitting the *graph output* to the requested render
-/// size is done by the runtime at the output boundary (see `Runtime::render`),
-/// so this node is for deliberate, in-graph resizing to a chosen resolution.
+/// For deliberate, in-graph resizing to a chosen resolution. This is NOT how
+/// the graph output is fit to the requested render size - the runtime does
+/// that at the output boundary (`Runtime::render`).
 /// See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug, Clone)]
 pub struct RtnResizeImageDesc {
@@ -77,28 +72,22 @@ pub struct RtnSwitcherDesc {
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
-/// A linker-instantiated subgraph: wraps one `CompiledModule`'s graph as a
-/// node in a parent graph, with explicit wiring from parent nodes to the
-/// subgraph's input pins. Distinct from `RtnSwitcherDesc` (which selects
-/// among multiple subgraphs based on a variable); a Subgraph node runs its
-/// one and only subgraph every frame.
+/// Wraps one `CompiledModule`'s graph as a node in a parent graph. Unlike
+/// `RtnSwitcherDesc` (which picks one of several subgraphs from a variable), a
+/// Subgraph runs its single subgraph every frame.
 /// See `71-Compiled Module and Linker.md`.
 #[derive(Debug, Clone)]
 pub struct RtnSubgraphDesc {
-    /// Human-readable label for debugging and GPU resource naming.
+    /// Used for debugging and GPU resource naming.
     pub label: Option<String>,
-    /// The module's compiled graph, exactly as the compiler produced it.
     pub graph: RuntimeGraphDesc,
-    /// For each pin in `graph.input_pins`, which parent-graph node (if any)
-    /// feeds it. `Some(idx)` means "wire this pin to that parent node's
-    /// output"; `None` means "still unresolved" -- those get rewritten to a
-    /// magenta debug fallback by the linker's `finalize_for_runtime`.
+    /// Parent-graph node feeding each pin in `graph.input_pins`. `None` is an
+    /// unresolved pin, which the linker's `finalize_for_runtime` rewrites to a
+    /// magenta debug fallback.
     pub input_pin_sources: Vec<Option<RuntimeNodeIndex>>,
 }
 
-/// One node in a `RuntimeGraphDesc`. Each variant maps to a concrete
-/// `Rtn*` runtime node that the runtime materializes. New node kinds get
-/// added here and as a new `Rtn*` impl in the runtime.
+/// Each variant maps to a concrete `Rtn*` runtime node that the runtime materializes.
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
     // Boxed because RtnRenderPassDesc is much larger than the other variants
@@ -116,8 +105,6 @@ pub enum RuntimeNodeDesc {
     VideoPlayer(RtnVideoPlayerDesc),
 }
 
-/// A single fullscreen render pass: shader pipeline + bind groups + output
-/// target. The vast majority of ISF/layer nodes compile down to this.
 #[derive(Debug, Clone)]
 pub struct RtnRenderPassDesc {
     pub label: Option<String>,
@@ -145,8 +132,7 @@ impl RuntimeNodeDesc {
         }
     }
 
-    /// Returns the subgraphs contained in this node, if any.
-    /// Used for recursive walks over the full graph tree (e.g. finding all audio nodes).
+    /// For recursive walks over the full graph tree (e.g. finding all audio nodes).
     pub fn subgraphs(&self) -> &[RuntimeGraphDesc] {
         match self {
             RuntimeNodeDesc::Switcher(desc) => &desc.subgraphs,
@@ -164,7 +150,7 @@ impl RuntimeNodeDesc {
     }
 
     /// Direct upstream nodes this node reads from (via bind groups, uniform
-    /// sources, or input pins). Used by the runtime to build the dependency
+    /// sources, or input pins). Used e.g. by the runtime to build the dependency
     /// graph for topological ordering and version-based cache invalidation.
     pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeIndex> {
         match self {
@@ -215,9 +201,8 @@ pub struct RtnLoadImageDesc {
 #[derive(Debug, Clone)]
 pub struct RtnAudioInputDesc {
     pub label: Option<String>,
-    /// Duration of the audio analysis window.
-    /// Determines how many raw samples to read (duration * sample_rate).
-    /// Affects visual quality: longer window = smoother volume, better FFT frequency resolution.
+    /// Length of the audio analysis window. Longer = smoother volume and better
+    /// FFT frequency resolution.
     pub input_duration: Duration,
     /// How many samples to output. When smaller than the input window, samples are averaged.
     /// None means output all samples from the input window
@@ -263,7 +248,7 @@ pub struct RtnPerChannelDesc {
 pub struct RtnVideoPlayerDesc {
     pub label: Option<String>,
     pub path: PathBuf,
-    /// The Time variable this video syncs to. Created by the editor specifically for this video node.
+    /// The Time variable this video syncs to.
     pub time_variable_id: VariableId,
 }
 

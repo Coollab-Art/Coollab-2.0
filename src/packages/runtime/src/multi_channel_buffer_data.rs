@@ -1,8 +1,7 @@
 use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec};
 use crate::prelude::*;
 
-/// Multi-channel CPU-side buffer with lazy GPU texture conversion.
-/// Similar to ImageData: holds CPU data, caches GPU texture.
+/// Multi-channel CPU-side buffer with lazy GPU texture conversion, analogous to ImageData.
 ///
 /// Used for audio waveforms where each channel is a row of float samples.
 /// The GPU texture is a 2D `R32Float` texture (width=samples, height=channels).
@@ -14,7 +13,6 @@ pub struct MultiChannelBufferData {
     /// One channel per `Arc<Vec<f32>>`. All channels have the same length.
     /// `Arc` so cloning the struct (via `RuntimeData::clone`) doesn't deep-copy sample data.
     channels: Vec<Arc<Vec<f32>>>,
-    /// Cached GPU texture (lazily created on first access).
     gpu_cache: Option<PooledTexture>,
 }
 
@@ -31,24 +29,18 @@ impl MultiChannelBufferData {
         }
     }
 
-    /// Number of samples per channel (texture width).
     pub fn num_samples(&self) -> u32 {
         self.channels.first().map_or(0, |c| c.len() as u32)
     }
 
-    /// Number of channels (texture height).
     pub fn num_channels(&self) -> u32 {
         self.channels.len() as u32
     }
 
-    /// Consume self and return the owned channel data.
-    /// Each channel is shared via `Arc`; clone the `Arc` to keep a handle, or
-    /// `Arc::unwrap_or_clone` to take ownership.
     pub fn into_channels(self) -> Vec<Arc<Vec<f32>>> {
         self.channels
     }
 
-    /// Get or create a GPU texture from this buffer.
     /// Uploads raw f32 values as R32Float - no transforms applied.
     pub fn as_gpu_texture(
         &mut self,

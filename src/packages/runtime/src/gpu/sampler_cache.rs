@@ -1,17 +1,11 @@
 use crate::prelude::*;
 
-/// Cache of `wgpu::Sampler` instances keyed by `wgpu::FilterMode`. Bind groups
-/// are rebuilt every frame; without caching, each render pass would create one
-/// new sampler per texture binding. The address mode (`ClampToEdge`) and
-/// anisotropy schedule are baked in -- expose more cache keys here if/when
-/// they become configurable.
 #[derive(Debug, Default)]
 pub struct SamplerCache {
     samplers: HashMap<wgpu::FilterMode, Arc<wgpu::Sampler>>,
 }
 
 impl SamplerCache {
-    /// Return a sampler matching `filter`, creating it on first request.
     pub fn get_or_create(
         &mut self,
         device: &wgpu::Device,

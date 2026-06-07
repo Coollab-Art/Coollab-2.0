@@ -12,9 +12,8 @@ use std::collections::HashMap;
 pub trait VariableStore {
     fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable>;
     fn get_mut(&mut self, id: &VariableIdRef) -> Option<&mut NamedVariable>;
-    /// Register a new variable (will assert if you accidentally replace an existing variable)
+    /// Asserts if you accidentally replace an existing variable.
     fn register(&mut self, id: VariableId, variable: NamedVariable);
-    /// Visit every variable mutably.
     // TODO(Variables): the `dyn` constraint forces this callback style and blocks returning
     // `impl Iterator`. The trait may only be needed because the Dioxus non-immediate GUI wraps
     // things in signals - if that wrapping goes away, consider making this generic or using
@@ -62,13 +61,12 @@ impl Blackboard {
         self.variables.retain(|id, var| f(id, var));
     }
 
-    /// Remove all non-system variables (those not starting with "/Exposed/").
+    /// System variables (ID starting with "/Exposed/") are kept; everything else is removed.
     pub fn clear_non_system_variables(&mut self) {
         self.retain(|id, _| id.0.starts_with("/Exposed/"));
     }
 
-    /// Restore variable values from a saved blackboard snapshot. See `64-Project Save-Load.md`.
-    /// Only updates variables that exist in both `self` and `saved` (by ID).
+    /// Only updates variables that exist in both `self` and `saved` (by ID). See `64-Project Save-Load.md`.
     pub fn restore_values_from(&mut self, saved: &Blackboard) {
         for (id, saved_variable) in &saved.variables {
             if let Some(current_variable) = self.variables.get_mut(id) {

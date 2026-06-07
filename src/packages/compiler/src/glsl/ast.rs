@@ -22,8 +22,6 @@ fn parse_options() -> ParseOptions {
     }
 }
 
-/// Preprocess (resolve directives, expand macros, strip comments) and parse GLSL
-/// into a glsl-lang AST.
 pub fn parse(code: &str) -> Result<ast::TranslationUnit> {
     ast::TranslationUnit::parse_with_options(code, &parse_options())
         .map(|(translation_unit, _ctx, _lexer)| translation_unit)
@@ -36,9 +34,8 @@ pub fn parse(code: &str) -> Result<ast::TranslationUnit> {
         })
 }
 
-/// Re-emit a glsl-lang AST back to GLSL source. The transpiler imposes its own
-/// formatting, so the output is not byte-identical to the input -- only
-/// semantically equivalent, and free of preprocessor directives and comments.
+/// Output is not byte-identical to the original source -- the transpiler imposes
+/// its own formatting, and preprocessor directives and comments are already gone.
 pub fn emit(translation_unit: &ast::TranslationUnit) -> String {
     use glsl_lang::transpiler::glsl::{show_translation_unit, FormattingState};
     let mut result = String::new();
@@ -69,7 +66,6 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
         BlockComment,
     }
 
-    /// Advance the 1-based (line, column) past one consumed character.
     fn advance(character: char, line: &mut usize, column: &mut usize) {
         if character == '\n' {
             *line += 1;
@@ -118,18 +114,16 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
     None
 }
 
-/// Build a `name(args...)` function-call expression.
 pub fn function_call(name: &str, args: Vec<ast::Expr>) -> ast::Expr {
     ast::ExprData::FunCall(ast::FunIdentifierData::ident(name).into(), args).into()
 }
 
-/// Build a `name` variable-reference expression.
 pub fn variable(name: &str) -> ast::Expr {
     ast::ExprData::variable(name).into()
 }
 
-/// Rename every identifier matching one of `renames` (`(from, to)`) wherever it
-/// appears - variable references, function-call names, declarations.
+/// Renames in every identifier position - variable references, function-call
+/// names, declarations.
 pub fn rename_identifiers(translation_unit: &mut ast::TranslationUnit, renames: &[(&str, &str)]) {
     struct Rename<'a> {
         renames: &'a [(&'a str, &'a str)],

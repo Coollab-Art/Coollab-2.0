@@ -4,10 +4,8 @@ use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
-/// Bundle of the GPU resources used by texture-oriented operations on
-/// `ImageData` (uploading CPU images to GPU, resizing, readback). Construct
-/// via `Runtime::texture_context` or `ExecutionContext::texture_context`
-/// instead of building one by hand.
+/// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
+/// Construct via `Runtime::texture_context` or `ExecutionContext::texture_context`.
 pub struct TextureContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub texture_pool: &'a mut TexturePool,
@@ -51,7 +49,6 @@ impl<'a> SharedContext<'a> {
 }
 
 /// Context passed to each node during execution.
-/// Contains everything a node needs to produce its output.
 pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
@@ -59,8 +56,7 @@ pub struct ExecutionContext<'a> {
     /// Shared command encoder for GPU nodes. Created lazily when a GPU node
     /// needs it, flushed when a CPU node needs GPU results or at end of frame.
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
-    /// Pool of reusable GPU textures. Nodes acquire textures from the pool
-    /// instead of creating them from scratch each frame.
+    /// Nodes must acquire textures from here, never `device.create_texture()`.
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
     pub resource_store: &'a mut ResourceStore,
@@ -95,8 +91,6 @@ impl<'a> ExecutionContext<'a> {
         }
     }
 
-    /// Bundle this context's texture-oriented GPU resources for passing to
-    /// `ImageData` methods.
     pub fn texture_context(&mut self) -> TextureContext<'_> {
         TextureContext {
             wgpu: self.wgpu,
@@ -106,8 +100,6 @@ impl<'a> ExecutionContext<'a> {
         }
     }
 
-    /// Generate mipmaps for the given texture. Convenience method that handles
-    /// the split borrow between encoder and mipmap_generator.
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
         let device = &self.wgpu.device;
         let encoder = self
@@ -118,7 +110,6 @@ impl<'a> ExecutionContext<'a> {
         Ok(())
     }
 
-    /// Reborrow the shared resources
     pub fn shared_context(&mut self) -> SharedContext<'_> {
         SharedContext {
             wgpu: self.wgpu,
@@ -135,9 +126,8 @@ impl<'a> ExecutionContext<'a> {
         }
     }
 
-    /// Reborrow as a `SharedContext` for a child graph, with `input_pins`
-    /// replaced by the caller-supplied pin outputs. Used by `RtnSubgraph`
-    /// to feed parent-graph node outputs into the child graph's input pins.
+    /// Like `shared_context`, but with `input_pins` replaced by the caller-supplied
+    /// pin outputs, so a child graph reads parent-graph node outputs through its input pins.
     // TODO(Linker): the "Pure Node Inputs" refactor (see
     // obsidian-vault/Coollab/Compiler.md) will delete this method -- once
     // every RuntimeNode receives inputs explicitly, subgraphs won't need a

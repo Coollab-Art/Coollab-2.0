@@ -1,9 +1,8 @@
 use crate::ImageSize;
 use num_traits::Num;
 
-/// Axis-aligned rectangle. `(x, y)` is the top-left corner, in the same
-/// coordinate space as whoever produced the rect (screen / texture pixels,
-/// y-down). `w`/`h` are the width and height.
+/// `(x, y)` is the top-left corner, in the same coordinate space as whoever
+/// produced the rect (screen / texture pixels, y-down).
 #[derive(Debug, Clone, Copy)]
 pub struct Rect<T: Num> {
     pub x: T,

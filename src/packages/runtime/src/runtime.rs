@@ -46,7 +46,6 @@ impl Runtime {
     }
 
     /// Create a headless Runtime without a window surface.
-    /// Used for offline rendering (e.g. snapshot tests, image export).
     pub fn new_headless() -> Self {
         let wgpu = pollster::block_on(WgpuContext::new_headless());
         Self::create(wgpu, None)
@@ -79,9 +78,8 @@ impl Runtime {
         }
     }
 
-    /// Reset the runtime to a clean state, reusing the existing wgpu context.
-    /// Clears the graph, variables, caches, and optionally the texture pool
-    /// and image library (for fair benchmarking).
+    /// Reuses the existing wgpu context. If `reset_gpu_caches` is true, also drops the texture
+    /// pool and image library, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         self.graph = RuntimeGraph::empty(); // TODO(Runtime) should be set to None
@@ -110,17 +108,14 @@ impl Runtime {
         self.blitter_cache = BlitterCache::default();
     }
 
-    /// List all available audio input devices.
     pub fn list_audio_devices() -> Vec<AudioDeviceInfo> {
         AudioCapture::list_input_devices()
     }
 
-    /// Get the name of the currently active audio input device.
     pub fn audio_device_name(&self) -> Option<String> {
         self.audio_capture.as_ref()?.current_device_name()
     }
 
-    /// Switch to a specific audio input device.
     /// Only has effect if the current graph needs audio (a capture is active).
     pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
         let Some(duration) = self.audio_duration else {
@@ -150,8 +145,6 @@ impl Runtime {
         &mut self.mipmap_generator
     }
 
-    /// Bundle this runtime's texture-oriented GPU resources for passing to
-    /// `ImageData` methods.
     pub fn texture_context(&mut self) -> TextureContext<'_> {
         TextureContext {
             wgpu: &self.wgpu,
@@ -161,7 +154,6 @@ impl Runtime {
         }
     }
 
-    /// Get a GPU texture from an ImageData, using this runtime's GPU resources.
     pub fn as_gpu_texture(
         &mut self,
         image_data: &ImageData,
@@ -169,7 +161,6 @@ impl Runtime {
         image_data.as_gpu_texture(&mut self.texture_context())
     }
 
-    /// Resize an image to the target size, using `Fit` placement (letterboxing) and linear filtering.
     pub fn resize_image(
         &mut self,
         image_data: &ImageData,
@@ -179,8 +170,7 @@ impl Runtime {
         image_data.resized(target_size, behaviour, &mut self.texture_context())
     }
 
-    /// Submit a non-blocking GPU readback for the given ImageData.
-    /// Returns a `PendingReadback` that can be waited on later.
+    /// Non-blocking: the returned `PendingReadback` is waited on later.
     pub fn submit_image_readback(
         &mut self,
         image_data: &ImageData,
@@ -188,10 +178,8 @@ impl Runtime {
         image_data.submit_readback(&mut self.texture_context())
     }
 
-    /// Get or create a cached `TextureBlitter` for the given destination
-    /// `format` and sampling `filter`. Compiling the blit shader and creating
-    /// a render pipeline is expensive, so callers should always go through this
-    /// accessor instead of constructing a `TextureBlitter` directly.
+    /// Always go through this accessor instead of constructing a `TextureBlitter`
+    /// directly - compiling the blit shader and pipeline is expensive, so they are cached.
     pub fn get_or_create_blitter(
         &mut self,
         format: wgpu::TextureFormat,
@@ -239,8 +227,7 @@ impl Runtime {
         Ok(())
     }
 
-    /// Render the current graph and return the output image data.
-    /// Does NOT present to a window or update time - the caller controls time explicitly  (e.g. by calling `update_variables()`).
+    /// Does NOT present to a window or update time - the caller controls time explicitly (e.g. by calling `update_variables()`).
     /// See `32-Device Loss Check in render().md`.
     pub fn render(
         &mut self,
@@ -291,14 +278,12 @@ impl Runtime {
         }
     }
 
-    /// Convert an ImageData to an RGBA8 image, using this runtime's GPU resources.
     /// Downloads from GPU if the ImageData only has a GPU texture.
     pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
         image_data.to_cpu_image_rgba8(&mut self.texture_context())
     }
 
-    /// Execute all nodes in the graph without presenting or updating time.
-    /// Returns the output node's data if the graph has an output node, or None for side-effect-only graphs.
+    /// Returns `None` for side-effect-only graphs (no output node).
     fn execute_graph(
         &mut self,
         variables: &dyn VariableStore,
@@ -336,10 +321,9 @@ impl Runtime {
         Ok(self.graph.output_data())
     }
 
-    /// Update all system variables (time, frame_index, date) for the current frame.
-    /// Called once per frame, before rendering.
-    /// See `65-Time and FrameIndex Variable Types.md`.
+    /// Call once per frame, before rendering.
     pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
+        // See `65-Time and FrameIndex Variable Types.md`.
         let real_delta_time = self.compute_real_delta_time();
         Self::update_time(variables, real_delta_time);
         Self::update_frame_index(variables);
@@ -348,7 +332,7 @@ impl Runtime {
         // TODO(Runtime) Event
     }
 
-    /// Compute real elapsed time since last call as nanoseconds. Returns 0 on the first call.
+    /// Returns 0 on the first call. Result is in nanoseconds.
     fn compute_real_delta_time(&mut self) -> i64 {
         let now = std::time::Instant::now();
         let delta_nanos = match self.last_update_instant {
@@ -361,20 +345,21 @@ impl Runtime {
 
     #[instrument(skip(variables))]
     fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
-        let global_time_speed =
-            match variables.get(VariableIdRef::new("/Exposed/global_time_speed")) {
-                Some(NamedVariable {
-                    variable: Variable::Float(data, _),
-                    ..
-                }) => data.0,
-                _ => {
-                    debug_assert!(
-                        false,
-                        "global_time_speed system variable missing or wrong type - should be added by add_system_variables"
-                    );
-                    1.0
-                }
-            };
+        let global_time_speed = match variables
+            .get(VariableIdRef::new("/Exposed/global_time_speed"))
+        {
+            Some(NamedVariable {
+                variable: Variable::Float(data, _),
+                ..
+            }) => data.0,
+            _ => {
+                debug_assert!(
+                    false,
+                    "global_time_speed system variable missing or wrong type - should be added by add_system_variables"
+                );
+                1.0
+            }
+        };
 
         variables.for_each_mut(&mut |_, named_variable| {
             if let Variable::Time(data, metadata) = &mut named_variable.variable {
@@ -419,9 +404,8 @@ impl Runtime {
         });
     }
 
-    /// Update all Date variables that have `auto_update` enabled, from the real wall clock.
-    /// Called before each render so shaders always see the current date/time,
-    /// regardless of whether simulation time is paused.
+    /// Only Date variables with `auto_update` enabled, from the real wall clock -
+    /// so shaders see the current date even when simulation time is paused.
     fn update_date(variables: &mut dyn VariableStore) {
         let now = chrono::Local::now();
         let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32

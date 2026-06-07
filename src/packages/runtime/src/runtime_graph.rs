@@ -26,7 +26,6 @@ pub struct RuntimeGraph {
 }
 
 impl RuntimeGraph {
-    /// Build an empty graph (no nodes, no resources, no output).
     /// Infallible counterpart to `new`, used as the initial / reset state.
     pub fn empty() -> Self {
         Self {
@@ -77,7 +76,6 @@ impl RuntimeGraph {
     }
 
     /// Called once per frame before execute(), propagates to all nodes.
-    /// Used by the Switcher to detect scene changes and reset Time/FrameIndex variables.
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         for &node_idx in &self.execution_order {
             self.graph[node_idx].on_before_frame(variables);
@@ -179,7 +177,6 @@ impl RuntimeGraph {
         Ok(())
     }
 
-    /// Returns the output node's data after execution, if the graph has an output node.
     pub(crate) fn output_data(&self) -> Option<RuntimeData> {
         self.node_caches[self.output_node_index?.0]
             .as_ref()

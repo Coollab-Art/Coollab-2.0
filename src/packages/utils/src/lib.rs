@@ -1,7 +1,4 @@
-//! Workspace-wide utilities: `Error`/`Result` types, `ImageSize`, `Rect`, path
-//! helpers, string helpers (`is_snake_case`), deterministic hashing
-//! (`stable_hash_two_strings`), and the `foldwatch` filesystem watcher.
-//! Submodules are flattened (`pub use foo::*`)
+//! Workspace-wide low-level helpers. Submodules are flattened (`pub use foo::*`)
 //! so callers write `utils::ImageSize`, not `utils::image_size::ImageSize`;
 //! `foldwatch` stays namespaced because `Watcher`/`Event` need disambiguation.
 

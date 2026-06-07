@@ -2,8 +2,7 @@ use crate::prelude::*;
 use derivative::Derivative;
 use realfft::RealFftPlanner;
 
-/// Computes FFT on a single-channel Buffer.
-/// Accepts Buffer, returns Buffer. Use PerChannel to apply to multi-channel data.
+/// FFT of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct RtnFFT {
@@ -66,7 +65,6 @@ impl RuntimeNode for RtnFFT {
     }
 }
 
-/// Compute FFT magnitude spectrum for a single channel.
 /// Applies a Hann window before the FFT to reduce spectral leakage.
 fn compute_fft_magnitude(
     samples: &[f32],
@@ -98,8 +96,7 @@ fn compute_fft_magnitude(
     spectrum.iter().map(|c| c.norm()).collect()
 }
 
-/// Downsample by taking the max value of each group.
-/// Preserves frequency peaks, matching the VVISFKit reference implementation for audioFFT.
+/// Taking the max of each group preserves frequency peaks, matching the VVISFKit reference implementation for audioFFT.
 fn max_downsample(samples: &[f32], output_sample_count: usize) -> Vec<f32> {
     if samples.is_empty() || output_sample_count == 0 {
         return vec![0.0; output_sample_count];

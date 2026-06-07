@@ -1,12 +1,10 @@
 use crate::prelude::*;
 use variables::prelude::*;
 
-/// Stores preprocessed expression strings and evaluates them each frame
 #[derive(Debug)]
 pub struct RenderSizeEvaluator {
     width: Option<String>,
     height: Option<String>,
-    /// Variables to inject in expression
     variables: Vec<VariableToInject>,
     depends_on_render_size: bool,
 }
@@ -54,7 +52,6 @@ impl RenderSizeEvaluator {
         Ok(ImageSize { width, height })
     }
 
-    /// Build a meval context with current variable values and math functions (floor, ceil, etc.).
     fn build_context(
         &self,
         render_size: ImageSize,

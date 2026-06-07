@@ -27,7 +27,7 @@ pub enum NodeVersion {
 /// the graph in topological order calling `version()` (cache check), then
 /// `execute()` if needed. `kind()` controls encoder batching; `preload()` runs
 /// once at graph creation; `on_before_frame()` runs each frame before
-/// `execute()` (used by the Switcher). New node kinds need a corresponding
+/// `execute()`. New node kinds need a corresponding
 /// variant in `runtime_desc::RuntimeNodeDesc`.
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
@@ -51,6 +51,5 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     fn preload(&mut self, _image_library: &mut ImageLibrary) {}
 
     /// Called once per frame before execute(), with mutable variable access.
-    /// Used by the Switcher to detect scene changes and reset Time/FrameIndex variables.
     fn on_before_frame(&mut self, _variables: &mut dyn VariableStore) {}
 }

@@ -12,13 +12,7 @@ pub enum DataOwnership {
     MightChange,
 }
 
-/// One node's output. Whatever a node produces in `execute()` becomes a
-/// `RuntimeData` cached against its `version`, then read by downstream nodes
-/// via `node_outputs`.
-///
-/// All variants are cheap to clone: `Image` and `UniformBuffer` use `Arc` internally,
-/// and `Buffer` / `MultiChannelBuffer` payloads are wrapped in `Arc` so cloning
-/// `RuntimeData` never deep-copies sample data.
+/// All variants are cheap to clone.
 #[derive(Clone, Debug)]
 pub enum RuntimeData {
     Image(ImageData),
@@ -37,8 +31,6 @@ pub struct UniformBufferData {
     pub buffer: wgpu::Buffer,
 }
 
-/// A node's output paired with its version number.
-/// Used both for per-frame node_outputs and persistent node_caches.
 #[derive(Clone, Debug)]
 pub struct NodeOutput {
     pub data: RuntimeData,

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use variables::prelude::*;
 
-/// Override variable values on the blackboard from a JSON config.
 /// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or
 /// the display name (i.e. the LABEL, or the NAME if there is no LABEL).
 /// HACK(Variables): Keys that don't match any registered variable are silently skipped:

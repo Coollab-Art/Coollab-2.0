@@ -61,7 +61,6 @@ impl ImageLibrary {
 
     /// Returns the version of a cached image, or `0` if not loaded yet (the
     /// version any image gets on its first load).
-    /// For future use with persistent caching / hot-reload.
     // TODO(Image) when hot reload lands, change this so "no entry" and
     // "entry just inserted" produce different versions (e.g. start new
     // entries at 1, or return Option<u64>). Otherwise the

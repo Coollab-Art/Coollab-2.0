@@ -127,10 +127,8 @@ pub fn link_modifier_chain_onto(
     Ok(previous_output)
 }
 
-/// Wrap a Modifier module as a Subgraph node in `parent` and wire its
-/// primary input pin to `previous_output`. Returns the index of the new
-/// Subgraph node. `context_label` is prepended to wiring errors so the
-/// caller's identity shows up in the message.
+/// `context_label` is prepended to wiring errors so the caller's identity
+/// shows up in the message.
 fn append_modifier(
     parent: &mut RuntimeGraphDesc,
     previous_output: RuntimeNodeIndex,
@@ -214,10 +212,10 @@ pub fn resolve_input_pins_in_module_graph(
     Ok(())
 }
 
-/// Final step before handing a graph to the Runtime: replace any unresolved
-/// `InputPin` references (top-level or inside `Subgraph` nodes) with the
-/// magenta `FlatColor` debug signal. This is the single place
-/// magenta-for-unwired-pin enters the graph.
+/// Final step before handing a graph to the Runtime. The single place
+/// magenta-for-unwired-pin enters the graph: any still-unresolved `InputPin`
+/// (top-level or inside `Subgraph` nodes) becomes the magenta `FlatColor`
+/// debug signal.
 pub fn finalize_for_runtime(module: CompiledModule) -> RuntimeGraphDesc {
     let mut graph = module.graph;
     finalize_nested_subgraphs(&mut graph);
@@ -225,10 +223,7 @@ pub fn finalize_for_runtime(module: CompiledModule) -> RuntimeGraphDesc {
     graph
 }
 
-/// Walk Subgraph nodes inside `graph` and rewrite *unwired* (`None` in
-/// `input_pin_sources`) pins to magenta inside each subgraph's inner graph,
-/// then recurse into those inner graphs to handle nested subgraphs. Wired
-/// pins are left alone -- the runtime resolves them at execution time by
+/// Wired pins are left alone -- the runtime resolves them at execution time by
 /// injecting parent node outputs into `ctx.input_pins`. Does NOT touch
 /// `graph`'s own `input_pins` (that's a top-level decision; see
 /// `magenta_fill_top_level_pins`).
@@ -256,11 +251,8 @@ fn finalize_nested_subgraphs(graph: &mut RuntimeGraphDesc) {
     }
 }
 
-/// Magenta-fill any `InputPin` references in `graph`'s own bind groups
-/// (i.e. pins this graph exposes as its interface) and clear
-/// `graph.input_pins`. Only call on a *top-level* graph -- a Subgraph's
-/// inner graph keeps its pins so the runtime can inject parent values
-/// for the ones that were wired.
+/// Only call on a *top-level* graph -- a Subgraph's inner graph keeps its pins
+/// so the runtime can inject parent values for the ones that were wired.
 fn magenta_fill_top_level_pins(graph: &mut RuntimeGraphDesc) {
     if graph.input_pins.is_empty() {
         return;
@@ -273,11 +265,10 @@ fn magenta_fill_top_level_pins(graph: &mut RuntimeGraphDesc) {
     graph.input_pins.clear();
 }
 
-/// Wrap a `CompiledModule` as a `Subgraph` node in the given parent graph
-/// and drain the module's Blackboard variables into `parent.variables`.
-/// Allocates `input_pin_sources` as a vector of `None`s, one per pin in
-/// the module's graph -- linker callers then `wire_input_pin` the ones
-/// they know about; the rest get magenta-filled at `finalize_for_runtime`.
+/// Drains the module's Blackboard variables into `parent.variables` and
+/// allocates `input_pin_sources` as all-`None` -- linker callers then
+/// `wire_input_pin` the ones they know about; the rest get magenta-filled at
+/// `finalize_for_runtime`.
 fn wrap_module_as_subgraph(
     parent: &mut RuntimeGraphDesc,
     module: CompiledModule,
@@ -303,10 +294,7 @@ fn wrap_module_as_subgraph(
     })))
 }
 
-/// Walk every `Texture2dSourceDesc` in `graph.nodes` (across all RenderPass
-/// bind groups) and call `callback` on it. Used by the linker's
-/// pin-resolution and magenta-fill helpers to avoid duplicating the nested
-/// walk.
+/// Visits every `Texture2dSourceDesc` across all RenderPass bind groups.
 fn for_each_texture_source_mut(
     graph: &mut RuntimeGraphDesc,
     mut callback: impl FnMut(&mut Texture2dSourceDesc),

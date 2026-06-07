@@ -12,9 +12,7 @@ mod test_isf;
 mod test_runner;
 mod rtgraph_tests;
 
-/// Test-infra `Result`: errors are simple `String` messages (the
-/// graph builders, comparison helpers, and config loaders don't need the
-/// richer `utils::Error` since their errors never cross a stable API).
+/// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
 /// Shadowing the prelude `Result` at crate root makes the one-type-param
 /// form work crate-wide; for the few two-param uses, write
 /// `std::result::Result<T, E>` explicitly.

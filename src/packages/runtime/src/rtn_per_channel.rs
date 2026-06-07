@@ -3,8 +3,6 @@ use crate::prelude::*;
 
 /// Applies an inner node (Buffer -> Buffer or Buffer -> FloatNumber) to each channel of a MultiChannelBuffer.
 /// See `57-PerChannel Decorator Node.md`.
-/// Uses the "swap input" approach: temporarily replaces the input node's output
-/// with a single-channel Buffer, calls the inner node, then restores the original.
 #[derive(Debug)]
 pub struct RtnPerChannel {
     label: String,

@@ -273,7 +273,6 @@ fn make_progress_bar(total: u64) -> ProgressBar {
     progress_bar
 }
 
-/// Run all test cases for a single test.
 fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<TestResult> {
     let test_name = test.file().to_owned();
     let fail_early = |message: String| -> Vec<TestResult> {
@@ -483,8 +482,8 @@ fn run_single_test_case(
     results
 }
 
-/// Build the per-test Blackboard: register variables, lock Date/Time to deterministic values,
-/// and apply per-test variable overrides. Errors come back as a user-facing message.
+/// Locks Date/Time to fixed values so renders are deterministic, then applies
+/// the test case's variable overrides.
 fn build_test_blackboard(
     graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
     test_case: &TestCase,

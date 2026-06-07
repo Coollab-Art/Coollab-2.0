@@ -179,7 +179,6 @@ fn hue_gradient(t: f32) -> Rgba<u8> {
     Rgba([(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8, 255])
 }
 
-/// Linear black-to-white ramp.
 fn grey_gradient(t: f32) -> Rgba<u8> {
     let v = (t * 255.0).round() as u8;
     Rgba([v, v, v, 255])
@@ -287,9 +286,8 @@ fn draw_filled_triangle_up(img: &mut RgbaImage, cx: i32, top_y: i32, w: i32, h: 
     }
 }
 
-/// Alpha-blend `color` over the existing pixel by `coverage` (0..1). Used by
-/// the antialiased primitives (circle, text); fully-opaque draws go through
-/// `put_pixel_safe` directly.
+/// Alpha-blend `color` over the existing pixel by `coverage` (0..1); for
+/// fully-opaque draws use `put_pixel_safe` directly.
 fn blend_pixel(img: &mut RgbaImage, x: i32, y: i32, color: Rgba<u8>, coverage: f32) {
     if coverage <= 0.0 || x < 0 || y < 0 || x as u32 >= img.width() || y as u32 >= img.height() {
         return;

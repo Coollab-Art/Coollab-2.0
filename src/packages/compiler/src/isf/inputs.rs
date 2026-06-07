@@ -1,6 +1,5 @@
-//! Walk `isf.meta.INPUTS` and `isf.meta.IMPORTED` to populate the graph desc
-//! and the ShaderCodeBuilder: variable UBO fields, image input pins, audio
-//! capture/FFT/Volume nodes, and IMPORTED image-loading nodes.
+//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
+//! ShaderCodeBuilder declarations.
 
 use super::compile::{ImageInputClassification, ShaderCodeBuilder, SHARED_BIND_GROUP};
 use super::parse as isf;
@@ -14,10 +13,9 @@ use std::time::Duration;
 use utils::{contains_keyword, format_base36, stable_hash_two_strings};
 use variables::prelude::*;
 
-/// Add only built-in uniforms (TIME, TIMEDELTA, FRAMEINDEX, DATE) actually used by the shader.
-///
-/// Only emitting uniforms the shader uses avoids unnecessary cache invalidation: TIME changes
-/// every frame, so a shader that doesn't reference it shouldn't re-render every frame.
+/// Emits only the built-ins the shader actually references (TIME, TIMEDELTA, FRAMEINDEX,
+/// DATE), to avoid unnecessary cache invalidation: TIME changes every frame, so a shader
+/// that doesn't reference it shouldn't re-render every frame.
 ///
 /// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
@@ -253,8 +251,6 @@ pub(super) fn add_imported_images(
     Ok(())
 }
 
-/// Add a `LoadImage` runtime node sourcing `path`, plus the GLSL sampling
-/// helpers, so the named ISF input/IMPORTED slot resolves to this image.
 /// Uses 1:1 UV sampling (`add_texture_2d`); see `73-IMPORTED Image Sampling.md`.
 fn add_image_node(
     code_builder: &mut ShaderCodeBuilder,
@@ -414,9 +410,8 @@ fn add_blackboard_variable(
     (input.NAME.clone(), variable_id)
 }
 
-/// Build a Coollab [`Variable`] from an ISF input's [`isf::Metadata`]. Panics
-/// if called on image/audio metadata variants -- those are handled as texture
-/// nodes elsewhere and must not reach this code path.
+/// Panics on image/audio metadata variants -- those are handled as texture nodes
+/// elsewhere and must not reach this code path.
 fn variable_from_isf_metadata(meta: &isf::Metadata) -> Variable {
     match meta {
         isf::Metadata::Float {

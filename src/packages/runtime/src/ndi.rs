@@ -62,7 +62,6 @@ impl NdiLibrary {
         Self::load_from_dll_path(path)
     }
 
-    /// Load the NDI runtime from the exact path to the DLL.
     fn load_from_dll_path(path: &Path) -> Result<Self> {
         // SAFETY: Loading a dynamic library. The NDI runtime DLL is trusted software.
         let lib = unsafe { libloading::Library::new(path) }
@@ -82,7 +81,6 @@ impl NdiLibrary {
         })
     }
 
-    /// Create a new NDI sender with the given source name.
     /// If `clock_video` is true, NDI paces `send_video` calls to the declared frame rate.
     pub fn create_sender(&self, name: &str, clock_video: bool) -> Result<NdiSender> {
         let c_name = CString::new(name)?;
@@ -104,7 +102,6 @@ impl NdiLibrary {
     }
 }
 
-/// An NDI sender that can send video frames over the network.
 pub struct NdiSender {
     instance: crate::ndi_ffi::NDIlib_send_instance_t,
     library: Arc<NdiLibraryInner>,
@@ -182,7 +179,6 @@ const NDI_DLL_NAME: &str = "libndi.dylib";
 #[cfg(target_os = "linux")]
 const NDI_DLL_NAME: &str = "libndi.so";
 
-/// Search for the NDI runtime DLL in all known locations.
 fn find_ndi_runtime() -> Result<PathBuf> {
     // 1. NDILIB_REDIST_FOLDER env var (set by some NDI installers)
     if let Ok(path) = std::env::var("NDILIB_REDIST_FOLDER") {

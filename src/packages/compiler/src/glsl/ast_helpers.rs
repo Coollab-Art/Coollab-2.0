@@ -3,8 +3,8 @@
 
 use super::ast::{self, ast as glsl_ast, Host as _, Visit, Visitor};
 
-/// Check if the GLSL declares any varyings - global `in`/`out`/`varying`/`attribute`
-/// declarations. Used to require a vertex shader when a fragment shader has varyings.
+/// Looks only at global declarations carrying an `in`/`out`/`varying`/`attribute`
+/// qualifier.
 pub fn has_varying_declarations(translation_unit: &ast::TranslationUnit) -> bool {
     struct Detect {
         found: bool,
@@ -30,7 +30,6 @@ pub fn has_varying_declarations(translation_unit: &ast::TranslationUnit) -> bool
     detect.found
 }
 
-/// True if `spec` is a varying storage qualifier (`in`/`out`/`varying`/`attribute`).
 pub fn is_varying_storage(spec: &glsl_ast::TypeQualifierSpecData) -> bool {
     use glsl_ast::{StorageQualifierData as Storage, TypeQualifierSpecData as Spec};
     matches!(

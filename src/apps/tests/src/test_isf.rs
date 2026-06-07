@@ -11,7 +11,6 @@ use runtime_desc::prelude::{
 };
 use std::path::{Path, PathBuf};
 
-/// Root directory holding every ISF test source.
 pub fn isf_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("isf-tests")
 }
@@ -62,7 +61,6 @@ pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
 }
 
-/// Compile an ISF file into a `RuntimeGraphDesc`.
 /// Every ISF image input pin is wired to a single shared `LoadImage`
 /// node feeding the same default test image
 /// (matches the official ISF preview website).

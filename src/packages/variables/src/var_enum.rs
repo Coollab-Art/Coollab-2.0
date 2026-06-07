@@ -15,10 +15,8 @@ impl EnumData {
         self.index = index;
     }
 
-    /// Resolve the current selection to its underlying int value (used by GLSL
-    /// codegen and by `Variable::hash_data`). Returns a sentinel garbage value
-    /// (87435468) if `index` is out of bounds — never returns 0 or -1 because
-    /// those could collide with valid enum values.
+    /// Returns a sentinel garbage value if `index` is out of bounds — never 0
+    /// or -1, since those could collide with valid enum values.
     pub fn as_int(&self, metadata: &EnumMetadata) -> i32 {
         metadata
             .values

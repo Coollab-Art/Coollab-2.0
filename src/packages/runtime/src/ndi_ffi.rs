@@ -4,10 +4,8 @@
 use std::ffi::{c_char, c_int, c_void};
 use std::os::raw::c_float;
 
-/// Opaque handle to an NDI send instance.
 pub type NDIlib_send_instance_t = *mut c_void;
 
-/// FourCC pixel format codes.
 #[repr(u32)]
 #[allow(clippy::upper_case_acronyms)]
 pub enum NDIlib_FourCC_video_type_e {
@@ -17,13 +15,11 @@ pub enum NDIlib_FourCC_video_type_e {
 
 pub const NDILIB_SEND_TIMECODE_SYNTHESIZE: i64 = i64::MAX;
 
-/// Frame format type.
 #[repr(u32)]
 pub enum NDIlib_frame_format_type_e {
     Progressive = 1,
 }
 
-/// Settings for creating an NDI send instance.
 #[repr(C)]
 pub struct NDIlib_send_create_t {
     pub p_ndi_name: *const c_char,
@@ -32,7 +28,6 @@ pub struct NDIlib_send_create_t {
     pub clock_audio: bool,
 }
 
-/// A video frame to send via NDI.
 #[repr(C)]
 pub struct NDIlib_video_frame_v2_t {
     pub xres: c_int,
@@ -49,7 +44,6 @@ pub struct NDIlib_video_frame_v2_t {
     pub timestamp: i64,
 }
 
-/// Function signatures loaded from the NDI runtime DLL.
 pub struct NdiFunctions {
     pub initialize: unsafe extern "C" fn() -> bool,
     pub destroy: unsafe extern "C" fn(),
@@ -60,8 +54,6 @@ pub struct NdiFunctions {
 }
 
 impl NdiFunctions {
-    /// Load all required NDI functions from the given library.
-    ///
     /// # Safety
     /// The library must be the NDI runtime library with the expected ABI.
     pub unsafe fn load(lib: &libloading::Library) -> crate::prelude::Result<Self> {

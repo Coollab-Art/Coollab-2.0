@@ -5,13 +5,6 @@ use image::RgbaImage;
 /// match exactly) so local runs catch any regression. CI passes a smaller
 /// value (e.g. 0.97) to absorb the sub-perceptual drift between dev GPUs and
 /// software-rendered Vulkan (lavapipe).
-///
-/// SSIM was chosen over naive max-channel-diff / pixel-fraction tolerances
-/// because shaders like blur, bloom, and feedback effects produce images where
-/// nearly every pixel is off by a small amount (sub-pixel rounding cascading
-/// through the shader). Those are visually identical but fail any naive
-/// per-pixel cap. SSIM scores them correctly because it measures local
-/// structural similarity rather than global pixel equality.
 #[derive(Clone, Copy)]
 pub struct ComparisonTolerance {
     pub min_ssim: f64,
@@ -21,7 +14,6 @@ impl ComparisonTolerance {
     pub const STRICT: Self = Self { min_ssim: 1.0 };
 }
 
-/// Result of comparing two images.
 pub struct ComparisonResult {
     pub passed: bool,
     pub ssim: f64,
@@ -50,9 +42,8 @@ pub fn compare_images(
     }
 }
 
-/// Mean SSIM over the four RGBA channels treated as grayscale planes. Using
-/// `image-compare`'s grayscale SSIM per channel keeps the implementation
-/// straightforward and gives every channel equal weight, including alpha.
+/// Mean SSIM over the four RGBA channels treated as grayscale planes - every
+/// channel gets equal weight, including alpha.
 fn mean_ssim_rgba(actual: &RgbaImage, reference: &RgbaImage) -> f64 {
     let mut sum = 0.0;
     for channel in 0..4 {

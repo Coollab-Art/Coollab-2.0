@@ -77,8 +77,6 @@ pub fn make_bind_group(
     Ok(bind_group)
 }
 
-/// Resolve all Texture2d entries to PooledTexture.
-/// This is done first because it needs mutable access to ctx.texture_pool for GPU texture acquisition.
 fn resolve_textures(
     ctx: &mut ExecutionContext,
     desc: &BindGroupDesc,

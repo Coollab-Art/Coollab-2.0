@@ -7,9 +7,6 @@
 //! `ffmpeg-sys-the-third` requires `FFMPEG_DIR` set (to use bundled headers and
 //! import libs) on Windows but unset (to fall through to pkg-config) on
 //! Linux/macOS. xtask handles that selection.
-//!
-//! Detection: scans for `--target <triple>` / `--target=<triple>` in args.
-//! Falls back to the host OS if no target is given.
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};

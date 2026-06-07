@@ -8,11 +8,6 @@ use utils::ImageSize;
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
 // how encoders are shared across nodes.
 
-/// Runtime materialization of `RtnResizeImageDesc`. Resizes its input image to
-/// an explicit `target_size` using the configured placement and filter.
-/// Fitting the graph *output* to the requested render size is handled by the
-/// runtime at the output boundary, not by this node.
-/// See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug)]
 pub struct RtnResizeImage {
     label: String,

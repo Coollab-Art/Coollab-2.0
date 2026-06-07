@@ -44,7 +44,6 @@ pub struct NodeDefinitionId {
 }
 
 impl NodeDefinitionId {
-    /// Derive a `NodeDefinitionId` from a node file path relative to the nodes-root folder.
     /// Expects the layout `<root>/<tab>/<category>/<name>`.
     pub fn from_path(
         path: &std::path::Path,
@@ -76,7 +75,6 @@ impl NodeDefinitionId {
     }
 }
 
-/// Read the raw content of a node file (ISF source).
 pub fn read_node_content(path: &std::path::Path) -> crate::error::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }

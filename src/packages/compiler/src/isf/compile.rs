@@ -1,8 +1,5 @@
-//! ISF compilation orchestrator. Walks an ISF shader source + optional vertex
-//! shader through the full pipeline: foreign-GLSL fix-ups, ISF v1->v2
-//! aliases, input/variable/image/audio discovery, preamble assembly, multi-
-//! pass UBO/render-pass node construction, and final wrap-up into a
-//! `CompiledModule`.
+//! ISF compilation orchestrator: drives an ISF shader source (+ optional vertex
+//! shader) through the stages declared below into a `CompiledModule`.
 
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
@@ -11,13 +8,13 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
+    UBO_NAME, create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node,
 };
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::error::*;
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
-    VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    has_varying_declarations,
 };
 use crate::system_variables::add_system_variables;
 use runtime_desc::prelude::*;
@@ -33,7 +30,6 @@ pub(super) const SHARED_BIND_GROUP: u32 = 0;
 /// Bind group index for the per-pass group (RENDERSIZE UBO + named buffer textures).
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
 
-/// Classification of the image-typed ISF inputs encountered during compilation.
 /// Used to derive a `ModuleSignature` and the auxiliary-pin index list.
 #[derive(Default)]
 pub(super) struct ImageInputClassification {
@@ -47,9 +43,8 @@ pub(super) struct ImageInputClassification {
     pub auxiliary_image_pin_indices: Vec<usize>,
 }
 
-/// Compile an ISF shader into a self-contained `CompiledModule`. The module
-/// owns its own `RuntimeGraphDesc` (local node and resource indices) and
-/// declares its signature plus auxiliary image inputs for the linker.
+/// The returned module owns its own `RuntimeGraphDesc` (local node and resource
+/// indices) and declares its signature plus auxiliary image inputs for the linker.
 ///
 /// Image inputs always become `InputPin` entries on the module's graph;
 /// the linker is responsible for wiring them (`crate::link::link_chain`,
@@ -119,14 +114,15 @@ pub fn compile(
     // println!("{}", shader_code.fragment);
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
-    let ubo_node_idx = has_ubo.then(|| {
+    let ubo_node_idx = has_ubo
+        .then(|| {
         create_ubo_node(
             isf_name,
             &compiled_passes.fragment_modules[0],
             &mut uniforms,
             &mut graph_desc,
         )
-    });
+        })
     let render_size_ubo_nodes = create_render_size_ubo_nodes(
         isf_name,
         &passes,
@@ -166,10 +162,6 @@ pub fn compile(
     })
 }
 
-/// Map an `ImageInputClassification` to a `ModuleSignature`, recognizing
-/// ISF naming conventions. Returns a user-facing `Err` for malformed
-/// inputs -- ISFs come from arbitrary sources (built-in, user-imported,
-/// third-party), so the editor surfaces these errors in the UI.
 fn derive_module_signature(
     classification: ImageInputClassification,
     isf_name: &str,
@@ -203,7 +195,7 @@ fn derive_module_signature(
     Err(message.into())
 }
 
-/// Read the optional `<base_name>.vs` vertex shader sitting next to the ISF file. Missing file is OK.
+/// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
 fn load_custom_vertex_shader(
     path_to_folder_containing_node: &Path,
     base_name: &str,
@@ -220,9 +212,9 @@ fn load_custom_vertex_shader(
     }
 }
 
-/// Parse one ISF shader stage and apply the fixes that don't need the image names. The
-/// image-call expansion and sampler aliasing run later, in `ShaderCodeBuilder::build`,
-/// once the image names are known.
+/// Applies only the fixes that don't need the image names. The image-call expansion
+/// and sampler aliasing run later, in `ShaderCodeBuilder::build`, once the image names
+/// are known.
 fn parse_and_adapt_isf_glsl(
     raw_code: &str,
     stage: naga::ShaderStage,
@@ -254,9 +246,9 @@ fn parse_and_adapt_isf_glsl(
     Ok(translation_unit)
 }
 
-/// Reject shaders that branch on `PASSINDEX` inside a preprocessor directive: we
-/// preprocess once with `PASSINDEX` undefined, so the directive would silently resolve to
-/// the wrong pass. Must run on the raw source, before parsing strips directives. See `79-GLSL AST.md`.
+/// We preprocess once with `PASSINDEX` undefined, so a directive branching on it would
+/// silently resolve to the wrong pass. Must run on the raw source, before parsing strips
+/// directives. See `79-GLSL AST.md`.
 fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
     for line in code.lines() {
         let trimmed = line.trim_start();
@@ -271,7 +263,6 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
     Ok(())
 }
 
-/// Build the two bind group layouts an ISF render pipeline needs:
 /// - group 0 (shared): main UBO (if any) + imported/input images
 /// - group 1 (per-pass): RENDERSIZE UBO + named buffer textures
 fn build_bind_group_layouts(
@@ -589,15 +580,11 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         );
     }
 
-    /// Sampling functions for external images that letterbox into RENDERSIZE
-    /// (image fits, transparent bars elsewhere), instead of the default 1:1 UV
-    /// mapping.
+    /// Letterboxes the image into RENDERSIZE (image fits, transparent bars elsewhere),
+    /// instead of the default 1:1 UV mapping of `add_texture_2d`.
     ///
     /// Currently unused: IMPORTED images use `add_texture_2d` to match VVISFKit's
-    /// `IMG_NORM_PIXEL` semantics (direct sample at coord in [0,1]^2), which the
-    /// snapshot tests validate against the official ISF preview website. Kept
-    /// available for a future opt-in (per-IMPORTED metadata flag, or a dedicated
-    /// letterbox node) when a shader author explicitly wants aspect-ratio fit.
+    /// `IMG_NORM_PIXEL` semantics, kept available for a future aspect-ratio-fit opt-in.
     /// See `73-IMPORTED Image Sampling.md`.
     #[allow(dead_code)]
     pub(super) fn add_texture_2d_letterboxed(

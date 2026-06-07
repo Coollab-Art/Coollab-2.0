@@ -3,8 +3,7 @@ use std::sync::Mutex;
 use tracing::debug;
 use wgpu::util::DeviceExt;
 
-/// Number of mip levels needed to fully describe a texture of `size` (i.e.
-/// `floor(log2(max(width, height))) + 1`). Returns 1 for zero-sized inputs.
+/// Returns 1 for zero-sized inputs.
 pub fn max_mip_levels(size: ImageSize) -> u32 {
     let max_dim = size.width.max(size.height);
     if max_dim == 0 {
@@ -13,8 +12,6 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     (max_dim as f32).log2().floor() as u32 + 1
 }
 
-/// Description of desired texture properties for pool matching.
-///
 /// **Mipmap contract**: Any texture with `mip_level_count > 1` MUST have its mipmaps regenerated
 /// after every write. Currently this happens in 2 places:
 /// - `RtnRenderPass::render()` (after rendering to a texture)
@@ -29,19 +26,16 @@ pub struct TextureSpec {
     pub mip_level_count: u32,
 }
 
-/// Reference-counted handle to a texture owned by the `TexturePool`. Cheap to
-/// clone; `Arc::strong_count == 1` is the pool's signal that the texture is
-/// available for reuse.
+/// `Arc::strong_count == 1` is the pool's signal that the texture is available for reuse.
+/// Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct PooledTexture(Arc<PooledTextureInner>);
 
 #[derive(Debug)]
 struct PooledTextureInner {
     texture: wgpu::Texture,
-    /// Lazily-built UBO holding `vec2(width, height)` for shaders that need
-    /// the texture's pixel size. Tied to the texture's lifetime since the
-    /// values only change when the texture is reallocated (and a fresh
-    /// `PooledTextureInner` is built then).
+    /// `vec2(width, height)` UBO for shaders that need the texture's pixel size. Tied to the
+    /// texture's lifetime: the values only change on reallocation, which builds a fresh inner.
     size_uniform_buffer: Mutex<Option<wgpu::Buffer>>,
 }
 
@@ -53,11 +47,9 @@ impl std::ops::Deref for PooledTexture {
 }
 
 impl PooledTexture {
-    /// Lazily build (and cache) a uniform buffer holding this texture's pixel size as
-    /// `vec2(width_in_pixels, height_in_pixels)` (two `f32`s). The buffer is owned by the
-    /// texture and shared across all clones of this `PooledTexture`, so callers that build
-    /// a bind group every frame can reference it instead of recreating it. Matches the
-    /// `vec2 {name}CoollabSize` UBO emitted by the ISF compiler.
+    /// Shared across all clones of this `PooledTexture`, so callers building a bind group every
+    /// frame can reference it instead of recreating it. Matches the `vec2 {name}CoollabSize` UBO
+    /// emitted by the ISF compiler.
     pub fn size_uniform_buffer(&self, device: &wgpu::Device) -> wgpu::Buffer {
         let mut slot = self.0.size_uniform_buffer.lock().unwrap(); // unwrap() is safe: nothing inside the lock can panic, so the Mutex can never be poisoned
         if let Some(buffer) = slot.as_ref() {
@@ -75,16 +67,13 @@ impl PooledTexture {
     }
 }
 
-/// Pool of reusable GPU textures.
-/// Uses Arc reference counting to determine texture availability:
-/// textures with strong_count == 1 (only the pool holds them) are available for reuse.
+/// A texture is available for reuse when only the pool holds it (`Arc::strong_count == 1`).
 #[derive(Default, Debug)]
 pub struct TexturePool {
     textures: Vec<PooledTexture>,
 }
 
 impl TexturePool {
-    /// Returns an available texture from the pool if one matches, or creates a new one.
     pub fn acquire(&mut self, device: &wgpu::Device, spec: &TextureSpec) -> PooledTexture {
         for pooled in &self.textures {
             if Arc::strong_count(&pooled.0) == 1 // Note: `Arc::strong_count()` is safe here because execution is single-threaded.

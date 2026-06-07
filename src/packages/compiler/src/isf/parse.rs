@@ -1,8 +1,6 @@
-//! ISF source parsing: split the embedded JSON metadata from the GLSL body,
-//! deserialize the metadata into [`Meta`], tolerate real-world quirks the spec
-//! doesn't document (lowercase keys, version numbers as JSON numbers, literal
-//! newlines inside DESCRIPTION strings, booleans as numbers/strings, the v1
-//! `PERSISTENT_BUFFERS` layout). The returned `code` borrows from the input.
+//! ISF source parsing: split the embedded JSON metadata from the GLSL body and
+//! deserialize the metadata into [`Meta`], tolerating real-world quirks the spec
+//! doesn't document.
 
 use crate::error::Result;
 use serde::de::Error as _;
@@ -22,12 +20,9 @@ pub struct Isf<'a> {
     pub code: &'a str,
 }
 
-/// Split an ISF source file into its JSON metadata block and its GLSL code,
-/// then deserialize the metadata into `Meta`. Tolerates real-world quirks the
-/// official spec doesn't: lowercase keys, version numbers as JSON numbers,
-/// literal newlines inside DESCRIPTION strings, booleans as numbers/strings,
-/// the v1 `PERSISTENT_BUFFERS` layout. The returned `code` borrows from
-/// `isf_text`.
+/// Tolerates real-world quirks the official spec doesn't: lowercase keys, version
+/// numbers as JSON numbers, literal newlines inside DESCRIPTION strings, booleans
+/// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout.
 pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
     let isf_strings = split_isf(isf_text)?;
     let mut meta = parse_meta(isf_strings.meta)?;

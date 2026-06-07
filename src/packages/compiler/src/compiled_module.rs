@@ -24,8 +24,6 @@ pub struct CompiledModule {
     /// them into the parent graph when wrapping the module as a subgraph.
     pub graph: RuntimeGraphDesc,
 
-    /// The module's "function signature": what it produces and what primary
-    /// inputs it consumes.
     pub signature: ModuleSignature,
 
     /// Pin indices (into `graph.input_pins`) for *auxiliary* image inputs --
@@ -36,7 +34,6 @@ pub struct CompiledModule {
     /// [`signature`]: CompiledModule::signature
     pub auxiliary_image_pin_indices: Vec<usize>,
 
-    /// Human-readable name for logs / errors.
     pub label: String,
 }
 
@@ -48,8 +45,7 @@ pub struct CompiledModule {
 pub enum ModuleSignature {
     /// Produces an image, takes no primary input.
     Generator,
-    /// Consumes one primary image input. Layer chaining wires
-    /// `input_image_pin` from the previous module's output.
+    /// Consumes one primary image input.
     Modifier { input_image_pin: usize },
     /// Consumes two primary image inputs (a "from" and a "to") plus a
     /// progress scalar. Used to fade between two upstream images. The
@@ -63,15 +59,9 @@ pub enum ModuleSignature {
 }
 
 impl ModuleSignature {
-    /// Derive a signature from the three pin candidates (input / start / end).
     /// Returns `None` for malformed combinations (a start without an end, both
     /// `input` and `start`/`end` set, etc.) so the caller can produce its own
     /// context-specific error message.
-    ///
-    /// - `(None, None, None)` -> `Generator`
-    /// - `(Some, None, None)` -> `Modifier`
-    /// - `(None, Some, Some)` -> `Transition`
-    /// - anything else -> `None`
     pub fn from_pins(
         input_image_pin: Option<usize>,
         start_image_pin: Option<usize>,

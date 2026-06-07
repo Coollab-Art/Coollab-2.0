@@ -18,10 +18,8 @@ pub struct WgpuContext {
     pub queue: wgpu::Queue,
     pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
-    /// Stores the device lost error message, if the device has been lost.
     /// Checked and cleared by `take_device_lost_error()`.
     device_lost_message: Arc<Mutex<Option<String>>>,
-    /// Stores the most recent uncaptured wgpu error, if any.
     /// Checked and cleared by `take_uncaptured_error()`.
     uncaptured_error: Arc<Mutex<Option<String>>>,
     // pub render_targets_library: RenderTargetsLibrary,
@@ -38,8 +36,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
     }
 }
 
-/// Set up error handlers on a newly created device.
-/// See `27-Wgpu Error Handling.md`
+/// See `27-Wgpu Error Handling.md`.
 fn setup_device_error_handlers(
     device: &wgpu::Device,
     device_lost_message: &Arc<Mutex<Option<String>>>,
@@ -84,15 +81,13 @@ impl WgpuContext {
         context
     }
 
-    /// Create a headless GPU context without a window surface.
-    /// Used for offline rendering (e.g. snapshot tests, image export).
+    /// For offline rendering (e.g. snapshot tests, image export).
     pub async fn new_headless() -> Self {
         let instance = wgpu::Instance::default();
         Self::create(&instance, None).await
     }
 
-    /// Create a WgpuContext that shares an existing device/queue/adapter.
-    /// Used to share GPU resources with an external renderer (e.g. Blitz/Vello).
+    /// For sharing GPU resources with an external renderer (e.g. Blitz/Vello).
     pub fn new_from_existing(
         adapter: wgpu::Adapter,
         device: wgpu::Device,
@@ -113,8 +108,7 @@ impl WgpuContext {
         }
     }
 
-    /// Request an adapter + device, set up error handlers, and return a base context
-    /// (without surface). The `compatible_surface` hint guides adapter selection.
+    /// The `compatible_surface` hint guides adapter selection.
     async fn create(
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
@@ -147,7 +141,6 @@ impl WgpuContext {
         }
     }
 
-    /// Recreate the GPU device after device loss.
     /// The adapter and surface survive device loss; only device + queue need replacement.
     pub fn recreate_device(&mut self) -> Result<()> {
         let (device, queue) = pollster::block_on(
@@ -168,12 +161,10 @@ impl WgpuContext {
         Ok(())
     }
 
-    /// Returns and clears the device lost error message, if the device has been lost.
     pub fn take_device_lost_error(&self) -> Option<String> {
         self.device_lost_message.lock().ok()?.take()
     }
 
-    /// Returns and clears the most recent uncaptured wgpu error, if any.
     pub fn take_uncaptured_error(&self) -> Option<String> {
         self.uncaptured_error.lock().ok()?.take()
     }
@@ -201,9 +192,7 @@ pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::
         .unwrap_or(formats[0]) // wgpu guarantees at least one format
 }
 
-/// Configure `surface` with `RENDER_ATTACHMENT` usage, the preferred non-sRGB
-/// format, and FIFO present mode. Returns the resulting `SurfaceConfiguration`
-/// so callers can keep it around for resize.
+/// Returns the resulting `SurfaceConfiguration` so callers can keep it around for resize.
 pub fn configure_default_surface(
     surface: &wgpu::Surface<'_>,
     device: &wgpu::Device,

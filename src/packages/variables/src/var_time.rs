@@ -8,7 +8,6 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 pub struct TimeData {
     /// Current time in nanoseconds. i64 gives ~292 years of range with no precision loss.
     time_in_nanoseconds: i64,
-    /// Delta time in nanoseconds since last update.
     delta_time_in_nanoseconds: i64,
     /// Tracks whether this variable has been updated at least once.
     /// Used to skip the first increment so the first frame sees time=0 (ISF spec).
@@ -23,12 +22,12 @@ impl TimeData {
         has_been_updated: false,
     };
 
-    /// Time in seconds. Precision loss only happens when converting to f32 at the GPU boundary.
+    /// Lossless: precision loss only happens later, when converting to f32 at the GPU boundary.
     pub fn time_in_seconds_f64(&self) -> f64 {
         self.time_in_nanoseconds as f64 / NANOS_PER_SECOND as f64
     }
 
-    /// Delta time in seconds. Precision loss only happens when converting to f32 at the GPU boundary.
+    /// Lossless: precision loss only happens later, when converting to f32 at the GPU boundary.
     pub fn delta_time_in_seconds_f64(&self) -> f64 {
         self.delta_time_in_nanoseconds as f64 / NANOS_PER_SECOND as f64
     }
@@ -37,13 +36,12 @@ impl TimeData {
         self.time_in_nanoseconds
     }
 
-    /// Set the time to a new value in nanoseconds, computing delta_time as the difference.
+    /// Also recomputes `delta_time` as the difference from the previous value.
     pub fn set_time_in_nanoseconds_i64(&mut self, new_time_in_nanoseconds: i64) {
         self.delta_time_in_nanoseconds = new_time_in_nanoseconds - self.time_in_nanoseconds;
         self.time_in_nanoseconds = new_time_in_nanoseconds;
     }
 
-    /// Reset time and delta_time to zero (used by Switcher on scene change).
     pub fn reset(&mut self) {
         self.time_in_nanoseconds = 0;
         self.delta_time_in_nanoseconds = 0;
@@ -51,7 +49,6 @@ impl TimeData {
     }
 }
 
-/// Convert seconds (f32) to nanoseconds (i64).
 pub fn seconds_to_nanoseconds(seconds: f32) -> i64 {
     (seconds as f64 * NANOS_PER_SECOND as f64) as i64
 }
@@ -59,8 +56,7 @@ pub fn seconds_to_nanoseconds(seconds: f32) -> i64 {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum TimestepMode {
     Realtime,
-    /// Fixed timestep stored as nanoseconds for precise integer accumulation.
-    /// Use `TimestepMode::fixed_from_seconds()` to create from an f32 seconds value.
+    /// Nanoseconds (not seconds) so accumulation stays precise integer arithmetic.
     Fixed {
         nanoseconds_per_step: i64,
     },

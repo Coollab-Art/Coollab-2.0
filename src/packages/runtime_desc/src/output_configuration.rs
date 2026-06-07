@@ -49,7 +49,6 @@ pub enum OutputKind {
 
 /// Identifies a monitor by name + position, since tao has no stable monitor ID.
 /// Matching: first try name+position, fallback to name only, fallback to position only.
-/// UI displays: name (or "Unknown") + resolution (e.g. "DELL U2723QE - 3840x2160").
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MonitorId {
     pub name: Option<String>,

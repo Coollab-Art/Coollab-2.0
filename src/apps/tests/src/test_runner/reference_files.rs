@@ -75,7 +75,6 @@ pub(super) fn remove_reference_files(
     }
 }
 
-/// Returns the list of stale reference image filenames for this test, if any.
 pub(super) fn find_stale_references(
     test_name: &str,
     test_cases: &[TestCase],

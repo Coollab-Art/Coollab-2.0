@@ -4,9 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use utils::Result;
 
-/// Captures audio from an input device.
-/// The capture runs on a separate high-priority thread managed by cpal.
-/// Audio data is stored in a ring buffer and can be read from the main thread.
+/// Captures audio from an input device. The capture runs on a separate high-priority
+/// thread managed by cpal, writing into a ring buffer read from the main thread.
 /// See `56-ISF Audio.md`.
 pub struct AudioCapture {
     /// None when the device is lost; rebuilt on reconnect.
@@ -23,11 +22,9 @@ pub struct AudioCapture {
 struct AudioBuffer {
     /// Per-channel ring buffer of raw samples (typically in [-1, 1] range).
     channels: Vec<Vec<f32>>,
-    /// Write position in the ring buffer.
     write_pos: usize,
     /// Total number of samples written (for knowing how much of the ring buffer is valid).
     total_written: usize,
-    /// Capacity of each channel's ring buffer.
     capacity: usize,
 }
 
@@ -116,7 +113,6 @@ impl std::fmt::Debug for AudioCapture {
     }
 }
 
-/// Information about an available audio input device.
 #[derive(Clone, Debug)]
 pub struct AudioDeviceInfo {
     pub name: String,
@@ -140,13 +136,11 @@ impl AudioCapture {
             .collect()
     }
 
-    /// Get the name of the currently active device, or None if no device is active.
     pub fn current_device_name(&self) -> Option<String> {
         let device = find_device_by_id(&self.current_device_id)?;
         Some(device_name(&device))
     }
 
-    /// Create an AudioCapture that captures from the system's default input device.
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_default_device(buffer_duration: Duration) -> Result<Self> {
         let host = cpal::default_host();
@@ -156,7 +150,6 @@ impl AudioCapture {
         Self::new_from_device(&device, buffer_duration)
     }
 
-    /// Create an AudioCapture that captures from a specific device.
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_from_device_info(info: &AudioDeviceInfo, buffer_duration: Duration) -> Result<Self> {
         let device = find_device_by_id(&info.id)

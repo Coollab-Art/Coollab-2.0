@@ -1,5 +1,5 @@
 use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
@@ -92,8 +92,6 @@ impl ImageData {
         }
     }
 
-    /// Returns the number of ImageData clones sharing this data.
-    /// Used by ImageLibrary for eviction: if == 1, only the library holds it.
     pub fn ref_count(&self) -> usize {
         // We count via the gpu_cache Arc since it's always present (non-optional), and all Arcs in ImageData are cloned together so their counts stay in sync.
         Arc::strong_count(&self.gpu_cache)
@@ -274,12 +272,9 @@ impl ImageData {
     }
 
     // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
-    /// Returns a GPU texture, converting from CPU if necessary.
-    /// If a GPU texture is already cached (in any format), returns it directly.
-    /// Otherwise converts from CPU using Rgba8UnormSrgb as default format.
-    /// The result is cached - subsequent calls are free.
-    /// Since the cache is shared across clones (via Arc<Mutex>), converting in one clone
-    /// makes it available to all others.
+    /// Returns any cached GPU texture regardless of format, converting from CPU (in the
+    /// color space's default format) only on a miss. Use `as_gpu_texture_with_format` when
+    /// the format matters.
     pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
         let mut cache = self.gpu_cache.lock().unwrap();
         if let Some(texture) = cache.first().cloned() {
@@ -333,8 +328,6 @@ impl ImageData {
     }
 
     /// Returns an RGBA8 image, downloading from GPU if necessary.
-    /// If CPU data exists, converts directly. If only GPU data exists,
-    /// blits to a staging texture, copies to a buffer, maps it, and reads back the pixels.
     pub fn to_cpu_image_rgba8(&self, ctx: &mut TextureContext<'_>) -> Result<image::RgbaImage> {
         // Fast path: if we have CPU data, convert directly without touching the GPU
         if let Some(cpu) = &self.cpu {
@@ -348,19 +341,16 @@ impl ImageData {
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
     }
 
-    /// Submit GPU readback commands without blocking.
-    /// Returns a `PendingReadback` that can be waited on later to get the pixel data.
-    /// This enables pipelined readback: submit for frame N, wait for frame N-1.
+    /// Submit GPU readback commands without blocking, enabling pipelined readback:
+    /// submit for frame N, wait for frame N-1.
     pub fn submit_readback(&self, ctx: &mut TextureContext<'_>) -> Result<PendingReadback> {
         let gpu_texture = self.as_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
         submit_gpu_readback(ctx, &gpu_texture)
     }
 }
 
-/// A GPU readback that has been submitted but not yet read.
-/// Call `wait_and_read()` to block until the data is available.
+/// Call `wait_and_read()` to block until the submitted GPU readback completes.
 /// See `63-NDI Output.md`.
-/// This enables pipelined readback: submit for frame N while reading frame N-1.
 pub struct PendingReadback {
     buffer: wgpu::Buffer,
     size: ImageSize,
@@ -375,7 +365,6 @@ pub struct ReadbackData {
 }
 
 impl PendingReadback {
-    /// Block until the GPU readback is complete and return raw RGBA8 pixel bytes.
     pub fn wait_and_read(self, device: &wgpu::Device) -> Result<ReadbackData> {
         let buffer_slice = self.buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -412,8 +401,6 @@ impl PendingReadback {
 }
 
 /// Submit GPU readback commands for an RGBA8 texture without blocking.
-/// Blits to a Rgba8Unorm staging texture, copies to a CPU-readable buffer,
-/// and returns a `PendingReadback` that can be waited on later.
 fn submit_gpu_readback(
     ctx: &mut TextureContext<'_>,
     texture: &wgpu::Texture,
@@ -554,8 +541,7 @@ fn convert_cpu_image_to_gpu(
     Ok(texture)
 }
 
-/// Converts a DynamicImage to raw bytes in the requested GPU format.
-/// Returns (bytes, bytes_per_pixel).
+/// Returns (raw bytes in the requested GPU format, bytes_per_pixel).
 fn convert_image_to_format(
     img: &image::DynamicImage,
     format: wgpu::TextureFormat,

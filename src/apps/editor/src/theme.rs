@@ -69,7 +69,6 @@ pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 255.0) as u8)
 }
 
-/// Apply the Coollab theme to an egui context.
 /// Sets both colors (from the palette) and non-color style settings (rounding, spacing, etc.).
 pub fn apply(ctx: &egui::Context, palette: &Palette) {
     let is_dark = palette.background.r() < palette.text.r();

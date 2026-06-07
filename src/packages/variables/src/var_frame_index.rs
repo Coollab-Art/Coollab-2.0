@@ -29,7 +29,6 @@ impl FrameIndexData {
         self.frame_index += 1;
     }
 
-    /// Reset frame index to zero (used by Switcher on scene change).
     pub fn reset(&mut self) {
         self.frame_index = 0;
         self.has_been_updated = false;

@@ -48,10 +48,7 @@ impl ColorGradient {
         });
     }
 
-    /// Returns the interpolated color at the given position (0.0 to 1.0).
-    /// - 0 stops: returns black
-    /// - 1 stop: returns that stop's color
-    /// - Otherwise: linear interpolation between surrounding stops
+    /// `position` is clamped to 0.0..=1.0. 0 stops returns black; 1 stop returns that stop's color.
     pub fn interpolate_color_at(&self, position: f32) -> ColorData {
         let position = position.clamp(0.0, 1.0);
 
@@ -94,14 +91,14 @@ impl ColorGradient {
         self.stops[self.stops.len() - 1].color
     }
 
-    /// Inserts a new stop at the given position with the interpolated color, then re-sorts.
+    /// The new stop takes the gradient's interpolated color at `position`.
     pub fn insert_stop(&mut self, position: f32) {
         let color = self.interpolate_color_at(position);
         self.stops.push(ColorStop { position, color });
         self.sort_stops();
     }
 
-    /// Removes the stop at the given index.
+    /// Out-of-bounds `index` is a no-op.
     pub fn remove_stop(&mut self, index: usize) {
         if index < self.stops.len() {
             self.stops.remove(index);

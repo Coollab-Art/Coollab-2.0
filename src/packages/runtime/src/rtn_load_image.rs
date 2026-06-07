@@ -11,9 +11,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub struct RtnLoadImage {
     label: String,
     /// Cached canonicalize result. `Err` means the path could not be resolved
-    /// at construction (e.g. file missing); `execute()` re-emits the stored
-    /// message. Future OSC-driven path Variables will recompute this on path
-    /// change.
+    /// at construction (e.g. file missing); `execute()` re-emits the stored message.
     // TODO(LoadImage) source path should be a Variable so it can change via OSC at runtime
     canonical_path: std::result::Result<CanonicalizedPath, String>,
     // TODO(LoadImage) if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output

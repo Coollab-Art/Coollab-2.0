@@ -7,7 +7,7 @@ const MARKER_RADIUS: f32 = 6.0;
 const MARKER_HIT_RADIUS: f32 = 10.0;
 const MARKER_STRIP_HEIGHT: f32 = 20.0;
 
-/// Internal state stored in egui's IdTypeMap.
+/// Stored in egui's `IdTypeMap`.
 #[derive(Clone, Default)]
 struct GradientEditorState {
     selected_stop_index: Option<usize>,

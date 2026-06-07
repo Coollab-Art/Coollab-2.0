@@ -286,8 +286,7 @@ impl VideoDecoder {
         })
     }
 
-    /// Decodes the next video frame. Returns `Ok(image)` on success,
-    /// `Err` with `is_eof = true` on end-of-stream, or a real error otherwise.
+    /// `Err` with `is_eof = true` on end-of-stream, a real error otherwise.
     fn decode_next_frame(&mut self) -> std::result::Result<image::RgbaImage, DecodeError> {
         let mut decoded_frame = ffmpeg::frame::Video::empty();
 
@@ -339,7 +338,6 @@ impl VideoDecoder {
         Ok(image)
     }
 
-    /// Reads packets from the input until finding one for the video stream and sending it to the decoder.
     /// Returns false on EOF (no more packets).
     fn send_next_video_packet(&mut self) -> Result<bool> {
         for packet_result in self.input_context.packets() {

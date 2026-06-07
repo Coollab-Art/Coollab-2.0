@@ -1,8 +1,6 @@
-use crate::gpu::texture_pool::{max_mip_levels, PooledTexture, TexturePool, TextureSpec};
+use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 
-/// Two textures that alternate between read and write roles across frames.
-/// Used for persistent ISF buffers (e.g. Game of Life, motion blur).
 /// Textures are lazily allocated on first use and reallocated when render_size changes.
 #[derive(Debug)]
 pub struct PingPongTexture {
@@ -28,8 +26,7 @@ impl PingPongTexture {
         self.version
     }
 
-    /// Returns the current read side of the ping-pong (last frame's written texture).
-    /// Returns None if not yet allocated (first frame, before any write).
+    /// Last frame's written texture, or `None` before the first write.
     pub fn read_texture(&self) -> Option<&PooledTexture> {
         self.textures[self.current_read_index].as_ref()
     }
@@ -39,9 +36,6 @@ impl PingPongTexture {
         self.format
     }
 
-    /// Returns the write side of the ping-pong, then swaps the read/write indices and bumps the version.
-    /// Lazily allocates both textures on first call. Reallocates if pass_size changed.
-    ///
     /// **IMPORTANT - ordering pitfall**: Bind groups that use `read_texture()` MUST be created
     /// BEFORE calling this method. After the swap, `read_texture()` returns the yet-to-be-written
     /// texture instead of last frame's data. Cf how `RtnFullscreenShader::render()` handles this

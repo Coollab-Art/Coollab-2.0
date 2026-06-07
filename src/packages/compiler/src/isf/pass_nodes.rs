@@ -1,14 +1,4 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
-//!
-//! - `create_ubo_node` writes the main UBO once, with field offsets pulled from
-//!   the fragment shader's naga module (the UBO struct survives the GLSL -> naga
-//!   translation, so naga's struct member offsets are authoritative).
-//! - `create_render_size_ubo_nodes` deduplicates passes that share a
-//!   `(WIDTH, HEIGHT)` expression pair: one RENDERSIZE UBO node per distinct pair.
-//! - `create_pass_nodes` walks the passes top-down, building the two bind groups
-//!   each pass needs (shared = main UBO and input images, per-pass = RENDERSIZE
-//!   UBO and named buffer textures) and threading named-buffer reads through
-//!   subsequent passes. See `31-Persistent Buffer Multipass Ordering.md`.
 
 use super::compile::{CompiledPasses, NamedBuffer};
 use super::parse as isf;
@@ -27,20 +17,24 @@ pub(super) fn create_ubo_node(
     module: &naga::Module,
     uniforms: &mut Vec<UniformDesc>,
     graph_desc: &mut RuntimeGraphDesc,
-) -> RuntimeNodeIndex {
-    let layout = ubo_layout(module, UBO_NAME);
+) -> Result<RuntimeNodeIndex> {
+    // The UBO struct survives the GLSL -> naga translation, so naga's struct member
+    // offsets are authoritative.
+    let layout = ubo_layout(module, UBO_NAME)?;
     for (uniform, offset) in uniforms.iter_mut().zip(layout.offsets.iter()) {
         uniform.offset = *offset;
     }
-    graph_desc.add_node(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
-        label: Some(format!("Uniforms ({isf_name})")),
-        size: layout.size,
-        uniforms: std::mem::take(uniforms),
-    }))
+    Ok(
+        graph_desc.add_node(RuntimeNodeDesc::UniformBuffer(RtnUniformBufferDesc {
+            label: Some(format!("Uniforms ({isf_name})")),
+            size: layout.size,
+            uniforms: std::mem::take(uniforms),
+        })),
+    )
 }
 
-/// Groups passes by their render size expression pair and creates one RENDERSIZE UBO node per distinct pair.
-/// Returns a map from expression pair key to the RuntimeNodeIndex of the RENDERSIZE UBO node.
+/// Deduplicates passes that share a `(WIDTH, HEIGHT)` expression pair: one RENDERSIZE
+/// UBO node per distinct pair, keyed by that pair in the returned map.
 pub(super) fn create_render_size_ubo_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
@@ -118,9 +112,8 @@ fn build_render_size_desc(
     }
 }
 
-/// Scans an ISF expression string for `$identifier` patterns and classifies them.
-/// Returns (depends_on_render_size, expression_names) where expression_names are the
-/// ISF NAMEs referenced via `$` (excluding WIDTH/HEIGHT).
+/// Returns `(depends_on_render_size, expression_names)`: `$WIDTH`/`$HEIGHT` set the
+/// bool, every other `$NAME` goes into the list.
 fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>) {
     let mut depends_on_render_size = false;
     let mut names_in_expression = Vec::new();

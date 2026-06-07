@@ -12,8 +12,8 @@ use compiler::system_variables::add_system_variables;
 use runtime_desc::prelude::RuntimeGraphDesc;
 use std::path::{Path, PathBuf};
 
-/// Manual registry of every runtime graph test. Each submodule (`atomic`,
-/// `complex`) exposes a `tests()` aggregator; this just concatenates them.
+/// Hand-registered (not auto-discovered like ISF): concatenates each
+/// submodule's `tests()` aggregator.
 pub fn all_runtime_graph_tests() -> Vec<RuntimeGraphTestSpec> {
     let mut all = Vec::new();
     all.extend(atomic::tests());
@@ -22,13 +22,11 @@ pub fn all_runtime_graph_tests() -> Vec<RuntimeGraphTestSpec> {
     all
 }
 
-/// Declare every runtime graph test under a folder in one go. Each
-/// listed `$module` is `.rs` file inside the same directory as the `mod.rs`
-/// invoking this macro; that file is expected to expose a builder with the
-/// fixed signature `pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc>`.
-/// The macro emits both the `mod foo;` declarations AND the `pub fn tests()`
-/// aggregator the parent module collects, with each spec's `file`/`folder`
-/// derived from the file's compile-time module path.
+/// Declare every runtime graph test under a folder in one go. Each listed
+/// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
+/// builder with the fixed signature
+/// `pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc>`. Each spec's
+/// `file`/`folder` is derived from the file's compile-time module path.
 /// If a `<test_name>.json5` sits next to the source file, it's loaded as the
 /// test cases (same convention as ISF).
 ///

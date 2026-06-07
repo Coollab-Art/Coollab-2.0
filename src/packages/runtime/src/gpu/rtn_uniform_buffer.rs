@@ -147,8 +147,7 @@ impl Uniform {
         })
     }
 
-    /// Writes the bytes for this uniform into `out` (clears it first).
-    /// Reuse the same `out` Vec across calls to avoid per-uniform allocations.
+    /// Clears `out` first. Reuse the same `out` Vec across calls to avoid per-uniform allocations.
     fn write_bytes(&self, ctx: &ExecutionContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
         match &self.source {

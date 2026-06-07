@@ -29,7 +29,6 @@ pub enum Variable {
     FrameIndex(FrameIndexData, FrameIndexMetadata),
 }
 
-/// A Variable with a display name. Used in the Blackboard and UI.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct NamedVariable {
     pub name: String,
@@ -85,8 +84,8 @@ pub enum VariableDataRef<'a> {
 }
 
 impl VariableDataRef<'_> {
-    /// Hash the data for cache invalidation. For Enum, you must use Variable::hash_data() instead
-    /// which has access to metadata and hashes the actual int value.
+    /// Does NOT work for Enum (asserts) — use `Variable::hash_data` instead, which has the metadata
+    /// needed to hash the underlying int value.
     pub fn hash_data(&self, hasher: &mut dyn Hasher) {
         // TODO(Variables) remove this method and only keep Variable::hash_data(), to avoid accidentally calling this on Enum without metadata. Blocked by internal variables using VariableData directly.
         match self {
@@ -196,7 +195,7 @@ impl Variable {
         }
     }
 
-    /// Overwrite just the data part, keeping metadata intact.
+    /// Keeps the existing metadata intact.
     pub fn set_data(&mut self, new_data: &VariableData) {
         match (self, new_data) {
             (Self::Float(data, _), VariableData::Float(new)) => *data = new.clone(),
@@ -248,8 +247,8 @@ impl Variable {
 }
 
 impl VariableData {
-    /// Hash the data for cache invalidation. For Enum, you must use Variable::hash_data() instead
-    /// which has access to metadata and hashes the actual int value.
+    /// Does NOT work for Enum (asserts) — use `Variable::hash_data` instead, which has the metadata
+    /// needed to hash the underlying int value.
     pub fn hash_data(&self, hasher: &mut dyn Hasher) {
         VariableDataRef::from(self).hash_data(hasher);
     }

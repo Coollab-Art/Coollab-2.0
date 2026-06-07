@@ -65,11 +65,10 @@ impl NodeGraphState {
     }
 }
 
-/// Style for the node graph. Inspired by Coollab v1's `style.json` and
-/// `color_config.json` for spacing/rounding/wire values, but with the
-/// node/canvas contrast inverted: v1 used darker-than-canvas nodes (which
-/// worked in imgui's flatter pipeline), whereas egui-snarl reads better with
-/// lighter cards floating over a darker canvas.
+/// Inspired by Coollab v1's `style.json` and `color_config.json` for
+/// spacing/rounding/wire values, but with the node/canvas contrast inverted:
+/// v1 used darker-than-canvas nodes (which worked in imgui's flatter pipeline),
+/// whereas egui-snarl reads better with lighter cards floating over a darker canvas.
 fn v1_style(palette: &Palette) -> SnarlStyle {
     // v1 ImNodes NodePadding (6.4 px). egui::Margin is integer.
     const NODE_PADDING: i8 = 6;

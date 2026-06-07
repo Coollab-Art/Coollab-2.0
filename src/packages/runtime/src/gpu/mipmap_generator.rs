@@ -9,8 +9,6 @@ use wgpu::{
     TextureViewDescriptor, TextureViewDimension, VertexState,
 };
 
-/// Generates mipmaps for a texture by progressively downsampling each mip level
-/// using bilinear filtering. Reuses the same blit shader as TextureBlitter.
 /// See `24-Mipmap Generation and LOD Bias.md`.
 struct MipmapPipeline {
     pipeline: RenderPipeline,
@@ -154,7 +152,6 @@ impl MipmapPipeline {
     }
 }
 
-/// Manages mipmap generation pipelines, lazily creating one per texture format.
 #[derive(Default)]
 pub struct MipmapGenerator {
     pipelines: HashMap<TextureFormat, MipmapPipeline>,
@@ -169,8 +166,7 @@ impl std::fmt::Debug for MipmapGenerator {
 }
 
 impl MipmapGenerator {
-    /// Generate all mip levels for the given texture by progressively downsampling
-    /// from level 0. Does nothing if the texture has only 1 mip level.
+    /// No-op for textures with a single mip level.
     pub fn generate(
         &mut self,
         device: &Device,

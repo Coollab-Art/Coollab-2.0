@@ -1,18 +1,16 @@
 use crate::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
 
-/// Describes an external input pin that the graph expects to receive from its parent.
+/// An input the graph expects its parent to feed (sub-graphs only).
 #[derive(Debug, Clone)]
 pub struct InputPinDesc {
     pub label: String,
 }
 
-/// The compiler's output: a complete description of a graph the runtime can
-/// instantiate and execute. Contains nodes (in topological order, indexed by
-/// `RuntimeNodeIndex`), shared resources (`PingPongTexture`), variables to
-/// register on the Blackboard, and external input pins for sub-graphs (used by
-/// the Switcher and PerChannel decorators). The `output_node_index` identifies
-/// which node's output is the graph's final image.
+/// The compiler's output: a graph the runtime can instantiate and execute.
+/// `nodes` are in topological order, indexed by `RuntimeNodeIndex`;
+/// `output_node_index` is the node whose output is the graph's final image.
+/// `input_pins` are only used by sub-graphs (Switcher, PerChannel decorators).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeGraphDesc {
     pub output_node_index: Option<RuntimeNodeIndex>,

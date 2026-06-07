@@ -1,12 +1,9 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
-use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
+use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// Runtime materialization of `RtnRenderPassDesc`. Owns the `wgpu::RenderPipeline`,
-/// bind-group layouts, and output target. The vast majority of ISF/layer nodes
-/// compile to one of these.
 #[derive(Debug)]
 pub struct RtnRenderPass {
     label: String,

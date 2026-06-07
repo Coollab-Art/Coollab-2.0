@@ -3,8 +3,8 @@ use crate::runtime_graph::RuntimeGraph;
 use variables::prelude::VariableStore;
 
 /// Runtime materialization of `RtnSubgraphDesc`. Owns one child `RuntimeGraph`
-/// (the compiled module's graph) and runs it every frame, packing parent-graph
-/// node outputs into the child graph's `input_pins` via `input_pin_sources`.
+/// (the compiled module's graph) and runs it every frame, wiring parent-graph
+/// node outputs into the child graph's `input_pins`.
 ///
 /// Distinct from `RtnSwitcher`: that one selects among multiple subgraphs via
 /// a variable; this is the plain linker building block (one subgraph, no
@@ -14,14 +14,11 @@ use variables::prelude::VariableStore;
 pub struct RtnSubgraph {
     label: String,
     subgraph: RuntimeGraph,
-    /// For each pin index in the subgraph's `input_pins`, which parent-graph
-    /// node feeds it. `RtnSubgraphDesc::input_pin_sources` carries `Option`s
-    /// because the linker builds wirings incrementally, but by the time the
-    /// desc reaches the runtime every entry must be `Some` (the linker's
-    /// `finalize_for_runtime` rewrites unwired pins to magenta `FlatColor`
-    /// inside the subgraph, so they no longer need parent-side sources).
-    /// `new` validates that invariant and unwraps once, so `execute` doesn't
-    /// re-check it every frame.
+    /// For each pin index in the subgraph's `input_pins`, which parent-graph node feeds it.
+    /// `RtnSubgraphDesc::input_pin_sources` carries `Option`s (the linker wires incrementally,
+    /// and `finalize_for_runtime` rewrites unwired pins to magenta `FlatColor` inside the
+    /// subgraph), but every entry must be `Some` by the time the desc reaches the runtime:
+    /// `new` validates that and unwraps once, so `execute` doesn't re-check it every frame.
     input_pin_sources: Vec<RuntimeNodeIndex>,
 }
 
