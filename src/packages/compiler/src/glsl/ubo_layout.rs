@@ -2,6 +2,7 @@
 //! and Variable -> GLSL type mapping. Generic over the shader source: any
 //! UBO-emitting GLSL backend can reuse these helpers.
 
+use crate::error::*;
 use variables::prelude::*;
 
 #[derive(Debug)]
@@ -10,27 +11,24 @@ pub struct UboLayout {
     pub offsets: Vec<u32>,
 }
 
-/// Extract the field offsets and total size of the `ubo_name` struct from a
-/// parsed naga module. Returns a zero-sized layout if the struct isn't present.
-pub fn ubo_layout(module: &naga::Module, ubo_name: &str) -> UboLayout {
-    let mut offsets = vec![];
-    let mut size: u32 = 0;
-
+/// Errors when the `ubo_name` struct isn't present in the module.
+pub fn ubo_layout(module: &naga::Module, ubo_name: &str) -> Result<UboLayout> {
+    // The only caller invokes this after committing to emit uniforms, so an absent struct means the
+    // GLSL -> naga translation dropped it: a compiler bug, not a legitimate empty case.
     for ty in module.types.iter() {
         if ty.1.name.as_deref() == Some(ubo_name)
             && let naga::ir::TypeInner::Struct { members, span } = &ty.1.inner
         {
-            size = *span;
-            for member in members {
-                offsets.push(member.offset);
-            }
+            return Ok(UboLayout {
+                size: *span,
+                offsets: members.iter().map(|member| member.offset).collect(),
+            });
         }
     }
 
-    UboLayout { size, offsets }
+    Err(format!("UBO struct '{ubo_name}' not found in the compiled shader module").into())
 }
 
-/// Map a `Variable`'s data shape to its GLSL type name.
 pub fn glsl_type(data: &VariableDataRef) -> &'static str {
     match data {
         VariableDataRef::Float(_) | VariableDataRef::Time(_) => "float",
@@ -58,5 +56,61 @@ pub fn ubo_type_override(data: &VariableDataRef) -> Option<(&'static str, &'stat
         | VariableDataRef::Date(_)
         | VariableDataRef::Time(_)
         | VariableDataRef::FrameIndex(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glsl::glsl_to_naga_module;
+
+    const UBO_NAME: &str = "_coollab_UniformBufferObject";
+
+    fn compile(fragment_body: &str) -> naga::Module {
+        let code = format!(
+            r"#version 450
+layout(set = 0, binding = 0) uniform {UBO_NAME} {{
+    float foo;
+    vec4 bar;
+}} _coollab_ubo;
+
+layout(location = 0) out vec4 fragColor;
+void main() {{
+{fragment_body}
+}}
+"
+        );
+        glsl_to_naga_module(
+            &code,
+            naga::ShaderStage::Fragment,
+            naga::FastHashMap::default(),
+        )
+        .expect("GLSL should compile")
+    }
+
+    // `create_ubo_node` errors when the struct is absent. That is only safe because
+    // naga keeps the UBO struct even when nothing references it - these tests pin
+    // that contract, so a future naga upgrade that starts stripping unused UBOs
+    // fails here instead of silently turning valid shaders into errors.
+    #[test]
+    fn ubo_struct_kept_when_fields_used() {
+        let module = compile("    fragColor = _coollab_ubo.bar * _coollab_ubo.foo;");
+        let layout = ubo_layout(&module, UBO_NAME).expect("struct present");
+        assert!(layout.size > 0);
+        assert_eq!(layout.offsets.len(), 2);
+    }
+
+    #[test]
+    fn ubo_struct_kept_even_when_unused() {
+        let module = compile("    fragColor = vec4(1.0);");
+        let layout = ubo_layout(&module, UBO_NAME).expect("struct present even when unused");
+        assert!(layout.size > 0);
+        assert_eq!(layout.offsets.len(), 2);
+    }
+
+    #[test]
+    fn errors_when_struct_absent() {
+        let module = compile("    fragColor = vec4(1.0);");
+        assert!(ubo_layout(&module, "_nonexistent_struct").is_err());
     }
 }

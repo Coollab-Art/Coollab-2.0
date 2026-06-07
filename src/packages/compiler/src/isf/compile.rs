@@ -116,13 +116,14 @@ pub fn compile(
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
     let ubo_node_idx = has_ubo
         .then(|| {
-        create_ubo_node(
-            isf_name,
-            &compiled_passes.fragment_modules[0],
-            &mut uniforms,
-            &mut graph_desc,
-        )
+            create_ubo_node(
+                isf_name,
+                &compiled_passes.fragment_modules[0],
+                &mut uniforms,
+                &mut graph_desc,
+            )
         })
+        .transpose()?;
     let render_size_ubo_nodes = create_render_size_ubo_nodes(
         isf_name,
         &passes,
