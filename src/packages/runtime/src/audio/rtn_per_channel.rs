@@ -1,4 +1,4 @@
-use crate::multi_channel_buffer_data::MultiChannelBufferData;
+use super::MultiChannelBufferData;
 use crate::prelude::*;
 
 /// Applies an inner node (Buffer -> Buffer or Buffer -> FloatNumber) to each channel of a MultiChannelBuffer.

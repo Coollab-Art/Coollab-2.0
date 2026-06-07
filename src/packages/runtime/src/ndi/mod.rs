@@ -1,7 +1,10 @@
 //! NDI output support via dynamic loading.
 //! See `63-NDI Output.md`.
 
-use crate::ndi_ffi::{
+#[allow(non_camel_case_types, dead_code)]
+mod ffi;
+
+use ffi::{
     NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e, NDIlib_send_create_t,
     NDIlib_video_frame_v2_t, NdiFunctions, NDILIB_SEND_TIMECODE_SYNTHESIZE,
 };
@@ -103,7 +106,7 @@ impl NdiLibrary {
 }
 
 pub struct NdiSender {
-    instance: crate::ndi_ffi::NDIlib_send_instance_t,
+    instance: ffi::NDIlib_send_instance_t,
     library: Arc<NdiLibraryInner>,
 }
 

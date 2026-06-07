@@ -1,4 +1,4 @@
-use crate::multi_channel_buffer_data::MultiChannelBufferData;
+use super::MultiChannelBufferData;
 use crate::prelude::*;
 use std::time::Duration;
 

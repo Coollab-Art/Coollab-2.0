@@ -168,10 +168,10 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
                 )
                 .unwrap();
             }
-            RuntimeNodeDesc::Volume(volume_desc) => {
+            RuntimeNodeDesc::AudioVolume(volume_desc) => {
                 writeln!(
                     out,
-                    "  [N{i}{label_str}] Volume(input={}){output_marker}",
+                    "  [N{i}{label_str}] AudioVolume(input={}){output_marker}",
                     format_node_ref(volume_desc.input_node, &desc.nodes)
                 )
                 .unwrap();

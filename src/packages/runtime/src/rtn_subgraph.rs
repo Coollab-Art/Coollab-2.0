@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::runtime_graph::RuntimeGraph;
+use crate::graph::RuntimeGraph;
 use variables::prelude::VariableStore;
 
 /// Runtime materialization of `RtnSubgraphDesc`. Owns one child `RuntimeGraph`

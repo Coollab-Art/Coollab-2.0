@@ -11,3 +11,4 @@ pub mod rtn_uniform_buffer;
 pub mod sampler_cache;
 pub mod texture_blitter;
 pub mod texture_pool;
+pub mod wgpu_context;

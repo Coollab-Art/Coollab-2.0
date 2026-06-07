@@ -1,19 +1,12 @@
-use crate::execution_context::SharedContext;
+use crate::audio::{RtnAudioInput, RtnAudioVolume, RtnFFT, RtnPerChannel};
 use crate::prelude::*;
-use crate::rtn_audio_input::RtnAudioInput;
-use crate::rtn_fft::RtnFFT;
-use crate::rtn_per_channel::RtnPerChannel;
-use crate::rtn_volume::RtnVolume;
-use crate::version_context::VersionContext;
 use crate::{
     gpu::rtn_render_pass::RtnRenderPass, gpu::rtn_resize::RtnResizeImage,
     gpu::rtn_uniform_buffer::RtnUniformBuffer, rtn_load_image::RtnLoadImage,
-    rtn_subgraph::RtnSubgraph, rtn_switcher::RtnSwitcher, runtime_node::RuntimeNode,
+    rtn_subgraph::RtnSubgraph, rtn_switcher::RtnSwitcher,
 };
 use petgraph::graph::{DiGraph, NodeIndex};
 use variables::prelude::VariableStore;
-
-// TODO(Runtime) make a folder with all the RuntimeGraph stuff, and keep image_exporter and Output out of it
 
 #[derive(Debug)]
 pub struct RuntimeGraph {
@@ -194,7 +187,7 @@ fn create_runtime_node(wgpu: &WgpuContext, desc: &RuntimeNodeDesc) -> Result<Box
         RuntimeNodeDesc::Subgraph(desc) => Box::new(RtnSubgraph::new(wgpu, desc)?),
         RuntimeNodeDesc::AudioInput(desc) => Box::new(RtnAudioInput::new(desc)),
         RuntimeNodeDesc::FFT(desc) => Box::new(RtnFFT::new(desc)),
-        RuntimeNodeDesc::Volume(desc) => Box::new(RtnVolume::new(desc)),
+        RuntimeNodeDesc::AudioVolume(desc) => Box::new(RtnAudioVolume::new(desc)),
         RuntimeNodeDesc::PerChannel(desc) => {
             let inner = create_runtime_node(wgpu, &desc.inner_node)?;
             Box::new(RtnPerChannel::new(desc, inner))

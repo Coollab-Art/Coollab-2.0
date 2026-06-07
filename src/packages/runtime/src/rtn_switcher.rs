@@ -1,7 +1,7 @@
 // See `54-Switcher Node.md`
 
 use crate::prelude::*;
-use crate::runtime_graph::RuntimeGraph;
+use crate::graph::RuntimeGraph;
 use variables::prelude::*;
 
 /// Runtime materialization of `RtnSwitcherDesc`. Owns one `RuntimeGraph` per

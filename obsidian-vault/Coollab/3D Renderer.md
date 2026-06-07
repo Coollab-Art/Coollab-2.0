@@ -3,7 +3,7 @@
 - [[Shadow Map]]
 - [[Decimate]] (turn a mesh into less polygons): either as an optim when the user loads too big of a mesh, or as a creative runtime effect, to gradually turn a mesh low-poly, and back. If it's a runtime effect we need to ensure it can run at 60 fps ([[Compute Shader]] ?)
 - [[Nanite]]
-- [[Procedural Mesh Generation]]
 - Creative effects :
+	- [[Procedural Mesh Generation]]
 	- [[Spawn particles on mesh]]
 	- 

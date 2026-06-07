@@ -1,6 +1,6 @@
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
-use crate::wgpu_context::prefer_non_srgb_surface_format;
+use crate::gpu::wgpu_context::prefer_non_srgb_surface_format;
 use std::ops::Deref;
 
 /// Sub-rectangle of the surface (in pixels) where the rendered frame is

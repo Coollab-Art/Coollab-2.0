@@ -1,5 +1,5 @@
 use crate::image_data::ImageData;
-use crate::multi_channel_buffer_data::MultiChannelBufferData;
+use crate::audio::MultiChannelBufferData;
 use std::sync::Arc;
 
 /// Whether this data might be modified in the future.

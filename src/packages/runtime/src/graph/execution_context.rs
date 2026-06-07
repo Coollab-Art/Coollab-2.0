@@ -1,4 +1,4 @@
-use crate::audio_capture::AudioCapture;
+use crate::audio::AudioCapture;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;

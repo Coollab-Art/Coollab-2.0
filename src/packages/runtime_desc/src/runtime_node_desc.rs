@@ -100,7 +100,7 @@ pub enum RuntimeNodeDesc {
     Subgraph(Box<RtnSubgraphDesc>),
     AudioInput(RtnAudioInputDesc),
     FFT(RtnFFTDesc),
-    Volume(RtnVolumeDesc),
+    AudioVolume(RtnAudioVolumeDesc),
     PerChannel(RtnPerChannelDesc),
     VideoPlayer(RtnVideoPlayerDesc),
 }
@@ -126,7 +126,7 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::Subgraph(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::AudioInput(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::FFT(desc) => desc.label.as_deref(),
-            RuntimeNodeDesc::Volume(desc) => desc.label.as_deref(),
+            RuntimeNodeDesc::AudioVolume(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::PerChannel(desc) => desc.inner_node.label(),
             RuntimeNodeDesc::VideoPlayer(desc) => desc.label.as_deref(),
         }
@@ -143,7 +143,7 @@ impl RuntimeNodeDesc {
             | RuntimeNodeDesc::ResizeImage(_)
             | RuntimeNodeDesc::AudioInput(_)
             | RuntimeNodeDesc::FFT(_)
-            | RuntimeNodeDesc::Volume(_)
+            | RuntimeNodeDesc::AudioVolume(_)
             | RuntimeNodeDesc::PerChannel(_)
             | RuntimeNodeDesc::VideoPlayer(_) => &[],
         }
@@ -178,7 +178,7 @@ impl RuntimeNodeDesc {
             }
             RuntimeNodeDesc::AudioInput(_) => vec![],
             RuntimeNodeDesc::FFT(desc) => vec![desc.input_node],
-            RuntimeNodeDesc::Volume(desc) => vec![desc.input_node],
+            RuntimeNodeDesc::AudioVolume(desc) => vec![desc.input_node],
             RuntimeNodeDesc::PerChannel(desc) => vec![desc.input_node],
             RuntimeNodeDesc::VideoPlayer(_) => vec![],
         }
@@ -227,7 +227,7 @@ pub struct RtnFFTDesc {
 /// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
 /// See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone)]
-pub struct RtnVolumeDesc {
+pub struct RtnAudioVolumeDesc {
     pub label: Option<String>,
     pub input_node: RuntimeNodeIndex,
 }

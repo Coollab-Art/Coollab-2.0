@@ -3,21 +3,21 @@ use crate::prelude::*;
 /// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
 /// See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug)]
-pub struct RtnVolume {
+pub struct RtnAudioVolume {
     label: String,
     input_node_idx: RuntimeNodeIndex,
 }
 
-impl RtnVolume {
-    pub fn new(desc: &RtnVolumeDesc) -> Self {
+impl RtnAudioVolume {
+    pub fn new(desc: &RtnAudioVolumeDesc) -> Self {
         Self {
-            label: desc.label.clone().unwrap_or_else(|| "Volume".into()),
+            label: desc.label.clone().unwrap_or_else(|| "Audio Volume".into()),
             input_node_idx: desc.input_node,
         }
     }
 }
 
-impl RuntimeNode for RtnVolume {
+impl RuntimeNode for RtnAudioVolume {
     fn label(&self) -> &str {
         &self.label
     }
@@ -25,11 +25,13 @@ impl RuntimeNode for RtnVolume {
     fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
         let input = ctx.node_outputs[self.input_node_idx.0]
             .as_ref()
-            .ok_or("Volume node: input node has no output")?;
+            .ok_or("Audio Volume node: input node has no output")?;
 
         let samples = match &input.data {
             RuntimeData::Buffer(samples) => samples,
-            other => return Err(format!("Volume node expects Buffer input, got {other:?}").into()),
+            other => {
+                return Err(format!("Audio Volume node expects Buffer input, got {other:?}").into())
+            }
         };
 
         let rms = if samples.is_empty() {

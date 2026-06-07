@@ -314,17 +314,17 @@ fn add_audio_node(
             }))
         }
         AudioNodeKind::Volume => {
-            // Use PerChannel(Volume) to compute RMS on each channel, producing a
+            // Use PerChannel(AudioVolume) to compute RMS on each channel, producing a
             // 1-pixel-wide texture with one row per channel.
             let capture_idx = graph_desc.add_node(RuntimeNodeDesc::AudioInput(RtnAudioInputDesc {
                 label: Some(format!("Audio input for '{name}'")),
                 input_duration: default_input_duration,
-                output_sample_count: None, // Pass all samples to the Volume node
+                output_sample_count: None, // Pass all samples to the Audio Volume node
             }));
             graph_desc.add_node(RuntimeNodeDesc::PerChannel(RtnPerChannelDesc {
                 input_node: capture_idx,
-                inner_node: Box::new(RuntimeNodeDesc::Volume(RtnVolumeDesc {
-                    label: Some(format!("Volume for '{name}'")),
+                inner_node: Box::new(RuntimeNodeDesc::AudioVolume(RtnAudioVolumeDesc {
+                    label: Some(format!("Audio Volume for '{name}'")),
                     input_node: capture_idx, // HACK(ISF): PerChannel will swap this with per-channel Buffer
                 })),
             }))
