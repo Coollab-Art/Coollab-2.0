@@ -308,7 +308,7 @@ fn add_audio_node(
                 input_node: capture_idx,
                 inner_node: Box::new(RuntimeNodeDesc::FFT(RtnFFTDesc {
                     label: Some(format!("FFT for '{name}'")),
-                    input_node: capture_idx, // HACK(ISF): PerChannel will swap this with per-channel Buffer
+                    input_node: capture_idx,
                     output_sample_count,
                 })),
             }))
@@ -325,7 +325,7 @@ fn add_audio_node(
                 input_node: capture_idx,
                 inner_node: Box::new(RuntimeNodeDesc::AudioVolume(RtnAudioVolumeDesc {
                     label: Some(format!("Audio Volume for '{name}'")),
-                    input_node: capture_idx, // HACK(ISF): PerChannel will swap this with per-channel Buffer
+                    input_node: capture_idx,
                 })),
             }))
         }

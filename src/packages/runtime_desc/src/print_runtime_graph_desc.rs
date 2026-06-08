@@ -48,6 +48,13 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
         };
 
         match node_desc {
+            RuntimeNodeDesc::GraphInput { slot } => {
+                writeln!(
+                    out,
+                    "  [N{i}{label_str}] GraphInput(slot={slot}){output_marker}"
+                )
+                .unwrap();
+            }
             RuntimeNodeDesc::LoadImage(img) => {
                 let filename = match &img.path {
                     Source::Constant(path) => utils::display_filename(path.raw()),

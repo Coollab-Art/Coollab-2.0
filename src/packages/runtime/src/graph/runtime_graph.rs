@@ -14,7 +14,13 @@ pub struct RuntimeGraph {
     /// Precomputed topological execution order (dependencies come first).
     execution_order: Vec<NodeIndex>,
     output_node_index: Option<RuntimeNodeIndex>,
-    node_caches: Vec<Option<NodeOutput>>,
+    node_caches: Vec<Option<VersionedRuntimeData>>,
+    /// Per-node ordered input nodes (slot N -> `inputs[N]`).
+    node_input_nodes: Vec<Vec<RuntimeNodeIndex>>,
+    /// `(node_index, signature_slot)` for each `GraphInput` node.
+    graph_inputs: Vec<(NodeIndex, usize)>,
+    /// O(1) skip check for `GraphInput` nodes in the execute loop.
+    is_graph_input: Vec<bool>,
     resource_store: ResourceStore,
 }
 
@@ -26,6 +32,9 @@ impl RuntimeGraph {
             execution_order: Vec::new(),
             output_node_index: None,
             node_caches: Vec::new(),
+            node_input_nodes: Vec::new(),
+            graph_inputs: Vec::new(),
+            is_graph_input: Vec::new(),
             resource_store: ResourceStore::new(&[]),
         }
     }
@@ -52,11 +61,26 @@ impl RuntimeGraph {
         let execution_order = petgraph::algo::toposort(&graph, None)
             .map_err(|cycle| format!("Cycle detected in RuntimeGraph: {:?}", cycle))?;
 
+        // 4. Per-node ordered input nodes, GraphInput discovery
+        let node_input_nodes: Vec<Vec<RuntimeNodeIndex>> =
+            desc.nodes.iter().map(|n| n.nodes_we_depend_on()).collect();
+        let mut graph_inputs = Vec::new();
+        let mut is_graph_input = vec![false; desc.nodes.len()];
+        for (i, node_desc) in desc.nodes.iter().enumerate() {
+            if let RuntimeNodeDesc::GraphInput { slot } = node_desc {
+                graph_inputs.push((NodeIndex::new(i), *slot));
+                is_graph_input[i] = true;
+            }
+        }
+
         Ok(Self {
             graph,
             execution_order,
             output_node_index: desc.output_node_index,
             node_caches: vec![None; desc.nodes.len()],
+            node_input_nodes,
+            graph_inputs,
+            is_graph_input,
             resource_store: ResourceStore::new(&desc.resources),
         })
     }
@@ -80,8 +104,30 @@ impl RuntimeGraph {
             .neighbors_directed(idx, petgraph::Direction::Incoming)
     }
 
-    /// Execute all nodes in topological order, skipping cached ones
-    pub(crate) fn execute(&mut self, shared: &mut SharedContext) -> Result<()> {
+    /// `inputs` are the graph-level inputs supplied by the executor (`RtnSubgraph`
+    /// passes its received pins; top-level passes `&[]`). `RtnGraphInput` nodes
+    /// pick these up via a pre-fill phase before the toposort runs. See
+    /// `84-Pure Node Inputs.md`.
+    pub(crate) fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        // Phase 1: pre-fill GraphInput cache slots from supplied inputs.
+        for &(node_idx, slot) in &self.graph_inputs {
+            let supplied = inputs.get(slot).copied().ok_or_else(|| {
+                format!(
+                    "GraphInput slot {slot} out of bounds (graph received {} inputs)",
+                    inputs.len()
+                )
+            })?;
+            self.node_caches[node_idx.index()] = Some(VersionedRuntimeData {
+                data: supplied.data.clone(),
+                version: supplied.version,
+            });
+        }
+
+        // Phase 2: toposort execution.
         // Can't write `for &node_idx in &self.execution_order { ... }`: the
         // immutable borrow of the field would last the whole loop, blocking the
         // `&mut self` the body needs. Integer indexing avoids that without
@@ -91,7 +137,29 @@ impl RuntimeGraph {
             let node_idx = self.execution_order[i];
             let node_id = RuntimeNodeIndex(node_idx.index());
 
-            // Phase 1: Immutable reads (version check, kind, flush decision)
+            // GraphInput nodes have their cache pre-filled above; they don't
+            // run through the normal execute/version path.
+            if self.is_graph_input[node_id.0] {
+                continue;
+            }
+
+            // Gather this node's inputs. Shallow Arc-backed clones release the
+            // borrow on node_caches before we need `&mut self` below.
+            let gathered_owned: Vec<VersionedRuntimeData> = self.node_input_nodes[node_id.0]
+                .iter()
+                .map(|idx| -> Result<VersionedRuntimeData> {
+                    self.node_caches[idx.0].as_ref().cloned().ok_or_else(|| {
+                        format!(
+                            "N{} has no cached output (toposort invariant violated)",
+                            idx.0
+                        )
+                        .into()
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let gathered: Vec<&VersionedRuntimeData> = gathered_owned.iter().collect();
+
+            // Phase 2a: Immutable reads (version check, kind, flush decision)
             let current_version;
             let node_kind;
             let needs_flush;
@@ -99,13 +167,11 @@ impl RuntimeGraph {
                 let node = self.graph[node_idx].as_ref();
                 let version_ctx = VersionContext {
                     variables: shared.variables,
-                    node_outputs: &self.node_caches,
                     render_size: shared.render_size,
                     image_library: shared.image_library,
                     resource_store: &self.resource_store,
-                    input_pins: shared.input_pins,
                 };
-                current_version = node.version(&version_ctx)?;
+                current_version = node.version(&gathered, &version_ctx)?;
                 node_kind = node.kind();
                 needs_flush = node_kind == NodeKind::Cpu
                     && shared.encoder.is_some()
@@ -143,28 +209,24 @@ impl RuntimeGraph {
                 ));
             }
 
-            // Phase 2: Mutable access for execution
+            // Phase 2b: Mutable access for execution
             let previous_version = self.node_caches[node_id.0]
                 .as_ref()
                 .map(|c| c.version)
                 .unwrap_or(0);
 
             let node = &mut *self.graph[node_idx];
-            let mut ctx = ExecutionContext::new(
-                shared.reborrow(),
-                &mut self.node_caches,
-                &mut self.resource_store,
-            );
+            let mut ctx = ExecutionContext::new(shared.reborrow(), &mut self.resource_store);
 
             let data = node
-                .execute(&mut ctx)
+                .execute(&gathered, &mut ctx)
                 .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?; // TODO(Runtime) should we really stop the whole execution here? Or just log an error and use dummy data instead? Actually might be ok since errors should be fixed by the user at edition time (pb: what if we have a switcher node and don't realise that one subgraph has been broken (e.g. image not found?) Maybe we should have a way to run through all branches to make sure they all execute successfully)
             let version = match current_version {
                 NodeVersion::NeverChanges => 0,
                 NodeVersion::DependsOn(v) => v,
                 NodeVersion::AlwaysChanges => previous_version + 1,
             };
-            self.node_caches[node_id.0] = Some(NodeOutput { data, version });
+            self.node_caches[node_id.0] = Some(VersionedRuntimeData { data, version });
         }
 
         Ok(())
@@ -179,6 +241,7 @@ impl RuntimeGraph {
 
 fn create_runtime_node(wgpu: &WgpuContext, desc: &RuntimeNodeDesc) -> Result<Box<dyn RuntimeNode>> {
     Ok(match desc {
+        RuntimeNodeDesc::GraphInput { slot } => Box::new(RtnGraphInput::new(*slot)),
         RuntimeNodeDesc::RenderPass(desc) => Box::new(RtnRenderPass::new(wgpu, desc)?),
         RuntimeNodeDesc::LoadImage(desc) => Box::new(RtnLoadImage::new(desc)),
         RuntimeNodeDesc::UniformBuffer(desc) => Box::new(RtnUniformBuffer::new(desc)?),

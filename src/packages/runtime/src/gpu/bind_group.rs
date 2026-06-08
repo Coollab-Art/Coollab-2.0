@@ -2,13 +2,19 @@ use crate::prelude::*;
 
 // TODO(GPU) cache bind groups across frames when inputs haven't changed
 
+/// `inputs[i]` is the value for the upstream node `input_nodes[i]` (parallel
+/// slices, deduplicated in declaration order). Bind-group entries that
+/// reference a `RuntimeNodeIndex` resolve to the matching slot. See
+/// `84-Pure Node Inputs.md`.
 pub fn make_bind_group(
     ctx: &mut ExecutionContext,
     layout: &wgpu::BindGroupLayout,
     desc: &BindGroupDesc,
+    inputs: &[&VersionedRuntimeData],
+    input_nodes: &[RuntimeNodeIndex],
 ) -> Result<wgpu::BindGroup> {
     // Phase 1: Resolve all textures to PooledTexture (needs &mut ctx for lazy CPU->GPU conversion)
-    let resolved_textures = resolve_textures(ctx, desc)?;
+    let resolved_textures = resolve_textures(ctx, desc, inputs, input_nodes)?;
 
     // Phase 2: Build bind group entries. Samplers are reused across frames via
     // SamplerCache; per-texture size UBOs are owned by the PooledTexture itself.
@@ -39,7 +45,7 @@ pub fn make_bind_group(
     for entry_desc in &desc.entries {
         match entry_desc {
             BindGroupEntryDesc::UniformBuffer { node_index } => {
-                let buffer = get_uniform_buffer(ctx, node_index)?;
+                let buffer = lookup_uniform_buffer(inputs, input_nodes, node_index)?;
                 bind_group_entries.push(wgpu::BindGroupEntry {
                     binding,
                     resource: buffer.as_entire_binding(),
@@ -80,11 +86,13 @@ pub fn make_bind_group(
 fn resolve_textures(
     ctx: &mut ExecutionContext,
     desc: &BindGroupDesc,
+    inputs: &[&VersionedRuntimeData],
+    input_nodes: &[RuntimeNodeIndex],
 ) -> Result<Vec<PooledTexture>> {
     let mut textures = Vec::new();
     for entry in &desc.entries {
         if let BindGroupEntryDesc::Texture2d(tex_desc) = entry {
-            let texture = resolve_texture_source(ctx, &tex_desc.source)?;
+            let texture = resolve_texture_source(ctx, &tex_desc.source, inputs, input_nodes)?;
             textures.push(texture);
         }
     }
@@ -94,29 +102,18 @@ fn resolve_textures(
 fn resolve_texture_source(
     ctx: &mut ExecutionContext,
     source: &Texture2dSourceDesc,
+    inputs: &[&VersionedRuntimeData],
+    input_nodes: &[RuntimeNodeIndex],
 ) -> Result<PooledTexture> {
     match source {
         Texture2dSourceDesc::RuntimeNode { index } => {
-            // Clone the ImageData (cheap - Arc-shared cache) up-front to release
-            // the borrow on `ctx.node_outputs` before reading other `ctx` fields.
-            let image_data_clone = match &ctx.node_outputs[index.0]
-                .as_ref()
-                .ok_or_else(|| format!("Output for node {index:?} not found in cache"))?
-                .data
-            {
-                RuntimeData::Image(image_data) => Some(image_data.clone()),
-                _ => None,
-            };
-            if let Some(image_data) = image_data_clone {
-                return image_data.as_gpu_texture(&mut ctx.texture_context());
-            }
-            let node_output = ctx.node_outputs[index.0]
-                .as_mut()
-                .ok_or_else(|| format!("Output for node {index:?} not found in cache"))?;
-            match &mut node_output.data {
-                RuntimeData::Image(_) => unreachable!(), // handled above
+            // Each arm clones (Arc-shallow) to own the value before any &mut ctx access.
+            match &lookup_input(inputs, input_nodes, index)?.data {
+                RuntimeData::Image(image_data) => {
+                    image_data.clone().as_gpu_texture(&mut ctx.texture_context())
+                }
                 RuntimeData::MultiChannelBuffer(buffer_data) => {
-                    buffer_data.as_gpu_texture(ctx.wgpu, ctx.texture_pool)
+                    buffer_data.clone().as_gpu_texture(ctx.wgpu, ctx.texture_pool)
                 }
                 other => Err(format!(
                     "Texture2D bind group expects an Image or MultiChannelBuffer node output, got {other:?} for node {index:?}"
@@ -144,33 +141,42 @@ fn resolve_texture_source(
             .get_flat_color(*r, *g, *b, *a)
             .as_gpu_texture(&mut ctx.texture_context()),
         Texture2dSourceDesc::InputPin { pin_index } => {
-            // Clone the ImageData up-front (cheap - Arc-shared) to release the
-            // borrow on `ctx.input_pins` before reading other `ctx` fields.
-            let pin_count = ctx.input_pins.len();
-            let pin_data = match ctx.input_pins.get(*pin_index) {
-                Some(pin) => match &pin.data {
-                    RuntimeData::Image(image_data) => Ok(image_data.clone()),
-                    other => Err(format!(
-                        "InputPin {pin_index} expects Image data, got {other:?}"
-                    )),
-                },
-                None => Err(format!(
-                    "InputPin {pin_index} not provided (graph has {pin_count} pins)."
-                )),
-            };
-            pin_data?.as_gpu_texture(&mut ctx.texture_context())
+            // Unreachable: `finalize_for_runtime` rewrites every InputPin
+            // (to RuntimeNode -> RtnGraphInput, or magenta). See `84-Pure Node Inputs.md`.
+            Err(format!(
+                "Texture2dSourceDesc::InputPin {{ pin_index: {pin_index} }} survived into the runtime - did the desc skip finalize_for_runtime?"
+            )
+            .into())
         }
     }
 }
 
-fn get_uniform_buffer<'a>(
-    ctx: &'a ExecutionContext,
+fn lookup_input<'a>(
+    inputs: &[&'a VersionedRuntimeData],
+    input_nodes: &[RuntimeNodeIndex],
+    index: &RuntimeNodeIndex,
+) -> Result<&'a VersionedRuntimeData> {
+    let slot = input_nodes
+        .iter()
+        .position(|n| n == index)
+        .ok_or_else(|| {
+            format!(
+                "Node {index:?} not found in render pass input_nodes (compiler/runtime invariant violated)"
+            )
+        })?;
+    inputs
+        .get(slot)
+        .copied()
+        .ok_or_else(|| format!("inputs has no entry at slot {slot} for node {index:?}").into())
+}
+
+fn lookup_uniform_buffer<'a>(
+    inputs: &[&'a VersionedRuntimeData],
+    input_nodes: &[RuntimeNodeIndex],
     node_index: &RuntimeNodeIndex,
 ) -> Result<&'a wgpu::Buffer> {
-    let node_output = ctx.node_outputs[node_index.0].as_ref().ok_or_else(|| {
-        format!("Output for uniform buffer node {node_index:?} not found in cache")
-    })?;
-    let RuntimeData::UniformBuffer(uniform_buffer_data) = &node_output.data else {
+    let entry = lookup_input(inputs, input_nodes, node_index)?;
+    let RuntimeData::UniformBuffer(uniform_buffer_data) = &entry.data else {
         return Err(
             format!("Uniform buffer node {node_index:?} output is not a UniformBuffer").into(),
         );

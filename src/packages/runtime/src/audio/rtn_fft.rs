@@ -7,7 +7,6 @@ use realfft::RealFftPlanner;
 #[derivative(Debug)]
 pub struct RtnFFT {
     label: String,
-    input_node_idx: RuntimeNodeIndex,
     output_sample_count: u32,
     #[derivative(Debug = "ignore")]
     planner: RealFftPlanner<f32>,
@@ -17,7 +16,6 @@ impl RtnFFT {
     pub fn new(desc: &RtnFFTDesc) -> Self {
         Self {
             label: desc.label.clone().unwrap_or_else(|| "FFT".into()),
-            input_node_idx: desc.input_node,
             output_sample_count: desc.output_sample_count,
             planner: RealFftPlanner::new(),
         }
@@ -29,12 +27,12 @@ impl RuntimeNode for RtnFFT {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let input = ctx.node_outputs[self.input_node_idx.0]
-            .as_ref()
-            .ok_or("FFT node: input node has no output")?;
-
-        let samples = match &input.data {
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        _ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
+        let samples = match &inputs[0].data {
             RuntimeData::Buffer(samples) => samples,
             other => return Err(format!("FFT node expects Buffer input, got {other:?}").into()),
         };
@@ -58,10 +56,12 @@ impl RuntimeNode for RtnFFT {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        Ok(NodeVersion::DependsOn(
-            ctx.node_version(&self.input_node_idx)?,
-        ))
+    fn version(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        _ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
+        Ok(NodeVersion::DependsOn(inputs[0].version))
     }
 }
 

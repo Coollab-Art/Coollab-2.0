@@ -89,6 +89,11 @@ pub struct RtnSubgraphDesc {
 /// Each variant maps to a concrete `Rtn*` runtime node that the runtime materializes.
 #[derive(Debug, Clone)]
 pub enum RuntimeNodeDesc {
+    /// Source node materializing the graph's `execute(inputs)` value at `slot`.
+    /// See `84-Pure Node Inputs.md`.
+    GraphInput {
+        slot: usize,
+    },
     // Boxed because RtnRenderPassDesc is much larger than the other variants
     RenderPass(Box<RtnRenderPassDesc>),
     LoadImage(RtnLoadImageDesc),
@@ -114,9 +119,24 @@ pub struct RtnRenderPassDesc {
     pub output_size: RenderSizeDesc,
 }
 
+impl RtnRenderPassDesc {
+    /// Ordered, deduplicated upstream nodes referenced by bind groups; matches
+    /// the runtime's gather order for `execute` / `version`.
+    pub fn input_nodes(&self) -> Vec<RuntimeNodeIndex> {
+        let mut deps = Vec::new();
+        for bind_group in &self.bind_groups {
+            bind_group.collect_nodes_we_depend_on(&mut deps);
+        }
+        let mut seen = std::collections::HashSet::new();
+        deps.retain(|d| seen.insert(*d));
+        deps
+    }
+}
+
 impl RuntimeNodeDesc {
     pub fn label(&self) -> Option<&str> {
         match self {
+            RuntimeNodeDesc::GraphInput { .. } => None,
             RuntimeNodeDesc::RenderPass(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::LoadImage(desc) => desc.label.as_deref(),
             RuntimeNodeDesc::UniformBuffer(desc) => desc.label.as_deref(),
@@ -136,7 +156,8 @@ impl RuntimeNodeDesc {
         match self {
             RuntimeNodeDesc::Switcher(desc) => &desc.subgraphs,
             RuntimeNodeDesc::Subgraph(desc) => std::slice::from_ref(&desc.graph),
-            RuntimeNodeDesc::RenderPass(_)
+            RuntimeNodeDesc::GraphInput { .. }
+            | RuntimeNodeDesc::RenderPass(_)
             | RuntimeNodeDesc::LoadImage(_)
             | RuntimeNodeDesc::UniformBuffer(_)
             | RuntimeNodeDesc::ResizeImage(_)
@@ -153,13 +174,8 @@ impl RuntimeNodeDesc {
     /// graph for topological ordering and version-based cache invalidation.
     pub fn nodes_we_depend_on(&self) -> Vec<RuntimeNodeIndex> {
         match self {
-            RuntimeNodeDesc::RenderPass(desc) => {
-                let mut deps = Vec::new();
-                for bind_group in &desc.bind_groups {
-                    bind_group.collect_nodes_we_depend_on(&mut deps);
-                }
-                deps
-            }
+            RuntimeNodeDesc::GraphInput { .. } => vec![],
+            RuntimeNodeDesc::RenderPass(desc) => desc.input_nodes(),
             RuntimeNodeDesc::UniformBuffer(desc) => {
                 let mut deps = Vec::new();
                 for uniform in &desc.uniforms {

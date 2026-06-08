@@ -1,5 +1,5 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
-use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -11,6 +11,9 @@ pub struct RtnRenderPass {
     bind_group_layouts: Vec<wgpu::BindGroupLayout>,
     vertex_count: u32,
     bind_groups_desc: Vec<BindGroupDesc>,
+    /// Ordered, deduplicated upstream nodes; matches the runtime's gather
+    /// order for `execute` / `version`. See `84-Pure Node Inputs.md`.
+    input_nodes: Vec<RuntimeNodeIndex>,
     output_target: OutputTargetDesc,
     output_format: wgpu::TextureFormat,
     output_size_evaluator: RenderSizeEvaluator,
@@ -21,6 +24,7 @@ impl RtnRenderPass {
         let default = "RenderPass";
         let (pipeline, bind_group_layouts) =
             make_render_pipeline(ctx, &desc.output_format, &desc.pipeline)?;
+        let input_nodes = desc.input_nodes();
         Ok(Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
@@ -30,13 +34,18 @@ impl RtnRenderPass {
             bind_group_layouts,
             vertex_count: desc.pipeline.vertex_count,
             bind_groups_desc: desc.bind_groups.clone(),
+            input_nodes,
             output_target: desc.output_target.clone(),
             output_format: desc.output_format,
             output_size_evaluator: RenderSizeEvaluator::new(&desc.output_size)?,
         })
     }
 
-    fn render(&self, ctx: &mut ExecutionContext) -> Result<PooledTexture> {
+    fn render(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<PooledTexture> {
         // 1. Create all bind groups FIRST.
         // IMPORTANT: This must happen BEFORE acquiring the write texture for PingPongWrite targets.
         // Bind groups for PingPongRead call read_texture() which returns the pre-swap read side
@@ -46,7 +55,7 @@ impl RtnRenderPass {
             .bind_groups_desc
             .iter()
             .zip(self.bind_group_layouts.iter())
-            .map(|(desc, layout)| make_bind_group(ctx, layout, desc))
+            .map(|(desc, layout)| make_bind_group(ctx, layout, desc, inputs, &self.input_nodes))
             .collect::<Result<_>>()?;
 
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
@@ -122,8 +131,12 @@ impl RuntimeNode for RtnRenderPass {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let texture = self.render(ctx)?;
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
+        let texture = self.render(inputs, ctx)?;
         let ownership = match &self.output_target {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
@@ -140,19 +153,40 @@ impl RuntimeNode for RtnRenderPass {
         NodeKind::Gpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         ctx.hash_render_size_dependencies(&self.output_size_evaluator, &mut hasher);
-        // Hash all input node versions (uniform buffer nodes, texture nodes)
+        // Hash each upstream's version. `inputs` is in `self.input_nodes`
+        // order; map each bind-group reference's `RuntimeNodeIndex` to its slot.
         for bind_group in &self.bind_groups_desc {
             for entry in &bind_group.entries {
                 match entry {
                     BindGroupEntryDesc::UniformBuffer { node_index } => {
-                        ctx.node_version(node_index)?.hash(&mut hasher);
+                        let slot = self
+                            .input_nodes
+                            .iter()
+                            .position(|n| n == node_index)
+                            .ok_or_else(|| {
+                                format!(
+                                    "Uniform buffer node {node_index:?} missing from input_nodes",
+                                )
+                            })?;
+                        inputs[slot].version.hash(&mut hasher);
                     }
                     BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
                         Texture2dSourceDesc::RuntimeNode { index } => {
-                            ctx.node_version(index)?.hash(&mut hasher);
+                            let slot = self
+                                .input_nodes
+                                .iter()
+                                .position(|n| n == index)
+                                .ok_or_else(|| {
+                                    format!("Texture node {index:?} missing from input_nodes")
+                                })?;
+                            inputs[slot].version.hash(&mut hasher);
                         }
                         Texture2dSourceDesc::PingPongRead { resource_index } => {
                             ctx.resource_version(resource_index)?.hash(&mut hasher);
@@ -161,7 +195,11 @@ impl RuntimeNode for RtnRenderPass {
                             // Never changes - no contribution to the hash
                         }
                         Texture2dSourceDesc::InputPin { pin_index } => {
-                            ctx.pin_version(*pin_index)?.hash(&mut hasher);
+                            // Unreachable: linker rewrites InputPin (to RuntimeNode -> RtnGraphInput, or magenta).
+                            return Err(format!(
+                                "RtnRenderPass::version saw InputPin {{ pin_index: {pin_index} }} - did this desc bypass finalize_for_runtime?",
+                            )
+                            .into());
                         }
                     },
                 }

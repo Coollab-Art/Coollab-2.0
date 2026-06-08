@@ -1,10 +1,11 @@
-use crate::prelude::*;
 use crate::graph::RuntimeGraph;
+use crate::prelude::*;
 use variables::prelude::VariableStore;
 
 /// Runtime materialization of `RtnSubgraphDesc`. Owns one child `RuntimeGraph`
-/// (the compiled module's graph) and runs it every frame, wiring parent-graph
-/// node outputs into the child graph's `input_pins`.
+/// (the compiled module's graph) and runs it every frame, threading the
+/// parent-graph node outputs (gathered by the parent runtime per
+/// `input_pin_sources`) into the inner graph as its `inputs`.
 ///
 /// Distinct from `RtnSwitcher`: that one selects among multiple subgraphs via
 /// a variable; this is the plain linker building block (one subgraph, no
@@ -14,33 +15,22 @@ use variables::prelude::VariableStore;
 pub struct RtnSubgraph {
     label: String,
     subgraph: RuntimeGraph,
-    /// For each pin index in the subgraph's `input_pins`, which parent-graph node feeds it.
-    /// `RtnSubgraphDesc::input_pin_sources` carries `Option`s (the linker wires incrementally,
-    /// and `finalize_for_runtime` rewrites unwired pins to magenta `FlatColor` inside the
-    /// subgraph), but every entry must be `Some` by the time the desc reaches the runtime:
-    /// `new` validates that and unwraps once, so `execute` doesn't re-check it every frame.
-    input_pin_sources: Vec<RuntimeNodeIndex>,
 }
 
 impl RtnSubgraph {
     pub fn new(wgpu: &WgpuContext, desc: &RtnSubgraphDesc) -> Result<Self> {
         let label = desc.label.clone().unwrap_or_else(|| "Subgraph".to_owned());
-        let input_pin_sources = desc
-            .input_pin_sources
-            .iter()
-            .enumerate()
-            .map(|(pin_index, source)| {
-                source.ok_or_else(|| {
-                    format!(
-                        "Subgraph '{label}' pin {pin_index} is unresolved (finalize_for_runtime should have either wired it or rewritten it to magenta)",
-                    )
-                })
-            })
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        // Validate up-front that the linker resolved every pin.
+        for (pin_index, source) in desc.input_pin_sources.iter().enumerate() {
+            if source.is_none() {
+                return Err(format!(
+                    "Subgraph '{label}' pin {pin_index} is unresolved (finalize_for_runtime should have either wired it or rewritten it to magenta)",
+                ).into());
+            }
+        }
         Ok(Self {
             label,
             subgraph: RuntimeGraph::new(wgpu, &desc.graph)?,
-            input_pin_sources,
         })
     }
 }
@@ -67,33 +57,23 @@ impl RuntimeNode for RtnSubgraph {
         NodeKind::Gpu
     }
 
-    fn version(&self, _ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        _inputs: &[&VersionedRuntimeData],
+        _ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         // TODO(Subgraph): hash input pin source versions + subgraph output version to enable caching. (cf same todo in rtn_switcher)
         Ok(NodeVersion::AlwaysChanges)
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let input_pins: Vec<NodeOutput> = self
-            .input_pin_sources
-            .iter()
-            .enumerate()
-            .map(|(pin_index, source_idx)| -> Result<NodeOutput> {
-                ctx.node_outputs
-                    .get(source_idx.0)
-                    .and_then(|slot| slot.as_ref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        format!(
-                            "Subgraph pin {pin_index} sourced from N{} has no cached output",
-                            source_idx.0
-                        )
-                        .into()
-                    })
-            })
-            .collect::<Result<Vec<_>>>()?;
-
-        self.subgraph
-            .execute(&mut ctx.shared_context_with_input_pins(&input_pins))?;
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
+        // Pass-through: the inner graph's `RtnGraphInput` source nodes pick
+        // these up via the pre-fill phase. See `84-Pure Node Inputs.md`.
+        self.subgraph.execute(inputs, &mut ctx.shared_context())?;
 
         self.subgraph
             .output_data()

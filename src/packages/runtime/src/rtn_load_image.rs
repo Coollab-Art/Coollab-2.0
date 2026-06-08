@@ -68,7 +68,11 @@ impl RuntimeNode for RtnLoadImage {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+    fn execute(
+        &mut self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
         let canonical_path = self.path_data(ctx.variables)?.canonical()?.clone();
         if let Some((cached_path, image_data)) = &self.cached_image
             && *cached_path == canonical_path
@@ -107,7 +111,11 @@ impl RuntimeNode for RtnLoadImage {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         match &self.path_source {
             // Constant path: hash the path plus its library version, so two

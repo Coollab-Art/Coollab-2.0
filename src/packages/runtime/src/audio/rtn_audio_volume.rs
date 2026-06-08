@@ -5,14 +5,12 @@ use crate::prelude::*;
 #[derive(Debug)]
 pub struct RtnAudioVolume {
     label: String,
-    input_node_idx: RuntimeNodeIndex,
 }
 
 impl RtnAudioVolume {
     pub fn new(desc: &RtnAudioVolumeDesc) -> Self {
         Self {
             label: desc.label.clone().unwrap_or_else(|| "Audio Volume".into()),
-            input_node_idx: desc.input_node,
         }
     }
 }
@@ -22,12 +20,12 @@ impl RuntimeNode for RtnAudioVolume {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
-        let input = ctx.node_outputs[self.input_node_idx.0]
-            .as_ref()
-            .ok_or("Audio Volume node: input node has no output")?;
-
-        let samples = match &input.data {
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        _ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
+        let samples = match &inputs[0].data {
             RuntimeData::Buffer(samples) => samples,
             other => {
                 return Err(format!("Audio Volume node expects Buffer input, got {other:?}").into())
@@ -48,9 +46,11 @@ impl RuntimeNode for RtnAudioVolume {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
-        Ok(NodeVersion::DependsOn(
-            ctx.node_version(&self.input_node_idx)?,
-        ))
+    fn version(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        _ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
+        Ok(NodeVersion::DependsOn(inputs[0].version))
     }
 }

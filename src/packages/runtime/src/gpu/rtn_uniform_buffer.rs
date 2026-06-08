@@ -47,7 +47,11 @@ impl RuntimeNode for RtnUniformBuffer {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+    fn execute(
+        &mut self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
         let current_versions: Vec<u64> = self
             .uniforms
             .iter()
@@ -98,7 +102,11 @@ impl RuntimeNode for RtnUniformBuffer {
         NodeKind::Gpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         for uniform in &self.uniforms {
             uniform.version(ctx)?.hash(&mut hasher);
@@ -191,7 +199,11 @@ impl Uniform {
     fn version(&self, ctx: &VersionContext) -> Result<u64> {
         match &self.source {
             UniformSource::BlackboardVariable { id, .. } => Ok(ctx.variable_hash(id)),
-            UniformSource::RuntimeNode { index } => ctx.node_version(index),
+            UniformSource::RuntimeNode { index } => {
+                // No compiler emits this variant; `write_bytes` is unimplemented too.
+                // When it lands, route through the inputs slice like `RtnRenderPass`.
+                Err(format!("UniformSource::RuntimeNode {index:?} not yet supported").into())
+            }
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
                 ctx.hash_render_size_dependencies(evaluator, &mut hasher);

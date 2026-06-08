@@ -28,12 +28,20 @@ pub enum NodeVersion {
 /// `execute()` if needed. `kind()` controls encoder batching; `preload()` runs
 /// once at graph creation; `on_before_frame()` runs each frame before
 /// `execute()`. New node kinds need a corresponding
-/// variant in `runtime_desc::RuntimeNodeDesc`.
+/// variant in `runtime_desc::RuntimeNodeDesc`. Inputs arrive in the order
+/// declared by `RuntimeNodeDesc::input_nodes`; see `84-Pure Node Inputs.md`.
 pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData>;
+    /// Run one frame of this node. `inputs[i]` is the value supplied by the
+    /// i-th of this node's declared `input_nodes`, gathered by the runtime
+    /// before this call. The slice's order matches the desc's `nodes_we_depend_on()`.
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData>;
 
     /// Whether this node runs on the CPU or GPU.
     /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:
@@ -41,9 +49,14 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// node depends on GPU results or at the end of the frame.
     fn kind(&self) -> NodeKind;
 
-    /// Hash of all inputs that affect this node's output.
-    /// Includes dependency output versions, variable versions, render_size, etc.
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion>;
+    /// Hash of all inputs that affect this node's output. `inputs[i].version`
+    /// is the version of the i-th declared `input_nodes` source. Implementors
+    /// also factor in variable versions, render_size, etc.
+    fn version(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion>;
 
     /// Preload resources (images, etc.) so they're ready before first execute.
     /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.

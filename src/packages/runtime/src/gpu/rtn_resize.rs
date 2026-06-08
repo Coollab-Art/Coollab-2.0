@@ -12,7 +12,6 @@ use variables::prelude::{EnumVariableBridge, VariableStore};
 #[derive(Debug)]
 pub struct RtnResizeImage {
     label: String,
-    input_node_idx: RuntimeNodeIndex,
     target_size: ResizeTarget,
     behaviour: ResizeBehaviourDesc,
 }
@@ -25,7 +24,6 @@ impl RtnResizeImage {
             .unwrap_or_else(|| "ResizeImage".to_string());
         Self {
             label,
-            input_node_idx: desc.input_node,
             target_size: desc.target_size,
             behaviour: desc.behaviour.clone(),
         }
@@ -53,7 +51,11 @@ impl RuntimeNode for RtnResizeImage {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+    fn execute(
+        &mut self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
         // Resolve the Source-bound parameters before borrowing ctx mutably for
         // the texture work below.
         let behaviour = ResizeBehaviour {
@@ -65,11 +67,7 @@ impl RuntimeNode for RtnResizeImage {
             ResizeTarget::RenderSize => ctx.render_size,
         };
 
-        let input_idx = self.input_node_idx;
-        let input_output = ctx.node_outputs[input_idx.0]
-            .as_ref()
-            .ok_or("ResizeImage node: input not found in cache")?;
-        let RuntimeData::Image(input_image) = &input_output.data else {
+        let RuntimeData::Image(input_image) = &inputs[0].data else {
             return Err("ResizeImage node: input is not an image".into());
         };
         // Clone to release the borrow on ctx so we can pass ctx fields to resized().
@@ -89,9 +87,13 @@ impl RuntimeNode for RtnResizeImage {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
-        ctx.hash_inputs([&self.input_node_idx], &mut hasher)?;
+        inputs[0].version.hash(&mut hasher);
         self.target_size.hash(&mut hasher);
         // When the target is the ambient render size, the resolved size isn't in
         // `self.target_size` - hash the live render size so a resize follows it.

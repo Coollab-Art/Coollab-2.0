@@ -1,5 +1,5 @@
-use crate::image_data::ImageData;
 use crate::audio::MultiChannelBufferData;
+use crate::image_data::ImageData;
 use std::sync::Arc;
 
 /// Whether this data might be modified in the future.
@@ -32,7 +32,7 @@ pub struct UniformBufferData {
 }
 
 #[derive(Clone, Debug)]
-pub struct NodeOutput {
+pub struct VersionedRuntimeData {
     pub data: RuntimeData,
     pub version: u64,
 }

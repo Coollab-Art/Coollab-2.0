@@ -54,7 +54,11 @@ impl RuntimeNode for RtnVideoPlayer {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+    fn execute(
+        &mut self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
         // Read current time from the blackboard
         let time_seconds = {
             let named_variable = ctx.variables.get(&self.time_variable_id).ok_or_else(|| {
@@ -160,7 +164,11 @@ impl RuntimeNode for RtnVideoPlayer {
         NodeKind::Cpu
     }
 
-    fn version(&self, ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         Ok(NodeVersion::DependsOn(
             ctx.variable_hash(&self.time_variable_id),
         ))

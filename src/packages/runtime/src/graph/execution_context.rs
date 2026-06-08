@@ -25,7 +25,6 @@ pub struct SharedContext<'a> {
     pub sampler_cache: &'a mut SamplerCache,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
-    pub input_pins: &'a [NodeOutput],
 }
 
 impl<'a> SharedContext<'a> {
@@ -43,12 +42,12 @@ impl<'a> SharedContext<'a> {
             sampler_cache: self.sampler_cache,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
-            input_pins: self.input_pins,
         }
     }
 }
 
-/// Context passed to each node during execution.
+/// Context passed to each node's `execute`. Inputs arrive via the separate
+/// `inputs` parameter, not through this struct — see `84-Pure Node Inputs.md`.
 pub struct ExecutionContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
@@ -63,17 +62,11 @@ pub struct ExecutionContext<'a> {
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub sampler_cache: &'a mut SamplerCache,
     pub blitter_cache: &'a mut BlitterCache,
-    pub node_outputs: &'a mut Vec<Option<NodeOutput>>,
     pub audio_capture: Option<&'a AudioCapture>,
-    pub input_pins: &'a [NodeOutput],
 }
 
 impl<'a> ExecutionContext<'a> {
-    pub fn new(
-        shared: SharedContext<'a>,
-        node_outputs: &'a mut Vec<Option<NodeOutput>>,
-        resource_store: &'a mut ResourceStore,
-    ) -> Self {
+    pub fn new(shared: SharedContext<'a>, resource_store: &'a mut ResourceStore) -> Self {
         Self {
             wgpu: shared.wgpu,
             variables: shared.variables,
@@ -84,10 +77,8 @@ impl<'a> ExecutionContext<'a> {
             mipmap_generator: shared.mipmap_generator,
             sampler_cache: shared.sampler_cache,
             blitter_cache: shared.blitter_cache,
-            node_outputs,
             resource_store,
             audio_capture: shared.audio_capture,
-            input_pins: shared.input_pins,
         }
     }
 
@@ -122,32 +113,6 @@ impl<'a> ExecutionContext<'a> {
             sampler_cache: self.sampler_cache,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
-            input_pins: self.input_pins,
-        }
-    }
-
-    /// Like `shared_context`, but with `input_pins` replaced by the caller-supplied
-    /// pin outputs, so a child graph reads parent-graph node outputs through its input pins.
-    // TODO(Linker): the "Pure Node Inputs" refactor (see
-    // obsidian-vault/Coollab/Compiler.md) will delete this method -- once
-    // every RuntimeNode receives inputs explicitly, subgraphs won't need a
-    // separate input-pin channel in SharedContext at all.
-    pub fn shared_context_with_input_pins<'b>(
-        &'b mut self,
-        input_pins: &'b [NodeOutput],
-    ) -> SharedContext<'b> {
-        SharedContext {
-            wgpu: self.wgpu,
-            variables: self.variables,
-            render_size: self.render_size,
-            encoder: self.encoder,
-            texture_pool: self.texture_pool,
-            image_library: self.image_library,
-            mipmap_generator: self.mipmap_generator,
-            sampler_cache: self.sampler_cache,
-            blitter_cache: self.blitter_cache,
-            audio_capture: self.audio_capture,
-            input_pins,
         }
     }
 }

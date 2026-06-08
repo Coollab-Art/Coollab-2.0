@@ -210,13 +210,14 @@ pub fn resolve_input_pins_in_module_graph(
     Ok(())
 }
 
-/// Final step before handing a graph to the Runtime. The single place
-/// magenta-for-unwired-pin enters the graph: any still-unresolved `InputPin`
-/// (top-level or inside `Subgraph` nodes) becomes the magenta `FlatColor`
-/// debug signal.
+/// Final step before handing a graph to the Runtime. Unwired `InputPin`
+/// references become the magenta `FlatColor` debug signal; wired ones inside
+/// subgraphs are rewritten to `RuntimeNode` refs pointing at freshly-emitted
+/// `RtnGraphInput` source nodes. See `84-Pure Node Inputs.md`.
 pub fn finalize_for_runtime(module: CompiledModule) -> RuntimeGraphDesc {
     let mut graph = module.graph;
     finalize_nested_subgraphs(&mut graph);
+    emit_graph_inputs_in_subgraphs(&mut graph);
     magenta_fill_top_level_pins(&mut graph);
     graph
 }
@@ -246,6 +247,44 @@ fn finalize_nested_subgraphs(graph: &mut RuntimeGraphDesc) {
             });
         }
         finalize_nested_subgraphs(&mut subgraph_desc.graph);
+    }
+}
+
+/// Replace wired `InputPin` references inside nested subgraphs with
+/// `RuntimeNode` refs to freshly-emitted `RtnGraphInput` source nodes. Must
+/// run after `finalize_nested_subgraphs` so only wired pins remain — slot
+/// numbering matches the runtime gather's `input_pin_sources.iter().flatten()`
+/// order. See `84-Pure Node Inputs.md`.
+fn emit_graph_inputs_in_subgraphs(graph: &mut RuntimeGraphDesc) {
+    for node in graph.nodes.iter_mut() {
+        if let RuntimeNodeDesc::Subgraph(subgraph_desc) = node {
+            // Recurse before we add nodes to this subgraph's inner graph.
+            emit_graph_inputs_in_subgraphs(&mut subgraph_desc.graph);
+
+            let mut pin_to_graph_input_node: Vec<(usize, RuntimeNodeIndex)> = Vec::new();
+            let mut next_slot = 0usize;
+            for (pin_index, source) in subgraph_desc.input_pin_sources.iter().enumerate() {
+                if source.is_some() {
+                    let node_idx = subgraph_desc
+                        .graph
+                        .add_node(RuntimeNodeDesc::GraphInput { slot: next_slot });
+                    pin_to_graph_input_node.push((pin_index, node_idx));
+                    next_slot += 1;
+                }
+            }
+
+            for_each_texture_source_mut(&mut subgraph_desc.graph, |source| {
+                if let Texture2dSourceDesc::InputPin { pin_index } = source
+                    && let Some(&(_, graph_input_idx)) = pin_to_graph_input_node
+                        .iter()
+                        .find(|(p, _)| p == pin_index)
+                {
+                    *source = Texture2dSourceDesc::RuntimeNode {
+                        index: graph_input_idx,
+                    };
+                }
+            });
+        }
     }
 }
 

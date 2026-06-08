@@ -112,13 +112,21 @@ impl RuntimeNode for RtnSwitcher {
         NodeKind::Gpu
     }
 
-    fn version(&self, _ctx: &VersionContext) -> Result<NodeVersion> {
+    fn version(
+        &self,
+        _inputs: &[&VersionedRuntimeData],
+        _ctx: &VersionContext,
+    ) -> Result<NodeVersion> {
         // Always re-render the active subgraph for now.
         // TODO(Switcher): optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page) (cf same todo in rtn_subgraph)
         Ok(NodeVersion::AlwaysChanges)
     }
 
-    fn execute(&mut self, ctx: &mut ExecutionContext) -> Result<RuntimeData> {
+    fn execute(
+        &mut self,
+        _inputs: &[&VersionedRuntimeData],
+        ctx: &mut ExecutionContext,
+    ) -> Result<RuntimeData> {
         if self.subgraphs.is_empty() {
             return Ok(RuntimeData::Image(
                 ctx.image_library.get_flat_color(0., 0., 0., 0.),
@@ -128,7 +136,8 @@ impl RuntimeNode for RtnSwitcher {
         let index = self.active_subgraph_index(ctx.variables);
         let subgraph = &mut self.subgraphs[index];
 
-        subgraph.execute(&mut ctx.shared_context())?;
+        // Switcher's scene subgraphs are generators (no parent inputs).
+        subgraph.execute(&[], &mut ctx.shared_context())?;
 
         subgraph
             .output_data()

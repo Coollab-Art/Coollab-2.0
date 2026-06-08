@@ -306,10 +306,9 @@ impl Runtime {
             sampler_cache: &mut self.sampler_cache,
             blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
-            input_pins: &[],
         };
 
-        self.graph.execute(&mut shared)?;
+        self.graph.execute(&[], &mut shared)?;
 
         // Flush any remaining GPU work
         if let Some(enc) = encoder {
