@@ -2,7 +2,9 @@
 description: Rules and conventions for creating or editing files in `post-mortems/`. Invoke this before writing or modifying any post-mortem.
 ---
 
-A post-mortem records a hard decision **after the chosen path has been implemented and shipped** - what we chose, what alternatives we considered, and why we rejected them. It is retrospective: shipped work only. If alternatives were discussed but the work isn't done yet (still leaning, still researching, still a TODO), it belongs in the Obsidian vault - run `/obsidian-note` instead. Future ideas, plans, research, and gotchas all belong elsewhere (see "What does NOT go in a post-mortem" below).
+A post-mortem records a **settled** hard decision - what we chose, what alternatives we considered, and why we rejected them. The work need not be shipped: a decision that is firmly made belongs here while the rationale is fresh, even when a different agent will implement it later. The line is **settled vs open**, not shipped vs unshipped - if the question is still open (still leaning, still researching, a TODO, an idea), it belongs in the Obsidian vault, run `/obsidian-note` instead. Future ideas, plans, research, and gotchas all belong elsewhere (see "What does NOT go in a post-mortem" below).
+
+When a post-mortem records a decision that is **not yet implemented**, mark it design-time at the top (e.g. `*Status: decided, not yet implemented*`) and reconcile it if the implementation later forces a change - the record must never drift from what shipped. Also leave a TODO in the Obsidian vault (run `/obsidian-note`) so the pending work isn't forgotten: the post-mortem holds the rationale + rejected alternatives, the vault TODO (pointing back at it) tracks the thing still to build.
 
 IMPORTANT: First check if the conversation was compacted (look for a summary message mentioning compaction or a transcript file path). If so, read the full transcript JSONL file (path is in the summary message) using Read and Grep tools (NOT Python/Bash - the file is plain text, one JSON object per line). Use Grep to search for key discussion topics, alternatives, and our quotes (`"role":"user"` and `"role":"assistant"` lines). Read with offset/limit for context around matches. Compaction loses details that are critical for accurate post-mortems.
 
@@ -61,9 +63,10 @@ Run through every section and ask:
 3. Is the H1 title concrete (not generic, no filler words)?
 4. Is the date present as an italic line directly under the H1?
 5. Is the filename `N-Topic.md` with the next sequential N?
+6. If the decision isn't implemented yet, is it marked design-time at the top (to be reconciled when the code lands)?
 
 If any answer fails the test, fix before saving.
 
 ## After writing the post-mortem
 
-Go through the code and add comments referencing this post-mortem in all the relevant places. DON'T add references in code in the `src-external/` folder.
+If the decision is already implemented, go through the code and add comments referencing this post-mortem in all the relevant places (DON'T add references in code in the `src-external/` folder). For a design-time post-mortem (not yet implemented), there's no code to annotate yet - add those references when the work lands.
