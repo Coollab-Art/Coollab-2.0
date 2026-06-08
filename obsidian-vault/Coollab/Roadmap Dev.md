@@ -62,7 +62,7 @@
 
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
 
-### PR/publish
+### Pull Request / publish
 
 - publish ISF extension
   - add ISF icon to vscode extension once vidvox answers
@@ -78,7 +78,7 @@
 - support running debug exe outside of the ide (node path problems)
 - investigate quality of hash used when choosing var id (important, saved in project file)
 - sometimes we use version(), sometimes we use hash, maybe always using hash is better? But how to handle "always changes"? (nb: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
-- tell it that we are cross platform and shouldn't acceept something that works just on windows 
+- tell it that we are cross platform and shouldn't accept something that works just on windows 
 - 14573 760
 Build a nice resolution picker, with presets and ability to save your own, and ability to scale (eg use 1080p, but then halve resolution)
 
