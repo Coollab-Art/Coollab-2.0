@@ -5,6 +5,7 @@ name = "runtime_desc"
 [dependencies]
 # Internal
 utils = {path = "../utils"}
+values = {path = "../values"}
 variables = {path = "../variables"}
 # External
 serde = {workspace = true, features = ["derive"]}

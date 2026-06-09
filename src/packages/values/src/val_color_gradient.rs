@@ -1,10 +1,10 @@
-use crate::var_color::ColorData;
+use crate::val_color::ColorValue;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ColorStop {
     pub position: f32,
-    pub color: ColorData,
+    pub color: ColorValue,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -18,7 +18,7 @@ impl Default for ColorGradient {
             stops: vec![
                 ColorStop {
                     position: 0.0,
-                    color: ColorData {
+                    color: ColorValue {
                         r: 0.0,
                         g: 0.0,
                         b: 0.0,
@@ -27,7 +27,7 @@ impl Default for ColorGradient {
                 },
                 ColorStop {
                     position: 1.0,
-                    color: ColorData {
+                    color: ColorValue {
                         r: 1.0,
                         g: 1.0,
                         b: 1.0,
@@ -49,11 +49,11 @@ impl ColorGradient {
     }
 
     /// `position` is clamped to 0.0..=1.0. 0 stops returns black; 1 stop returns that stop's color.
-    pub fn interpolate_color_at(&self, position: f32) -> ColorData {
+    pub fn interpolate_color_at(&self, position: f32) -> ColorValue {
         let position = position.clamp(0.0, 1.0);
 
         if self.stops.is_empty() {
-            return ColorData {
+            return ColorValue {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,
@@ -106,8 +106,8 @@ impl ColorGradient {
     }
 }
 
-fn lerp_color(a: ColorData, b: ColorData, t: f32) -> ColorData {
-    ColorData {
+fn lerp_color(a: ColorValue, b: ColorValue, t: f32) -> ColorValue {
+    ColorValue {
         r: a.r + (b.r - a.r) * t,
         g: a.g + (b.g - a.g) * t,
         b: a.b + (b.b - a.b) * t,
@@ -123,8 +123,8 @@ mod tests {
         (a - b).abs() < 1e-5
     }
 
-    fn color(r: f32, g: f32, b: f32, a: f32) -> ColorData {
-        ColorData { r, g, b, a }
+    fn color(r: f32, g: f32, b: f32, a: f32) -> ColorValue {
+        ColorValue { r, g, b, a }
     }
 
     #[test]

@@ -1,13 +1,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct EventData {
+pub struct EventValue {
     triggered: bool,
     pending: bool, // We want to make sure the event is true for one full frame, so whenever someone triggers it we delay it to the beginning of the next frame.
 }
 
 #[allow(clippy::derivable_impls)]
-impl Default for EventData {
+impl Default for EventValue {
     fn default() -> Self {
         Self {
             triggered: false,
@@ -16,7 +16,7 @@ impl Default for EventData {
     }
 }
 
-impl EventData {
+impl EventValue {
     pub fn triggered(&self) -> bool {
         self.triggered
     }
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn trigger_delays_to_next_frame() {
-        let mut event = EventData::default();
+        let mut event = EventValue::default();
         event.trigger_on_next_frame();
         // Same frame: still not visible.
         assert!(!event.triggered());
@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn event_stays_true_for_one_frame_then_clears() {
-        let mut event = EventData::default();
+        let mut event = EventValue::default();
         event.trigger_on_next_frame();
         event.on_frame_begin();
         assert!(event.triggered());
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn two_triggers_in_same_frame_still_only_fire_once() {
-        let mut event = EventData::default();
+        let mut event = EventValue::default();
         event.trigger_on_next_frame();
         event.trigger_on_next_frame();
         event.on_frame_begin();

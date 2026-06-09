@@ -27,7 +27,7 @@ pub enum ResizeTarget {
 }
 
 /// How the source image is placed within the target area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, variables::EnumVariableBridge)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
 pub enum ResizePlacement {
     /// Scales the image to fit entirely within the target while preserving the original aspect ratio (like CSS `object-fit: contain`).
     Fit,
@@ -66,7 +66,7 @@ impl ResizePlacement {
 }
 
 /// Interpolation filter used when resizing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, variables::EnumVariableBridge)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
 pub enum ResizeFilter {
     /// Bilinear interpolation; smooth result. Good for photographic content and general use.
     Linear,

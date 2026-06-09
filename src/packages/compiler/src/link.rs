@@ -352,14 +352,14 @@ fn for_each_texture_source_mut(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use variables::prelude::PathData;
+    use values::prelude::PathValue;
 
     fn empty_generator(label: &str) -> CompiledModule {
         let mut graph = RuntimeGraphDesc::default();
         // The linker requires `output_node_index` to be set; add a dummy node.
         let idx = graph.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: Some(label.to_owned()),
-            path: Source::Constant(PathData::new("dummy.png")),
+            path: Source::Constant(PathValue::new("dummy.png")),
             is_hot_reloaded: false,
         }));
         graph.set_output_node_index(idx);
@@ -450,7 +450,7 @@ mod tests {
         let mut parent = RuntimeGraphDesc::default();
         let upstream = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: None,
-            path: Source::Constant(PathData::new("dummy.png")),
+            path: Source::Constant(PathValue::new("dummy.png")),
             is_hot_reloaded: false,
         }));
         let result = link_modifier_chain_onto(&mut parent, upstream, vec![empty_generator("oops")]);
@@ -471,7 +471,7 @@ mod tests {
         let mut parent = RuntimeGraphDesc::default();
         let idx = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: None,
-            path: Source::Constant(PathData::new("dummy.png")),
+            path: Source::Constant(PathValue::new("dummy.png")),
             is_hot_reloaded: false,
         }));
         let source = RuntimeNodeIndex(0);

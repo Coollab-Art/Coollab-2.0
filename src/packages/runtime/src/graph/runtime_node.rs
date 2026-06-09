@@ -39,9 +39,9 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// before this call. The slice's order matches the desc's `nodes_we_depend_on()`.
     fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData>;
+    ) -> Result<Data>;
 
     /// Whether this node runs on the CPU or GPU.
     /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:
@@ -54,7 +54,7 @@ pub trait RuntimeNode: Send + Sync + std::fmt::Debug {
     /// also factor in variable versions, render_size, etc.
     fn version(
         &self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &VersionContext,
     ) -> Result<NodeVersion>;
 

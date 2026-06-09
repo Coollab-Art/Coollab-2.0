@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use values::prelude::*;
 use variables::prelude::*;
 
 /// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or the
@@ -18,7 +19,7 @@ pub fn apply_variable_overrides(
             .into());
         };
         let named_var = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
-        apply_json_value_to_variable(&mut named_var.variable, json_value)
+        apply_json_to_value(&mut named_var.value, json_value)
             .map_err(|e| format!("Failed to apply override for variable '{key}': {e}"))?;
     }
     Ok(())
@@ -51,24 +52,24 @@ fn find_variable_id(blackboard: &Blackboard, key: &VariableId) -> Option<Variabl
         .map(|(id, _)| id.clone())
 }
 
-fn apply_json_value_to_variable(
-    variable: &mut Variable,
+fn apply_json_to_value(
+    value: &mut ValueWithMetadata,
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
-    match variable {
-        Variable::Float(data, _meta) => {
+    match value {
+        ValueWithMetadata::Float(data, _meta) => {
             data.0 = json_value
                 .as_f64()
                 .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?
                 as f32;
         }
-        Variable::Int(data, _meta) => {
+        ValueWithMetadata::Int(data, _meta) => {
             data.0 = json_value
                 .as_i64()
                 .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?
                 as i32;
         }
-        Variable::Enum(data, meta) => {
+        ValueWithMetadata::Enum(data, meta) => {
             // A number selects by index (the only unambiguous selector when an
             // ISF dropdown has duplicate labels/values, and the way to reach an
             // out-of-range index); a string selects by label.
@@ -111,12 +112,12 @@ fn apply_json_value_to_variable(
                 .into());
             }
         }
-        Variable::Bool(data, _meta) => {
+        ValueWithMetadata::Bool(data, _meta) => {
             data.0 = json_value
                 .as_bool()
                 .ok_or_else(|| format!("Expected a bool for Bool variable, got {json_value}"))?;
         }
-        Variable::Event(data, _meta) => {
+        ValueWithMetadata::Event(data, _meta) => {
             let value = json_value
                 .as_bool()
                 .ok_or_else(|| format!("Expected a bool for Event variable, got {json_value}"))?;
@@ -124,7 +125,7 @@ fn apply_json_value_to_variable(
                 data.trigger_on_next_frame();
             }
         }
-        Variable::Vec2(data, _meta) => {
+        ValueWithMetadata::Vec2(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Vec2 variable, got {json_value}"))?;
@@ -139,7 +140,7 @@ fn apply_json_value_to_variable(
             let y = arr[1].as_f64().ok_or("Vec2 y component is not a number")? as f32;
             data.0 = glam::Vec2::new(x, y);
         }
-        Variable::Vec4(data, _meta) => {
+        ValueWithMetadata::Vec4(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Vec4 variable, got {json_value}"))?;
@@ -154,9 +155,9 @@ fn apply_json_value_to_variable(
             let y = arr[1].as_f64().ok_or("Vec4 y component is not a number")? as f32;
             let z = arr[2].as_f64().ok_or("Vec4 z component is not a number")? as f32;
             let w = arr[3].as_f64().ok_or("Vec4 w component is not a number")? as f32;
-            *data = Vec4Data::new(x, y, z, w);
+            *data = Vec4Value::new(x, y, z, w);
         }
-        Variable::Color(data, _meta) => {
+        ValueWithMetadata::Color(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Color variable, got {json_value}"))?;
@@ -172,7 +173,7 @@ fn apply_json_value_to_variable(
             data.b = arr[2].as_f64().ok_or("Color component 2 is not a number")? as f32;
             data.a = arr[3].as_f64().ok_or("Color component 3 is not a number")? as f32;
         }
-        Variable::Date(data, _meta) => {
+        ValueWithMetadata::Date(data, _meta) => {
             let arr = json_value
                 .as_array()
                 .ok_or_else(|| format!("Expected an array for Date variable, got {json_value}"))?;
@@ -189,30 +190,30 @@ fn apply_json_value_to_variable(
             let seconds = arr[3].as_f64().ok_or("Date seconds is not a number")? as f32;
             data.0 = glam::Vec4::new(year, month, day, seconds);
         }
-        Variable::Time(data, _meta) => {
+        ValueWithMetadata::Time(data, _meta) => {
             let seconds = json_value
                 .as_f64()
                 .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?
                 as f32;
             data.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
         }
-        Variable::FrameIndex(data, _meta) => {
+        ValueWithMetadata::FrameIndex(data, _meta) => {
             let value = json_value.as_i64().ok_or_else(|| {
                 format!("Expected an integer for FrameIndex variable, got {json_value}")
             })? as i32;
             data.set_frame_index(value);
         }
-        Variable::String(data, _meta) => {
+        ValueWithMetadata::String(data, _meta) => {
             data.0 = json_value
                 .as_str()
                 .ok_or_else(|| format!("Expected a string for String variable, got {json_value}"))?
                 .to_owned();
         }
-        Variable::Path(data, _meta) => {
+        ValueWithMetadata::Path(data, _meta) => {
             let path = json_value
                 .as_str()
                 .ok_or_else(|| format!("Expected a string for Path variable, got {json_value}"))?;
-            *data = PathData::new(path);
+            *data = PathValue::new(path);
         }
     }
 
@@ -223,16 +224,16 @@ fn apply_json_value_to_variable(
 mod tests {
     use super::*;
 
-    fn enum_with_labels(labels: &[&str]) -> Variable {
-        Variable::Enum(
-            EnumData::new(0),
+    fn enum_with_labels(labels: &[&str]) -> ValueWithMetadata {
+        ValueWithMetadata::Enum(
+            EnumValue::new(0),
             EnumMetadata {
                 default: 0,
                 identity: None,
                 values: labels
                     .iter()
                     .enumerate()
-                    .map(|(i, label)| EnumValue {
+                    .map(|(i, label)| EnumOption {
                         as_int: i as i32,
                         as_string: (*label).to_owned(),
                     })
@@ -241,50 +242,50 @@ mod tests {
         )
     }
 
-    fn enum_index(variable: &Variable) -> usize {
+    fn enum_index(value: &ValueWithMetadata) -> usize {
         // Re-resolve the selected index by reading the underlying int back out.
-        match variable {
-            Variable::Enum(data, meta) => data.as_int(meta) as usize,
+        match value {
+            ValueWithMetadata::Enum(data, meta) => data.as_int(meta) as usize,
             _ => unreachable!(),
         }
     }
 
     #[test]
     fn enum_override_by_label_resolves_to_index() {
-        let mut variable = enum_with_labels(&["red", "green", "blue"]);
-        apply_json_value_to_variable(&mut variable, &serde_json::json!("blue")).unwrap();
-        assert_eq!(enum_index(&variable), 2);
+        let mut value = enum_with_labels(&["red", "green", "blue"]);
+        apply_json_to_value(&mut value, &serde_json::json!("blue")).unwrap();
+        assert_eq!(enum_index(&value), 2);
     }
 
     #[test]
     fn enum_override_by_index_still_works() {
-        let mut variable = enum_with_labels(&["red", "green", "blue"]);
-        apply_json_value_to_variable(&mut variable, &serde_json::json!(1)).unwrap();
-        assert_eq!(enum_index(&variable), 1);
+        let mut value = enum_with_labels(&["red", "green", "blue"]);
+        apply_json_to_value(&mut value, &serde_json::json!(1)).unwrap();
+        assert_eq!(enum_index(&value), 1);
     }
 
     #[test]
     fn enum_override_by_unknown_label_errors() {
-        let mut variable = enum_with_labels(&["red", "green"]);
-        assert!(apply_json_value_to_variable(&mut variable, &serde_json::json!("purple")).is_err());
+        let mut value = enum_with_labels(&["red", "green"]);
+        assert!(apply_json_to_value(&mut value, &serde_json::json!("purple")).is_err());
     }
 
     #[test]
     fn enum_override_by_ambiguous_label_errors_but_index_works() {
         // Two values share the label "green" (like ISF dropdowns can) - selecting
         // by label is ambiguous and must error; selecting by index still works.
-        let mut variable = enum_with_labels(&["red", "green", "green"]);
-        assert!(apply_json_value_to_variable(&mut variable, &serde_json::json!("green")).is_err());
-        apply_json_value_to_variable(&mut variable, &serde_json::json!(2)).unwrap();
-        assert_eq!(enum_index(&variable), 2);
+        let mut value = enum_with_labels(&["red", "green", "green"]);
+        assert!(apply_json_to_value(&mut value, &serde_json::json!("green")).is_err());
+        apply_json_to_value(&mut value, &serde_json::json!(2)).unwrap();
+        assert_eq!(enum_index(&value), 2);
     }
 
     #[test]
     fn string_override_round_trips() {
-        let mut variable = Variable::String(StringData(String::new()), StringMetadata::default());
-        apply_json_value_to_variable(&mut variable, &serde_json::json!("a/b/c.png")).unwrap();
-        match variable {
-            Variable::String(data, _) => assert_eq!(data.0, "a/b/c.png"),
+        let mut value = ValueWithMetadata::String(StringValue(String::new()), StringMetadata::default());
+        apply_json_to_value(&mut value, &serde_json::json!("a/b/c.png")).unwrap();
+        match value {
+            ValueWithMetadata::String(data, _) => assert_eq!(data.0, "a/b/c.png"),
             _ => unreachable!(),
         }
     }
@@ -296,7 +297,7 @@ mod tests {
             VariableId("source".to_owned()),
             NamedVariable {
                 name: "source".to_owned(),
-                variable: Variable::Bool(BoolData(false), BoolMetadata::default()),
+                value: ValueWithMetadata::Bool(BoolValue(false), BoolMetadata::default()),
             },
         );
         let mut overrides = HashMap::new();

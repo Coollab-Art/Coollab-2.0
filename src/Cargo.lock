@@ -690,6 +690,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "utils",
+ "values",
  "variables",
 ]
 
@@ -1116,6 +1117,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "utils",
+ "values",
  "variables",
  "wgpu",
  "winit",
@@ -3988,6 +3990,7 @@ dependencies = [
  "tokio",
  "tracing",
  "utils",
+ "values",
  "variables",
  "walkdir",
  "wgpu",
@@ -4000,6 +4003,7 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "utils",
+ "values",
  "variables",
  "wgpu",
 ]
@@ -4495,6 +4499,7 @@ dependencies = [
  "serde",
  "serde_json",
  "utils",
+ "values",
  "variables",
  "walkdir",
 ]
@@ -4869,6 +4874,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
+name = "values"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde",
+ "utils",
+ "values_derive",
+]
+
+[[package]]
+name = "values_derive"
+version = "0.0.0"
+dependencies = [
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "variables"
 version = "0.0.0"
 dependencies = [
@@ -4876,15 +4900,7 @@ dependencies = [
  "glam",
  "serde",
  "utils",
- "variables_derive",
-]
-
-[[package]]
-name = "variables_derive"
-version = "0.0.0"
-dependencies = [
- "quote",
- "syn 2.0.117",
+ "values",
 ]
 
 [[package]]

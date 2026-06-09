@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use values::prelude::*;
 use variables::prelude::*;
 
 #[derive(Debug)]
@@ -71,7 +72,7 @@ impl RenderSizeEvaluator {
         for var in &self.variables {
             let value = variables
                 .get(&var.blackboard_id)
-                .and_then(|named_var| variable_as_f64(&named_var.variable))
+                .and_then(|named_var| value_as_f64(&named_var.value))
                 .unwrap_or(0.0); // TODO(GPU) error if eg using a vec2 as a single number in the size expression
             context.var(
                 format!("{VARIABLE_PREFIX}{}", var.name_in_expression),
@@ -99,20 +100,20 @@ fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
 }
 
 /// Returns None for types that can't be represented as a single scalar (e.g. Color, Vec2).
-fn variable_as_f64(variable: &Variable) -> Option<f64> {
-    match variable {
-        Variable::Float(data, _) => Some(data.0 as f64),
-        Variable::Int(data, _) => Some(data.0 as f64),
-        Variable::Enum(data, meta) => Some(data.as_int(meta) as f64),
-        Variable::Bool(data, _) => Some(if data.0 { 1.0 } else { 0.0 }),
-        Variable::Event(data, _) => Some(if data.triggered() { 1.0 } else { 0.0 }),
-        Variable::Vec2(_, _) => None,
-        Variable::Vec4(_, _) => None,
-        Variable::Color(_, _) => None,
-        Variable::Date(_, _) => None,
-        Variable::Time(data, _) => Some(data.time_in_seconds_f64()),
-        Variable::FrameIndex(data, _) => Some(data.frame_index() as f64),
-        Variable::String(_, _) => None,
-        Variable::Path(_, _) => None,
+fn value_as_f64(value: &ValueWithMetadata) -> Option<f64> {
+    match value {
+        ValueWithMetadata::Float(data, _) => Some(data.0 as f64),
+        ValueWithMetadata::Int(data, _) => Some(data.0 as f64),
+        ValueWithMetadata::Enum(data, meta) => Some(data.as_int(meta) as f64),
+        ValueWithMetadata::Bool(data, _) => Some(if data.0 { 1.0 } else { 0.0 }),
+        ValueWithMetadata::Event(data, _) => Some(if data.triggered() { 1.0 } else { 0.0 }),
+        ValueWithMetadata::Vec2(_, _) => None,
+        ValueWithMetadata::Vec4(_, _) => None,
+        ValueWithMetadata::Color(_, _) => None,
+        ValueWithMetadata::Date(_, _) => None,
+        ValueWithMetadata::Time(data, _) => Some(data.time_in_seconds_f64()),
+        ValueWithMetadata::FrameIndex(data, _) => Some(data.frame_index() as f64),
+        ValueWithMetadata::String(_, _) => None,
+        ValueWithMetadata::Path(_, _) => None,
     }
 }

@@ -9,7 +9,7 @@ use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
 use runtime_desc::prelude::{
     RtnLoadImageDesc, RuntimeGraphDesc, RuntimeNodeDesc, RuntimeNodeIndex, Source,
 };
-use variables::prelude::PathData;
+use values::prelude::PathValue;
 use std::path::{Path, PathBuf};
 
 pub fn isf_root() -> PathBuf {
@@ -90,7 +90,7 @@ pub fn build_isf_graph(path: &Path) -> Result<RuntimeGraphDesc> {
             .graph
             .add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
                 label: Some("ISF test image)".to_owned()),
-                path: Source::Constant(PathData::new(test_image_path)),
+                path: Source::Constant(PathValue::new(test_image_path)),
                 is_hot_reloaded: false,
             }));
         vec![Some(shared_load); pin_count]

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use values::prelude::*;
 use variables::prelude::*;
 
 pub struct MidiEvent {
@@ -105,7 +106,7 @@ pub enum MidiAction {
     /// Set variable to a fixed value
     SetValue {
         variable_id: VariableId,
-        value: VariableData,
+        value: Value,
     },
     /// Continuously map the event's normalized value (0.0..1.0) to variable's min..max range.
     MapContinuous { variable_id: VariableId },
@@ -270,7 +271,7 @@ fn apply_action(action: &MidiAction, event: &MidiEvent, blackboard: &mut dyn Var
     match action {
         MidiAction::SetValue { variable_id, value } => {
             if let Some(named_variable) = blackboard.get_mut(variable_id) {
-                named_variable.variable.set_data(value);
+                named_variable.value.set_value(value);
             }
         }
         MidiAction::MapContinuous { variable_id } => {
@@ -280,44 +281,44 @@ fn apply_action(action: &MidiAction, event: &MidiEvent, blackboard: &mut dyn Var
             let Some(named_variable) = blackboard.get_mut(variable_id) else {
                 return;
             };
-            apply_continuous_value(normalized_value, &mut named_variable.variable);
+            apply_continuous_value(normalized_value, &mut named_variable.value);
         }
     }
 }
 
 /// Interpolate a normalized value (0.0..1.0) into the variable's min..max range.
-pub fn apply_continuous_value(normalized_value: f64, variable: &mut Variable) {
-    match variable {
-        Variable::Float(data, meta) => {
+pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) {
+    match value {
+        ValueWithMetadata::Float(data, meta) => {
             let min = meta.min_or_fallback() as f64;
             let max = meta.max_or_fallback() as f64;
             data.0 = (min + normalized_value * (max - min)) as f32;
         }
-        Variable::Int(data, meta) => {
+        ValueWithMetadata::Int(data, meta) => {
             let min = meta.min_or_fallback() as i64;
             let max = meta.max_or_fallback() as i64;
             data.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
         }
-        Variable::Bool(data, _) => {
+        ValueWithMetadata::Bool(data, _) => {
             data.0 = normalized_value >= 0.5;
         }
-        Variable::Enum(data, meta) => {
+        ValueWithMetadata::Enum(data, meta) => {
             if !meta.values.is_empty() {
                 let last = meta.values.len() as i64 - 1;
                 data.set_index(utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize);
             }
         }
-        Variable::Event(data, _) => {
+        ValueWithMetadata::Event(data, _) => {
             data.trigger_on_next_frame();
         }
-        Variable::Vec2(_, _) => {}       // TODO(MIDI) log an error?
-        Variable::Vec4(_, _) => {}       // TODO(MIDI) log an error?
-        Variable::Color(_, _) => {}      // TODO(MIDI) log an error?
-        Variable::Date(_, _) => {}       // TODO(MIDI) log an error?
-        Variable::Time(_, _) => {}       // TODO(MIDI) log an error?
-        Variable::FrameIndex(_, _) => {} // TODO(MIDI) log an error?
-        Variable::String(_, _) => {}     // TODO(MIDI) log an error?
-        Variable::Path(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::Vec2(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::Vec4(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::Color(_, _) => {}      // TODO(MIDI) log an error?
+        ValueWithMetadata::Date(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::Time(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::FrameIndex(_, _) => {} // TODO(MIDI) log an error?
+        ValueWithMetadata::String(_, _) => {}     // TODO(MIDI) log an error?
+        ValueWithMetadata::Path(_, _) => {}       // TODO(MIDI) log an error?
     }
 }
 

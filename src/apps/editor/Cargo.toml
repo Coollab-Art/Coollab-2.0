@@ -8,6 +8,7 @@ compiler = {path = "../../packages/compiler"}
 runtime = {path = "../../packages/runtime"}
 # runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}
+values = {path = "../../packages/values"}
 variables = {path = "../../packages/variables"}
 # External
 egui = "0.34"

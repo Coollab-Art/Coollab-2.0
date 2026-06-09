@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Vec2Data(pub glam::Vec2);
+pub struct Vec2Value(pub glam::Vec2);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Vec2Metadata {

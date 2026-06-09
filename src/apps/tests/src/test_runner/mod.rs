@@ -1,4 +1,4 @@
-mod apply_variables;
+mod apply_variable_overrides;
 mod discovery;
 mod image_comparison;
 mod reference_files;
@@ -6,7 +6,7 @@ mod reference_files;
 pub use discovery::{Filters, discover_tests};
 pub use image_comparison::ComparisonTolerance;
 
-use apply_variables::apply_variable_overrides;
+use apply_variable_overrides::apply_variable_overrides;
 use image_comparison::compare_images;
 use reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
 
@@ -22,6 +22,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use utils::ImageSize;
+use values::prelude::*;
 use variables::prelude::*;
 
 /// One discovered test, ready to run. Both variants flow through the same
@@ -477,14 +478,14 @@ fn build_test_blackboard(
         blackboard.register(id.clone(), desc.clone());
     }
     blackboard.for_each_mut(&mut |_, named_variable| {
-        match &mut named_variable.variable {
-            Variable::Date(data, metadata) => {
-                *data = DateData(glam::Vec4::new(
+        match &mut named_variable.value {
+            ValueWithMetadata::Date(data, metadata) => {
+                *data = DateValue(glam::Vec4::new(
                     2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
                 ));
                 metadata.auto_update = false;
             }
-            Variable::Time(_, metadata) => {
+            ValueWithMetadata::Time(_, metadata) => {
                 metadata.timestep = TimestepMode::fixed_from_seconds(1.0 / 60.0);
             }
             _ => {}

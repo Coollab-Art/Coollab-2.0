@@ -111,7 +111,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
     let id_owned = id.clone();
 
     match variable {
-        Variable::Float(data, _) => {
+        ValueWithMetadata::Float(data, _) => {
             let value = data.0;
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px;",
@@ -127,7 +127,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Int(data, _) => {
+        ValueWithMetadata::Int(data, _) => {
             let value = data.0;
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px;",
@@ -143,7 +143,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Bool(data, _) => {
+        ValueWithMetadata::Bool(data, _) => {
             let checked = data.0;
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px;",
@@ -158,7 +158,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Color(data, _) => {
+        ValueWithMetadata::Color(data, _) => {
             let hex = format!(
                 "#{:02x}{:02x}{:02x}",
                 (data.r.clamp(0.0, 1.0) * 255.0) as u8,
@@ -182,7 +182,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Enum(data, meta) => {
+        ValueWithMetadata::Enum(data, meta) => {
             let label = data.as_str(meta);
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px;",
@@ -201,7 +201,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Vec2(data, _) => {
+        ValueWithMetadata::Vec2(data, _) => {
             let x = data.0.x;
             let y = data.0.y;
             let id_x = id_owned.clone();
@@ -231,7 +231,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Vec4(data, _) => {
+        ValueWithMetadata::Vec4(data, _) => {
             let components = [data.0.x, data.0.y, data.0.z, data.0.w];
             let labels = ["x", "y", "z", "w"];
             rsx! {
@@ -259,7 +259,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Event(_, _) => {
+        ValueWithMetadata::Event(_, _) => {
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px; color: gray;",
                     span { style: "width: 100px;", "{name}" }
@@ -267,7 +267,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Date(data, _) => {
+        ValueWithMetadata::Date(data, _) => {
             let v = data.0;
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px; color: gray;",
@@ -276,7 +276,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::Time(data, metadata) => {
+        ValueWithMetadata::Time(data, metadata) => {
             let time = data.time_in_seconds_f64();
             let delta = data.delta_time_in_seconds_f64();
             let paused = metadata.is_paused;
@@ -308,7 +308,7 @@ fn render_variable_widget(id: &VariableId, name: &str, variable: &Variable) -> E
                 }
             }
         }
-        Variable::FrameIndex(data, _) => {
+        ValueWithMetadata::FrameIndex(data, _) => {
             let frame = data.frame_index();
             rsx! {
                 div { style: "display: flex; align-items: center; gap: 8px; color: gray;",
@@ -331,7 +331,7 @@ fn set_float(id: &VariableId, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Float(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Float(data, _) = &mut named_var.variable {
         data.0 = value;
     }
 }
@@ -347,7 +347,7 @@ fn set_int(id: &VariableId, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Int(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Int(data, _) = &mut named_var.variable {
         data.0 = value;
     }
 }
@@ -361,7 +361,7 @@ fn set_bool(id: &VariableId, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Bool(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Bool(data, _) = &mut named_var.variable {
         data.0 = new_val;
     }
 }
@@ -386,7 +386,7 @@ fn set_color(id: &VariableId, hex: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Color(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Color(data, _) = &mut named_var.variable {
         data.r = r as f32 / 255.0;
         data.g = g as f32 / 255.0;
         data.b = b as f32 / 255.0;
@@ -401,7 +401,7 @@ fn cycle_enum(id: &VariableId) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Enum(data, meta) = &mut named_var.variable {
+    if let ValueWithMetadata::Enum(data, meta) = &mut named_var.variable {
         data.cycle(meta);
     }
 }
@@ -417,7 +417,7 @@ fn set_vec2_component(id: &VariableId, component: usize, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Vec2(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Vec2(data, _) = &mut named_var.variable {
         match component {
             0 => data.0.x = value,
             1 => data.0.y = value,
@@ -437,7 +437,7 @@ fn set_vec4_component(id: &VariableId, component: usize, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Vec4(data, _) = &mut named_var.variable {
+    if let ValueWithMetadata::Vec4(data, _) = &mut named_var.variable {
         match component {
             0 => data.0.x = value,
             1 => data.0.y = value,
@@ -456,7 +456,7 @@ fn toggle_time_pause(id: &VariableId) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Time(_, metadata) = &mut named_var.variable {
+    if let ValueWithMetadata::Time(_, metadata) = &mut named_var.variable {
         metadata.is_paused = !metadata.is_paused;
     }
 }
@@ -472,7 +472,7 @@ fn set_time_speed(id: &VariableId, value: &str) {
     let Some(named_var) = blackboard.get_mut(id) else {
         return;
     };
-    if let Variable::Time(_, metadata) = &mut named_var.variable {
+    if let ValueWithMetadata::Time(_, metadata) = &mut named_var.variable {
         metadata.speed = speed;
     }
 }

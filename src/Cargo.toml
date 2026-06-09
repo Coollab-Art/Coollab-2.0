@@ -9,8 +9,9 @@ members = [
   "packages/runtime",
   "packages/runtime_desc",
   "packages/utils",
+  "packages/values",
+  "packages/values_derive",
   "packages/variables",
-  "packages/variables_derive",
   "xtask",
 ]
 resolver = "3"

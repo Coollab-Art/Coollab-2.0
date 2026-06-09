@@ -2,6 +2,7 @@ use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tracing::debug;
+use values::prelude::*;
 use variables::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -49,9 +50,9 @@ impl RuntimeNode for RtnUniformBuffer {
     #[instrument(skip(ctx))]
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         let current_versions: Vec<u64> = self
             .uniforms
             .iter()
@@ -93,7 +94,7 @@ impl RuntimeNode for RtnUniformBuffer {
 
         self.uniforms_versions_during_last_update = current_versions;
 
-        Ok(RuntimeData::UniformBuffer(UniformBufferData {
+        Ok(Data::UniformBuffer(UniformBufferData {
             buffer: self.cached_buffer.as_ref().unwrap().clone(), // unwrap() is safe because we just constructed the cached buffer
         }))
     }
@@ -104,7 +105,7 @@ impl RuntimeNode for RtnUniformBuffer {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
@@ -127,9 +128,6 @@ enum UniformSource {
         id: VariableId,
         field: Option<VariableField>,
     },
-    RuntimeNode {
-        index: RuntimeNodeIndex,
-    },
     RenderSize(RenderSizeEvaluator),
 }
 
@@ -141,9 +139,6 @@ impl Uniform {
                     id: id.clone(),
                     field: field.clone(),
                 }
-            }
-            UniformSourceDesc::RuntimeNode { index } => {
-                UniformSource::RuntimeNode { index: *index }
             }
             UniformSourceDesc::RenderSize(render_size_desc) => {
                 UniformSource::RenderSize(RenderSizeEvaluator::new(render_size_desc)?)
@@ -166,7 +161,7 @@ impl Uniform {
                     .ok_or(format!("Variable {id} not found"))?;
                 match field {
                     Some(VariableField::Time(time_field)) => {
-                        if let Variable::Time(data, _) = &named_variable.variable {
+                        if let ValueWithMetadata::Time(data, _) = &named_variable.value {
                             let value = match time_field {
                                 TimeField::Time => data.time_in_seconds_f64() as f32,
                                 TimeField::DeltaTime => data.delta_time_in_seconds_f64() as f32,
@@ -180,7 +175,7 @@ impl Uniform {
                         }
                     }
                     None => {
-                        write_ubo_bytes(&named_variable.variable, out);
+                        write_ubo_bytes(&named_variable.value, out);
                     }
                 }
             }
@@ -189,9 +184,6 @@ impl Uniform {
                 let size_as_f32 = [size.width as f32, size.height as f32];
                 out.extend_from_slice(bytemuck::cast_slice(&size_as_f32));
             }
-            UniformSource::RuntimeNode { index: _ } => {
-                unimplemented!("UniformSource::RuntimeNode not yet implemented")
-            }
         }
         Ok(())
     }
@@ -199,11 +191,6 @@ impl Uniform {
     fn version(&self, ctx: &VersionContext) -> Result<u64> {
         match &self.source {
             UniformSource::BlackboardVariable { id, .. } => Ok(ctx.variable_hash(id)),
-            UniformSource::RuntimeNode { index } => {
-                // No compiler emits this variant; `write_bytes` is unimplemented too.
-                // When it lands, route through the inputs slice like `RtnRenderPass`.
-                Err(format!("UniformSource::RuntimeNode {index:?} not yet supported").into())
-            }
             UniformSource::RenderSize(evaluator) => {
                 let mut hasher = DefaultHasher::new();
                 ctx.hash_render_size_dependencies(evaluator, &mut hasher);
@@ -213,48 +200,48 @@ impl Uniform {
     }
 }
 
-fn write_ubo_bytes(variable: &Variable, buffer: &mut Vec<u8>) {
-    match variable {
-        Variable::Enum(data, meta) => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&data.as_int(meta)));
+fn write_ubo_bytes(value: &ValueWithMetadata, buffer: &mut Vec<u8>) {
+    match value {
+        ValueWithMetadata::Enum(value, meta) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&value.as_int(meta)));
         }
-        other => write_var_data_ubo_bytes(&other.data(), buffer),
+        other => write_value_ubo_bytes(&other.value(), buffer),
     }
 }
 
-fn write_var_data_ubo_bytes(data: &VariableDataRef, buffer: &mut Vec<u8>) {
-    match data {
-        VariableDataRef::Float(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
-        VariableDataRef::Int(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
-        VariableDataRef::Enum(_) => {
+fn write_value_ubo_bytes(value: &ValueRef, buffer: &mut Vec<u8>) {
+    match value {
+        ValueRef::Float(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Int(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Enum(_) => {
             debug_assert!(
                 false,
                 "Use write_ubo_bytes() instead, which has access to metadata"
             );
         }
-        VariableDataRef::Bool(data) => {
-            let value: u32 = if data.0 { 1 } else { 0 };
-            buffer.extend_from_slice(bytemuck::bytes_of(&value));
+        ValueRef::Bool(value) => {
+            let as_uint: u32 = if value.0 { 1 } else { 0 };
+            buffer.extend_from_slice(bytemuck::bytes_of(&as_uint));
         }
-        VariableDataRef::Event(data) => {
-            let value: u32 = if data.triggered() { 1 } else { 0 };
-            buffer.extend_from_slice(bytemuck::bytes_of(&value));
+        ValueRef::Event(value) => {
+            let as_uint: u32 = if value.triggered() { 1 } else { 0 };
+            buffer.extend_from_slice(bytemuck::bytes_of(&as_uint));
         }
-        VariableDataRef::Vec2(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
-        VariableDataRef::Vec4(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
-        VariableDataRef::Color(data) => buffer.extend_from_slice(bytemuck::bytes_of(*data)),
-        VariableDataRef::Date(data) => buffer.extend_from_slice(bytemuck::bytes_of(&data.0)),
-        VariableDataRef::Time(data) => {
-            let time = data.time_in_seconds_f64() as f32;
+        ValueRef::Vec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Color(value) => buffer.extend_from_slice(bytemuck::bytes_of(*value)),
+        ValueRef::Date(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Time(value) => {
+            let time = value.time_in_seconds_f64() as f32;
             buffer.extend_from_slice(bytemuck::bytes_of(&time));
         }
-        VariableDataRef::FrameIndex(data) => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&data.frame_index()))
+        ValueRef::FrameIndex(value) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&value.frame_index()))
         }
         // String/Path are CPU-only (text, a file path); binding one to a shader
         // uniform is a compiler bug. Writing nothing keeps the buffer sane; the
         // debug_assert catches the misuse in tests.
-        VariableDataRef::String(_) | VariableDataRef::Path(_) => {
+        ValueRef::String(_) | ValueRef::Path(_) => {
             debug_assert!(false, "String/Path variables cannot be written to a UBO");
         }
     }

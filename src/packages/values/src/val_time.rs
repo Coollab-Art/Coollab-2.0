@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct TimeData {
+pub struct TimeValue {
     /// Current time in nanoseconds. i64 gives ~292 years of range with no precision loss.
     time_in_nanoseconds: i64,
     delta_time_in_nanoseconds: i64,
@@ -15,7 +15,7 @@ pub struct TimeData {
     pub has_been_updated: bool,
 }
 
-impl TimeData {
+impl TimeValue {
     pub const ZERO: Self = Self {
         time_in_nanoseconds: 0,
         delta_time_in_nanoseconds: 0,
@@ -103,7 +103,7 @@ mod tests {
     /// every delta and break time-derivative nodes.
     #[test]
     fn set_time_computes_delta_against_previous_value() {
-        let mut t = TimeData::ZERO;
+        let mut t = TimeValue::ZERO;
         t.set_time_in_nanoseconds_i64(1_000_000_000);
         t.set_time_in_nanoseconds_i64(1_500_000_000);
         assert!((t.delta_time_in_seconds_f64() - 0.5).abs() < 1e-9);

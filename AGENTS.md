@@ -30,7 +30,9 @@ Apps live in `src/apps/`:
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 
-Shared code lives in `src/packages/` (`compiler`, `runtime`, `runtime_desc`, `utils`, `variables`, `variables_derive`, `ffmpeg-prebuilt`). Every app and package must be declared as a workspace member in `src/Cargo.toml`. (`variables_derive` is the proc-macro crate backing `#[derive(EnumVariableBridge)]`; proc macros must live in their own `proc-macro = true` crate.)
+Shared code lives in `src/packages/`. Every app and package must be declared as a workspace member in `src/Cargo.toml`. (`values_derive` is the proc-macro crate backing `#[derive(EnumValueBridge)]`; proc macros must live in their own `proc-macro = true` crate.)
+
+The CPU value vocabulary (`Value`, `ValueWithMetadata`, the per-type `FloatValue`/`FloatMetadata`, ...) lives in the low `values` crate; `variables` holds blackboard identity (`VariableId`, `Blackboard`, `NamedVariable`) and depends on `values`. Keep the `Data` vs `Value` distinction: `Data` (in `runtime`) is the node-flow union (`Value` + images/buffers); `Value` is the CPU value vocabulary. See `85-IrGraph and OpList.md`.
 
 Only create a new package when the code genuinely needs to be reused across multiple apps. Otherwise it belongs inside the app or package that uses it.
 
@@ -89,7 +91,7 @@ Many objects have two versions:
 - Try to avoid intermediate variables like `let x = ctx.field;` when the variable is only used in one place - use `ctx.field` directly ; unless it really helps readability
 - Use enums instead of bools for classification (e.g. `NodeKind::Cpu`/`NodeKind::Gpu` not `is_gpu() -> bool`)
 - No default trait implementations for classification methods (e.g. `kind() -> NodeKind`): each implementor must explicitly specify
-- Always list all enum variants explicitly in `match` - never use `_` catch-all, especially for `VariableData`/`VariableMetadata`, to get a compile error when adding a new variant
+- Always list all enum variants explicitly in `match` - never use `_` catch-all, especially for `Value`/`ValueMetadata`, to get a compile error when adding a new variant
 - Use explicit `impl Default` when each field's default value is a design choice worth seeing in the code - e.g. `is_paused: false` documents that "starts unpaused" was deliberate, not just `bool::default()`. Typical fits: settings, configuration, metadata, behavior-tuning structs. Add `#[allow(clippy::derivable_impls)]` to silence the clippy warning. `#[derive(Default)]` for internal state where field defaults are uninteresting: caches, registries, accumulators (`HashMap::new()`, `Vec::new()`, `None`, `0`), builders filled incrementally, tuple structs.
 
 ### Code organization
@@ -151,10 +153,7 @@ Many objects have two versions:
   - **Do test:** edge cases (overflow, empty input, division by zero, boundary values), documented invariants (e.g. enum hash uses underlying int not index), real algorithms with pinned outputs (FNV-1a stability hashes) and error paths.
 
 ### Package names
-Cargo package names match directory names - no `coollab-` prefix:
-- `compiler` (not `coollab-compiler`)
-- `runtime` (not `coollab-runtime`)
-- `runtime_desc`, `utils`, `variables`, `variables_derive`, `tests`
+Cargo package names match directory names - no `coollab-` prefix: `compiler` (not `coollab-compiler`), etc.
 
 ### Dependencies
 - **Declare external dependency versions in the workspace `Cargo.toml`** (`[workspace.dependencies]`) and reference them from package `Cargo.toml` via `{workspace = true}`.
@@ -194,8 +193,8 @@ Cargo package names match directory names - no `coollab-` prefix:
 - **ffmpeg EAGAIN matching** - `ffmpeg::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `libc::EAGAIN`, NOT `AVERROR(EAGAIN)`.
 - **CPU-only nodes need GPU upload for presentation** - nodes like `RtnVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `66-Video Playback Node.md`
 - **Y-coordinate convention** - Y-flip is split across vertex shader / `gl_FragCoord` / sampling functions / imported images / output blit. Adding another flip is almost always wrong - consult `post-mortems/18-ISF Y-Flip Fix for Ping-Pong Textures.md` first
-- **Version caching contract** - every `RuntimeNode::version()` must hash ALL inputs (dependency versions, variable hashes, render_size). Forgetting an input means stale cached output. See `post-mortems/5-Node Output Caching.md`. Pin-fed dependencies (everything in the `inputs: &[&VersionedRuntimeData]` slice) are hashed via `inputs[i].version`. Non-pin dependencies still go through `VersionContext`: variables via `variable_hash`, render-size via `hash_render_size_dependencies`, `Source<T>` parameters via `hash_source` (the literal for `Constant`, the bound variable's value for `Variable`). Skipping any one means a change to that input won't invalidate the node. See `83-Node Parameters as Variables.md` and `84-Pure Node Inputs.md`.
-- **String/Path variables are CPU-only** - they can't live in a UBO, so they're rejected at the GPU gatekeeping sites (`glsl_type`/`ubo_type_override` in `glsl/ubo_layout.rs`, `write_var_data_ubo_bytes` in `rtn_uniform_buffer.rs`) with `debug_assert` + a loud sentinel. Binding one to a shader uniform is a compiler bug, not a runtime error. See `83-Node Parameters as Variables.md`
+- **Version caching contract** - every `RuntimeNode::version()` must hash ALL inputs (dependency versions, variable hashes, render_size). Forgetting an input means stale cached output. See `post-mortems/5-Node Output Caching.md`. Pin-fed dependencies (everything in the `inputs: &[&VersionedData]` slice) are hashed via `inputs[i].version`. Non-pin dependencies still go through `VersionContext`: variables via `variable_hash`, render-size via `hash_render_size_dependencies`, `Source<T>` parameters via `hash_source` (the literal for `Constant`, the bound variable's value for `Variable`). Skipping any one means a change to that input won't invalidate the node. See `83-Node Parameters as Variables.md` and `84-Pure Node Inputs.md`.
+- **String/Path variables are CPU-only** - they can't live in a UBO, so they're rejected at the GPU gatekeeping sites (`glsl_type`/`ubo_type_override` in `glsl/ubo_layout.rs`, `write_value_ubo_bytes` in `rtn_uniform_buffer.rs`) with `debug_assert` + a loud sentinel. Binding one to a shader uniform is a compiler bug, not a runtime error. See `83-Node Parameters as Variables.md`
 - **Lock ordering** - in `render_loop.rs`, acquire Runtime first, then Blackboard, and only hold Blackboard long enough to clone a snapshot for `render()`. Never hold Blackboard while blocking on Runtime. See `post-mortems/60-Lock Contention and Image Preloading.md`
 - **Surface color space** - `TextureBlitter::blit()`'s `src_is_srgb` parameter chooses between two fragment entry points. Surface format is picked by `prefer_non_srgb_surface_format()` to avoid the conversion. See `post-mortems/59-Surface Color Space Handling.md`
 - **Command encoder batching** - consecutive GPU nodes share one `wgpu::CommandEncoder`. Flushed only when a CPU node depends on a GPU node's output, or at end-of-frame. CPU/GPU `kind()` drives the decision

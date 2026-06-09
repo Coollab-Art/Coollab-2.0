@@ -2,6 +2,7 @@
 
 use crate::prelude::*;
 use crate::graph::RuntimeGraph;
+use values::prelude::*;
 use variables::prelude::*;
 
 /// Runtime materialization of `RtnSwitcherDesc`. Owns one `RuntimeGraph` per
@@ -37,7 +38,7 @@ impl RtnSwitcher {
 
     fn active_subgraph_index(&self, variables: &dyn VariableStore) -> usize {
         let Some(NamedVariable {
-            variable: Variable::Int(int_data, _),
+            value: ValueWithMetadata::Int(int_data, _),
             ..
         }) = variables.get(&self.active_subgraph_variable_id)
         else {
@@ -54,7 +55,7 @@ impl RtnSwitcher {
         matches!(
             variables.get(&self.reset_time_on_scene_change_variable_id),
             Some(NamedVariable {
-                variable: Variable::Bool(BoolData(true), _),
+                value: ValueWithMetadata::Bool(BoolValue(true), _),
                 ..
             })
         )
@@ -68,11 +69,11 @@ impl RtnSwitcher {
             let Some(named_variable) = variables.get_mut(var_id) else {
                 continue;
             };
-            match &mut named_variable.variable {
-                Variable::Time(data, _) => {
+            match &mut named_variable.value {
+                ValueWithMetadata::Time(data, _) => {
                     data.reset();
                 }
-                Variable::FrameIndex(data, _) => {
+                ValueWithMetadata::FrameIndex(data, _) => {
                     data.reset();
                 }
                 _ => {}
@@ -114,7 +115,7 @@ impl RuntimeNode for RtnSwitcher {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         // Always re-render the active subgraph for now.
@@ -124,11 +125,11 @@ impl RuntimeNode for RtnSwitcher {
 
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         if self.subgraphs.is_empty() {
-            return Ok(RuntimeData::Image(
+            return Ok(Data::Image(
                 ctx.image_library.get_flat_color(0., 0., 0., 0.),
             ));
         }

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct FrameIndexData {
+pub struct FrameIndexValue {
     frame_index: i32,
     /// Tracks whether this variable has been updated at least once.
     /// Used to skip the first increment so the first frame sees frame_index=0 (ISF spec).
@@ -11,7 +11,7 @@ pub struct FrameIndexData {
     pub has_been_updated: bool,
 }
 
-impl FrameIndexData {
+impl FrameIndexValue {
     pub const ZERO: Self = Self {
         frame_index: 0,
         has_been_updated: false,

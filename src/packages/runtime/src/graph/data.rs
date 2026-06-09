@@ -1,6 +1,7 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
 use std::sync::Arc;
+use values::prelude::Value;
 
 /// Whether this data might be modified in the future.
 /// Used e.g. by Feedback nodes to decide whether to hold or blit.
@@ -12,15 +13,18 @@ pub enum DataOwnership {
     MightChange,
 }
 
-/// All variants are cheap to clone.
+/// The universal data type that flows between operations.
+/// Most variants are cheap to clone (images and buffers are
+/// `Arc`-backed); the exception is `Value::String` / `Value::Path`, whose clone
+/// heap-allocates - acceptable in practice since these are typically small (might need to optimize later if it's a problem).
+/// See `85-IrGraph and OpList.md`.
 #[derive(Clone, Debug)]
-pub enum RuntimeData {
+pub enum Data {
+    Value(Value),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
     Buffer(Arc<Vec<f32>>),
     MultiChannelBuffer(MultiChannelBufferData),
-    /// See `61-Volume Node and FloatNumber.md`.
-    FloatNumber(f32),
 }
 
 /// A `wgpu::Buffer` produced by `RtnUniformBuffer`. The buffer handle is
@@ -32,7 +36,7 @@ pub struct UniformBufferData {
 }
 
 #[derive(Clone, Debug)]
-pub struct VersionedRuntimeData {
-    pub data: RuntimeData,
+pub struct VersionedData {
+    pub data: Data,
     pub version: u64,
 }

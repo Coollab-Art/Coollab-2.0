@@ -1,5 +1,5 @@
 // See `53-Variable System Refactor.md`
-use super::variable::NamedVariable;
+use super::named_variable::NamedVariable;
 use super::variable_id::{VariableId, VariableIdRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -79,19 +79,18 @@ impl Blackboard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::var_float::{FloatData, FloatMetadata};
-    use crate::variable::{NamedVariable, Variable};
+    use values::prelude::{FloatMetadata, FloatValue, ValueWithMetadata};
 
     fn make_var(value: f32, name: &str) -> NamedVariable {
         NamedVariable {
             name: name.to_owned(),
-            variable: Variable::Float(FloatData(value), FloatMetadata::default()),
+            value: ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
         }
     }
 
     fn float_value(named: &NamedVariable) -> f32 {
-        match &named.variable {
-            Variable::Float(data, _) => data.0,
+        match &named.value {
+            ValueWithMetadata::Float(data, _) => data.0,
             _ => unreachable!(),
         }
     }

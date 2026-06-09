@@ -8,12 +8,12 @@ use utils::CanonicalizedPath;
 /// every consumer shares one `canonicalize` syscall instead of redoing it.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(from = "PathBuf", into = "PathBuf")]
-pub struct PathData {
+pub struct PathValue {
     raw: PathBuf,
     canonical: OnceLock<Result<CanonicalizedPath, String>>,
 }
 
-impl PathData {
+impl PathValue {
     pub fn new(raw: impl Into<PathBuf>) -> Self {
         Self {
             raw: raw.into(),
@@ -58,19 +58,19 @@ impl PathData {
 /// If you genuinely need same-file comparison, compare `canonical()` explicitly
 /// (and handle its `Result`) - don't reach for `==`. (`ImageLibrary` already
 /// dedups decodes by canonical path, so different spellings still share one decode.)
-impl PartialEq for PathData {
+impl PartialEq for PathValue {
     fn eq(&self, other: &Self) -> bool {
         self.raw == other.raw
     }
 }
-impl Eq for PathData {}
-impl std::hash::Hash for PathData {
+impl Eq for PathValue {}
+impl std::hash::Hash for PathValue {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         self.raw.hash(hasher);
     }
 }
 
-impl Clone for PathData {
+impl Clone for PathValue {
     fn clone(&self) -> Self {
         let canonical = OnceLock::new();
         if let Some(value) = self.canonical.get() {
@@ -83,13 +83,13 @@ impl Clone for PathData {
     }
 }
 
-impl From<PathBuf> for PathData {
+impl From<PathBuf> for PathValue {
     fn from(raw: PathBuf) -> Self {
         Self::new(raw)
     }
 }
-impl From<PathData> for PathBuf {
-    fn from(data: PathData) -> Self {
+impl From<PathValue> for PathBuf {
+    fn from(data: PathValue) -> Self {
         data.raw
     }
 }

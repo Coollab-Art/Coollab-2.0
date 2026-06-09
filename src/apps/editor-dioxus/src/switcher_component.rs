@@ -63,7 +63,7 @@ pub fn SwitcherWidget(switcher_state: Signal<SwitcherState>) -> Element {
             .and_then(|arc| {
                 let bb = arc.try_lock().ok()?;
                 if let Some(NamedVariable {
-                    variable: Variable::Int(data, _),
+                    variable: ValueWithMetadata::Int(data, _),
                     ..
                 }) = bb.get(&state.active_subgraph_variable_id)
                 {
@@ -335,7 +335,7 @@ fn apply_and_switch(switcher_state: Signal<SwitcherState>, scene_index: usize) {
     let blackboard = crate::BLACKBOARD.get().unwrap().clone();
     let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(NamedVariable {
-        variable: Variable::Int(data, _),
+        variable: ValueWithMetadata::Int(data, _),
         ..
     }) = bb.get_mut(&state.active_subgraph_variable_id)
     {
@@ -480,7 +480,7 @@ fn SceneCard(
                             let mut learn = learn_arc.lock().unwrap_or_else(|e| e.into_inner());
                             learn.set_target(LearnTarget {
                                 variable_id: state.active_subgraph_variable_id.clone(),
-                                value_to_set: Some(VariableData::Int(IntData(index as i32))),
+                                value_to_set: Some(Value::Int(IntData(index as i32))),
                             });
                         }
                         return;
@@ -491,7 +491,7 @@ fn SceneCard(
                     if let Some(blackboard_arc) = crate::BLACKBOARD.get() {
                         let mut bb = blackboard_arc.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(NamedVariable {
-                            variable: Variable::Int(data, _),
+                            variable: ValueWithMetadata::Int(data, _),
                             ..
                         }) = bb.get_mut(&state.active_subgraph_variable_id)
                         {

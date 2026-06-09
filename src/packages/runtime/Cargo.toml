@@ -6,6 +6,7 @@ name = "runtime"
 # Internal
 runtime_desc = {path = "../runtime_desc"}
 utils = {path = "../utils"}
+values = {path = "../values"}
 variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive"]}

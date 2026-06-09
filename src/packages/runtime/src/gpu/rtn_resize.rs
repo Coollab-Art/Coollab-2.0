@@ -3,7 +3,8 @@
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use variables::prelude::{EnumVariableBridge, VariableStore};
+use values::prelude::EnumValueBridge;
+use variables::prelude::VariableStore;
 
 // TODO(GPU) The CPU/GPU node distinction forces an encoder flush before this node runs;
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
@@ -30,7 +31,7 @@ impl RtnResizeImage {
     }
 }
 
-fn resolve_enum_source<T: EnumVariableBridge>(
+fn resolve_enum_source<T: EnumValueBridge>(
     source: &Source<T>,
     variables: &dyn VariableStore,
 ) -> Result<T> {
@@ -40,7 +41,7 @@ fn resolve_enum_source<T: EnumVariableBridge>(
             let named_variable = variables
                 .get(id)
                 .ok_or_else(|| format!("ResizeImage: variable '{id}' not found"))?;
-            T::from_enum_variable(&named_variable.variable)
+            T::from_enum_value(&named_variable.value)
                 .map_err(|e| format!("ResizeImage: variable '{id}' {e}").into())
         }
     }
@@ -53,9 +54,9 @@ impl RuntimeNode for RtnResizeImage {
 
     fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         // Resolve the Source-bound parameters before borrowing ctx mutably for
         // the texture work below.
         let behaviour = ResizeBehaviour {
@@ -67,7 +68,7 @@ impl RuntimeNode for RtnResizeImage {
             ResizeTarget::RenderSize => ctx.render_size,
         };
 
-        let RuntimeData::Image(input_image) = &inputs[0].data else {
+        let Data::Image(input_image) = &inputs[0].data else {
             return Err("ResizeImage node: input is not an image".into());
         };
         // Clone to release the borrow on ctx so we can pass ctx fields to resized().
@@ -80,7 +81,7 @@ impl RuntimeNode for RtnResizeImage {
         input_image.as_gpu_texture(&mut ctx.texture_context())?;
 
         let resized = input_image.resized(target_size, behaviour, &mut ctx.texture_context())?;
-        Ok(RuntimeData::Image(resized))
+        Ok(Data::Image(resized))
     }
 
     fn kind(&self) -> NodeKind {
@@ -89,7 +90,7 @@ impl RuntimeNode for RtnResizeImage {
 
     fn version(
         &self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();

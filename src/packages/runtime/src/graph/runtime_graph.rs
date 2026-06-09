@@ -14,7 +14,7 @@ pub struct RuntimeGraph {
     /// Precomputed topological execution order (dependencies come first).
     execution_order: Vec<NodeIndex>,
     output_node_index: Option<RuntimeNodeIndex>,
-    node_caches: Vec<Option<VersionedRuntimeData>>,
+    node_caches: Vec<Option<VersionedData>>,
     /// Per-node ordered input nodes (slot N -> `inputs[N]`).
     node_input_nodes: Vec<Vec<RuntimeNodeIndex>>,
     /// `(node_index, signature_slot)` for each `GraphInput` node.
@@ -110,7 +110,7 @@ impl RuntimeGraph {
     /// `84-Pure Node Inputs.md`.
     pub(crate) fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         // Phase 1: pre-fill GraphInput cache slots from supplied inputs.
@@ -121,7 +121,7 @@ impl RuntimeGraph {
                     inputs.len()
                 )
             })?;
-            self.node_caches[node_idx.index()] = Some(VersionedRuntimeData {
+            self.node_caches[node_idx.index()] = Some(VersionedData {
                 data: supplied.data.clone(),
                 version: supplied.version,
             });
@@ -145,9 +145,9 @@ impl RuntimeGraph {
 
             // Gather this node's inputs. Shallow Arc-backed clones release the
             // borrow on node_caches before we need `&mut self` below.
-            let gathered_owned: Vec<VersionedRuntimeData> = self.node_input_nodes[node_id.0]
+            let gathered_owned: Vec<VersionedData> = self.node_input_nodes[node_id.0]
                 .iter()
-                .map(|idx| -> Result<VersionedRuntimeData> {
+                .map(|idx| -> Result<VersionedData> {
                     self.node_caches[idx.0].as_ref().cloned().ok_or_else(|| {
                         format!(
                             "N{} has no cached output (toposort invariant violated)",
@@ -157,7 +157,7 @@ impl RuntimeGraph {
                     })
                 })
                 .collect::<Result<_>>()?;
-            let gathered: Vec<&VersionedRuntimeData> = gathered_owned.iter().collect();
+            let gathered: Vec<&VersionedData> = gathered_owned.iter().collect();
 
             // Phase 2a: Immutable reads (version check, kind, flush decision)
             let current_version;
@@ -226,13 +226,13 @@ impl RuntimeGraph {
                 NodeVersion::DependsOn(v) => v,
                 NodeVersion::AlwaysChanges => previous_version + 1,
             };
-            self.node_caches[node_id.0] = Some(VersionedRuntimeData { data, version });
+            self.node_caches[node_id.0] = Some(VersionedData { data, version });
         }
 
         Ok(())
     }
 
-    pub(crate) fn output_data(&self) -> Option<RuntimeData> {
+    pub(crate) fn output_data(&self) -> Option<Data> {
         self.node_caches[self.output_node_index?.0]
             .as_ref()
             .map(|o| o.data.clone())

@@ -1,6 +1,7 @@
 use super::super::new_graph;
 use crate::Result;
 use runtime_desc::prelude::*;
+use values::prelude::*;
 use variables::prelude::*;
 
 // Source image paths are relative to the crate root, which the runner pins as
@@ -16,7 +17,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         source_id.clone(),
         NamedVariable {
             name: "source".to_owned(),
-            variable: Variable::Path(PathData::new(SOURCE_HORIZONTAL), PathMetadata::default()),
+            value: ValueWithMetadata::Path(PathValue::new(SOURCE_HORIZONTAL), PathMetadata::default()),
         },
     );
 
@@ -25,7 +26,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         placement_id.clone(),
         NamedVariable {
             name: "placement".to_owned(),
-            variable: ResizePlacement::Fit.to_enum_variable(),
+            value: ResizePlacement::Fit.to_enum_value(),
         },
     );
 
@@ -34,7 +35,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
-            variable: ResizeFilter::Linear.to_enum_variable(),
+            value: ResizeFilter::Linear.to_enum_value(),
         },
     );
 

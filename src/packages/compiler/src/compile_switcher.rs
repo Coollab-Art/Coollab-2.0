@@ -5,6 +5,7 @@ use crate::link::{finalize_for_runtime, link_chain, link_modifier_chain_onto};
 use runtime_desc::prelude::*;
 use std::path::Path;
 use utils::{format_base36, stable_hash_two_strings};
+use values::prelude::*;
 use variables::prelude::*;
 
 // TODO(Switcher) code review this
@@ -142,7 +143,7 @@ fn compile_video(video_path: &Path) -> Result<CompiledModule> {
         time_variable_id.clone(),
         NamedVariable {
             name: "Time".to_owned(),
-            variable: Variable::Time(TimeData::ZERO, TimeMetadata::default()),
+            value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
         },
     );
 

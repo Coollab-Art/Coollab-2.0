@@ -115,7 +115,7 @@ impl SwitcherState {
     pub fn build_active_subgraph_variable(&self) -> NamedVariable {
         NamedVariable {
             name: "Active Scene".to_owned(),
-            variable: Variable::Int(
+            variable: ValueWithMetadata::Int(
                 IntData(0),
                 IntMetadata {
                     default: 0,
@@ -161,7 +161,7 @@ impl SwitcherState {
                     self.reset_time_on_scene_change_variable_id.clone(),
                     NamedVariable {
                         name: "Reset Time on Scene Change".to_owned(),
-                        variable: Variable::Bool(
+                        variable: ValueWithMetadata::Bool(
                             BoolData(true),
                             BoolMetadata {
                                 default: true,

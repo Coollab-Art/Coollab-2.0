@@ -29,16 +29,16 @@ impl RuntimeNode for RtnFFT {
 
     fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         _ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         let samples = match &inputs[0].data {
-            RuntimeData::Buffer(samples) => samples,
+            Data::Buffer(samples) => samples,
             other => return Err(format!("FFT node expects Buffer input, got {other:?}").into()),
         };
 
         if samples.is_empty() {
-            return Ok(RuntimeData::Buffer(Arc::new(vec![
+            return Ok(Data::Buffer(Arc::new(vec![
                 0.0;
                 self.output_sample_count
                     as usize
@@ -49,7 +49,7 @@ impl RuntimeNode for RtnFFT {
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft);
         let result = max_downsample(&magnitudes, self.output_sample_count as usize);
 
-        Ok(RuntimeData::Buffer(Arc::new(result)))
+        Ok(Data::Buffer(Arc::new(result)))
     }
 
     fn kind(&self) -> NodeKind {
@@ -58,7 +58,7 @@ impl RuntimeNode for RtnFFT {
 
     fn version(
         &self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         Ok(NodeVersion::DependsOn(inputs[0].version))

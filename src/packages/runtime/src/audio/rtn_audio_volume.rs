@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use values::prelude::{FloatValue, Value};
 
 /// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
 /// See `61-Volume Node and FloatNumber.md`.
@@ -22,11 +23,11 @@ impl RuntimeNode for RtnAudioVolume {
 
     fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         _ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         let samples = match &inputs[0].data {
-            RuntimeData::Buffer(samples) => samples,
+            Data::Buffer(samples) => samples,
             other => {
                 return Err(format!("Audio Volume node expects Buffer input, got {other:?}").into())
             }
@@ -39,7 +40,7 @@ impl RuntimeNode for RtnAudioVolume {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(RuntimeData::FloatNumber(rms))
+        Ok(Data::Value(Value::Float(FloatValue(rms))))
     }
 
     fn kind(&self) -> NodeKind {
@@ -48,7 +49,7 @@ impl RuntimeNode for RtnAudioVolume {
 
     fn version(
         &self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         Ok(NodeVersion::DependsOn(inputs[0].version))

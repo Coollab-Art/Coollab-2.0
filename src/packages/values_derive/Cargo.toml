@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "variables_derive"
+name = "values_derive"
 
 [lib]
 proc-macro = true

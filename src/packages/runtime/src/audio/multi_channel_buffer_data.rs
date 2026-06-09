@@ -11,7 +11,7 @@ use crate::prelude::*;
 #[derive(Clone, Debug)]
 pub struct MultiChannelBufferData {
     /// One channel per `Arc<Vec<f32>>`. All channels have the same length.
-    /// `Arc` so cloning the struct (via `RuntimeData::clone`) doesn't deep-copy sample data.
+    /// `Arc` so cloning the struct (via `Data::clone`) doesn't deep-copy sample data.
     channels: Vec<Arc<Vec<f32>>>,
     gpu_cache: Option<PooledTexture>,
 }

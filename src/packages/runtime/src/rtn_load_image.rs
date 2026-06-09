@@ -2,7 +2,8 @@
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use variables::prelude::{PathData, Variable, VariableStore};
+use values::prelude::{PathValue, ValueWithMetadata};
+use variables::prelude::VariableStore;
 
 /// Runtime materialization of `RtnLoadImageDesc`. Caches its `ImageData` so a
 /// graph that hasn't been touched in a while doesn't re-decode the file from
@@ -11,7 +12,7 @@ use variables::prelude::{PathData, Variable, VariableStore};
 #[derive(Debug)]
 pub struct RtnLoadImage {
     label: String,
-    path_source: Source<PathData>,
+    path_source: Source<PathValue>,
     // TODO(LoadImage) if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
     #[allow(dead_code)] // TODO(LoadImage) wire up file watcher and reload when this is true
     is_hot_reloaded: bool,
@@ -42,15 +43,15 @@ impl RtnLoadImage {
     fn path_data<'a>(
         &'a self,
         variables: &'a dyn VariableStore,
-    ) -> std::result::Result<&'a PathData, String> {
+    ) -> std::result::Result<&'a PathValue, String> {
         match &self.path_source {
             Source::Constant(path_data) => Ok(path_data),
             Source::Variable(id) => {
                 let named_variable = variables
                     .get(id)
                     .ok_or_else(|| format!("LoadImage: variable '{id}' not found"))?;
-                match &named_variable.variable {
-                    Variable::Path(path_data, _) => Ok(path_data),
+                match &named_variable.value {
+                    ValueWithMetadata::Path(path_data, _) => Ok(path_data),
                     _ => Err(format!("LoadImage: variable '{id}' is not a Path")),
                 }
             }
@@ -70,18 +71,18 @@ impl RuntimeNode for RtnLoadImage {
     #[instrument(skip(ctx))]
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         let canonical_path = self.path_data(ctx.variables)?.canonical()?.clone();
         if let Some((cached_path, image_data)) = &self.cached_image
             && *cached_path == canonical_path
         {
-            return Ok(RuntimeData::Image(image_data.clone()));
+            return Ok(Data::Image(image_data.clone()));
         }
         let image_data = ctx.image_library.get_from_file(&canonical_path)?;
         self.cached_image = Some((canonical_path, image_data.clone()));
-        Ok(RuntimeData::Image(image_data))
+        Ok(Data::Image(image_data))
     }
 
     fn preload(&mut self, image_library: &mut ImageLibrary) {
@@ -113,7 +114,7 @@ impl RuntimeNode for RtnLoadImage {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();

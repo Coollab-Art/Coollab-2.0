@@ -12,7 +12,7 @@ mod theme;
 
 use egui_demo_lib::View as _;
 use std::sync::Arc;
-use variables::prelude::ColorGradient;
+use values::prelude::ColorGradient;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};

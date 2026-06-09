@@ -32,9 +32,9 @@ impl RuntimeNode for RtnGraphInput {
 
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         _ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         Err(format!(
             "RtnGraphInput::execute should never be called (slot {}); the runtime is expected to pre-fill its cache and skip the node.",
             self.slot
@@ -44,7 +44,7 @@ impl RuntimeNode for RtnGraphInput {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         Err(format!(

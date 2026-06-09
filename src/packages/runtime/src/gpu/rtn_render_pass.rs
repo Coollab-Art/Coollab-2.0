@@ -2,6 +2,7 @@ use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug)]
@@ -11,9 +12,11 @@ pub struct RtnRenderPass {
     bind_group_layouts: Vec<wgpu::BindGroupLayout>,
     vertex_count: u32,
     bind_groups_desc: Vec<BindGroupDesc>,
-    /// Ordered, deduplicated upstream nodes; matches the runtime's gather
-    /// order for `execute` / `version`. See `84-Pure Node Inputs.md`.
-    input_nodes: Vec<RuntimeNodeIndex>,
+    /// Maps each upstream `RuntimeNodeIndex` to its slot in the gathered
+    /// `inputs` slice. Precomputed from the desc's ordered, deduplicated
+    /// `input_nodes()` so bind-group / version resolution is O(1) instead of
+    /// an O(N) scan. See `84-Pure Node Inputs.md`.
+    node_to_slot: HashMap<RuntimeNodeIndex, usize>,
     output_target: OutputTargetDesc,
     output_format: wgpu::TextureFormat,
     output_size_evaluator: RenderSizeEvaluator,
@@ -24,7 +27,12 @@ impl RtnRenderPass {
         let default = "RenderPass";
         let (pipeline, bind_group_layouts) =
             make_render_pipeline(ctx, &desc.output_format, &desc.pipeline)?;
-        let input_nodes = desc.input_nodes();
+        let node_to_slot = desc
+            .input_nodes()
+            .into_iter()
+            .enumerate()
+            .map(|(slot, node)| (node, slot))
+            .collect();
         Ok(Self {
             label: match &desc.label {
                 Some(desc_label) => format!("{default} {desc_label}"),
@@ -34,7 +42,7 @@ impl RtnRenderPass {
             bind_group_layouts,
             vertex_count: desc.pipeline.vertex_count,
             bind_groups_desc: desc.bind_groups.clone(),
-            input_nodes,
+            node_to_slot,
             output_target: desc.output_target.clone(),
             output_format: desc.output_format,
             output_size_evaluator: RenderSizeEvaluator::new(&desc.output_size)?,
@@ -43,7 +51,7 @@ impl RtnRenderPass {
 
     fn render(
         &self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
     ) -> Result<PooledTexture> {
         // 1. Create all bind groups FIRST.
@@ -55,7 +63,7 @@ impl RtnRenderPass {
             .bind_groups_desc
             .iter()
             .zip(self.bind_group_layouts.iter())
-            .map(|(desc, layout)| make_bind_group(ctx, layout, desc, inputs, &self.input_nodes))
+            .map(|(desc, layout)| make_bind_group(ctx, layout, desc, inputs, &self.node_to_slot))
             .collect::<Result<_>>()?;
 
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
@@ -131,18 +139,14 @@ impl RuntimeNode for RtnRenderPass {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(
-        &mut self,
-        inputs: &[&VersionedRuntimeData],
-        ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    fn execute(&mut self, inputs: &[&VersionedData], ctx: &mut ExecutionContext) -> Result<Data> {
         let texture = self.render(inputs, ctx)?;
         let ownership = match &self.output_target {
             OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
             OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
         };
         // TODO(GPU) color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `59-Surface Color Space Handling.md`)
-        Ok(RuntimeData::Image(ImageData::from_gpu(
+        Ok(Data::Image(ImageData::from_gpu(
             texture,
             ColorSpace::Srgb,
             ownership,
@@ -153,39 +157,21 @@ impl RuntimeNode for RtnRenderPass {
         NodeKind::Gpu
     }
 
-    fn version(
-        &self,
-        inputs: &[&VersionedRuntimeData],
-        ctx: &VersionContext,
-    ) -> Result<NodeVersion> {
+    fn version(&self, inputs: &[&VersionedData], ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         ctx.hash_render_size_dependencies(&self.output_size_evaluator, &mut hasher);
-        // Hash each upstream's version. `inputs` is in `self.input_nodes`
-        // order; map each bind-group reference's `RuntimeNodeIndex` to its slot.
+        // Hash each upstream's version. `inputs` is in gather order; map each
+        // bind-group reference's `RuntimeNodeIndex` to its slot via `node_to_slot`.
         for bind_group in &self.bind_groups_desc {
             for entry in &bind_group.entries {
                 match entry {
                     BindGroupEntryDesc::UniformBuffer { node_index } => {
-                        let slot = self
-                            .input_nodes
-                            .iter()
-                            .position(|n| n == node_index)
-                            .ok_or_else(|| {
-                                format!(
-                                    "Uniform buffer node {node_index:?} missing from input_nodes",
-                                )
-                            })?;
+                        let slot = slot_for_node(&self.node_to_slot, node_index)?;
                         inputs[slot].version.hash(&mut hasher);
                     }
                     BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
                         Texture2dSourceDesc::RuntimeNode { index } => {
-                            let slot = self
-                                .input_nodes
-                                .iter()
-                                .position(|n| n == index)
-                                .ok_or_else(|| {
-                                    format!("Texture node {index:?} missing from input_nodes")
-                                })?;
+                            let slot = slot_for_node(&self.node_to_slot, index)?;
                             inputs[slot].version.hash(&mut hasher);
                         }
                         Texture2dSourceDesc::PingPongRead { resource_index } => {

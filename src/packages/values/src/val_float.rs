@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct FloatData(pub f32);
+pub struct FloatValue(pub f32);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct FloatMetadata {

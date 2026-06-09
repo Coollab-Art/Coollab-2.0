@@ -2,7 +2,8 @@
 
 use crate::prelude::*;
 use std::sync::Mutex;
-use variables::prelude::{VariableDataRef, VariableId};
+use values::prelude::ValueRef;
+use variables::prelude::VariableId;
 
 /// Runtime materialization of `RtnVideoPlayerDesc`. Owns an ffmpeg
 /// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
@@ -56,9 +57,9 @@ impl RuntimeNode for RtnVideoPlayer {
 
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         // Read current time from the blackboard
         let time_seconds = {
             let named_variable = ctx.variables.get(&self.time_variable_id).ok_or_else(|| {
@@ -67,8 +68,8 @@ impl RuntimeNode for RtnVideoPlayer {
                     self.time_variable_id
                 )
             })?;
-            match named_variable.variable.data() {
-                VariableDataRef::Time(time_data) => time_data.time_in_seconds_f64(),
+            match named_variable.value.value() {
+                ValueRef::Time(time_data) => time_data.time_in_seconds_f64(),
                 _ => {
                     return Err("Video player: expected Time variable, got a different type".into());
                 }
@@ -106,7 +107,7 @@ impl RuntimeNode for RtnVideoPlayer {
             if let Some(cached) = cache.as_ref()
                 && cached.frame_index == target_frame
             {
-                return Ok(RuntimeData::Image(cached.image_data.clone()));
+                return Ok(Data::Image(cached.image_data.clone()));
             }
         }
 
@@ -157,7 +158,7 @@ impl RuntimeNode for RtnVideoPlayer {
             });
         }
 
-        Ok(RuntimeData::Image(image_data))
+        Ok(Data::Image(image_data))
     }
 
     fn kind(&self) -> NodeKind {
@@ -166,7 +167,7 @@ impl RuntimeNode for RtnVideoPlayer {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         Ok(NodeVersion::DependsOn(

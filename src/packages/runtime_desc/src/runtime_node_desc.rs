@@ -1,6 +1,7 @@
 use crate::prelude::*;
 use std::time::Duration;
-use variables::prelude::{PathData, VariableId};
+use values::prelude::PathValue;
+use variables::prelude::VariableId;
 
 /// A single uniform buffer, which may be shared between several render passes.
 /// See `6-Uniform Buffer as RuntimeNode.md`.
@@ -27,7 +28,7 @@ pub enum VariableField {
     // Date(DateField), // future: extract year, month, etc.
 }
 
-/// Which scalar to extract from a `TimeData` variable.
+/// Which scalar to extract from a `TimeValue` variable.
 #[derive(Debug, Clone)]
 pub enum TimeField {
     Time,
@@ -40,9 +41,6 @@ pub enum UniformSourceDesc {
     BlackboardVariable {
         id: VariableId,
         field: Option<VariableField>,
-    },
-    RuntimeNode {
-        index: RuntimeNodeIndex,
     },
     RenderSize(RenderSizeDesc),
 }
@@ -177,13 +175,17 @@ impl RuntimeNodeDesc {
             RuntimeNodeDesc::GraphInput { .. } => vec![],
             RuntimeNodeDesc::RenderPass(desc) => desc.input_nodes(),
             RuntimeNodeDesc::UniformBuffer(desc) => {
-                let mut deps = Vec::new();
+                // Exhaustive match so a future node-referencing source variant
+                // forces this to be updated rather than silently missing the
+                // edge. Today neither source reads a node, so a UniformBuffer
+                // has no node dependencies.
                 for uniform in &desc.uniforms {
-                    if let UniformSourceDesc::RuntimeNode { index } = &uniform.source {
-                        deps.push(*index);
+                    match &uniform.source {
+                        UniformSourceDesc::BlackboardVariable { .. }
+                        | UniformSourceDesc::RenderSize(_) => {}
                     }
                 }
-                deps
+                Vec::new()
             }
             RuntimeNodeDesc::LoadImage(_) => vec![],
             RuntimeNodeDesc::ResizeImage(desc) => vec![desc.input_node],
@@ -206,12 +208,12 @@ impl RuntimeNodeDesc {
 pub struct RtnLoadImageDesc {
     pub label: Option<String>,
     // TODO(LoadImage) The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
-    pub path: Source<PathData>,
+    pub path: Source<PathValue>,
     pub is_hot_reloaded: bool,
 }
 
 /// Currently reads from the system audio input device; in the future may also read from files.
-/// Outputs RuntimeData::MultiChannelBuffer.
+/// Outputs Data::MultiChannelBuffer.
 /// See `56-ISF Audio.md`.
 #[derive(Debug, Clone)]
 pub struct RtnAudioInputDesc {
@@ -225,7 +227,7 @@ pub struct RtnAudioInputDesc {
 }
 
 /// Computes FFT on each channel of a multi-channel buffer.
-/// Outputs RuntimeData::MultiChannelBuffer (per-channel magnitude spectrum).
+/// Outputs Data::MultiChannelBuffer (per-channel magnitude spectrum).
 /// If `output_sample_count` is smaller than the FFT output, the spectrum is
 /// downsampled by taking the max of each group (preserves frequency peaks,
 /// matching the VVISFKit reference implementation).
@@ -239,7 +241,7 @@ pub struct RtnFFTDesc {
 }
 
 /// Computes the RMS (Root Mean Square) volume of a single-channel Buffer.
-/// Accepts Buffer, returns FloatNumber. Use PerChannel to apply to multi-channel data.
+/// Accepts Buffer, returns a Float value. Use PerChannel to apply to multi-channel data.
 /// See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone)]
 pub struct RtnAudioVolumeDesc {
@@ -247,7 +249,7 @@ pub struct RtnAudioVolumeDesc {
     pub input_node: RuntimeNodeIndex,
 }
 
-/// Applies an inner node (Buffer -> Buffer or Buffer -> FloatNumber) to each channel of a MultiChannelBuffer.
+/// Applies an inner node (Buffer -> Buffer or Buffer -> a Float value) to each channel of a MultiChannelBuffer.
 /// Outputs a MultiChannelBuffer with the same number of channels.
 /// See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
@@ -257,7 +259,7 @@ pub struct RtnPerChannelDesc {
 }
 
 /// Plays back a video file, decoding frames sequentially with looping.
-/// Outputs RuntimeData::Image (one frame per execution).
+/// Outputs Data::Image (one frame per execution).
 /// See `66-Video Playback Node.md`.
 #[derive(Debug, Clone)]
 pub struct RtnVideoPlayerDesc {

@@ -1,5 +1,5 @@
 use egui::{Color32, Rect, Vec2};
-use variables::prelude::{ColorData, ColorGradient};
+use values::prelude::{ColorValue, ColorGradient, ColorStop};
 
 const GRADIENT_BAR_HEIGHT: f32 = 30.0;
 const SEGMENT_WIDTH: f32 = 20.0;
@@ -233,7 +233,7 @@ fn sync_stop_ids(state: &mut GradientEditorState, gradient: &ColorGradient) {
 
 fn sort_stops_and_ids(gradient: &mut ColorGradient, stop_ids: &mut Vec<u64>) {
     // Sort stops and ids together by position
-    let mut paired: Vec<(ColorData, f32, u64)> = gradient
+    let mut paired: Vec<(ColorValue, f32, u64)> = gradient
         .stops
         .iter()
         .zip(stop_ids.iter())
@@ -247,7 +247,7 @@ fn sort_stops_and_ids(gradient: &mut ColorGradient, stop_ids: &mut Vec<u64>) {
     for (color, position, id) in paired {
         gradient
             .stops
-            .push(variables::prelude::ColorStop { position, color });
+            .push(ColorStop { position, color });
         stop_ids.push(id);
     }
 }
@@ -273,7 +273,7 @@ fn find_closest_marker(
     closest_index
 }
 
-fn color_data_to_color32(color: ColorData) -> Color32 {
+fn color_data_to_color32(color: ColorValue) -> Color32 {
     Color32::from_rgba_unmultiplied(
         (color.r.clamp(0.0, 1.0) * 255.0) as u8,
         (color.g.clamp(0.0, 1.0) * 255.0) as u8,
@@ -282,8 +282,8 @@ fn color_data_to_color32(color: ColorData) -> Color32 {
     )
 }
 
-fn color32_to_color_data(color: Color32) -> ColorData {
-    ColorData {
+fn color32_to_color_data(color: Color32) -> ColorValue {
+    ColorValue {
         r: color.r() as f32 / 255.0,
         g: color.g() as f32 / 255.0,
         b: color.b() as f32 / 255.0,

@@ -59,7 +59,7 @@ impl RuntimeNode for RtnSubgraph {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         // TODO(Subgraph): hash input pin source versions + subgraph output version to enable caching. (cf same todo in rtn_switcher)
@@ -68,9 +68,9 @@ impl RuntimeNode for RtnSubgraph {
 
     fn execute(
         &mut self,
-        inputs: &[&VersionedRuntimeData],
+        inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         // Pass-through: the inner graph's `RtnGraphInput` source nodes pick
         // these up via the pre-fill phase. See `84-Pure Node Inputs.md`.
         self.subgraph.execute(inputs, &mut ctx.shared_context())?;

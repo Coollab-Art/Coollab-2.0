@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 use utils::{contains_keyword, format_base36, stable_hash_two_strings};
+use values::prelude::*;
 use variables::prelude::*;
 
 /// Emits only the built-ins the shader actually references (TIME, TIMEDELTA, FRAMEINDEX,
@@ -42,7 +43,7 @@ pub(super) fn add_builtin_isf_uniforms(
             time_var_id.clone(),
             NamedVariable {
                 name: "Time".to_owned(),
-                variable: Variable::Time(TimeData::ZERO, TimeMetadata::default()),
+                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
         if uses_timedelta {
@@ -80,7 +81,7 @@ pub(super) fn add_builtin_isf_uniforms(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),
-                variable: Variable::FrameIndex(FrameIndexData::ZERO, FrameIndexMetadata::default()),
+                value: ValueWithMetadata::FrameIndex(FrameIndexValue::ZERO, FrameIndexMetadata::default()),
             },
         );
         add_builtin_uniform(
@@ -263,7 +264,7 @@ fn add_image_node(
 ) {
     let node_idx = graph_desc.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some(label),
-        path: Source::Constant(PathData::new(path)),
+        path: Source::Constant(PathValue::new(path)),
         is_hot_reloaded: false, // TODO(ISF) should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
@@ -372,22 +373,22 @@ fn add_blackboard_variable(
     let deterministic_suffix = format_base36(stable_hash_two_strings(isf_name, &input.NAME));
     let variable_id = VariableId(format!("{display_name}@{deterministic_suffix}"));
 
-    let variable = variable_from_isf_metadata(&input.metadata);
-    let data_ref = variable.data();
+    let value_with_metadata = value_with_metadata_from_isf_metadata(&input.metadata);
+    let value_ref = value_with_metadata.value();
 
     // See `40-Bool Input Global Variable.md`
     let (ubo_glsl_type, ubo_field_name) =
-        if let Some((ubo_type, conversion_code)) = ubo_type_override(&data_ref) {
+        if let Some((ubo_type, conversion_code)) = ubo_type_override(&value_ref) {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
             let converted = conversion_code.replace("{name}", &prefixed);
             code_builder.ubo_type_conversions += &format!(
                 "{glsl_type} {name} = {converted};\n",
-                glsl_type = glsl_type(&data_ref),
+                glsl_type = glsl_type(&value_ref),
                 name = input.NAME
             );
             (ubo_type, prefixed)
         } else {
-            (glsl_type(&data_ref), input.NAME.clone())
+            (glsl_type(&value_ref), input.NAME.clone())
         };
     code_builder.add_ubo_fields(format!("{ubo_glsl_type} {ubo_field_name};\n").as_str());
 
@@ -403,7 +404,7 @@ fn add_blackboard_variable(
         variable_id.clone(),
         NamedVariable {
             name: display_name,
-            variable,
+            value: value_with_metadata,
         },
     );
 
@@ -412,7 +413,7 @@ fn add_blackboard_variable(
 
 /// Panics on image/audio metadata variants -- those are handled as texture nodes
 /// elsewhere and must not reach this code path.
-fn variable_from_isf_metadata(meta: &isf::Metadata) -> Variable {
+fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetadata {
     match meta {
         isf::Metadata::Float {
             DEFAULT,
@@ -427,16 +428,16 @@ fn variable_from_isf_metadata(meta: &isf::Metadata) -> Variable {
                 max: *MAX,
                 ..Default::default()
             };
-            Variable::Float(FloatData(metadata.default), metadata)
+            ValueWithMetadata::Float(FloatValue(metadata.default), metadata)
         }
         isf::Metadata::Bool { DEFAULT, IDENTITY } => {
             let metadata = BoolMetadata {
                 default: DEFAULT.unwrap_or(BoolMetadata::default().default),
                 identity: *IDENTITY,
             };
-            Variable::Bool(BoolData(metadata.default), metadata)
+            ValueWithMetadata::Bool(BoolValue(metadata.default), metadata)
         }
-        isf::Metadata::Event {} => Variable::Event(EventData::default(), EventMetadata {}),
+        isf::Metadata::Event {} => ValueWithMetadata::Event(EventValue::default(), EventMetadata {}),
         isf::Metadata::Long {
             DEFAULT,
             IDENTITY,
@@ -449,32 +450,32 @@ fn variable_from_isf_metadata(meta: &isf::Metadata) -> Variable {
                 values: VALUES // TODO(ISF) error if LABELS and VALUES don't have the same size
                     .iter()
                     .zip(LABELS.iter())
-                    .map(|(value, label)| EnumValue {
+                    .map(|(value, label)| EnumOption {
                         as_int: *value,
                         as_string: label.clone(),
                     })
                     .collect(),
             };
-            Variable::Enum(EnumData::new(metadata.default), metadata)
+            ValueWithMetadata::Enum(EnumValue::new(metadata.default), metadata)
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let metadata = ColorMetadata {
                 default: DEFAULT
-                    .map(|arr| ColorData {
+                    .map(|arr| ColorValue {
                         r: arr[0],
                         g: arr[1],
                         b: arr[2],
                         a: arr[3],
                     })
                     .unwrap_or(ColorMetadata::default().default),
-                identity: IDENTITY.map(|arr| ColorData {
+                identity: IDENTITY.map(|arr| ColorValue {
                     r: arr[0],
                     g: arr[1],
                     b: arr[2],
                     a: arr[3],
                 }),
             };
-            Variable::Color(metadata.default, metadata)
+            ValueWithMetadata::Color(metadata.default, metadata)
         }
         isf::Metadata::Point2D {
             DEFAULT,
@@ -490,7 +491,7 @@ fn variable_from_isf_metadata(meta: &isf::Metadata) -> Variable {
                 min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
                 max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
             };
-            Variable::Vec2(Vec2Data(metadata.default), metadata)
+            ValueWithMetadata::Vec2(Vec2Value(metadata.default), metadata)
         }
         isf::Metadata::Image {} => {
             // TODO(ISF) error, this function should not handle Image, they should be handled beforehand

@@ -31,9 +31,9 @@ impl RuntimeNode for RtnAudioInput {
 
     fn execute(
         &mut self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         ctx: &mut ExecutionContext,
-    ) -> Result<RuntimeData> {
+    ) -> Result<Data> {
         let channels: Vec<Vec<f32>> = match &ctx.audio_capture {
             Some(capture) => {
                 let raw = capture.latest_samples(self.input_duration);
@@ -50,7 +50,7 @@ impl RuntimeNode for RtnAudioInput {
         };
 
         let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
-        Ok(RuntimeData::MultiChannelBuffer(
+        Ok(Data::MultiChannelBuffer(
             MultiChannelBufferData::new(channels),
         ))
     }
@@ -61,7 +61,7 @@ impl RuntimeNode for RtnAudioInput {
 
     fn version(
         &self,
-        _inputs: &[&VersionedRuntimeData],
+        _inputs: &[&VersionedData],
         _ctx: &VersionContext,
     ) -> Result<NodeVersion> {
         Ok(NodeVersion::AlwaysChanges) // TODO(Audio) check if audio has actually changed (eg time is paused and audio is therefore paused too, or no input, or file has ended)

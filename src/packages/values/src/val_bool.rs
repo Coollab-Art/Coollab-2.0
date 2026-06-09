@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct BoolData(pub bool);
+pub struct BoolValue(pub bool);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct BoolMetadata {

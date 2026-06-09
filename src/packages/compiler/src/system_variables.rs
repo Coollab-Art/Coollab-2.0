@@ -5,6 +5,7 @@
 //! so the runtime can find them on the blackboard.
 
 use runtime_desc::prelude::*;
+use values::prelude::*;
 use variables::prelude::*;
 
 pub fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
@@ -12,15 +13,15 @@ pub fn add_system_variables(graph_desc: &mut RuntimeGraphDesc) {
         VariableId("/Exposed/date".to_owned()),
         NamedVariable {
             name: "Date".to_owned(),
-            variable: Variable::Date(DateData::ZERO, DateMetadata::default()),
+            value: ValueWithMetadata::Date(DateValue::ZERO, DateMetadata::default()),
         },
     );
     graph_desc.add_variable(
         VariableId("/Exposed/global_time_speed".to_owned()),
         NamedVariable {
             name: "Global Time Speed".to_owned(),
-            variable: Variable::Float(
-                FloatData(1.0),
+            value: ValueWithMetadata::Float(
+                FloatValue(1.0),
                 FloatMetadata {
                     default: 1.0,
                     identity: None,

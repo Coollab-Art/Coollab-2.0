@@ -1,0 +1,28 @@
+//! CPU value vocabulary: `Value` (value only), `ValueMetadata`, and
+//! `ValueWithMetadata` (the two paired by construction, impossible to
+//! mismatch), plus the per-type value/metadata structs (`FloatValue` /
+//! `FloatMetadata`, ...).
+
+pub mod prelude;
+mod val_bool;
+mod val_color;
+mod val_color_gradient;
+mod val_date;
+mod val_enum;
+mod val_event;
+mod val_float;
+mod val_frame_index;
+mod val_int;
+mod val_path;
+mod val_string;
+mod val_time;
+mod val_vec2;
+mod val_vec4;
+mod value;
+
+// The `EnumValueBridge` trait and its derive macro, re-exported under the same
+// `values::EnumValueBridge` path (the path the derive's generated impl targets)
+// so `#[derive(values::EnumValueBridge)]` brings both - same trait+derive
+// share-a-name pattern as `serde::Serialize`.
+pub use val_enum::EnumValueBridge;
+pub use values_derive::EnumValueBridge;

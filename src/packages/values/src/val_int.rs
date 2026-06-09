@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct IntData(pub i32);
+pub struct IntValue(pub i32);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IntMetadata {

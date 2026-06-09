@@ -222,7 +222,6 @@ fn format_uniform_source(source: &UniformSourceDesc) -> String {
             };
             format!("Blackboard(\"{id}\"{field_str})")
         }
-        UniformSourceDesc::RuntimeNode { index } => format!("Node(N{})", index.0),
         UniformSourceDesc::RenderSize(isf) => {
             let w = isf.width.as_deref().unwrap_or("render_size.width");
             let h = isf.height.as_deref().unwrap_or("render_size.height");

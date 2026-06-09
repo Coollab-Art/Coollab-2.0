@@ -12,6 +12,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::time::Duration;
 use tracing::debug;
 use utils::ImageSize;
+use values::prelude::*;
 use variables::prelude::*;
 
 #[derive(Derivative)]
@@ -263,7 +264,7 @@ impl Runtime {
             filter: ResizeFilter::Linear,
         };
         match output {
-            Some(RuntimeData::Image(image_data)) => {
+            Some(Data::Image(image_data)) => {
                 image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
             }
             Some(_) => Err("Output node should produce an Image".into()),
@@ -288,7 +289,7 @@ impl Runtime {
         &mut self,
         variables: &dyn VariableStore,
         render_size: ImageSize,
-    ) -> Result<Option<RuntimeData>> {
+    ) -> Result<Option<Data>> {
         // Check for audio device changes before executing
         if let Some(capture) = &mut self.audio_capture {
             capture.maybe_reconnect();
@@ -348,7 +349,7 @@ impl Runtime {
             .get(VariableIdRef::new("/Exposed/global_time_speed"))
         {
             Some(NamedVariable {
-                variable: Variable::Float(data, _),
+                value: ValueWithMetadata::Float(data, _),
                 ..
             }) => data.0,
             _ => {
@@ -361,7 +362,7 @@ impl Runtime {
         };
 
         variables.for_each_mut(&mut |_, named_variable| {
-            if let Variable::Time(data, metadata) = &mut named_variable.variable {
+            if let ValueWithMetadata::Time(data, metadata) = &mut named_variable.value {
                 // Skip the first increment so the first frame sees time=0 (ISF spec).
                 // Also reset by Switcher on scene change.
                 if !data.has_been_updated {
@@ -391,7 +392,7 @@ impl Runtime {
 
     fn update_frame_index(variables: &mut dyn VariableStore) {
         variables.for_each_mut(&mut |_, named_variable| {
-            if let Variable::FrameIndex(data, metadata) = &mut named_variable.variable {
+            if let ValueWithMetadata::FrameIndex(data, metadata) = &mut named_variable.value {
                 if !data.has_been_updated {
                     data.has_been_updated = true;
                     return;
@@ -414,7 +415,7 @@ impl Runtime {
         let day = chrono::Datelike::day(&now) as f32;
 
         variables.for_each_mut(&mut |_, named_variable| {
-            if let Variable::Date(data, metadata) = &mut named_variable.variable
+            if let ValueWithMetadata::Date(data, metadata) = &mut named_variable.value
                 && metadata.auto_update
             {
                 data.0.x = year;

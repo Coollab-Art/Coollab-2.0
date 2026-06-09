@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Vec4Data(pub glam::Vec4);
+pub struct Vec4Value(pub glam::Vec4);
 
-impl Vec4Data {
+impl Vec4Value {
     pub const ZERO: Self = Self(glam::Vec4::ZERO);
 
     pub fn new(x: f32, y: f32, z: f32, w: f32) -> Self {
