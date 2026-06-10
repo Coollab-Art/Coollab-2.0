@@ -1,6 +1,7 @@
 # Contributing to Coollab
 
-Project conventions, common commands, coding guidelines, architecture, and gotchas live in [AGENTS.md](AGENTS.md). This file holds first-time setup steps that you only need once.
+Project conventions, common commands, coding guidelines, architecture, and gotchas live in [AGENTS.md](AGENTS.md), **please go read it**.
+This file holds first-time setup steps that you only need once.
 
 ## Clone with submodules
 
@@ -16,7 +17,9 @@ git submodule update --init --recursive
 
 ## Dependencies
 
-On Linux/macOS, install via your package manager:
+### On Linux/macOS
+
+Install via your package manager:
 
 ```bash
 # Debian/Ubuntu
@@ -35,12 +38,12 @@ What each piece is for:
 - `libasound2-dev` — ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.
 - `libblas3` — BLAS runtime library, dlopen'd at startup by a transitive dep. Compile works without it; running the editor or tests does not. Linux only.
 
-On Windows, `ffmpeg-prebuilt` ships a bundled FFmpeg — you don't have to install anything, but you do need to point cargo at it once. From the repo root, in PowerShell:
+### On Windows
+
+`ffmpeg-prebuilt` ships a bundled FFmpeg — you don't have to install anything, but you do need to point cargo at it once. From the repo root, in PowerShell:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('FFMPEG_DIR', (Resolve-Path .\src\packages\ffmpeg-prebuilt).Path, 'User')
 ```
 
-Then restart your computer (a new shell isn't enough - rust-analyzer also needs the new env var, so the restart is the simplest way). After that, plain `cargo build` / `cargo run` work everywhere.
-
-If you skip this step, the first build will fail with a friendly message from `ffmpeg-prebuilt`'s build script telling you the exact command to run.
+Then restart your computer.

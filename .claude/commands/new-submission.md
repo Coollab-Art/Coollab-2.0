@@ -8,7 +8,7 @@ description: Start a new call-for-projects / residency submission by cloning the
    - **Target name** — used as the new folder name. Recommend lowercase kebab-case (e.g. `lille-vj-fest`, `sat-dome-2027`).
    - **Brief context**: venue (size, equipment), deadline, what they want to pitch, language of the submission.
 
-2. Copy `communication/submissions/communale-2026/` to `communication/submissions/<target-name>/`. Exclude `node_modules/` (reinstall fresh) and `candidature.pdf` (old export).
+2. Copy `communication/deliverables/communale-2026-application/` to `communication/deliverables/<target-name>/`. Exclude `node_modules/` (reinstall fresh) and `candidature.pdf` (old export).
 
 3. Run `npm install` in the new folder to refetch `puppeteer-core`.
 

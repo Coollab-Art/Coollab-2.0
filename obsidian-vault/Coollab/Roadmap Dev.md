@@ -23,6 +23,9 @@
   - debug option to print whenever we rerender
   - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
   - debug option to output the runtime graph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
+  - Revisit this section of AGENTS.md, probably make a dedicated ddebug option section
+> **Invest in debug tools.** They pay off later, and many of them (history viewers, registry inspectors, etc.) are also useful to power users - keep them in the final build rather than gating them behind a debug feature flag.
+- also revisit the error handling section of agents.md
 - guideline: error messagess should be explicit and give as much context as possible, and propose potential solutions to try (or say that it's likely a bug and should be reported to the devs)
 - cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode. Use that crate that allows to progressively add context to error messages (cf that video about error handling)
 - make debug print also show in console
