@@ -33,7 +33,7 @@ Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
-- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features, see [TODO make section about TDD](TDD Workflow)
+- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow in [TDD.md](TDD.md)
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 - `test-pattern-generator` - utility that generates the images used by the snapshot tests.

@@ -2,6 +2,8 @@
 
 Renders ISF shaders and Rust-defined runtime graphs, then compares the output images against committed reference images to catch visual regressions.
 
+For the development workflow this enables (build a feature here first, then integrate it into the editor), see [TDD.md](../../../TDD.md).
+
 Design rationale: [29-Snapshot Test Infrastructure.md](../../../post-mortems/29-Snapshot%20Test%20Infrastructure.md), [77-CI Tests and Release Builds.md](../../../post-mortems/77-CI%20Tests%20and%20Release%20Builds.md), and [80-Runtime Graph Snapshot Tests.md](../../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md) (the runtime-graph extension).
 
 ## Quick Start
@@ -15,6 +17,11 @@ cargo run -p tests -- --update-refs
 
 # Create references only for new tests that don't have one yet
 cargo run -p tests -- --create-refs
+
+# Preview while developing: render bigger into tmp/ for eyeballing.
+# No comparison, no references touched - nothing to reset before committing.
+cargo run -p tests -- --file my_feature --resolution 1920x1080   # exact size
+cargo run -p tests -- --file my_feature --scale 4                # N times its own size (keeps aspect)
 
 # Run a specific test file (repeatable) (`*` wildcards allowed)
 cargo run -p tests -- --file "Soft Gradient"

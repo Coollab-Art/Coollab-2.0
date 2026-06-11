@@ -117,13 +117,24 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum ReferenceMode {
+pub enum RunMode {
     /// Run tests and compare against existing references. Error if a reference is missing.
     Compare,
     /// Overwrite all reference images with current output.
     UpdateAll,
     /// Only process tests whose reference images are missing. Skip tests that already have references.
     CreateMissing,
+    /// Render at a custom size and dump to `tmp/` for eyeballing while developing -
+    /// no comparison, no reference I/O. Drop the flag to return to normal testing.
+    Preview(PreviewSize),
+}
+
+/// Requested preview render size. `Scale` multiplies each case's own resolution
+/// (keeps aspect ratio); `Resolution` overrides every case to an exact size.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PreviewSize {
+    Scale(f32),
+    Resolution(ImageSize),
 }
 
 pub struct TestResult {
@@ -145,6 +156,10 @@ pub enum TestOutcome {
     Failed(String),
     MissingReference,
     ReferenceCreated,
+    /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
+    Preview {
+        rendered_size: ImageSize,
+    },
 }
 
 #[derive(Default)]
@@ -169,7 +184,7 @@ pub struct TestRunConfig<'a> {
     pub reference_dir: &'a Path,
     pub reference_override_dir: Option<&'a Path>,
     pub tmp_dir: &'a Path,
-    pub reference_mode: ReferenceMode,
+    pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
     pub tolerance: ComparisonTolerance,
@@ -182,6 +197,7 @@ impl TestsSummary {
             TestOutcome::Failed(_) => self.failed += 1,
             TestOutcome::MissingReference => self.missing_references += 1,
             TestOutcome::ReferenceCreated => self.references_created += 1,
+            TestOutcome::Preview { .. } => {}
         }
     }
 }
@@ -241,6 +257,15 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             "MISSING REFERENCE".yellow()
         )),
         TestOutcome::ReferenceCreated => None,
+        TestOutcome::Preview { rendered_size } => verbose.then(|| {
+            format!(
+                "  {}: {name} -> tmp/{}-preview.png ({}x{})",
+                "PREVIEW".cyan(),
+                result.full_test_case_name,
+                rendered_size.width,
+                rendered_size.height,
+            )
+        }),
     }
 }
 
@@ -304,7 +329,7 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
     // and the tmp diffs (so the user's manual review queue isn't polluted by
     // diffs we're about to overwrite).
-    if config.reference_mode == ReferenceMode::UpdateAll {
+    if config.run_mode == RunMode::UpdateAll {
         remove_reference_files(config.reference_dir, &test_name, |path, e| {
             panic!(
                 "Failed to delete old reference file '{}':\n{e}",
@@ -320,7 +345,7 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
     }
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
-    if config.reference_mode == ReferenceMode::Compare
+    if config.run_mode == RunMode::Compare
         && let Some(stale) = find_stale_references(&test_name, test_cases, config.reference_dir)
     {
         return fail_early(format!(
@@ -390,9 +415,16 @@ fn run_single_test_case(
         }
     };
 
-    let render_size = ImageSize {
-        width: test_case.width,
-        height: test_case.height,
+    let render_size = match config.run_mode {
+        RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
+            width: ((test_case.width as f32 * scale).round() as u32).max(1),
+            height: ((test_case.height as f32 * scale).round() as u32).max(1),
+        },
+        RunMode::Preview(PreviewSize::Resolution(size)) => size,
+        RunMode::Compare | RunMode::UpdateAll | RunMode::CreateMissing => ImageSize {
+            width: test_case.width,
+            height: test_case.height,
+        },
     };
 
     // Sort frames so we can render them in order, only advancing forward.
@@ -416,8 +448,7 @@ fn run_single_test_case(
             .as_ref()
             .unwrap_or(&primary_reference_path);
 
-        if config.reference_mode == ReferenceMode::CreateMissing && primary_reference_path.exists()
-        {
+        if config.run_mode == RunMode::CreateMissing && primary_reference_path.exists() {
             continue;
         }
 
@@ -436,22 +467,29 @@ fn run_single_test_case(
             }
         };
 
-        let outcome = if config.reference_mode == ReferenceMode::Compare {
-            compare_with_reference(
+        let outcome = match config.run_mode {
+            RunMode::Compare => compare_with_reference(
                 &cpu_image,
                 effective_reference_path,
                 config.tmp_dir,
                 &frame_name,
                 config.tolerance,
-            )
-        } else {
-            save_reference(
-                &cpu_image,
-                config.reference_dir,
-                &primary_reference_path,
-                config.verbose,
-            );
-            TestOutcome::ReferenceCreated
+            ),
+            RunMode::UpdateAll | RunMode::CreateMissing => {
+                save_reference(
+                    &cpu_image,
+                    config.reference_dir,
+                    &primary_reference_path,
+                    config.verbose,
+                );
+                TestOutcome::ReferenceCreated
+            }
+            RunMode::Preview(_) => {
+                save_preview(&cpu_image, config.tmp_dir, &frame_name);
+                TestOutcome::Preview {
+                    rendered_size: render_size,
+                }
+            }
         };
 
         results.push(TestResult {
@@ -550,6 +588,18 @@ fn save_reference(
     if verbose {
         println!("  Updated reference: '{}'", reference_path.display());
     }
+}
+
+/// Save a preview render into `tmp/` for eyeballing. No comparison, no reference
+/// touched - the per-test PREVIEW line (see `format_result_line`) points the dev at it.
+fn save_preview(cpu_image: &image::RgbaImage, tmp_dir: &Path, frame_name: &str) {
+    let preview_path = tmp_dir.join(format!("{frame_name}-preview.png"));
+    cpu_image.save(&preview_path).unwrap_or_else(|err| {
+        panic!(
+            "Failed to save preview image '{}': {err}",
+            preview_path.display()
+        )
+    });
 }
 
 fn compare_with_reference(

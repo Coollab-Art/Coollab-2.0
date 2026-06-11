@@ -7,10 +7,10 @@
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the runtime-graph extension).
 
+mod rtgraph_tests;
 mod test_config_json;
 mod test_isf;
 mod test_runner;
-mod rtgraph_tests;
 
 /// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
 /// Shadowing the prelude `Result` at crate root makes the one-type-param
@@ -22,12 +22,13 @@ use colored::Colorize;
 use std::path::PathBuf;
 use std::time::Instant;
 use test_runner::*;
+use utils::ImageSize;
 
 struct Args {
     filters: Filters,
     reference_dir: Option<PathBuf>,
     reference_override_dir: Option<PathBuf>,
-    reference_mode: ReferenceMode,
+    run_mode: RunMode,
     verbose: bool,
     benchmark: bool,
     tolerance: ComparisonTolerance,
@@ -53,6 +54,10 @@ fn print_help() {
     println!("  --update-refs                  Overwrite all reference images with current output");
     #[rustfmt::skip]
     println!("  --create-refs                  Generate references only for tests that don't have one yet");
+    #[rustfmt::skip]
+    println!("  --resolution <WxH>             Preview: render every test at this exact size into tmp/, no compare, no refs (e.g. 1920x1080)");
+    #[rustfmt::skip]
+    println!("  --scale <N>                    Preview: render every test at N times its own size (keeps aspect) into tmp/, no compare, no refs (N > 0, e.g. 2 or 1.5)");
     println!("  --benchmark                    Measure render time for each test");
     println!("  --verbose, -v                  Print each test name as it runs");
     #[rustfmt::skip]
@@ -65,11 +70,15 @@ fn parse_args() -> Args {
         filters: Filters::default(),
         reference_dir: None,
         reference_override_dir: None,
-        reference_mode: ReferenceMode::Compare,
+        run_mode: RunMode::Compare,
         verbose: false,
         benchmark: false,
         tolerance: ComparisonTolerance::STRICT,
     };
+
+    // The run mode is set by at most one of --update-refs / --create-refs / --scale
+    // / --resolution. Track which flag set it so a second one errors naming both.
+    let mut run_mode: Option<(RunMode, &'static str)> = None;
 
     let mut iter = std::env::args().skip(1);
     while let Some(arg) = iter.next() {
@@ -148,8 +157,42 @@ fn parse_args() -> Args {
                 }
                 args.tolerance.min_ssim = parsed;
             }
-            "--update-refs" => args.reference_mode = ReferenceMode::UpdateAll,
-            "--create-refs" => args.reference_mode = ReferenceMode::CreateMissing,
+            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateAll, "--update-refs"),
+            "--create-refs" => set_run_mode(&mut run_mode, RunMode::CreateMissing, "--create-refs"),
+            "--resolution" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--resolution requires a value like 1920x1080");
+                    std::process::exit(1);
+                });
+                let size = parse_resolution(&value).unwrap_or_else(|e| {
+                    eprintln!("--resolution: {e}");
+                    std::process::exit(1);
+                });
+                set_run_mode(
+                    &mut run_mode,
+                    RunMode::Preview(PreviewSize::Resolution(size)),
+                    "--resolution",
+                );
+            }
+            "--scale" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--scale requires a positive number (e.g. 2 or 1.5)");
+                    std::process::exit(1);
+                });
+                let scale: f32 = value.parse().unwrap_or_else(|e| {
+                    eprintln!("--scale: invalid number ({value:?}): {e}");
+                    std::process::exit(1);
+                });
+                if !scale.is_finite() || scale <= 0.0 {
+                    eprintln!("--scale must be a finite positive number, got {scale}");
+                    std::process::exit(1);
+                }
+                set_run_mode(
+                    &mut run_mode,
+                    RunMode::Preview(PreviewSize::Scale(scale)),
+                    "--scale",
+                );
+            }
             "--benchmark" => args.benchmark = true,
             "--verbose" | "-v" => args.verbose = true,
             "--help" | "-h" => {
@@ -164,7 +207,35 @@ fn parse_args() -> Args {
         }
     }
 
+    args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
     args
+}
+
+/// Set the run mode, exiting with a conflict message that names both flags if
+/// one was already set (only one of --update-refs / --create-refs / --scale /
+/// --resolution is allowed per run).
+fn set_run_mode(slot: &mut Option<(RunMode, &'static str)>, mode: RunMode, flag: &'static str) {
+    if let Some((_, existing)) = slot {
+        eprintln!("{flag} conflicts with {existing}: you can only set one run mode at a time");
+        std::process::exit(1);
+    }
+    *slot = Some((mode, flag));
+}
+
+fn parse_resolution(value: &str) -> std::result::Result<ImageSize, String> {
+    let (width, height) = value
+        .split_once('x')
+        .ok_or_else(|| format!("expected WxH like 1920x1080, got {value:?}"))?;
+    let width: u32 = width
+        .parse()
+        .map_err(|e| format!("invalid width in {value:?}: {e}"))?;
+    let height: u32 = height
+        .parse()
+        .map_err(|e| format!("invalid height in {value:?}: {e}"))?;
+    if width == 0 || height == 0 {
+        return Err(format!("width and height must be > 0, got {value:?}"));
+    }
+    Ok(ImageSize { width, height })
 }
 
 fn main() {
@@ -187,7 +258,7 @@ fn main() {
     // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
     // would silently break that convention. Fail loudly instead of silently
     // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.reference_mode != ReferenceMode::Compare {
+    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
         eprintln!(
             "--refs-override cannot be combined with --update-refs or --create-refs. \
              The override folder is curated manually; drop --refs-override to refresh \
@@ -212,7 +283,7 @@ fn main() {
 
     // Clean the tmp directory on start, except in UpdateAll mode where the user
     // walks through tmp images one by one and promotes the okay ones to refs.
-    if args.reference_mode != ReferenceMode::UpdateAll
+    if args.run_mode != RunMode::UpdateAll
         && tmp_dir.exists()
         && let Err(e) = std::fs::remove_dir_all(&tmp_dir)
     {
@@ -246,17 +317,18 @@ fn main() {
             tests.len()
         );
     }
-    match args.reference_mode {
-        ReferenceMode::UpdateAll => println!("Mode: updating all reference images"),
-        ReferenceMode::CreateMissing => println!("Mode: creating missing reference images"),
-        ReferenceMode::Compare => {}
+    match args.run_mode {
+        RunMode::UpdateAll => println!("Mode: updating all reference images"),
+        RunMode::CreateMissing => println!("Mode: creating missing reference images"),
+        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
+        RunMode::Compare => {}
     }
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
         reference_override_dir: reference_override_dir.as_deref(),
         tmp_dir: &tmp_dir,
-        reference_mode: args.reference_mode,
+        run_mode: args.run_mode,
         verbose: args.verbose,
         benchmark: args.benchmark,
         tolerance: args.tolerance,
@@ -264,8 +336,8 @@ fn main() {
     let summary = run_all_tests(&tests, &config);
 
     // Print summary
-    match args.reference_mode {
-        ReferenceMode::UpdateAll | ReferenceMode::CreateMissing => {
+    match args.run_mode {
+        RunMode::UpdateAll | RunMode::CreateMissing => {
             let references = format!(
                 "{} reference{} created",
                 summary.references_created,
@@ -284,7 +356,10 @@ fn main() {
             };
             println!("Results: {references}, {failed}");
         }
-        ReferenceMode::Compare => {
+        // Preview mode needs no "Results" line - the cyan "Previews saved in ..."
+        // line below points the dev at the output.
+        RunMode::Preview(_) => {}
+        RunMode::Compare => {
             let passed = if summary.passed > 0 {
                 format!("{} passed", summary.passed).green().to_string()
             } else {
@@ -316,13 +391,23 @@ fn main() {
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
 
-    if args.reference_mode != ReferenceMode::UpdateAll && utils::dir_has_entries(&tmp_dir) {
-        println!(
-            "{}",
+    let tmp_message = match args.run_mode {
+        RunMode::Compare => utils::dir_has_entries(&tmp_dir).then(|| {
             format!("Check differences in {}", tmp_dir.display())
                 .yellow()
                 .bold()
-        );
+                .to_string()
+        }),
+        RunMode::Preview(_) => Some(
+            format!("Previews saved in {}", tmp_dir.display())
+                .cyan()
+                .bold()
+                .to_string(),
+        ),
+        RunMode::UpdateAll | RunMode::CreateMissing => None,
+    };
+    if let Some(message) = tmp_message {
+        println!("{message}");
     }
 
     if summary.failed > 0 || summary.missing_references > 0 {
