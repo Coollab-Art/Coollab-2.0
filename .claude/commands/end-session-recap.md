@@ -6,13 +6,7 @@ description: Recap the session, dispatch every finding to its right destination 
 
 If the conversation was compacted (look for a summary message mentioning compaction or a transcript file path), read the full transcript JSONL file using Read and Grep tools (NOT Python/Bash - the file is plain text, one JSON object per line). Without the original transcript, classification and post-mortem writing will miss critical detail.
 
-## 2. Code review
-
-- Invoke the `/code-review` skill on the work done this session.
-- Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
-- **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 5).
-
-## 3. Walk the session and classify findings
+## 2. Walk the session and classify findings
 
 Go through what actually happened - code changes, discussions, surprises, decisions made, rules agreed on, ideas raised. For each finding, decide which bucket it belongs in using this dispatch table.
 
@@ -20,7 +14,7 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 
 | Finding                                                                                                                                      | Destination                                                                                    | How                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Hard decision that's **settled** (alternatives considered, rejected, chosen) - implemented, or firmly decided even if not yet built            | `post-mortems/`                                                                                | Run `/post-mortem`                                  |
+| Hard decision that's **settled** (alternatives considered, rejected, chosen) - implemented, or firmly decided even if not yet built          | `post-mortems/`                                                                                | Run `/post-mortem`                                  |
 | TODO or HACK tied to a specific line or block of code                                                                                        | The source file itself                                                                         | Add a `// TODO` or `// HACK` comment inline         |
 | Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code) | `obsidian-vault/Coollab/`                                                                      | Run `/obsidian-note`                                |
 | Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code)                            | Vault items + in-code comments                                                                 | Run `/todos-cleanup`                                |
@@ -30,7 +24,7 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 
 A single session typically produces multiple findings across several buckets. Don't try to batch them - invoke each specialized command per finding (or per cluster of related findings going to the same destination), so each gets the attention its rules require.
 
-## 4. Documentation freshness check
+## 3. Documentation freshness check
 
 Co-located docs only stay honest if someone checks them when the code changes. Run two passes:
 
@@ -42,7 +36,7 @@ For every file modified this session, verify related documentation still matches
 2. **Crate-level `//!` blocks.** If `lib.rs` was changed in a way that affects what the crate is for (new entry point, removed pattern, restructured ownership), re-read the `//!` block.
 3. **Co-located `README.md`.** Scan any `README.md` in the same directory or parent-up-to-crate-root for references to the changed file or its symbols.
 
-### Pass 2 - AGENTS.md and GETTING_STARTED.md sweep (broader, every recap)
+### Pass 2 - AGENTS.md, GETTING_STARTED.md, TDD.md sweep (broader, every recap)
 
 AGENTS.md is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
 
@@ -53,6 +47,7 @@ AGENTS.md is the single source of truth (auto-loaded by Claude Code via CLAUDE.m
 5. **Coding Guidelines.** Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
 6. **Gotchas.** For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
 7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, FFmpeg install). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
+8. **TDD.md** explains the workflow of using the test framework to develop new features. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
 
@@ -63,10 +58,16 @@ Tell the user, in this order:
 - "Updated X, Y, Z to reflect changes" with a one-line summary of each fix made automatically.
 - "Found probably-stale at A, B - please review" for cases where a fix is needed but the right answer isn't obvious.
 
-## 5. Test sweep
+## 4. Test sweep
 
 1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
+
+## 5. Code review
+
+- Invoke the `/code-review` skill on the work done this session.
+- Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
+- **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 4, redo it if things have changed significantly).
 
 ## 6. Split-candidate flag
 
@@ -83,11 +84,11 @@ If nothing grew enough to qualify, say nothing.
 Run things in this order:
 
 1. Compaction check (above).
-2. Code review (above).
-3. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
-4. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
-5. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-6. Direct edits: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+2. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
+3. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
+4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
+5. Direct edits: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+6. Code review (above).
 7. Split-candidate flag (above) last - it only surfaces a suggestion to run `/split` after committing; it dispatches/runs nothing.
 
 ## 8. Tone
