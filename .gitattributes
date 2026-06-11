@@ -1,0 +1,52 @@
+# Force LF line endings in the repository for known text formats, so tools
+# that write CRLF on Windows (editors, PowerShell Set-Content, formatters)
+# don't produce whole-file diffs after a rename or edit.
+#
+# This is an allowlist on purpose: anything NOT listed here is left
+# byte-for-byte untouched, so new binary formats (3D models, audio, etc.)
+# can never be corrupted by normalization. If a new TEXT format ever shows
+# up as a giant CRLF diff, add its extension below.
+
+# Rust / build
+*.rs    text eol=lf
+*.toml  text eol=lf
+*.lock  text eol=lf
+
+# Docs
+*.md    text eol=lf
+*.txt   text eol=lf
+
+# Web (website/)
+*.js    text eol=lf
+*.tsx   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.svg   text eol=lf
+
+# Config / data
+*.json  text eol=lf
+*.json5 text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+
+# Shaders
+*.fs    text eol=lf
+*.vs    text eol=lf
+*.h     text eol=lf
+*.wgsl  text eol=lf
+*.glsl  text eol=lf
+*.frag  text eol=lf
+*.vert  text eol=lf
+*.comp  text eol=lf
+
+# Scripting nodes (Lua / Python)
+*.lua   text eol=lf
+*.py    text eol=lf
+
+# Coollab project formats
+*.coollab       text eol=lf
+*.clbcolorspace text eol=lf
+
+# Obsidian vault
+*.canvas text eol=lf
+*.base   text eol=lf
