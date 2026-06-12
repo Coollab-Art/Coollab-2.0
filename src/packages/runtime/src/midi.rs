@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use utils::{Error, Result};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -208,25 +209,26 @@ impl MidiManager {
         queue.drain(..).collect()
     }
 
-    /// Drain events and apply matching mappings to the blackboard.
-    pub fn process_events(&self, blackboard: &mut dyn VariableStore) {
-        let events = self.drain_events();
-        for event in &events {
-            let event_id = event.to_id();
-            if let Some(action) = self.mappings.get(&event_id) {
-                apply_action(action, event, blackboard);
-            }
-        }
+    /// Drain events and apply matching mappings to the blackboard. Returns any
+    /// per-event errors (e.g. a fader mapped to an unsupported variable type) for
+    /// the caller to surface; one failing event doesn't stop the rest.
+    pub fn process_events(&self, blackboard: &mut dyn VariableStore) -> Vec<Error> {
+        self.apply_events(&self.drain_events(), blackboard)
     }
 
-    /// Apply a batch of events against the current mappings.
-    pub fn apply_events(&self, events: &[MidiEvent], blackboard: &mut dyn VariableStore) {
+    /// Apply a batch of events against the current mappings. Returns any per-event
+    /// errors; one failing event doesn't stop the rest.
+    pub fn apply_events(&self, events: &[MidiEvent], blackboard: &mut dyn VariableStore) -> Vec<Error> {
+        let mut errors = Vec::new();
         for event in events {
             let event_id = event.to_id();
             if let Some(action) = self.mappings.get(&event_id) {
-                apply_action(action, event, blackboard);
+                if let Err(error) = apply_action(action, event, blackboard) {
+                    errors.push(error);
+                }
             }
         }
+        errors
     }
 
     pub fn add_mapping(&mut self, id: MidiEventId, action: MidiAction) {
@@ -267,59 +269,70 @@ impl MidiManager {
     }
 }
 
-fn apply_action(action: &MidiAction, event: &MidiEvent, blackboard: &mut dyn VariableStore) {
+fn apply_action(
+    action: &MidiAction,
+    event: &MidiEvent,
+    blackboard: &mut dyn VariableStore,
+) -> Result<()> {
     match action {
         MidiAction::SetValue { variable_id, value } => {
             if let Some(named_variable) = blackboard.get_mut(variable_id) {
                 named_variable.value.set_value(value);
             }
+            Ok(())
         }
         MidiAction::MapContinuous { variable_id } => {
             let Some(normalized_value) = event.continuous_value() else {
-                return;
+                return Ok(());
             };
             let Some(named_variable) = blackboard.get_mut(variable_id) else {
-                return;
+                return Ok(());
             };
-            apply_continuous_value(normalized_value, &mut named_variable.value);
+            apply_continuous_value(normalized_value, &mut named_variable.value)
         }
     }
 }
 
 /// Interpolate a normalized value (0.0..1.0) into the variable's min..max range.
-pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) {
+/// Errors for variable types a 0..1 fader can't drive (Vec2, Color, ...) so the
+/// caller can surface the bad mapping.
+pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
     match value {
-        ValueWithMetadata::Float(data, meta) => {
+        ValueWithMetadata::Float(value, meta) => {
             let min = meta.min_or_fallback() as f64;
             let max = meta.max_or_fallback() as f64;
-            data.0 = (min + normalized_value * (max - min)) as f32;
+            value.0 = (min + normalized_value * (max - min)) as f32;
         }
-        ValueWithMetadata::Int(data, meta) => {
+        ValueWithMetadata::Int(value, meta) => {
             let min = meta.min_or_fallback() as i64;
             let max = meta.max_or_fallback() as i64;
-            data.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
+            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
         }
-        ValueWithMetadata::Bool(data, _) => {
-            data.0 = normalized_value >= 0.5;
+        ValueWithMetadata::Bool(value, _) => {
+            value.0 = normalized_value >= 0.5;
         }
-        ValueWithMetadata::Enum(data, meta) => {
+        ValueWithMetadata::Enum(value, meta) => {
             if !meta.values.is_empty() {
                 let last = meta.values.len() as i64 - 1;
-                data.set_index(utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize);
+                let index = utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize;
+                value.set_from_index(index, meta)?;
             }
         }
-        ValueWithMetadata::Event(data, _) => {
-            data.trigger_on_next_frame();
+        ValueWithMetadata::Event(value, _) => {
+            value.trigger_on_next_frame();
         }
-        ValueWithMetadata::Vec2(_, _) => {}       // TODO(MIDI) log an error?
-        ValueWithMetadata::Vec4(_, _) => {}       // TODO(MIDI) log an error?
-        ValueWithMetadata::Color(_, _) => {}      // TODO(MIDI) log an error?
-        ValueWithMetadata::Date(_, _) => {}       // TODO(MIDI) log an error?
-        ValueWithMetadata::Time(_, _) => {}       // TODO(MIDI) log an error?
-        ValueWithMetadata::FrameIndex(_, _) => {} // TODO(MIDI) log an error?
-        ValueWithMetadata::String(_, _) => {}     // TODO(MIDI) log an error?
-        ValueWithMetadata::Path(_, _) => {}       // TODO(MIDI) log an error?
+        ValueWithMetadata::Vec2(_, _)
+        | ValueWithMetadata::Vec4(_, _)
+        | ValueWithMetadata::Color(_, _)
+        | ValueWithMetadata::Date(_, _)
+        | ValueWithMetadata::Time(_, _)
+        | ValueWithMetadata::FrameIndex(_, _)
+        | ValueWithMetadata::String(_, _)
+        | ValueWithMetadata::Path(_, _) => {
+            return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables".into());
+        }
     }
+    Ok(())
 }
 
 /// Parse raw MIDI bytes into a MidiEvent

@@ -1,7 +1,7 @@
 //! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
 //! ShaderCodeBuilder declarations.
 
-use super::compile::{ImageInputClassification, ShaderCodeBuilder, SHARED_BIND_GROUP};
+use super::compile::{ImageInputClassification, SHARED_BIND_GROUP, ShaderCodeBuilder};
 use super::parse as isf;
 use crate::error::*;
 use crate::glsl::{glsl_type, ubo_type_override};
@@ -81,7 +81,10 @@ pub(super) fn add_builtin_isf_uniforms(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),
-                value: ValueWithMetadata::FrameIndex(FrameIndexValue::ZERO, FrameIndexMetadata::default()),
+                value: ValueWithMetadata::FrameIndex(
+                    FrameIndexValue::ZERO,
+                    FrameIndexMetadata::default(),
+                ),
             },
         );
         add_builtin_uniform(
@@ -162,7 +165,7 @@ pub(super) fn add_isf_image_inputs(
         if matches!(input.metadata, isf::Metadata::Image {}) {
             let pin_index = graph_desc.add_input_pin(input.NAME.clone());
             shared_image_entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-                source: Texture2dSourceDesc::InputPin { pin_index },
+                source: DataSource::InputPin { pin_index },
                 filter: wgpu::FilterMode::Linear,
             }));
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, *shared_next_binding);
@@ -264,11 +267,11 @@ fn add_image_node(
 ) {
     let node_idx = graph_desc.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some(label),
-        path: Source::Constant(PathValue::new(path)),
+        path: DataSource::Constant(Value::Path(PathValue::new(path))),
         is_hot_reloaded: false, // TODO(ISF) should be true? Or configurable? Or hot reloaded if in isf dev mode?
     }));
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-        source: Texture2dSourceDesc::RuntimeNode { index: node_idx },
+        source: DataSource::NodeOutput(node_idx),
         filter: wgpu::FilterMode::Linear,
     }));
 
@@ -340,9 +343,7 @@ fn add_audio_node(
     };
 
     entries.push(BindGroupEntryDesc::Texture2d(Texture2dDesc {
-        source: Texture2dSourceDesc::RuntimeNode {
-            index: texture_node_idx,
-        },
+        source: DataSource::NodeOutput(texture_node_idx),
         filter: wgpu::FilterMode::Linear,
     }));
     match kind {
@@ -437,7 +438,9 @@ fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetad
             };
             ValueWithMetadata::Bool(BoolValue(metadata.default), metadata)
         }
-        isf::Metadata::Event {} => ValueWithMetadata::Event(EventValue::default(), EventMetadata {}),
+        isf::Metadata::Event {} => {
+            ValueWithMetadata::Event(EventValue::default(), EventMetadata {})
+        }
         isf::Metadata::Long {
             DEFAULT,
             IDENTITY,
@@ -456,7 +459,10 @@ fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetad
                     })
                     .collect(),
             };
-            ValueWithMetadata::Enum(EnumValue::new(metadata.default), metadata)
+            // TODO(ISF) BUG: ISF DEFAULT/IDENTITY are option *values* (as_int), not
+            // positions, so they should resolve via `set_from_int`, not `from_index`
+            // (which treats them as indices). See `86-Enum Value Model.md`.
+            ValueWithMetadata::Enum(EnumValue::from_index(metadata.default, &metadata), metadata)
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let metadata = ColorMetadata {

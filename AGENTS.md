@@ -147,13 +147,14 @@ Reach for the project's helper instead of the raw/std one.
 
 Purely cosmetic conventions - they don't change behavior, they keep the codebase coherent.
 
-- Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `data`/`meta` not `d`/`m`)
+- Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `value`/`meta` not `v`/`m`)
 - Closure parameters: prefer a descriptive name (`predicate`, `compare`, `transform`, `keep`, ...) when the role is specific. When it isn't, use `callback` rather than the conventional short `f` - readability wins over the stdlib convention
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level
 - Try to avoid intermediate variables like `let x = ctx.field;` when the variable is only used in one place - use `ctx.field` directly ; unless it really helps readability
 - Stick to basic ASCII - use `-` not `–`/`—` (en/em dash), `->` not `→`
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break
+- Don't use a fully-qualified path at the call site (`values::prelude::hash_value(...)`) - add a `use` import and call the short name (`hash_value(...)`). Only keep a qualified path when it genuinely disambiguates (two items with the same name in scope)
 
 ### Dependencies
 

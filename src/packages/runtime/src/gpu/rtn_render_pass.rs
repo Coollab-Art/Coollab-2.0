@@ -164,30 +164,36 @@ impl RuntimeNode for RtnRenderPass {
         // bind-group reference's `RuntimeNodeIndex` to its slot via `node_to_slot`.
         for bind_group in &self.bind_groups_desc {
             for entry in &bind_group.entries {
-                match entry {
-                    BindGroupEntryDesc::UniformBuffer { node_index } => {
-                        let slot = slot_for_node(&self.node_to_slot, node_index)?;
+                let source = match entry {
+                    BindGroupEntryDesc::UniformBuffer(source) => source,
+                    BindGroupEntryDesc::Texture2d(desc) => &desc.source,
+                };
+                match source {
+                    DataSource::NodeOutput(index) => {
+                        let slot = slot_for_node(&self.node_to_slot, index)?;
                         inputs[slot].version.hash(&mut hasher);
                     }
-                    BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
-                        Texture2dSourceDesc::RuntimeNode { index } => {
-                            let slot = slot_for_node(&self.node_to_slot, index)?;
-                            inputs[slot].version.hash(&mut hasher);
-                        }
-                        Texture2dSourceDesc::PingPongRead { resource_index } => {
-                            ctx.resource_version(resource_index)?.hash(&mut hasher);
-                        }
-                        Texture2dSourceDesc::FlatColor { .. } => {
-                            // Never changes - no contribution to the hash
-                        }
-                        Texture2dSourceDesc::InputPin { pin_index } => {
-                            // Unreachable: linker rewrites InputPin (to RuntimeNode -> RtnGraphInput, or magenta).
-                            return Err(format!(
-                                "RtnRenderPass::version saw InputPin {{ pin_index: {pin_index} }} - did this desc bypass finalize_for_runtime?",
-                            )
-                            .into());
-                        }
-                    },
+                    DataSource::PingPongRead { resource_index } => {
+                        ctx.resource_version(resource_index)?.hash(&mut hasher);
+                    }
+                    DataSource::FlatColor { .. } => {
+                        // Never changes - no contribution to the hash
+                    }
+                    DataSource::Variable(id) => {
+                        ctx.variable_hash(id).hash(&mut hasher);
+                    }
+                    DataSource::Constant(value) => {
+                        // A bind-group constant (e.g. a flat color baked as a value)
+                        // never changes; hash its debug form once for stability.
+                        format!("{value:?}").hash(&mut hasher);
+                    }
+                    DataSource::InputPin { pin_index } => {
+                        // Unreachable: linker rewrites InputPin (to NodeOutput -> RtnGraphInput, or magenta).
+                        return Err(format!(
+                            "RtnRenderPass::version saw InputPin {{ pin_index: {pin_index} }} - did this desc bypass finalize_for_runtime?",
+                        )
+                        .into());
+                    }
                 }
             }
         }

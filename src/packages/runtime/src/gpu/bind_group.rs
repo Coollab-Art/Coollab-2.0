@@ -45,8 +45,8 @@ pub fn make_bind_group(
     let mut texture_index = 0usize;
     for entry_desc in &desc.entries {
         match entry_desc {
-            BindGroupEntryDesc::UniformBuffer { node_index } => {
-                let buffer = lookup_uniform_buffer(inputs, node_to_slot, node_index)?;
+            BindGroupEntryDesc::UniformBuffer(source) => {
+                let buffer = lookup_uniform_buffer(inputs, node_to_slot, source)?;
                 bind_group_entries.push(wgpu::BindGroupEntry {
                     binding,
                     resource: buffer.as_entire_binding(),
@@ -102,12 +102,12 @@ fn resolve_textures(
 
 fn resolve_texture_source(
     ctx: &mut ExecutionContext,
-    source: &Texture2dSourceDesc,
+    source: &DataSource,
     inputs: &[&VersionedData],
     node_to_slot: &HashMap<RuntimeNodeIndex, usize>,
 ) -> Result<PooledTexture> {
     match source {
-        Texture2dSourceDesc::RuntimeNode { index } => {
+        DataSource::NodeOutput(index) => {
             // Each arm clones (Arc-shallow) to own the value before any &mut ctx access.
             match &lookup_input(inputs, node_to_slot, index)?.data {
                 Data::Image(image_data) => {
@@ -122,7 +122,7 @@ fn resolve_texture_source(
                 .into()),
             }
         }
-        Texture2dSourceDesc::PingPongRead { resource_index } => {
+        DataSource::PingPongRead { resource_index } => {
             let cached = ctx
                 .resource_store
                 .ping_pong(resource_index)?
@@ -137,18 +137,26 @@ fn resolve_texture_source(
                     .as_gpu_texture(&mut ctx.texture_context()),
             }
         }
-        Texture2dSourceDesc::FlatColor { r, g, b, a } => ctx
+        DataSource::FlatColor { r, g, b, a } => ctx
             .image_library
             .get_flat_color(*r, *g, *b, *a)
             .as_gpu_texture(&mut ctx.texture_context()),
-        Texture2dSourceDesc::InputPin { pin_index } => {
+        DataSource::InputPin { pin_index } => {
             // Unreachable: `finalize_for_runtime` rewrites every InputPin
-            // (to RuntimeNode -> RtnGraphInput, or magenta). See `84-Pure Node Inputs.md`.
+            // (to NodeOutput -> RtnGraphInput, or magenta). See `84-Pure Node Inputs.md`.
             Err(format!(
-                "Texture2dSourceDesc::InputPin {{ pin_index: {pin_index} }} survived into the runtime - did the desc skip finalize_for_runtime?"
+                "DataSource::InputPin {{ pin_index: {pin_index} }} survived into the runtime - did the desc skip finalize_for_runtime?"
             )
             .into())
         }
+        DataSource::Constant(value) => Err(format!(
+            "Texture2D bind group source resolved to a constant value ({value:?}); a texture pin cannot be a CPU value (compiler bug)"
+        )
+        .into()),
+        DataSource::Variable(id) => Err(format!(
+            "Texture2D bind group source resolved to variable '{id}'; a texture pin cannot be a CPU value (compiler bug)"
+        )
+        .into()),
     }
 }
 
@@ -181,8 +189,14 @@ fn lookup_input<'a>(
 fn lookup_uniform_buffer<'a>(
     inputs: &[&'a VersionedData],
     node_to_slot: &HashMap<RuntimeNodeIndex, usize>,
-    node_index: &RuntimeNodeIndex,
+    source: &DataSource,
 ) -> Result<&'a wgpu::Buffer> {
+    let DataSource::NodeOutput(node_index) = source else {
+        return Err(format!(
+            "Uniform buffer bind-group entry source is {source:?}; expected a node output (compiler bug)"
+        )
+        .into());
+    };
     let entry = lookup_input(inputs, node_to_slot, node_index)?;
     let Data::UniformBuffer(uniform_buffer_data) = &entry.data else {
         return Err(

@@ -192,6 +192,11 @@ impl Runtime {
 
     #[instrument]
     pub fn set_runtime_graph(&mut self, desc: &RuntimeGraphDesc) -> Result<()> {
+        // Transitional: raise the desc into the `LlGraph` IR and lower it back,
+        // so the executor runs the IR's output. Chunk C swaps the `lower` target
+        // to `OpSequence`; chunk D deletes the round-trip once the compiler emits
+        // `LlGraph` natively. See `85-IrGraph and OpList.md`.
+        let desc = &runtime_desc::prelude::lower(&runtime_desc::prelude::raise(desc)?)?;
         let mut graph = RuntimeGraph::new(&self.wgpu, desc)?;
         graph.preload(&mut self.image_library);
         self.graph = graph;
@@ -349,9 +354,9 @@ impl Runtime {
             .get(VariableIdRef::new("/Exposed/global_time_speed"))
         {
             Some(NamedVariable {
-                value: ValueWithMetadata::Float(data, _),
+                value: ValueWithMetadata::Float(value, _),
                 ..
-            }) => data.0,
+            }) => value.0,
             _ => {
                 debug_assert!(
                     false,
@@ -362,17 +367,17 @@ impl Runtime {
         };
 
         variables.for_each_mut(&mut |_, named_variable| {
-            if let ValueWithMetadata::Time(data, metadata) = &mut named_variable.value {
+            if let ValueWithMetadata::Time(value, metadata) = &mut named_variable.value {
                 // Skip the first increment so the first frame sees time=0 (ISF spec).
                 // Also reset by Switcher on scene change.
-                if !data.has_been_updated {
-                    data.has_been_updated = true;
+                if !value.has_been_updated {
+                    value.has_been_updated = true;
                     return;
                 }
                 if metadata.is_paused {
                     // set_time with same value produces delta_time=0
-                    let t = data.time_in_nanoseconds_i64();
-                    data.set_time_in_nanoseconds_i64(t);
+                    let t = value.time_in_nanoseconds_i64();
+                    value.set_time_in_nanoseconds_i64(t);
                     return;
                 }
                 let speed = (metadata.speed * global_time_speed) as f64;
@@ -383,8 +388,8 @@ impl Runtime {
                     } => nanoseconds_per_step,
                 };
                 let scaled_delta_nanos = (delta_nanos as f64 * speed) as i64;
-                data.set_time_in_nanoseconds_i64(
-                    data.time_in_nanoseconds_i64() + scaled_delta_nanos,
+                value.set_time_in_nanoseconds_i64(
+                    value.time_in_nanoseconds_i64() + scaled_delta_nanos,
                 );
             }
         });
@@ -392,13 +397,13 @@ impl Runtime {
 
     fn update_frame_index(variables: &mut dyn VariableStore) {
         variables.for_each_mut(&mut |_, named_variable| {
-            if let ValueWithMetadata::FrameIndex(data, metadata) = &mut named_variable.value {
-                if !data.has_been_updated {
-                    data.has_been_updated = true;
+            if let ValueWithMetadata::FrameIndex(value, metadata) = &mut named_variable.value {
+                if !value.has_been_updated {
+                    value.has_been_updated = true;
                     return;
                 }
                 if !metadata.is_paused {
-                    data.increment();
+                    value.increment();
                 }
             }
         });
@@ -415,13 +420,13 @@ impl Runtime {
         let day = chrono::Datelike::day(&now) as f32;
 
         variables.for_each_mut(&mut |_, named_variable| {
-            if let ValueWithMetadata::Date(data, metadata) = &mut named_variable.value
+            if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value
                 && metadata.auto_update
             {
-                data.0.x = year;
-                data.0.y = month;
-                data.0.z = day;
-                data.0.w = seconds_in_day;
+                value.0.x = year;
+                value.0.y = month;
+                value.0.z = day;
+                value.0.w = seconds_in_day;
             }
         });
     }

@@ -1,6 +1,7 @@
 use crate::gpu::evaluate_size_expression::RenderSizeEvaluator;
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use values::prelude::hash_value;
 use variables::prelude::{VariableIdRef, VariableStore};
 
 /// Non-input ambient state passed to `RuntimeNode::version` (variables,
@@ -26,21 +27,27 @@ impl<'a> VersionContext<'a> {
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
         let mut hasher = DefaultHasher::new();
         if let Some(named_variable) = self.variables.get(id) {
-            named_variable.value.hash_value(&mut hasher);
+            hash_value(named_variable.value.value(), &mut hasher);
         }
         hasher.finish()
     }
 
-    /// Hash a `Source<T>` parameter: the literal for `Constant`, the bound
-    /// variable's current value for `Variable`. Use this in `version()` so a
-    /// Variable change invalidates the node's cached output. A node that needs
-    /// a richer hash for the `Constant` case (e.g. `RtnLoadImage` hashes the
-    /// canonicalized path plus its image-library version) can match the
-    /// `Source` itself instead of going through here.
-    pub fn hash_source<T: Hash>(&self, source: &Source<T>, hasher: &mut DefaultHasher) {
+    /// Hash a `DataSource` value parameter: the literal for `Constant`, the
+    /// bound variable's current value for `Variable`. Node-flow sources
+    /// (`NodeOutput`, `PingPongRead`, ...) contribute nothing here - they are
+    /// versioned via the `inputs` slice / `resource_version`. Use this in
+    /// `version()` so a Variable change invalidates the node's cached output. A
+    /// node that needs a richer hash for the `Constant` case (e.g. `RtnLoadImage`
+    /// hashes the canonicalized path plus its image-library version) can match
+    /// the `DataSource` itself instead of going through here.
+    pub fn hash_data_source(&self, source: &DataSource, hasher: &mut DefaultHasher) {
         match source {
-            Source::Constant(value) => value.hash(hasher),
-            Source::Variable(id) => self.variable_hash(id).hash(hasher),
+            DataSource::Constant(value) => hash_value(value, hasher),
+            DataSource::Variable(id) => self.variable_hash(id).hash(hasher),
+            DataSource::NodeOutput(_)
+            | DataSource::PingPongRead { .. }
+            | DataSource::FlatColor { .. }
+            | DataSource::InputPin { .. } => {}
         }
     }
 

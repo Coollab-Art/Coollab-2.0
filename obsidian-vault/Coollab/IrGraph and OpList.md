@@ -22,3 +22,14 @@
 
 ## Next
 - chunk B = the `LlGraph` IR (`Source | Operation` split, typed `InputPin`/`OutputPin`, graph-stored connections) + the lowering pass + the folded-in `DataSource` (PR 3 was deferred into here - it needs the typed pins so strongly-typed enum params resolve via `Value::Enum` + `EnumValueBridge`), then render-size / `Date` as source tags. Then chunk C = the `OpSequence` executor (flag-gated, dual-run vs the IR executor), chunk D = flip default + delete IR executor + rename `RuntimeGraphDesc` -> `LlGraph`.
+
+## Progress (2026 June 10)
+Chunk B started. Shipped + green (170 snapshots), uncommitted. Decisions in the `85-IrGraph and OpList.md` "2026 June 10" section.
+- Unified `DataSource` on `RuntimeGraphDesc` (replaces `Source<T>` + `Texture2dSourceDesc` + the UBO buffer ref + LoadImage path). `NodeOutput` carries a `RuntimeNodeIndex`, not a slot. `Source<T>` deleted.
+- The `LlGraph` IR (`LlNode = Source | Operation`, typed `InputPin`/`OutputPin`, graph-stored `Connection`) + `lower(LlGraph) -> RuntimeGraphDesc`, in `runtime_desc/src/llgraph/`.
+- `raise(RuntimeGraphDesc) -> LlGraph` bridge: the runtime executes through `raise -> lower`, validating the IR represents every compiled graph faithfully. Transitional - deleted once the compiler emits `LlGraph` natively.
+- Enum value model reworked - see [[Variable]] and `86-Enum Value Model.md`.
+- Going **all the way to chunk D in one pass** (not pausing per chunk). Remaining, in order:
+	- Native compiler migration: ISF compiler + linker emit `LlGraph` natively, **caller-plugs pin model** (emit unplugged typed pins, required-unplugged = lowering error, optional texture -> magenta in `lower`; no magenta-fill pass); update `test_isf.rs` to plug pins; delete `raise`. Behavior change (some unwired pins shift) - expect a few legitimately-shifted refs, surface visible diffs.
+	- `OpSequence` executor + pure `Operation` trait: runtime builds from `LlGraph` (RtnSubgraph dissolves into a nested `OpSequence`; split `ExecutionContext`); delete the IR-walk executor + `lower`.
+	- Delete `RuntimeGraphDesc` / `RuntimeNodeDesc` (not rename - they go away; `LlGraph` is a separate type).

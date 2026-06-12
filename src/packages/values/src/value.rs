@@ -121,30 +121,21 @@ macro_rules! define_value_types {
 
 for_each_value_variant!(define_value_types);
 
-impl ValueWithMetadata {
-    /// Feed the value (not metadata) into `hasher` for cache invalidation in
-    /// `RuntimeNode::version()`. This is the only way to hash a value, and it
-    /// requires the metadata: an `Enum` must hash to its *underlying int* (so
-    /// editing the value list invalidates caches), which a bare `Value` /
-    /// `ValueRef` can't do - hence there is deliberately no hash on those.
-    pub fn hash_value(&self, hasher: &mut dyn Hasher) {
-        match self {
-            Self::Enum(value, meta) => hasher.write(bytemuck::bytes_of(&value.as_int(meta))),
-            Self::Float(value, _) => hasher.write(bytemuck::bytes_of(&value.0)),
-            Self::Int(value, _) => hasher.write(bytemuck::bytes_of(&value.0)),
-            Self::Bool(value, _) => hasher.write_u8(value.0 as u8),
-            Self::Event(value, _) => hasher.write_u8(value.triggered() as u8),
-            Self::Vec2(value, _) => hasher.write(bytemuck::bytes_of(&value.0)),
-            Self::Vec4(value, _) => hasher.write(bytemuck::bytes_of(&value.0)),
-            Self::Color(value, _) => hasher.write(bytemuck::bytes_of(value)),
-            Self::Date(value, _) => hasher.write(bytemuck::bytes_of(&value.0)),
-            Self::Time(value, _) => {
-                hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64()))
-            }
-            Self::FrameIndex(value, _) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
-            Self::String(value, _) => hasher.write(value.0.as_bytes()),
-            Self::Path(value, _) => hasher.write(value.raw().to_string_lossy().as_bytes()),
-        }
+pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
+    match value.into() {
+        ValueRef::Enum(value) => value.hash_into(hasher),
+        ValueRef::Float(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Int(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Bool(value) => hasher.write_u8(value.0 as u8),
+        ValueRef::Event(value) => hasher.write_u8(value.triggered() as u8),
+        ValueRef::Vec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Color(value) => hasher.write(bytemuck::bytes_of(value)),
+        ValueRef::Date(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
+        ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
+        ValueRef::String(value) => hasher.write(value.0.as_bytes()),
+        ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
     }
 }
 
@@ -153,38 +144,28 @@ mod tests {
     use super::*;
     use std::hash::DefaultHasher;
 
-    /// The Enum variant of `hash_value` is the only one that's NOT just
-    /// "hash the raw bytes" -- it must hash the *underlying int* (via metadata),
-    /// not the selection index. Otherwise editing an enum's value list
-    /// wouldn't invalidate cached node outputs. The other variants are
-    /// covered by the rule that `match` is exhaustive and each arm forwards
-    /// to `bytes_of(...)`.
     #[test]
-    fn enum_hash_uses_underlying_int_not_index() {
-        fn hash(value: &ValueWithMetadata) -> u64 {
+    fn enum_hash_uses_underlying_int() {
+        fn hash_of(value: &ValueWithMetadata) -> u64 {
             let mut hasher = DefaultHasher::new();
-            value.hash_value(&mut hasher);
+            hash_value(value.value(), &mut hasher);
             hasher.finish()
         }
-        let meta_a = EnumMetadata {
-            default: 0,
-            identity: None,
-            values: vec![EnumOption {
+        let a = ValueWithMetadata::Enum(
+            EnumValue::from_option(&EnumOption {
                 as_int: 10,
                 as_string: "ten".to_owned(),
-            }],
-        };
-        let meta_b = EnumMetadata {
-            default: 0,
-            identity: None,
-            values: vec![EnumOption {
+            }),
+            EnumMetadata::default(),
+        );
+        let b = ValueWithMetadata::Enum(
+            EnumValue::from_option(&EnumOption {
                 as_int: 999,
                 as_string: "ten".to_owned(),
-            }],
-        };
-        let a = ValueWithMetadata::Enum(EnumValue::new(0), meta_a);
-        let b = ValueWithMetadata::Enum(EnumValue::new(0), meta_b);
-        assert_ne!(hash(&a), hash(&b));
+            }),
+            EnumMetadata::default(),
+        );
+        assert_ne!(hash_of(&a), hash_of(&b));
     }
 
     /// String values must participate in cache invalidation: a different
@@ -192,15 +173,15 @@ mod tests {
     /// would serve stale output when the string changes).
     #[test]
     fn string_hash_changes_with_value() {
-        fn hash(value: &ValueWithMetadata) -> u64 {
+        fn hash_of(value: &ValueWithMetadata) -> u64 {
             let mut hasher = DefaultHasher::new();
-            value.hash_value(&mut hasher);
+            hash_value(value.value(), &mut hasher);
             hasher.finish()
         }
         let a =
             ValueWithMetadata::String(StringValue("a/b.png".to_owned()), StringMetadata::default());
         let b =
             ValueWithMetadata::String(StringValue("a/c.png".to_owned()), StringMetadata::default());
-        assert_ne!(hash(&a), hash(&b));
+        assert_ne!(hash_of(&a), hash_of(&b));
     }
 }

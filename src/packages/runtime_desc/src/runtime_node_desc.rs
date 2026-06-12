@@ -1,6 +1,5 @@
 use crate::prelude::*;
 use std::time::Duration;
-use values::prelude::PathValue;
 use variables::prelude::VariableId;
 
 /// A single uniform buffer, which may be shared between several render passes.
@@ -187,7 +186,11 @@ impl RuntimeNodeDesc {
                 }
                 Vec::new()
             }
-            RuntimeNodeDesc::LoadImage(_) => vec![],
+            RuntimeNodeDesc::LoadImage(desc) => {
+                let mut deps = Vec::new();
+                desc.path.collect_node_we_depend_on(&mut deps);
+                deps
+            }
             RuntimeNodeDesc::ResizeImage(desc) => vec![desc.input_node],
             RuntimeNodeDesc::Switcher(_) => vec![],
             RuntimeNodeDesc::Subgraph(desc) => {
@@ -208,7 +211,7 @@ impl RuntimeNodeDesc {
 pub struct RtnLoadImageDesc {
     pub label: Option<String>,
     // TODO(LoadImage) The "load image" node should have an option to choose if we hot reload or not. By default it should be "Only in Preview", so that when exporting a final project we don't spend time checking
-    pub path: Source<PathValue>,
+    pub path: DataSource,
     pub is_hot_reloaded: bool,
 }
 
@@ -273,6 +276,7 @@ pub struct RtnVideoPlayerDesc {
 mod tests {
     use super::*;
     use utils::ImageSize;
+    use values::prelude::EnumValueBridge;
 
     #[test]
     fn resize_node_depends_on_input_node() {
@@ -284,8 +288,8 @@ mod tests {
                 height: 1080,
             }),
             behaviour: ResizeBehaviourDesc {
-                placement: Source::Constant(ResizePlacement::Fit),
-                filter: Source::Constant(ResizeFilter::Linear),
+                placement: DataSource::Constant(ResizePlacement::Fit.to_value()),
+                filter: DataSource::Constant(ResizeFilter::Linear.to_value()),
             },
         });
         assert_eq!(node.nodes_we_depend_on(), vec![RuntimeNodeIndex(3)]);

@@ -9,7 +9,7 @@ use runtime_desc::prelude::*;
 /// `71-Compiled Module and Linker.md`.
 ///
 /// `graph.input_pins` is flat (primary + auxiliary together) -- it's the
-/// runtime-facing list that `Texture2dSourceDesc::InputPin { pin_index }`
+/// runtime-facing list that `DataSource::InputPin { pin_index }`
 /// references. UI code should NOT iterate it directly; use [`signature`]
 /// (for the primary) and [`auxiliary_image_pin_indices`] (for the rest).
 ///

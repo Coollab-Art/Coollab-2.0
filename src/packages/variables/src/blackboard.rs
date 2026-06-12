@@ -90,7 +90,7 @@ mod tests {
 
     fn float_value(named: &NamedVariable) -> f32 {
         match &named.value {
-            ValueWithMetadata::Float(data, _) => data.0,
+            ValueWithMetadata::Float(value, _) => value.0,
             _ => unreachable!(),
         }
     }

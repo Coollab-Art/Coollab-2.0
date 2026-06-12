@@ -76,3 +76,9 @@
 - Render size is deliberately NOT a Variable — it's a per-`render()`-call ambient parameter, kept out of the [[Blackboard]] (which is for persistent global state). In the [[IrGraph and OpList]] it becomes a producer-node/pin, not a variable.
 - "Every parameter controllable by a Variable" is the north star; the generic mechanism (pins plugged into any node) lives in [[IrGraph and OpList]]. `Source<T> = Constant | Variable` is the shipped down-payment.
 - The `for_each_variable_variant!` macro (above) is now overdue: `String` and `Path` were both added this session by hand-editing every match arm. The cost of adding a variant is now very visible.
+
+## Followups from [86-Enum Value Model](../../post-mortems/86-Enum%20Value%20Model.md)
+
+- Enum values are now permissive (an off-list int/label is kept, not rejected - matches the ISF spec where the shader's `else` handles it). When OSC/save-load can actually feed an off-list value to a *Coollab-native* enum (label-canonical, e.g. [[Resize]]'s `ResizePlacement`), the Rust-enum consumers (`EnumValueBridge::from_value`, called by rtn_resize) should fall back to a default + log, not error the whole render. Can't happen yet (no OSC, MIDI clamps, no save-load), so it's not built.
+- `EnumValue::set_from_int` (by underlying value) and `set_from_option` (restore a saved selection, matching both fields) have no callers yet - they're the future OSC / save-load-restore primitives.
+- Test overrides addressing an ISF enum by a number currently select by *position* (index); once the ISF `DEFAULT`-is-a-value bug is fixed (see the `// TODO(ISF)` in `inputs.rs` + `86-Enum Value Model.md`), number overrides for ISF enums should select by value (`set_from_int`).

@@ -32,18 +32,24 @@ impl RtnResizeImage {
 }
 
 fn resolve_enum_source<T: EnumValueBridge>(
-    source: &Source<T>,
+    source: &DataSource,
     variables: &dyn VariableStore,
 ) -> Result<T> {
     match source {
-        Source::Constant(value) => Ok(*value),
-        Source::Variable(id) => {
+        DataSource::Constant(value) => {
+            T::from_value(value).map_err(|e| format!("ResizeImage: {e}").into())
+        }
+        DataSource::Variable(id) => {
             let named_variable = variables
                 .get(id)
                 .ok_or_else(|| format!("ResizeImage: variable '{id}' not found"))?;
             T::from_enum_value(&named_variable.value)
                 .map_err(|e| format!("ResizeImage: variable '{id}' {e}").into())
         }
+        other => Err(format!(
+            "ResizeImage: enum parameter source {other:?} is not a constant or variable (compiler bug)"
+        )
+        .into()),
     }
 }
 
@@ -101,8 +107,8 @@ impl RuntimeNode for RtnResizeImage {
         if matches!(self.target_size, ResizeTarget::RenderSize) {
             ctx.render_size.hash(&mut hasher);
         }
-        ctx.hash_source(&self.behaviour.placement, &mut hasher);
-        ctx.hash_source(&self.behaviour.filter, &mut hasher);
+        ctx.hash_data_source(&self.behaviour.placement, &mut hasher);
+        ctx.hash_data_source(&self.behaviour.filter, &mut hasher);
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }
 }

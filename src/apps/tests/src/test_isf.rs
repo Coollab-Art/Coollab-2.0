@@ -7,10 +7,10 @@ use crate::Result;
 use compiler::isf;
 use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
 use runtime_desc::prelude::{
-    RtnLoadImageDesc, RuntimeGraphDesc, RuntimeNodeDesc, RuntimeNodeIndex, Source,
+    DataSource, RtnLoadImageDesc, RuntimeGraphDesc, RuntimeNodeDesc, RuntimeNodeIndex,
 };
-use values::prelude::PathValue;
 use std::path::{Path, PathBuf};
+use values::prelude::{PathValue, Value};
 
 pub fn isf_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("isf-tests")
@@ -90,7 +90,7 @@ pub fn build_isf_graph(path: &Path) -> Result<RuntimeGraphDesc> {
             .graph
             .add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
                 label: Some("ISF test image)".to_owned()),
-                path: Source::Constant(PathValue::new(test_image_path)),
+                path: DataSource::Constant(Value::Path(PathValue::new(test_image_path))),
                 is_hot_reloaded: false,
             }));
         vec![Some(shared_load); pin_count]

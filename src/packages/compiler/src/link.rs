@@ -201,10 +201,10 @@ pub fn resolve_input_pins_in_module_graph(
         .into());
     }
     for_each_texture_source_mut(graph, |source| {
-        if let Texture2dSourceDesc::InputPin { pin_index } = source
+        if let DataSource::InputPin { pin_index } = source
             && let Some(target) = sources.get(*pin_index).and_then(|s| *s)
         {
-            *source = Texture2dSourceDesc::RuntimeNode { index: target };
+            *source = DataSource::NodeOutput(target);
         }
     });
     Ok(())
@@ -239,10 +239,10 @@ fn finalize_nested_subgraphs(graph: &mut RuntimeGraphDesc) {
             .collect();
         if !unwired_pins.is_empty() {
             for_each_texture_source_mut(&mut subgraph_desc.graph, |source| {
-                if let Texture2dSourceDesc::InputPin { pin_index } = source
+                if let DataSource::InputPin { pin_index } = source
                     && unwired_pins.contains(pin_index)
                 {
-                    *source = Texture2dSourceDesc::rgba(1.0, 0.0, 1.0, 1.0);
+                    *source = DataSource::rgba(1.0, 0.0, 1.0, 1.0);
                 }
             });
         }
@@ -274,14 +274,12 @@ fn emit_graph_inputs_in_subgraphs(graph: &mut RuntimeGraphDesc) {
             }
 
             for_each_texture_source_mut(&mut subgraph_desc.graph, |source| {
-                if let Texture2dSourceDesc::InputPin { pin_index } = source
+                if let DataSource::InputPin { pin_index } = source
                     && let Some(&(_, graph_input_idx)) = pin_to_graph_input_node
                         .iter()
                         .find(|(p, _)| p == pin_index)
                 {
-                    *source = Texture2dSourceDesc::RuntimeNode {
-                        index: graph_input_idx,
-                    };
+                    *source = DataSource::NodeOutput(graph_input_idx);
                 }
             });
         }
@@ -295,8 +293,8 @@ fn magenta_fill_top_level_pins(graph: &mut RuntimeGraphDesc) {
         return;
     }
     for_each_texture_source_mut(graph, |source| {
-        if matches!(source, Texture2dSourceDesc::InputPin { .. }) {
-            *source = Texture2dSourceDesc::rgba(1.0, 0.0, 1.0, 1.0);
+        if matches!(source, DataSource::InputPin { .. }) {
+            *source = DataSource::rgba(1.0, 0.0, 1.0, 1.0);
         }
     });
     graph.input_pins.clear();
@@ -331,10 +329,10 @@ fn wrap_module_as_subgraph(
     })))
 }
 
-/// Visits every `Texture2dSourceDesc` across all RenderPass bind groups.
+/// Visits every texture-source `DataSource` across all RenderPass bind groups.
 fn for_each_texture_source_mut(
     graph: &mut RuntimeGraphDesc,
-    mut callback: impl FnMut(&mut Texture2dSourceDesc),
+    mut callback: impl FnMut(&mut DataSource),
 ) {
     for node in graph.nodes.iter_mut() {
         if let RuntimeNodeDesc::RenderPass(pass) = node {
@@ -352,14 +350,14 @@ fn for_each_texture_source_mut(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::PathValue;
+    use values::prelude::{PathValue, Value};
 
     fn empty_generator(label: &str) -> CompiledModule {
         let mut graph = RuntimeGraphDesc::default();
         // The linker requires `output_node_index` to be set; add a dummy node.
         let idx = graph.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: Some(label.to_owned()),
-            path: Source::Constant(PathValue::new("dummy.png")),
+            path: DataSource::Constant(Value::Path(PathValue::new("dummy.png"))),
             is_hot_reloaded: false,
         }));
         graph.set_output_node_index(idx);
@@ -450,7 +448,7 @@ mod tests {
         let mut parent = RuntimeGraphDesc::default();
         let upstream = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: None,
-            path: Source::Constant(PathValue::new("dummy.png")),
+            path: DataSource::Constant(Value::Path(PathValue::new("dummy.png"))),
             is_hot_reloaded: false,
         }));
         let result = link_modifier_chain_onto(&mut parent, upstream, vec![empty_generator("oops")]);
@@ -471,7 +469,7 @@ mod tests {
         let mut parent = RuntimeGraphDesc::default();
         let idx = parent.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
             label: None,
-            path: Source::Constant(PathValue::new("dummy.png")),
+            path: DataSource::Constant(Value::Path(PathValue::new("dummy.png"))),
             is_hot_reloaded: false,
         }));
         let source = RuntimeNodeIndex(0);

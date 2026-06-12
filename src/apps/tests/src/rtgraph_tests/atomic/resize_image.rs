@@ -17,7 +17,10 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         source_id.clone(),
         NamedVariable {
             name: "source".to_owned(),
-            value: ValueWithMetadata::Path(PathValue::new(SOURCE_HORIZONTAL), PathMetadata::default()),
+            value: ValueWithMetadata::Path(
+                PathValue::new(SOURCE_HORIZONTAL),
+                PathMetadata::default(),
+            ),
         },
     );
 
@@ -41,7 +44,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
 
     let load_image_index = graph.add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
         label: Some("test pattern".to_owned()),
-        path: Source::Variable(source_id),
+        path: DataSource::Variable(source_id),
         is_hot_reloaded: false,
     }));
     let resize_index = graph.add_node(RuntimeNodeDesc::ResizeImage(RtnResizeImageDesc {
@@ -49,8 +52,8 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         input_node: load_image_index,
         target_size: ResizeTarget::RenderSize,
         behaviour: ResizeBehaviourDesc {
-            placement: Source::Variable(placement_id),
-            filter: Source::Variable(filter_id),
+            placement: DataSource::Variable(placement_id),
+            filter: DataSource::Variable(filter_id),
         },
     }));
     graph.set_output_node_index(resize_index);

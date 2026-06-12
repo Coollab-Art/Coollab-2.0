@@ -73,7 +73,7 @@ New: `enum Variable { Float(FloatData, FloatMetadata), ... }` -- impossible to m
 
 ### EnumData values moved to EnumMetadata
 
-`EnumData` now only holds the index. `EnumMetadata` holds `values: Vec<EnumValue>`. Methods like `as_int`, `as_str`, `cycle` live on `EnumData` and take `&EnumMetadata` as parameter.
+~~`EnumData` now only holds the index.~~ (Superseded by `86-Enum Value Model.md`: the *selected* option's fields moved back onto the value - `as_int: Option<i32>`, `as_string: Option<String>` - so a value is self-describing without metadata. The principle below still stands: the option *list* stays in `EnumMetadata`, only the one selected option is on the value.) `EnumMetadata` holds `values: Vec<EnumValue>`. Methods like `as_int`, `as_str`, `cycle` live on `EnumData` and take `&EnumMetadata` as parameter.
 
 Motivation: MIDI's `MidiAction::SetValue` stored `VariableData` for enums, but enum possible values were part of `EnumData` (the data), not `EnumMetadata`. This revealed a design flaw:
 

@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use values::prelude::{PathValue, ValueWithMetadata};
+use values::prelude::{PathValue, Value, ValueWithMetadata};
 use variables::prelude::VariableStore;
 
 /// Runtime materialization of `RtnLoadImageDesc`. Caches its `ImageData` so a
@@ -12,7 +12,7 @@ use variables::prelude::VariableStore;
 #[derive(Debug)]
 pub struct RtnLoadImage {
     label: String,
-    path_source: Source<PathValue>,
+    path_source: DataSource,
     // TODO(LoadImage) if no one needs the CPU version of the image, we should release it's memory right after creating the GPU texture. It would be ideal if we knew at compile time for each node in which format.s it needs to produce its output
     #[allow(dead_code)] // TODO(LoadImage) wire up file watcher and reload when this is true
     is_hot_reloaded: bool,
@@ -24,10 +24,11 @@ pub struct RtnLoadImage {
 impl RtnLoadImage {
     pub fn new(desc: &RtnLoadImageDesc) -> Self {
         let default = match &desc.path {
-            Source::Constant(path) => {
+            DataSource::Constant(Value::Path(path)) => {
                 format!("LoadImage ({})", utils::display_filename(path.raw()))
             }
-            Source::Variable(id) => format!("LoadImage (variable {id})"),
+            DataSource::Variable(id) => format!("LoadImage (variable {id})"),
+            other => format!("LoadImage ({other:?})"),
         };
         Self {
             label: match &desc.label {
@@ -45,8 +46,8 @@ impl RtnLoadImage {
         variables: &'a dyn VariableStore,
     ) -> std::result::Result<&'a PathValue, String> {
         match &self.path_source {
-            Source::Constant(path_data) => Ok(path_data),
-            Source::Variable(id) => {
+            DataSource::Constant(Value::Path(path_data)) => Ok(path_data),
+            DataSource::Variable(id) => {
                 let named_variable = variables
                     .get(id)
                     .ok_or_else(|| format!("LoadImage: variable '{id}' not found"))?;
@@ -55,6 +56,7 @@ impl RtnLoadImage {
                     _ => Err(format!("LoadImage: variable '{id}' is not a Path")),
                 }
             }
+            other => Err(format!("LoadImage: path source {other:?} is not a path value")),
         }
     }
     // fn on_file_change() {
@@ -91,7 +93,7 @@ impl RuntimeNode for RtnLoadImage {
         }
         // Only the constant path can be preloaded; a Variable path needs the
         // blackboard, which isn't available here, so it loads on first execute.
-        let Source::Constant(path_data) = &self.path_source else {
+        let DataSource::Constant(Value::Path(path_data)) = &self.path_source else {
             return;
         };
         let Ok(canonical_path) = path_data.canonical() else {
@@ -122,7 +124,7 @@ impl RuntimeNode for RtnLoadImage {
             // Constant path: hash the path plus its library version, so two
             // different paths whose library entries happen to both be at version
             // 0 don't look identical to the cache.
-            Source::Constant(path_data) => match path_data.canonical() {
+            DataSource::Constant(Value::Path(path_data)) => match path_data.canonical() {
                 Ok(canonical_path) => {
                     canonical_path.hash(&mut hasher);
                     ctx.image_library_version(canonical_path).hash(&mut hasher);
@@ -138,7 +140,15 @@ impl RuntimeNode for RtnLoadImage {
             // are), because we don't hash the library version here. Don't "fix"
             // it by canonicalizing in version() (per-frame I/O) - resolve the
             // per-frame canonicalize-vs-content-invalidation tradeoff deliberately.
-            Source::Variable(id) => ctx.variable_hash(id).hash(&mut hasher),
+            DataSource::Variable(id) => ctx.variable_hash(id).hash(&mut hasher),
+            // A path that is neither a constant Path value nor a variable is a
+            // compiler bug - the compiler should only ever wire one of those two.
+            other => {
+                return Err(format!(
+                    "LoadImage path must come from a constant Path value or a variable, got {other:?}"
+                )
+                .into());
+            }
         }
         Ok(NodeVersion::DependsOn(hasher.finish()))
     }

@@ -1,5 +1,6 @@
 use crate::prelude::*;
 use std::fmt::Write;
+use values::prelude::Value;
 
 /// Pretty-print a `RuntimeGraphDesc` to stdout for debugging the compiler's
 /// output. The body currently writes into a string buffer that's never flushed
@@ -57,8 +58,9 @@ pub fn print_runtime_graph_desc(desc: &RuntimeGraphDesc) {
             }
             RuntimeNodeDesc::LoadImage(img) => {
                 let filename = match &img.path {
-                    Source::Constant(path) => utils::display_filename(path.raw()),
-                    Source::Variable(id) => format!("variable {id}"),
+                    DataSource::Constant(Value::Path(path)) => utils::display_filename(path.raw()),
+                    DataSource::Variable(id) => format!("variable {id}"),
+                    other => format!("{other:?}"),
                 };
                 writeln!(
                     out,
@@ -254,29 +256,38 @@ fn format_bind_group_entry(
     resources: &[ResourceDesc],
 ) -> String {
     match entry {
-        BindGroupEntryDesc::UniformBuffer { node_index } => {
+        BindGroupEntryDesc::UniformBuffer(source) => {
             format!(
-                "UniformBuffer(node={})",
-                format_node_ref(*node_index, nodes)
+                "UniformBuffer({})",
+                format_data_source(source, nodes, resources)
             )
         }
-        BindGroupEntryDesc::Texture2d(desc) => match &desc.source {
-            Texture2dSourceDesc::RuntimeNode { index } => {
-                format!("Texture2d(node={})", format_node_ref(*index, nodes))
-            }
-            Texture2dSourceDesc::PingPongRead { resource_index } => {
-                format!(
-                    "Texture2d(PingPongRead={})",
-                    format_resource_ref(*resource_index, resources)
-                )
-            }
-            Texture2dSourceDesc::FlatColor { r, g, b, a } => {
-                format!("Texture2d(FlatColor({r}, {g}, {b}, {a}))")
-            }
-            Texture2dSourceDesc::InputPin { pin_index } => {
-                format!("Texture2d(InputPin({pin_index}))")
-            }
-        },
+        BindGroupEntryDesc::Texture2d(desc) => {
+            format!(
+                "Texture2d({})",
+                format_data_source(&desc.source, nodes, resources)
+            )
+        }
+    }
+}
+
+fn format_data_source(
+    source: &DataSource,
+    nodes: &[RuntimeNodeDesc],
+    resources: &[ResourceDesc],
+) -> String {
+    match source {
+        DataSource::NodeOutput(index) => format!("node={}", format_node_ref(*index, nodes)),
+        DataSource::PingPongRead { resource_index } => {
+            format!(
+                "PingPongRead={}",
+                format_resource_ref(*resource_index, resources)
+            )
+        }
+        DataSource::FlatColor { r, g, b, a } => format!("FlatColor({r}, {g}, {b}, {a})"),
+        DataSource::InputPin { pin_index } => format!("InputPin({pin_index})"),
+        DataSource::Constant(value) => format!("Constant({value:?})"),
+        DataSource::Variable(id) => format!("Variable(\"{id}\")"),
     }
 }
 

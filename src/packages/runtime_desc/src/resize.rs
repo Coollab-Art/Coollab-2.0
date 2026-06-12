@@ -1,25 +1,22 @@
-use crate::source::Source;
+use crate::data_source::DataSource;
 use utils::{ImageSize, Rect};
 
-/// The resolved placement+filter the runtime hands to the resize itself, after
-/// reading any Variable-bound `ResizeBehaviourDesc` fields off the blackboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResizeBehaviour {
     pub placement: ResizePlacement,
     pub filter: ResizeFilter,
 }
 
-/// The desc form of `ResizeBehaviour`: each field may be hardcoded or driven by
-/// a Blackboard Variable. The runtime resolves it to a `ResizeBehaviour` per frame.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct ResizeBehaviourDesc {
-    pub placement: Source<ResizePlacement>,
-    pub filter: Source<ResizeFilter>,
+    pub placement: DataSource,
+    pub filter: DataSource,
 }
 
 /// What size a `ResizeImage` node resizes to. `RenderSize` reads the ambient
 /// per-frame render size (a parameter of `Runtime::render`, not a Variable);
 /// `Fixed` pins a chosen resolution. See `81-Render Size at the Output Boundary.md`.
+// TODO(Compiler) Shouldn't be a separate type, should just be a DataSource
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResizeTarget {
     Fixed(ImageSize),

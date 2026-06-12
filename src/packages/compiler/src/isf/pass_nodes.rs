@@ -157,12 +157,12 @@ pub(super) fn create_pass_nodes(
 ) -> Result<RuntimeNodeIndex> {
     // Initialize sources: persistent buffers always read from their PingPongRead side.
     // Transient buffers are not inserted yet - they use a Dummy color (magenta) until the pass that writes them.
-    let mut named_buffer_sources: HashMap<String, Texture2dSourceDesc> = HashMap::new();
+    let mut named_buffer_sources: HashMap<String, DataSource> = HashMap::new();
     for buffer in named_buffers {
         if let Some(resource_idx) = &buffer.persistent_resource_idx {
             named_buffer_sources.insert(
                 buffer.name.clone(),
-                Texture2dSourceDesc::PingPongRead {
+                DataSource::PingPongRead {
                     resource_index: *resource_idx,
                 },
             );
@@ -181,22 +181,22 @@ pub(super) fn create_pass_nodes(
         // Group 0 (shared): main UBO (if any) + imported/input images
         let mut shared_entries = Vec::new();
         if let Some(ubo_node_idx) = ubo_node_idx {
-            shared_entries.push(BindGroupEntryDesc::UniformBuffer {
-                node_index: *ubo_node_idx,
-            });
+            shared_entries.push(BindGroupEntryDesc::UniformBuffer(DataSource::NodeOutput(
+                *ubo_node_idx,
+            )));
         }
         shared_entries.extend(shared_image_entries.iter().cloned());
 
         // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
         let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
-        let mut per_pass_entries = vec![BindGroupEntryDesc::UniformBuffer {
-            node_index: render_size_ubo_nodes[&render_size_key],
-        }];
+        let mut per_pass_entries = vec![BindGroupEntryDesc::UniformBuffer(DataSource::NodeOutput(
+            render_size_ubo_nodes[&render_size_key],
+        ))];
         for buffer in named_buffers {
             let source = named_buffer_sources
                 .get(&buffer.name)
                 .cloned()
-                .unwrap_or(Texture2dSourceDesc::rgba(1., 0., 1., 1.));
+                .unwrap_or(DataSource::rgba(1., 0., 1., 1.));
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
             // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
@@ -286,10 +286,7 @@ pub(super) fn create_pass_nodes(
         // a dependency edge ensuring correct execution order.
         // See `31-Persistent Buffer Multipass Ordering.md`
         if let Some(target) = &pass.TARGET {
-            named_buffer_sources.insert(
-                target.clone(),
-                Texture2dSourceDesc::RuntimeNode { index: node_idx },
-            );
+            named_buffer_sources.insert(target.clone(), DataSource::NodeOutput(node_idx));
         }
 
         output_node_index = Some(node_idx);

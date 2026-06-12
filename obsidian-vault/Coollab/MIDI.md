@@ -7,4 +7,3 @@ Expose all MIDI info (velocity, etc.)
 - **MIDI output**: Send LED feedback to controllers (e.g. Launchpad button colors reflecting active scene).
 - **Per-device filtering**: Currently two identical controllers share mappings; add disambiguation if needed.
 - **Button value picker UI**: When learning a button with `value_to_set: None`, show a UI to choose what value to set instead of ignoring the event.
-- **Remove `VariableData::hash_data`**: Only keep `Variable::hash_data()` to avoid accidentally hashing enums without metadata. Blocked by internal variables using `VariableData` directly.

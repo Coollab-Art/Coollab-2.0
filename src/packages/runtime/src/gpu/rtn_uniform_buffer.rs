@@ -48,11 +48,7 @@ impl RuntimeNode for RtnUniformBuffer {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(
-        &mut self,
-        _inputs: &[&VersionedData],
-        ctx: &mut ExecutionContext,
-    ) -> Result<Data> {
+    fn execute(&mut self, _inputs: &[&VersionedData], ctx: &mut ExecutionContext) -> Result<Data> {
         let current_versions: Vec<u64> = self
             .uniforms
             .iter()
@@ -103,11 +99,7 @@ impl RuntimeNode for RtnUniformBuffer {
         NodeKind::Gpu
     }
 
-    fn version(
-        &self,
-        _inputs: &[&VersionedData],
-        ctx: &VersionContext,
-    ) -> Result<NodeVersion> {
+    fn version(&self, _inputs: &[&VersionedData], ctx: &VersionContext) -> Result<NodeVersion> {
         let mut hasher = DefaultHasher::new();
         for uniform in &self.uniforms {
             uniform.version(ctx)?.hash(&mut hasher);
@@ -161,10 +153,10 @@ impl Uniform {
                     .ok_or(format!("Variable {id} not found"))?;
                 match field {
                     Some(VariableField::Time(time_field)) => {
-                        if let ValueWithMetadata::Time(data, _) = &named_variable.value {
+                        if let ValueWithMetadata::Time(time, _) = &named_variable.value {
                             let value = match time_field {
-                                TimeField::Time => data.time_in_seconds_f64() as f32,
-                                TimeField::DeltaTime => data.delta_time_in_seconds_f64() as f32,
+                                TimeField::Time => time.time_in_seconds_f64() as f32,
+                                TimeField::DeltaTime => time.delta_time_in_seconds_f64() as f32,
                             };
                             out.extend_from_slice(bytemuck::bytes_of(&value));
                         } else {
@@ -175,7 +167,7 @@ impl Uniform {
                         }
                     }
                     None => {
-                        write_ubo_bytes(&named_variable.value, out);
+                        write_ubo_bytes(&named_variable.value.value(), out);
                     }
                 }
             }
@@ -200,24 +192,17 @@ impl Uniform {
     }
 }
 
-fn write_ubo_bytes(value: &ValueWithMetadata, buffer: &mut Vec<u8>) {
-    match value {
-        ValueWithMetadata::Enum(value, meta) => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&value.as_int(meta)));
-        }
-        other => write_value_ubo_bytes(&other.value(), buffer),
-    }
-}
-
-fn write_value_ubo_bytes(value: &ValueRef, buffer: &mut Vec<u8>) {
+fn write_ubo_bytes(value: &ValueRef, buffer: &mut Vec<u8>) {
     match value {
         ValueRef::Float(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
         ValueRef::Int(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Enum(_) => {
-            debug_assert!(
-                false,
-                "Use write_ubo_bytes() instead, which has access to metadata"
-            );
+        ValueRef::Enum(value) => {
+            // The shader needs an int; an enum value normally has one. `None`
+            // only for the off-list-label edge (already advised at set time) -
+            // fall back to a sentinel driving the shader's `else` branch.
+            // Chosen to miss common valid enum ints (0, -1), so it's unlikely to be confused for an actual valid value
+            let as_int = value.as_int().unwrap_or(87435468);
+            buffer.extend_from_slice(bytemuck::bytes_of(&as_int));
         }
         ValueRef::Bool(value) => {
             let as_uint: u32 = if value.0 { 1 } else { 0 };
