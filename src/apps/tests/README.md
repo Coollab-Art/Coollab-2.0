@@ -101,7 +101,7 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    `new_graph()` (in `rtgraph_tests/mod.rs`) gives you a
    `RuntimeGraphDesc` with the global system variables already registered -
    use it instead of `RuntimeGraphDesc::default()` or the runtime will panic
-   at render time (see `## Gotchas` in [AGENTS.md](../../../AGENTS.md)).
+   at render time (see `## Gotchas` in [CODING_GUIDELINES.md](../../../CODING_GUIDELINES.md)).
 
 3. Add `<test_name>` to the `runtime_graph_tests!(...)` list in the folder's
    `mod.rs`. The macro emits the `mod` declaration AND the spec for you.

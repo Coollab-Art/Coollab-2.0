@@ -43,7 +43,7 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | TODO or HACK tied to a specific line or block of code                  | Add a `// TODO` or `// HACK` comment in the source file itself                  |
 | TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
 | Research / investigation findings (even when no choice is yet made)    | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
-| Coding rule we want to follow, OR gotcha / surprising library behavior | Project `AGENTS.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
+| Coding rule we want to follow, OR gotcha / surprising library behavior | `CODING_GUIDELINES.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
 | Architecture / code-structure explanation                              | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
 | Feature inventory ("here's everything that was added")                 | Drop entirely - the code is the inventory                                         |
 | Operational/how-to ("how to run X", "how to update Y")                 | Edit (or create) a `README.md` colocated with the tool or script                  |

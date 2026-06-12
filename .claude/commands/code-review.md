@@ -8,7 +8,7 @@ Four passes, in order:
 
 Run `cargo clippy --workspace --all-targets` from `src/` and fix every warning. Don't suppress with `#[allow(...)]` unless the warning is genuinely wrong for the case - fix it properly.
 
-Some lints are judgment calls - if the "fix" obscures intent, keep the original and `#[allow(clippy::<lint>)]` with a one-line reason. Common offenders: `needless_range_loop`, `too_many_arguments` (don't bundle independent handles into a fake config struct), `derivable_impls` (settings structs keep explicit `Default` - see AGENTS.md).
+Some lints are judgment calls - if the "fix" obscures intent, keep the original and `#[allow(clippy::<lint>)]` with a one-line reason. Common offenders: `needless_range_loop`, `too_many_arguments` (don't bundle independent handles into a fake config struct), `derivable_impls` (settings structs keep explicit `Default` - see CODING_GUIDELINES.md).
 
 ## 2. General code quality
 
@@ -18,9 +18,9 @@ Run `/simplify` to surface reuse opportunities, dead code, and over-engineering.
 
 Look at the functions written or modified. Split any that have grown too big into smaller helpers.
 
-## 4. AGENTS.md guidelines (final sweep)
+## 4. Coding guidelines (final sweep)
 
-Re-read [AGENTS.md](../../AGENTS.md) and verify every guideline was applied - including in any code modified by the previous three passes. Fix anything that drifted.
+Re-read [CODING_GUIDELINES.md](../../CODING_GUIDELINES.md) in full and verify every guideline and gotcha was applied - including in any code modified by the previous three passes. Fix anything that drifted.
 
 ## Re-run step 1 until clean
 

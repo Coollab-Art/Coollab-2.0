@@ -13,7 +13,7 @@ The vault is for **open** content (Obsidian = open questions / ideas / TODOs / r
 
 If the content is actually:
 - A **TODO or HACK tied to a specific line or block of code** ("this should use X eventually", "we're working around Y here"), it belongs as a `TODO` or `HACK` comment right there in the source - don't put it in the vault.
-- A **coding rule** ("always use X type for Y", "prefer A over B"), or a **gotcha / "thing we learned"** (surprising library behavior, hidden invariant, non-obvious failure mode), it belongs in project `AGENTS.md`. Run `/learnings` instead.
+- A **coding rule** ("always use X type for Y", "prefer A over B"), or a **gotcha / "thing we learned"** (surprising library behavior, hidden invariant, non-obvious failure mode), it belongs in `CODING_GUIDELINES.md`. Run `/learnings` instead.
 - An **architectural explanation** of how a subsystem is organized, it belongs in a crate's `lib.rs` `//!` block, a co-located `README.md`, or as a doc comment on the relevant type/trait. Run `/dev-doc` instead.
 - A **decision's rationale** (alternatives considered, what we chose, why) belongs in a post-mortem - run `/post-mortem`. (If it's settled but not yet implemented, the post-mortem holds the rationale *and* the vault keeps a TODO to implement it - see above; don't put the rationale in the vault.)
 
