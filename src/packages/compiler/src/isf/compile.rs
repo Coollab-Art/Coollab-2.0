@@ -389,7 +389,7 @@ fn build_shader_code(
 
     // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
     let var_name_in_code_to_var_id =
-        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc, isf_name);
+        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc, isf_name)?;
 
     let has_ubo = !uniforms.is_empty();
     let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };

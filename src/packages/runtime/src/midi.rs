@@ -222,10 +222,10 @@ impl MidiManager {
         let mut errors = Vec::new();
         for event in events {
             let event_id = event.to_id();
-            if let Some(action) = self.mappings.get(&event_id) {
-                if let Err(error) = apply_action(action, event, blackboard) {
-                    errors.push(error);
-                }
+            if let Some(action) = self.mappings.get(&event_id)
+                && let Err(error) = apply_action(action, event, blackboard)
+            {
+                errors.push(error);
             }
         }
         errors
@@ -312,10 +312,10 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
             value.0 = normalized_value >= 0.5;
         }
         ValueWithMetadata::Enum(value, meta) => {
-            if !meta.values.is_empty() {
-                let last = meta.values.len() as i64 - 1;
+            if !meta.options.is_empty() {
+                let last = meta.options.len() as i64 - 1;
                 let index = utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize;
-                value.set_from_index(index, meta)?;
+                *value = EnumValue::from_index(index, &meta.options)?;
             }
         }
         ValueWithMetadata::Event(value, _) => {

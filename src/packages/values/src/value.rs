@@ -146,25 +146,20 @@ mod tests {
 
     #[test]
     fn enum_hash_uses_underlying_int() {
-        fn hash_of(value: &ValueWithMetadata) -> u64 {
+        fn hash_of(value: &Value) -> u64 {
             let mut hasher = DefaultHasher::new();
-            hash_value(value.value(), &mut hasher);
+            hash_value(value, &mut hasher);
             hasher.finish()
         }
-        let a = ValueWithMetadata::Enum(
-            EnumValue::from_option(&EnumOption {
-                as_int: 10,
-                as_string: "ten".to_owned(),
-            }),
-            EnumMetadata::default(),
-        );
-        let b = ValueWithMetadata::Enum(
-            EnumValue::from_option(&EnumOption {
-                as_int: 999,
-                as_string: "ten".to_owned(),
-            }),
-            EnumMetadata::default(),
-        );
+        // Same label, different underlying int: the hash must distinguish them.
+        let a = Value::Enum(EnumValue::from_option(&EnumOption {
+            as_int: 10,
+            as_string: "ten".to_owned(),
+        }));
+        let b = Value::Enum(EnumValue::from_option(&EnumOption {
+            as_int: 999,
+            as_string: "ten".to_owned(),
+        }));
         assert_ne!(hash_of(&a), hash_of(&b));
     }
 

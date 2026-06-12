@@ -70,30 +70,22 @@ fn apply_json_to_value(
                 as i32;
         }
         ValueWithMetadata::Enum(value, meta) => {
-            // A number selects by index (the only unambiguous selector when an
-            // ISF dropdown has duplicate labels/values); a string selects by
-            // label. An out-of-range index is permitted, because the ISF spec allows it,
-            // but an invalid label string gives a hard error.
-            if let Some(index) = json_value.as_u64() {
-                let _ = value.set_from_index(index as usize, meta);
+            // A number selects by value (`as_int` - what the shader reads); a
+            // string selects by label. An off-list int is kept (the ISF spec allows it and
+            // sends it to the shader anyways), but an off-list label is a
+            // typo and gives a hard error.
+            if let Some(as_int) = json_value.as_i64() {
+                *value = EnumValue::from_int(as_int as i32, &meta.options);
             } else if let Some(label) = json_value.as_str() {
-                let match_count = meta
-                    .values
-                    .iter()
-                    .filter(|option| option.as_string == label)
-                    .count();
-                if match_count > 1 {
-                    return Err(format!(
-                        "Enum label '{label}' is ambiguous - {match_count} values share it; select it by integer index instead"
-                    )
-                    .into());
-                }
-                value
-                    .set_from_label(label, meta)
+                let resolved = EnumValue::from_label(label, &meta.options)
                     .map_err(|error| format!("Enum variable {error}"))?;
+                if resolved.as_int().is_none() {
+                    return Err(format!("Enum variable has no option labeled '{label}'").into());
+                }
+                *value = resolved;
             } else {
                 return Err(format!(
-                    "Expected an integer index or a label string for Enum variable, got {json_value}"
+                    "Expected an integer value or a label string for Enum variable, got {json_value}"
                 )
                 .into());
             }
@@ -211,19 +203,21 @@ mod tests {
     use super::*;
 
     fn enum_with_labels(labels: &[&str]) -> ValueWithMetadata {
+        let options: Vec<EnumOption> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| EnumOption {
+                as_int: i as i32,
+                as_string: (*label).to_owned(),
+            })
+            .collect();
+        let value = EnumValue::from_index(0, &options).unwrap();
         let metadata = EnumMetadata {
-            default: 0,
+            default: value.clone(),
             identity: None,
-            values: labels
-                .iter()
-                .enumerate()
-                .map(|(i, label)| EnumOption {
-                    as_int: i as i32,
-                    as_string: (*label).to_owned(),
-                })
-                .collect(),
+            options,
         };
-        ValueWithMetadata::Enum(EnumValue::from_index(0, &metadata), metadata)
+        ValueWithMetadata::Enum(value, metadata)
     }
 
     fn enum_index(value: &ValueWithMetadata) -> usize {
@@ -238,14 +232,14 @@ mod tests {
     }
 
     #[test]
-    fn enum_override_by_label_resolves_to_index() {
+    fn enum_override_by_label_resolves_int() {
         let mut value = enum_with_labels(&["red", "green", "blue"]);
         apply_json_to_value(&mut value, &serde_json::json!("blue")).unwrap();
         assert_eq!(enum_index(&value), 2);
     }
 
     #[test]
-    fn enum_override_by_index_still_works() {
+    fn enum_override_by_value_still_works() {
         let mut value = enum_with_labels(&["red", "green", "blue"]);
         apply_json_to_value(&mut value, &serde_json::json!(1)).unwrap();
         assert_eq!(enum_index(&value), 1);
@@ -258,9 +252,9 @@ mod tests {
     }
 
     #[test]
-    fn enum_override_by_ambiguous_label_errors_but_index_works() {
-        // Two values share the label "green" (like ISF dropdowns can) - selecting
-        // by label is ambiguous and must error; selecting by index still works.
+    fn enum_override_by_ambiguous_label_errors_but_value_works() {
+        // Two options share the label "green" (like ISF dropdowns can) - selecting
+        // by label is ambiguous and must error; selecting by value still works.
         let mut value = enum_with_labels(&["red", "green", "green"]);
         assert!(apply_json_to_value(&mut value, &serde_json::json!("green")).is_err());
         apply_json_to_value(&mut value, &serde_json::json!(2)).unwrap();

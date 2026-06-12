@@ -185,10 +185,10 @@ pub enum Metadata {
     },
     #[serde(rename = "long")]
     Long {
-        #[serde(default, deserialize_with = "deserialize_option_usize")]
-        DEFAULT: Option<usize>, // We use usize because this is an index into the VALUES/LABELS array, not an i32 like the content of the VALUES (at least I have to assume so, since the spec is unclear about this)
-        #[serde(default, deserialize_with = "deserialize_option_usize")]
-        IDENTITY: Option<usize>,
+        #[serde(default, deserialize_with = "deserialize_option_i32")]
+        DEFAULT: Option<i32>, // An option *value* (one of VALUES), not an index into the array - per the ISF spec.
+        #[serde(default, deserialize_with = "deserialize_option_i32")]
+        IDENTITY: Option<i32>,
         #[serde(default, deserialize_with = "deserialize_vec_i32")]
         VALUES: Vec<i32>,
         #[serde(default)]
@@ -295,40 +295,14 @@ fn deserialize_option_f32<'de, D: serde::Deserializer<'de>>(
 
 /// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
 /// Accepts `"2.0"` (fractional part is zero) but rejects `"2.5"`.
-fn deserialize_option_usize<'de, D: serde::Deserializer<'de>>(
+/// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
+fn deserialize_option_i32<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<Option<usize>, D::Error> {
+) -> std::result::Result<Option<i32>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        Some(serde_json::Value::Number(n)) => {
-            if let Some(v) = n.as_u64() {
-                return Ok(Some(v as usize));
-            }
-            if let Some(v) = n.as_f64()
-                && v >= 0.0
-                && v.fract() == 0.0
-            {
-                return Ok(Some(v as usize));
-            }
-            Err(D::Error::custom(format!(
-                "expected a non-negative integer, got {n}"
-            )))
-        }
-        Some(serde_json::Value::String(s)) => {
-            if let Ok(v) = s.parse::<u64>() {
-                return Ok(Some(v as usize));
-            }
-            if let Ok(v) = s.parse::<f64>()
-                && v >= 0.0
-                && v.fract() == 0.0
-            {
-                return Ok(Some(v as usize));
-            }
-            Err(D::Error::custom(format!(
-                "expected a non-negative integer, got \"{s}\""
-            )))
-        }
-        other => serde_json::from_value(serde_json::Value::from(other)).map_err(D::Error::custom),
+        Some(v) => value_to_i32(&v).map(Some).map_err(D::Error::custom),
+        None => Ok(None),
     }
 }
 

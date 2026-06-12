@@ -133,7 +133,7 @@ pub(super) fn add_isf_variable_inputs(
     uniforms: &mut Vec<UniformDesc>,
     graph_desc: &mut RuntimeGraphDesc,
     isf_name: &str,
-) -> HashMap<String, VariableId> {
+) -> Result<HashMap<String, VariableId>> {
     let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
     for input in isf.meta.INPUTS.iter() {
         if !matches!(
@@ -141,11 +141,11 @@ pub(super) fn add_isf_variable_inputs(
             isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
         ) {
             let (name_in_code, variable_id) =
-                add_blackboard_variable(code_builder, input, uniforms, graph_desc, isf_name);
+                add_blackboard_variable(code_builder, input, uniforms, graph_desc, isf_name)?;
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
-    var_name_in_code_to_var_id
+    Ok(var_name_in_code_to_var_id)
 }
 
 /// Every ISF image input becomes an `InputPin` entry on `graph_desc`. The
@@ -369,12 +369,13 @@ fn add_blackboard_variable(
     uniforms: &mut Vec<UniformDesc>,
     rtgraph_desc: &mut RuntimeGraphDesc,
     isf_name: &str,
-) -> (String, VariableId) {
+) -> Result<(String, VariableId)> {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
     let deterministic_suffix = format_base36(stable_hash_two_strings(isf_name, &input.NAME));
     let variable_id = VariableId(format!("{display_name}@{deterministic_suffix}"));
 
-    let value_with_metadata = value_with_metadata_from_isf_metadata(&input.metadata);
+    let value_with_metadata = value_with_metadata_from_isf_metadata(&input.metadata)
+        .map_err(|error| format!("input '{}': {error}", input.NAME))?;
     let value_ref = value_with_metadata.value();
 
     // See `40-Bool Input Global Variable.md`
@@ -409,13 +410,14 @@ fn add_blackboard_variable(
         },
     );
 
-    (input.NAME.clone(), variable_id)
+    Ok((input.NAME.clone(), variable_id))
 }
 
-/// Panics on image/audio metadata variants -- those are handled as texture nodes
-/// elsewhere and must not reach this code path.
-fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetadata {
-    match meta {
+/// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
+/// Image/audio variants are handled as texture nodes elsewhere and must not reach
+/// here (the caller filters them out) - guarded with `debug_assert` + `Err`.
+fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueWithMetadata> {
+    Ok(match meta {
         isf::Metadata::Float {
             DEFAULT,
             IDENTITY,
@@ -447,22 +449,37 @@ fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetad
             VALUES,
             LABELS,
         } => {
-            let metadata = EnumMetadata {
-                default: DEFAULT.unwrap_or(EnumMetadata::default().default),
-                identity: *IDENTITY,
-                values: VALUES // TODO(ISF) error if LABELS and VALUES don't have the same size
-                    .iter()
-                    .zip(LABELS.iter())
-                    .map(|(value, label)| EnumOption {
-                        as_int: *value,
-                        as_string: label.clone(),
-                    })
-                    .collect(),
+            if VALUES.len() != LABELS.len() {
+                return Err(format!(
+                    "a 'long' input has {} VALUES but {} LABELS - they must correspond one-to-one",
+                    VALUES.len(),
+                    LABELS.len()
+                )
+                .into());
+            }
+            if VALUES.is_empty() {
+                return Err("a 'long' input must list at least one VALUE".into());
+            }
+            let options: Vec<EnumOption> = VALUES
+                .iter()
+                .zip(LABELS.iter())
+                .map(|(value, label)| EnumOption {
+                    as_int: *value,
+                    as_string: label.clone(),
+                })
+                .collect();
+            // ISF DEFAULT/IDENTITY are option *values* (as_int), not positions. See `86-Enum Value Model.md`.
+            let default = match DEFAULT {
+                Some(as_int) => EnumValue::from_int(*as_int, &options),
+                None => EnumValue::from_option(&options[0]), // VALUES is non-empty (checked above)
             };
-            // TODO(ISF) BUG: ISF DEFAULT/IDENTITY are option *values* (as_int), not
-            // positions, so they should resolve via `set_from_int`, not `from_index`
-            // (which treats them as indices). See `86-Enum Value Model.md`.
-            ValueWithMetadata::Enum(EnumValue::from_index(metadata.default, &metadata), metadata)
+            let identity = IDENTITY.map(|as_int| EnumValue::from_int(as_int, &options));
+            let metadata = EnumMetadata {
+                default: default.clone(),
+                identity,
+                options,
+            };
+            ValueWithMetadata::Enum(default, metadata)
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => {
             let metadata = ColorMetadata {
@@ -499,14 +516,16 @@ fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> ValueWithMetad
             };
             ValueWithMetadata::Vec2(Vec2Value(metadata.default), metadata)
         }
-        isf::Metadata::Image {} => {
-            // TODO(ISF) error, this function should not handle Image, they should be handled beforehand
-            unimplemented!()
+        isf::Metadata::Image {}
+        | isf::Metadata::Audio { .. }
+        | isf::Metadata::AudioFFT { .. } => {
+            // Handled as texture nodes, not blackboard variables - the caller filters
+            // these out before calling here.
+            debug_assert!(
+                false,
+                "value_with_metadata_from_isf_metadata called with an image/audio input"
+            );
+            return Err("image and audio inputs are not blackboard variables".into());
         }
-        isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
-            // Audio inputs are handled as texture nodes, not as blackboard variables.
-            // This function should not be called for them.
-            unimplemented!()
-        }
-    }
+    })
 }

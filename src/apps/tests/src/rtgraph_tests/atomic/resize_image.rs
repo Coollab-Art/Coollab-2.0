@@ -29,7 +29,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         placement_id.clone(),
         NamedVariable {
             name: "placement".to_owned(),
-            value: ResizePlacement::Fit.to_enum_value(),
+            value: ResizePlacement::Fit.to_value_with_metadata(),
         },
     );
 
@@ -38,7 +38,7 @@ pub fn test() -> Result<RuntimeGraphDesc> {
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
-            value: ResizeFilter::Linear.to_enum_value(),
+            value: ResizeFilter::Linear.to_value_with_metadata(),
         },
     );
 

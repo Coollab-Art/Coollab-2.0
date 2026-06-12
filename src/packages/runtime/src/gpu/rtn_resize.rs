@@ -43,7 +43,7 @@ fn resolve_enum_source<T: EnumValueBridge>(
             let named_variable = variables
                 .get(id)
                 .ok_or_else(|| format!("ResizeImage: variable '{id}' not found"))?;
-            T::from_enum_value(&named_variable.value)
+            T::from_value(named_variable.value.value())
                 .map_err(|e| format!("ResizeImage: variable '{id}' {e}").into())
         }
         other => Err(format!(
