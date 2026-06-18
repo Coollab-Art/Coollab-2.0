@@ -190,7 +190,7 @@ pub(super) fn create_pass_nodes(
     }
     // The magenta debug fallback for transient buffers read before being
     // written. Created lazily and reused (source nodes fold at lowering).
-    let mut magenta: Option<IrPinRef> = None;
+    let mut magenta: Option<IrPinRef> = None; // TODO remove
 
     let is_multi_pass = passes.len() > 1;
     let mut output_node: Option<IrPinRef> = None;
