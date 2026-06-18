@@ -12,7 +12,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 
 ## Workflow
 
-- After implementing a plan, run `/end-session-recap` immediately. Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).
+- After implementing a plan, ALWAYS **automatically** run `/end-session-recap` immediately. Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).
 - Commits use a [gitmoji](https://gitmoji.dev/) prefix. See [docs/Dev/gitmoji.md](docs/Dev/gitmoji.md) for the subset we use.
 
 ## Repo layout
@@ -48,16 +48,16 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
-   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
+   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
 
-2. **Compiler** (`src/packages/compiler`)
-   - Takes the project the user created in the UI and generates a simplified `RuntimeGraphDesc`
-   - Does all the heavy-lifting: converting high-level user representations into simple Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.)
-   - Decoupled from wgpu details
+2. **Compiler** - split into two crates around the `IrGraph` boundary (see `85-IrGraph and OpList.md`):
+   - **Frontend** (`src/packages/compiler-frontend`) - app-specific. Takes the project the user created in the UI (ISF shaders, switchers, linked modules) and generates an `IrGraph` (the editable intermediate graph). Does the heavy-lifting of converting high-level user representations into Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.). A different app supplies its own frontend; the irgraph tests bypass it entirely by building an `IrGraph` by hand.
+   - **Backend** (`src/packages/compiler-backend`) - app-agnostic and shareable (MapGyver, etc.). Owns the `IrGraph` types as its input contract, (later) optimizes the graph, and `lower`s it to an `OpSequenceDesc` (the wgpu-free, flat executable form). `compiler-frontend` depends on `compiler-backend`.
+   - Both are decoupled from wgpu details
 
 3. **Runtime** (`src/packages/runtime`)
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.
-   - Runs the RuntimeGraph created from RuntimeGraphDesc
+   - Runs the `OpSequenceDesc` the backend produces by instantiating it into a live `OpSequence` (operations executed in topological order, plus a source pool resolved on reference)
    - Should be as simple as possible, "close to the metal"
    - Is a simple executor - UI preferences (e.g. device selection) belong to the UI layer, not the Runtime
    - **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.)

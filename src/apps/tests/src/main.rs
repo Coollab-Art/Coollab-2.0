@@ -1,13 +1,13 @@
 //! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
 //! two sources - ISF `.fs` files under `isf-tests/` and Rust-defined
-//! `RuntimeGraphTestSpec`s in `rtgraph_tests/` - renders one frame
+//! `IrGraphTestSpec`s in `irgraph_tests/` - renders one frame
 //! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
-//! and `80-Runtime Graph Snapshot Tests.md` (the runtime-graph extension).
+//! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
-mod rtgraph_tests;
+mod irgraph_tests;
 mod test_config_json;
 mod test_isf;
 mod test_runner;
@@ -41,7 +41,7 @@ fn print_help() {
     #[rustfmt::skip]
     println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf' or 'rtgraph' (repeatable)");
+    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf' or 'irgraph' (repeatable)");
     #[rustfmt::skip]
     println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
     #[rustfmt::skip]
@@ -101,7 +101,7 @@ fn parse_args() -> Args {
             }
             "--kind" => {
                 let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--kind requires a value ('isf' or 'rtgraph')");
+                    eprintln!("--kind requires a value ('isf' or 'irgraph')");
                     std::process::exit(1);
                 });
                 let kind = Kind::from_arg(&value).unwrap_or_else(|e| {

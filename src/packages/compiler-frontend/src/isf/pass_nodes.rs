@@ -1,0 +1,371 @@
+//! UBO and per-pass runtime-node construction for an ISF shader.
+
+use super::compile::{CompiledPasses, NamedBuffer, SharedImageEntry};
+use super::parse as isf;
+use crate::glsl::naga_module_to_wgsl;
+use compiler_backend::ir::*;
+use runtime::operations::prelude::*;
+use runtime::operations::wgpu;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use utils::Result;
+use values::prelude::*;
+use variables::prelude::*;
+
+pub(super) const UBO_NAME: &str = "_coollab_UniformBufferObject";
+
+pub(super) fn create_ubo_node(
+    isf_name: &str,
+    uniforms: &mut Vec<ErasedValuePin>,
+    graph: &mut IrGraph,
+) -> IrPinRef {
+    // The std140 byte layout (offsets + size) is computed by the backend at
+    // lowering; this node just holds the value pins.
+    graph
+        .add_node(IrnUniformBuffer {
+            label: Some(format!("Uniforms ({isf_name})")),
+            uniforms: std::mem::take(uniforms),
+        })
+        .into()
+}
+
+/// Deduplicates passes that share a `(WIDTH, HEIGHT)` expression pair: one RENDERSIZE
+/// UBO node per distinct pair, keyed by that pair in the returned map.
+pub(super) fn create_render_size_ubo_nodes(
+    isf_name: &str,
+    passes: &[isf::Pass],
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    graph: &mut IrGraph,
+) -> HashMap<(Option<String>, Option<String>), IrPinRef> {
+    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), IrPinRef> =
+        HashMap::new();
+
+    for pass in passes {
+        let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        if render_size_ubo_nodes.contains_key(&key) {
+            continue;
+        }
+
+        let label = match (&pass.WIDTH, &pass.HEIGHT) {
+            (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
+            _ => format!("RENDERSIZE ({isf_name})"),
+        };
+        let render_size_expr = build_render_size(pass, var_name_in_code_to_var_id, graph);
+        let render_size_producer = graph.add_node(IrnRenderSizeExpression {
+            label: Some(label.clone()),
+            render_size: render_size_expr,
+        });
+        // The producer is an `ImageSize` (ivec2); the ISF `RENDERSIZE` uniform is a
+        // float `vec2` per spec, so convert.
+        let mut convert = IrnConvert::<data_type::ImageSize, data_type::Vec2>::new();
+        convert.input.connect(render_size_producer);
+        let render_size_as_vec2 = graph.add_node(convert);
+        let mut pin = ErasedValuePin::new("RENDERSIZE", DataType::Vec2);
+        pin.set_from(Some(render_size_as_vec2.into()));
+        let node = graph.add_node(IrnUniformBuffer {
+            label: Some(label),
+            uniforms: vec![pin],
+        });
+        render_size_ubo_nodes.insert(key, node.into());
+    }
+
+    render_size_ubo_nodes
+}
+
+/// Builds the IR render-size expression, wiring an `IrnRenderSize` source into
+/// the render-size pin (when `$WIDTH`/`$HEIGHT` or a `None` dimension needs it)
+/// and an `IrnVariable` source into one pin per referenced `$name`.
+fn build_render_size(
+    pass: &isf::Pass,
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    graph: &mut IrGraph,
+) -> IrRenderSize {
+    // None means "use render_size for that dimension" -> needs the render-size pin
+    let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
+    let mut variables: Vec<IrRenderSizeVariable> = Vec::new();
+
+    for expr in [&pass.WIDTH, &pass.HEIGHT].into_iter().flatten() {
+        let (depends, names_in_expression) = extract_variables_used_in_expression(expr);
+        if depends {
+            depends_on_render_size = true;
+        }
+        for name_in_expression in names_in_expression {
+            if variables
+                .iter()
+                .any(|variable| variable.name_in_expression == name_in_expression)
+            {
+                continue;
+            }
+            let variable_id = var_name_in_code_to_var_id
+                .get(&name_in_expression)
+                .cloned()
+                .unwrap(); // TODO(ISF) should return an error: the ISF author used a variable that was not declared in INPUT
+            let data_type = variable_data_type(graph, &variable_id);
+            let producer = graph.add_variable_node(variable_id, data_type);
+            let mut pin = ErasedValuePin::new(name_in_expression.clone(), data_type);
+            pin.set_from(Some(producer));
+            variables.push(IrRenderSizeVariable {
+                name_in_expression,
+                pin,
+            });
+        }
+    }
+
+    let render_size = depends_on_render_size.then(|| {
+        let mut pin = IrInputPin::new("render_size");
+        pin.connect(graph.add_node(IrnRenderSize));
+        pin
+    });
+
+    IrRenderSize {
+        width: pass.WIDTH.clone(),
+        height: pass.HEIGHT.clone(),
+        render_size,
+        variables,
+    }
+}
+
+/// The data type of an already-registered blackboard variable, for typing the
+/// `IrnVariable` source feeding a render-size expression.
+fn variable_data_type(graph: &IrGraph, id: &VariableId) -> DataType {
+    graph
+        .variables
+        .iter()
+        .find(|(variable_id, _)| variable_id == id)
+        .map(|(_, variable)| DataType::of_value(&variable.value.to_value()))
+        .unwrap_or(DataType::Float) // TODO(ISF) error if the variable isn't registered
+}
+
+/// Returns `(depends_on_render_size, expression_names)`: `$WIDTH`/`$HEIGHT` set the
+/// bool, every other `$NAME` goes into the list.
+fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>) {
+    let mut depends_on_render_size = false;
+    let mut names_in_expression = Vec::new();
+    let mut chars = expression.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '$' {
+            let mut name = String::new();
+            while let Some(&next) = chars.peek() {
+                if next.is_alphanumeric() || next == '_' {
+                    name.push(next);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if !name.is_empty() {
+                if name == "WIDTH" || name == "HEIGHT" {
+                    depends_on_render_size = true;
+                } else if !names_in_expression.contains(&name) {
+                    names_in_expression.push(name);
+                }
+            }
+        }
+    }
+    (depends_on_render_size, names_in_expression)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create_pass_nodes(
+    isf_name: &str,
+    passes: &[isf::Pass],
+    compiled_passes: CompiledPasses,
+    vertex_count: u32,
+    named_buffers: &[NamedBuffer],
+    shared_image_entries: &[SharedImageEntry],
+    ubo_node: Option<&IrPinRef>,
+    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), IrPinRef>,
+    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    graph: &mut IrGraph,
+) -> Result<IrPinRef> {
+    // Initialize sources: persistent buffers always read from their PingPongRead
+    // side. Transient buffers are not inserted yet - they read magenta (a
+    // `FlatColor` source) until the pass that writes them.
+    let mut named_buffer_sources: HashMap<String, IrPinRef> = HashMap::new();
+    for buffer in named_buffers {
+        if let Some(resource_idx) = &buffer.persistent_resource_idx {
+            let source = graph.add_node(IrnPingPongRead::new(*resource_idx));
+            named_buffer_sources.insert(buffer.name.clone(), source.into());
+        }
+    }
+    // The magenta debug fallback for transient buffers read before being
+    // written. Created lazily and reused (source nodes fold at lowering).
+    let mut magenta: Option<IrPinRef> = None;
+
+    let is_multi_pass = passes.len() > 1;
+    let mut output_node: Option<IrPinRef> = None;
+    for (pass_index, ((pass, fragment_module), vertex_module)) in passes
+        .iter()
+        .zip(compiled_passes.fragment_modules)
+        .zip(compiled_passes.vertex_modules)
+        .enumerate()
+    {
+        // Each bind-group entry holds its input pin directly, plugged into the
+        // producer that feeds it.
+        // Build 2 bind groups per pass:
+        // Group 0 (shared): main UBO (if any) + imported/input images
+        let mut shared_entries = Vec::new();
+        if let Some(ubo_node) = ubo_node {
+            shared_entries.push(IrBindGroupEntry::uniform_buffer(*ubo_node));
+        }
+        for entry in shared_image_entries {
+            shared_entries.push(IrBindGroupEntry::texture_2d(entry.producer, entry.filter));
+        }
+
+        // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
+        let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        let mut per_pass_entries = vec![IrBindGroupEntry::uniform_buffer(
+            render_size_ubo_nodes[&render_size_key],
+        )];
+        for buffer in named_buffers {
+            let producer = match named_buffer_sources.get(&buffer.name) {
+                Some(node) => *node,
+                None => *magenta.get_or_insert_with(|| {
+                    let color = graph.add_node(IrnConstant::new(ColorValue {
+                        r: 1.,
+                        g: 0.,
+                        b: 1.,
+                        a: 1.,
+                    }));
+                    let mut flat_color = IrnFlatColor::new();
+                    flat_color.color.connect_raw(color);
+                    graph.add_node(flat_color).into()
+                }),
+            };
+            // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
+            // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
+            // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
+            let filter = if buffer.persistent_resource_idx.is_some() && !buffer.has_custom_size {
+                wgpu::FilterMode::Nearest
+            } else {
+                wgpu::FilterMode::Linear
+            };
+            per_pass_entries.push(IrBindGroupEntry::texture_2d(producer, filter));
+        }
+
+        // Determine output target, format, and size
+        let output_format = match &pass.TARGET {
+            Some(target) => {
+                named_buffers
+                    .iter()
+                    .find(|b| b.name == *target)
+                    .expect("Named buffer not found")
+                    .format
+            }
+            None => super::compile::pass_output_format(pass),
+        };
+        let output_target = match &pass.TARGET {
+            Some(target) => match named_buffers
+                .iter()
+                .find(|b| b.name == *target)
+                .expect("Named buffer not found")
+                .persistent_resource_idx
+            {
+                Some(ref resource_idx) => OutputTargetDesc::PingPongWrite {
+                    resource_index: *resource_idx,
+                },
+                None => OutputTargetDesc::TransientTexture,
+            },
+            None => OutputTargetDesc::TransientTexture,
+        };
+
+        // Build output size desc
+        let output_size = build_render_size(pass, var_name_in_code_to_var_id, graph);
+
+        // Create the shader node
+        let label = if is_multi_pass {
+            let target_suffix = pass
+                .TARGET
+                .as_ref()
+                .map(|t| format!(" ({t})"))
+                .unwrap_or_default();
+            format!("'{isf_name}' Pass {pass_index}{target_suffix}")
+        } else {
+            format!("'{isf_name}'")
+        };
+        let node: IrPinRef = graph
+            .add_node(IrnRenderPass {
+                label: Some(label),
+                pipeline: RenderPipelineDesc {
+                    vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                        &vertex_module,
+                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
+                    vertex_entry_point: Some("main"),
+                    vertex_count,
+                    fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                        &fragment_module,
+                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO(ISF) if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                    fragment_entry_point: Some("main"),
+                },
+                bind_groups: vec![
+                    IrBindGroup {
+                        entries: shared_entries,
+                    },
+                    IrBindGroup {
+                        entries: per_pass_entries,
+                    },
+                ],
+                output_target,
+                output_format,
+                output_size,
+            })
+            .into();
+
+        // Update named buffer sources for subsequent passes.
+        // Both persistent and transient buffers point at this pass node here to
+        // create a dependency edge ensuring correct execution order.
+        // See `31-Persistent Buffer Multipass Ordering.md`
+        if let Some(target) = &pass.TARGET {
+            named_buffer_sources.insert(target.clone(), node);
+        }
+
+        output_node = Some(node);
+    }
+
+    let output_node = output_node.ok_or("ISF must have at least one pass")?;
+
+    // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
+    // fits the graph output to the requested render_size at the output boundary
+    // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
+    // no resize node is injected here.
+    Ok(output_node)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_render_size_variables_picks_up_width_height() {
+        let (depends, vars) = extract_variables_used_in_expression("$WIDTH/2");
+        assert!(depends);
+        assert!(vars.is_empty());
+    }
+
+    #[test]
+    fn extract_render_size_variables_picks_up_named_vars() {
+        let (depends, vars) = extract_variables_used_in_expression("$scale * 2");
+        assert!(!depends);
+        assert_eq!(vars, vec!["scale"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_dedupes_repeats() {
+        let (_, vars) = extract_variables_used_in_expression("$scale * $scale + $offset");
+        assert_eq!(vars, vec!["scale", "offset"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_mixed() {
+        let (depends, vars) = extract_variables_used_in_expression("floor($WIDTH/$scale)");
+        assert!(depends);
+        assert_eq!(vars, vec!["scale"]);
+    }
+
+    #[test]
+    fn extract_render_size_variables_no_dollars() {
+        let (depends, vars) = extract_variables_used_in_expression("floor(1.0 + 2.0)");
+        assert!(!depends);
+        assert!(vars.is_empty());
+    }
+}

@@ -1,4 +1,4 @@
-Sandboxed sketch language node ([[CPU Nodes|Lua or Rhai]]) drawing via Processing/p5-style primitives backed by a Coollab-native wgpu batcher. `RtnSketch` (`NodeKind::Gpu`), output `ImageData::from_gpu`. See [[Processing or p5 integration]], [[libprocessing]].
+Sandboxed sketch language node ([[CPU Nodes|Lua or Rhai]]) drawing via Processing/p5-style primitives backed by a Coollab-native wgpu batcher. `OpSketch` (`NodeKind::Gpu`), output `ImageData::from_gpu`. See [[Processing or p5 integration]], [[libprocessing]].
 
 L5 source compatibility is not a goal - "familiar API" (function names that mirror Processing/p5 closely enough that L5 sketches port with light edits) is sufficient.
 

@@ -1,5 +1,5 @@
 use super::{Kind, Test};
-use crate::rtgraph_tests::{all_rtgraph_source_file_stems, all_runtime_graph_tests};
+use crate::irgraph_tests::{all_irgraph_source_file_stems, all_irgraph_tests};
 use crate::test_isf::{collect_isf_files, load_isf_test_cases};
 use colored::Colorize;
 use utils::is_snake_case;
@@ -12,7 +12,7 @@ pub struct Filters {
     /// `--file <PATTERN>`: include only tests whose file matches one of
     /// these (`*` wildcards allowed).
     pub files: Vec<String>,
-    /// `--kind <isf|rtgraph>`: include only tests of one of these kinds.
+    /// `--kind <isf|irgraph>`: include only tests of one of these kinds.
     /// Orthogonal to `folders` (folders are kind-agnostic).
     pub kinds: Vec<Kind>,
     /// `--ignore-folder <PATTERN>`: exclude tests whose `relative_dir`
@@ -73,7 +73,7 @@ impl Filters {
         // Skip the "failing" folder unless filters explicitly target something
         // inside it. `--folder` and `--file` unlock failing tests (the user
         // asked for a specific path or file); `--kind` does NOT unlock (you
-        // can ask for "all rtgraph tests" without that meaning "include the
+        // can ask for "all irgraph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
         if test.is_in_failing_folder() && !has_failing_unlock {
@@ -101,28 +101,28 @@ impl Filters {
         for folder in &self.folders {
             if folder_does_not_match(folder) {
                 errors.push(format!(
-                    "--folder '{folder}' does not match any ISF folder under isf-tests/ or any runtime graph folder in src/rtgraph_tests"
+                    "--folder '{folder}' does not match any ISF folder under isf-tests/ or any IrGraph folder in src/irgraph_tests"
                 ));
             }
         }
         for folder in &self.ignore_folders {
             if folder_does_not_match(folder) {
                 errors.push(format!(
-                    "--ignore-folder '{folder}' does not match any ISF folder under isf-tests/ or any runtime graph folder in src/rtgraph_tests"
+                    "--ignore-folder '{folder}' does not match any ISF folder under isf-tests/ or any IrGraph folder in src/irgraph_tests"
                 ));
             }
         }
         for filter in &self.files {
             if file_does_not_match(filter) {
                 errors.push(format!(
-                    "--file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/rtgraph_tests)"
+                    "--file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/irgraph_tests)"
                 ));
             }
         }
         for filter in &self.ignore_files {
             if file_does_not_match(filter) {
                 errors.push(format!(
-                    "--ignore-file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/rtgraph_tests)"
+                    "--ignore-file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/irgraph_tests)"
                 ));
             }
         }
@@ -131,7 +131,7 @@ impl Filters {
 }
 
 /// Discover and filter all tests: ISF `.fs` files under the ISF root plus
-/// the registered runtime graph specs in rtgraph_tests. The "failing" folder holds tests that
+/// the registered IrGraph specs in irgraph_tests. The "failing" folder holds tests that
 /// are known to fail (e.g. unsupported features, driver bugs) - they are
 /// skipped unless `filters.folders` / `filters.files` explicitly target them.
 /// `filters.ignore_folders` / `filters.ignore_files` let the caller drop
@@ -142,7 +142,7 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
         .into_iter()
         .map(|path| {
             // Load ISF test cases at discovery so a malformed sidecar surfaces
-            // before any test runs, matching RuntimeGraphTestSpec's behaviour.
+            // before any test runs, matching IrGraphTestSpec's behaviour.
             let test_cases = load_isf_test_cases(&path).unwrap_or_else(|e| {
                 panic!(
                     "Failed to load ISF test config for '{}': {e}",
@@ -151,18 +151,14 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
             });
             Test::Isf { path, test_cases }
         })
-        .chain(
-            all_runtime_graph_tests()
-                .into_iter()
-                .map(Test::RuntimeGraph),
-        )
+        .chain(all_irgraph_tests().into_iter().map(Test::IrGraph))
         .collect();
 
-    // Catch a graph test file that was never added to a `runtime_graph_tests!`
+    // Catch a graph test file that was never added to an `irgraph_tests!`
     // list - it isn't `mod`-declared, so it silently never runs. Checked before
     // the filter-match errors below so a dev running `--file my_test` gets "you
     // forgot to register it" instead of the misleading "no such file".
-    enforce_all_rtgraph_files_registered_or_exit(&all_tests);
+    enforce_all_irgraph_files_registered_or_exit(&all_tests);
 
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
@@ -191,24 +187,24 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
     all_tests
 }
 
-/// Exits if a `.rs` file under `rtgraph_tests/` isn't registered as a test -
+/// Exits if a `.rs` file under `irgraph_tests/` isn't registered as a test -
 /// the convention is that every non-`mod.rs` file there is a graph test, and an
-/// unregistered one (missing from its `runtime_graph_tests!` list) never runs.
-fn enforce_all_rtgraph_files_registered_or_exit(tests: &[Test]) {
+/// unregistered one (missing from its `irgraph_tests!` list) never runs.
+fn enforce_all_irgraph_files_registered_or_exit(tests: &[Test]) {
     let registered: std::collections::HashSet<&str> = tests
         .iter()
         .filter_map(|test| match test {
-            Test::RuntimeGraph(spec) => Some(spec.file),
+            Test::IrGraph(spec) => Some(spec.file),
             Test::Isf { .. } => None,
         })
         .collect();
-    let unregistered: Vec<String> = all_rtgraph_source_file_stems()
+    let unregistered: Vec<String> = all_irgraph_source_file_stems()
         .into_iter()
         .filter(|stem| !registered.contains(stem.as_str()))
         .collect();
     if !unregistered.is_empty() {
         eprintln!(
-            "{}: rtgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `runtime_graph_tests!(...)` list in its folder's mod.rs.",
+            "{}: irgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `irgraph_tests!(...)` list in its folder's mod.rs.",
             "ERROR".red(),
             unregistered.join(", ")
         );
@@ -228,7 +224,7 @@ fn enforce_unique_files_or_exit(tests: &[Test]) {
             for test in dupes {
                 match test {
                     Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                    Test::RuntimeGraph(spec) => {
+                    Test::IrGraph(spec) => {
                         eprintln!("  graph test (folder '{}')", spec.folder)
                     }
                 }
@@ -254,7 +250,7 @@ fn enforce_snake_case_files_or_exit(tests: &[Test]) {
         for test in &bad {
             match test {
                 Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                Test::RuntimeGraph(spec) => {
+                Test::IrGraph(spec) => {
                     eprintln!("  graph test '{}' (folder '{}')", spec.file, spec.folder)
                 }
             }

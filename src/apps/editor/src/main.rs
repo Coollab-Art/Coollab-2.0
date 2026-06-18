@@ -2,7 +2,8 @@
 //! a `NodesLibrary`, and a `NodeGraphState`; on each `RedrawRequested` it
 //! recompiles the graph if needed and calls `Runtime::render`. UI-only —
 //! anything that other apps (MapGyver, Chataigne) might also want belongs in
-//! `compiler`, `runtime`, or a shared package, not here. The legacy
+//! `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package, not
+//! here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
 mod gradient_editor;
@@ -18,7 +19,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use compiler::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
+use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
 use runtime::configure_default_surface;
 use std::path::Path;
 use utils::{ImageSize, foldwatch};
@@ -303,7 +304,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::NodesLibrary => {
                 // Standalone library tab just shows the generator nodes for now;
                 // it doesn't act on selection.
-                let _ = nodes_menu(ui, self.nodes_lib, crate::nodes_menu::NodeKind::Generator);
+                let _ = nodes_menu(ui, self.nodes_lib, crate::nodes_menu::OpKind::Generator);
             }
             Tab::Properties => {
                 ui.label("Properties");

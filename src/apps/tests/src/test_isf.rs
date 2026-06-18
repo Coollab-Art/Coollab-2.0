@@ -1,16 +1,14 @@
 //! ISF-specific test input: walking `isf-tests/` for `.fs` files and turning
-//! them into `RuntimeGraphDesc`s via the compiler. The runner side
+//! them into `OpSequenceDesc`s via the compiler. The runner side
 //! (`test_runner`) calls these from the `TestInput::Isf` branch.
 
-use crate::test_config_json::{load_test_cases, TestCase};
 use crate::Result;
-use compiler::isf;
-use compiler::link::{finalize_for_runtime, resolve_input_pins_in_module_graph};
-use runtime_desc::prelude::{
-    DataSource, RtnLoadImageDesc, RuntimeGraphDesc, RuntimeNodeDesc, RuntimeNodeIndex,
-};
+use crate::test_config_json::{TestCase, load_test_cases};
+use compiler_backend::ir::{IrGraph, IrnConstant, IrnLoadImage};
+use compiler_frontend::isf;
+use compiler_frontend::link::wrap_module_as_subgraph;
 use std::path::{Path, PathBuf};
-use values::prelude::{PathValue, Value};
+use values::prelude::PathValue;
 
 pub fn isf_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("isf-tests")
@@ -50,7 +48,7 @@ pub fn isf_relative_dir(isf_file: &Path) -> String {
 
 /// Load the sidecar JSON5 (`<stem>.json5`) next to `path` and return its
 /// test cases (or a single default case when no sidecar exists). Symmetric
-/// with how `RuntimeGraphTestSpec::new` loads cases eagerly at registration:
+/// with how `IrGraphTestSpec::new` loads cases eagerly at registration:
 /// any malformed sidecar surfaces at discovery, not mid-run.
 pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     let isf_stem = path
@@ -62,10 +60,15 @@ pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
 }
 
-/// Every ISF image input pin is wired to a single shared `LoadImage`
+/// Every ISF image input pin is wired to a single shared `IrnLoadImage`
 /// node feeding the same default test image
 /// (matches the official ISF preview website).
-pub fn build_isf_graph(path: &Path) -> Result<RuntimeGraphDesc> {
+///
+/// A module with no image inputs is returned as-is (a flat top-level graph). One
+/// with image inputs is wrapped as a `IrnSubgraph` whose pins are plugged by a
+/// shared test-image `IrnLoadImage`; the caller-plugs model leaves any extra pins
+/// unwired (they lower to magenta). The runtime `lower`s the returned `IrGraph`.
+pub fn build_isf_graph(path: &Path) -> Result<IrGraph> {
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -75,28 +78,31 @@ pub fn build_isf_graph(path: &Path) -> Result<RuntimeGraphDesc> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut module = isf::compile(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+    let module = isf::compile(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
         .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    // One shared LoadImage feeding every pin: avoids loading and caching the
-    // texture once per pin when an ISF samples multiple inputs.
-    let pin_count = module.graph.input_pins.len();
-    let sources: Vec<Option<RuntimeNodeIndex>> = if pin_count == 0 {
-        Vec::new()
+    let pin_count = module.graph.signature_input_pins.len();
+    let graph = if pin_count == 0 {
+        module.graph
     } else {
+        let mut parent = IrGraph::default();
+        let subgraph = wrap_module_as_subgraph(&mut parent, module);
+
+        // One shared LoadImage feeding every pin: avoids loading and caching the
+        // texture once per pin when an ISF samples multiple inputs.
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/isf_test_image.png");
-        let shared_load = module
-            .graph
-            .add_node(RuntimeNodeDesc::LoadImage(RtnLoadImageDesc {
-                label: Some("ISF test image)".to_owned()),
-                path: DataSource::Constant(Value::Path(PathValue::new(test_image_path))),
-                is_hot_reloaded: false,
-            }));
-        vec![Some(shared_load); pin_count]
+        let path_source = parent.add_node(IrnConstant::new(PathValue::new(test_image_path)));
+        let mut load = IrnLoadImage::new(false);
+        load.label = Some("ISF test image)".to_owned());
+        load.path.connect_raw(path_source);
+        let shared_load = parent.add_node(load);
+        for pin in 0..pin_count {
+            parent.wire(subgraph, pin, shared_load);
+        }
+        parent.set_output(subgraph);
+        parent
     };
-    resolve_input_pins_in_module_graph(&mut module.graph, &sources)
-        .map_err(|e| format!("Failed to wire input pins: {e}"))?;
 
-    Ok(finalize_for_runtime(module))
+    Ok(graph)
 }

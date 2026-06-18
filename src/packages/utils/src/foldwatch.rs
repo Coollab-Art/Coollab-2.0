@@ -1,7 +1,7 @@
 use notify::{Config, PollWatcher, RecursiveMode};
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 use walkdir::WalkDir;
 
 /// Polling-based recursive folder watcher filtered by file extension.

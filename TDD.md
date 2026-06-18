@@ -9,7 +9,7 @@ So the rule is: make the feature work and look right in `tests` first, then wire
 
 ## How to set up the test
 
-Most of the time you'll write a runtime graph (`rtgraph`) test - a Rust `fn test(case) -> Result<RuntimeGraphDesc>` that builds the graph and renders it. That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
+Most of the time you'll write an IrGraph (`irgraph`) test - a Rust `fn test() -> Result<IrGraph>` that builds the graph and renders it (per-case variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
 
 Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, set up a dedicated file-based kind: a `<kind>-tests/` folder of input files plus extend the discovery code that turns each file into its own test.
 
@@ -21,7 +21,7 @@ Whatever the kind, a test can sit next to a `.json5` sidecar listing cases - eac
 
 ## The loop
 
-1. Create the smallest test that exercises the feature (the README's "Adding a Runtime Graph Test" walks through it).
+1. Create the smallest test that exercises the feature (the README's "Adding an IrGraph Test" walks through it).
 2. Iterate and look at the output. To see it bigger without editing any committed file:
    - `cargo run -p tests -- --file <name> --resolution 1920x1080` renders at an exact size - the usual one.
    - `cargo run -p tests -- --file <name> --scale 2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ration matters
@@ -38,4 +38,4 @@ The snapshot proves the whole thing renders right, but it won't tell you which h
 
 - [src/apps/tests/README.md](src/apps/tests/README.md) - the mechanics: adding tests, running the suite, the `--scale` / `--resolution` flags, reference naming, the `failing/` folder.
 - AGENTS.md `### Testing` - the testing rules (debug not release, treat failures as judgment calls, ISF refs are reference-matched, ...).
-- `post-mortems/29-Snapshot Test Infrastructure.md` and `post-mortems/80-Runtime Graph Snapshot Tests.md` - the design of the runner and the runtime-graph extension.
+- `post-mortems/29-Snapshot Test Infrastructure.md` and `post-mortems/80-Runtime Graph Snapshot Tests.md` - the design of the runner and the IrGraph extension.

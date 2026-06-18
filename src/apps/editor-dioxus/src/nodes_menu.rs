@@ -1,4 +1,4 @@
-use compiler::nodeslib::NodesLibrary;
+use compiler_frontend::nodeslib::NodesLibrary;
 use dioxus::prelude::*;
 use std::path::Path;
 
@@ -121,7 +121,7 @@ fn VideoSection(on_node_selected: OnNodeSelected) -> Element {
 fn Category(
     tab_name: String,
     category_name: String,
-    nodes: Vec<compiler::nodeslib::Node>,
+    nodes: Vec<compiler_frontend::nodeslib::Node>,
     on_node_selected: OnNodeSelected,
 ) -> Element {
     let mut is_expanded = use_signal(|| true);

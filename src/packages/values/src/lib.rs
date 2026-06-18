@@ -12,6 +12,7 @@ mod val_enum;
 mod val_event;
 mod val_float;
 mod val_frame_index;
+mod val_image_size;
 mod val_int;
 mod val_path;
 mod val_string;

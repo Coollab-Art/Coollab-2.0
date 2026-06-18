@@ -14,7 +14,7 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
 
 /// **Mipmap contract**: Any texture with `mip_level_count > 1` MUST have its mipmaps regenerated
 /// after every write. Currently this happens in 2 places:
-/// - `RtnRenderPass::render()` (after rendering to a texture)
+/// - `OpRenderPass::render()` (after rendering to a texture)
 /// - `convert_cpu_image_to_gpu()` (after uploading CPU data)
 ///
 /// See `24-Mipmap Generation and LOD Bias.md`.

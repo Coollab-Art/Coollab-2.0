@@ -1,0 +1,68 @@
+//! Thin wrapper around naga's GLSL frontend: parse + validate -> `naga::Module`,
+//! and the inverse `naga::Module` -> WGSL string for handoff to the runtime.
+
+use naga::front::glsl;
+use naga::valid::{Capabilities, ValidationFlags, Validator};
+use utils::Result;
+
+pub fn glsl_to_naga_module(
+    glsl_code: &str,
+    shader_stage: naga::ShaderStage,
+    defines: naga::FastHashMap<String, String>,
+) -> Result<naga::Module> {
+    // naga's GLSL parser uses deep recursion that can overflow the default thread stack
+    // on large shaders. We run it on a thread with a larger stack to avoid this.
+    // 8 MB stack - enough for very large shaders (default is typically 1-2 MB)
+    const STACK_SIZE: usize = 8 * 1024 * 1024;
+
+    let glsl_code = glsl_code.to_owned();
+    let handle = std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(move || -> std::result::Result<naga::Module, String> {
+            let module = glsl::Frontend::default() // TODO(Compiler) reuse the Frontend to improve performance
+                .parse(
+                    &glsl::Options {
+                        stage: shader_stage,
+                        defines,
+                    },
+                    &glsl_code,
+                )
+                .map_err(|e| {
+                    format!(
+                        "{error:#}\n\n{glsl_code:#}",
+                        error = e.emit_to_string(&glsl_code)
+                    )
+                })?;
+
+            let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
+            validator.validate(&module).map_err(|e| {
+                format!(
+                    "{error:#}\n\n{glsl_code:#}",
+                    error = e.emit_to_string(&glsl_code)
+                )
+            })?;
+
+            Ok(module)
+        })
+        .map_err(|e| format!("Failed to spawn GLSL compilation thread: {e}"))?;
+
+    handle
+        .join()
+        .map_err(|_| "GLSL compilation thread panicked".to_string())?
+        .map_err(|e| e.into())
+}
+
+pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
+    // We validate again because Writer::write() requires ModuleInfo.
+    // TODO(Compiler) avoid double validation by returning ModuleInfo from glsl_to_naga_module()
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(module)
+        .map_err(|e| format!("{e}"))?;
+
+    let mut wgsl = String::new();
+    naga::back::wgsl::Writer::new(&mut wgsl, naga::back::wgsl::WriterFlags::empty())
+        .write(module, &info)
+        .map_err(|e| format!("{e}"))?;
+
+    Ok(wgsl)
+}

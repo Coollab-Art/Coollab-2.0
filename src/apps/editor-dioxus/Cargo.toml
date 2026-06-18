@@ -4,7 +4,7 @@ name = "editor-dioxus"
 
 [dependencies]
 # Internal
-compiler = {path = "../../packages/compiler"}
+compiler-frontend = {path = "../../packages/compiler-frontend"}
 runtime = {path = "../../packages/runtime"}
 runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}

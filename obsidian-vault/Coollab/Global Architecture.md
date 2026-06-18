@@ -44,7 +44,7 @@ The Compiler should tag each node of the visual graph, to know which part of the
 ~~Instead of a render "graph", it's just a collection of modules who change variables, and re-run when the variables they depend on change. Everything is a variable (CPU Image, GPU texture, Buffer, SDF baked in a texture, etc.) We could have a "CPU video" variable, and when it changes it triggers the "GPU Video" variable to change (and if only the "GPU video" depends on the "CPU video" then we can clean up the CPU memory after uploading to GPU)~~
 ![[Pasted image 20251106173837.png]]
 - ~~BUT only need to actually re-render if they are used in the final output. So maybe keeping a graph and checking if deps changed is better (+ all the processing pipelines will be running all the time in parallel of that (or only if their output is used in the final output?))~~
-  => NO, separate concepts: [[Variable]] stays simple, a [[Runtime Graph]] handles complex data and dependencies
+  => NO, separate concepts: [[Variable]] stays simple, a [[IrGraph and OpList|IrGraph]] handles complex data and dependencies
 
 Maybe when hovering over a pin, it shows the type (e.g. CPU Image, CPU Number, GPU Image, etc.) It's clearer than using colors or different shapes of pins to indicate the subtleties)
 

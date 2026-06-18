@@ -193,6 +193,21 @@ fn apply_json_to_value(
                 .ok_or_else(|| format!("Expected a string for Path variable, got {json_value}"))?;
             *value = PathValue::new(path);
         }
+        ValueWithMetadata::ImageSize(value, _meta) => {
+            let arr = json_value.as_array().ok_or_else(|| {
+                format!("Expected an array for ImageSize variable, got {json_value}")
+            })?;
+            if arr.len() != 2 {
+                return Err(format!(
+                    "ImageSize variable expects [width, height] array, got {} elements",
+                    arr.len()
+                )
+                .into());
+            }
+            let width = arr[0].as_u64().ok_or("ImageSize width is not an integer")? as u32;
+            let height = arr[1].as_u64().ok_or("ImageSize height is not an integer")? as u32;
+            value.0 = utils::ImageSize { width, height };
+        }
     }
 
     Ok(())

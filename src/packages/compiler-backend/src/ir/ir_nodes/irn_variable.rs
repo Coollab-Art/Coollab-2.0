@@ -1,0 +1,49 @@
+use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
+use runtime::operations::prelude::*;
+use std::marker::PhantomData;
+use variables::prelude::VariableId;
+
+/// The erased `Variable` payload stored in the graph. `data_type` is the type the
+/// consumer expects; a runtime type mismatch is reported at resolution, not here.
+/// Built via the typed `IrnVariable<T>`.
+#[derive(Debug, Clone)]
+pub struct VariableSource {
+    pub id: VariableId,
+    pub data_type: DataType,
+}
+
+impl IrNodeView for VariableSource {
+    fn label(&self) -> Option<&str> {
+        None
+    }
+    ir_input_pins!();
+    fn output_pins(&self) -> Vec<IrOutputPin> {
+        vec![IrOutputPin::new("output", self.data_type)]
+    }
+}
+
+/// Reads the current value of a blackboard variable. The data type `T` is the
+/// type the consumer expects (checked against the real value at resolution).
+pub struct IrnVariable<T> {
+    pub id: VariableId,
+    data_type: PhantomData<T>,
+}
+
+impl<T> IrnVariable<T> {
+    pub fn new(id: VariableId) -> Self {
+        Self {
+            id,
+            data_type: PhantomData,
+        }
+    }
+}
+
+impl<T: WithDataType> IntoIrNode for IrnVariable<T> {
+    type DataType = T;
+    fn into_node(self) -> IrNode {
+        IrNode::Variable(VariableSource {
+            id: self.id,
+            data_type: T::DATA_TYPE,
+        })
+    }
+}

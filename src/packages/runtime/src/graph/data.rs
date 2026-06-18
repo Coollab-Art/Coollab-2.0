@@ -27,7 +27,7 @@ pub enum Data {
     MultiChannelBuffer(MultiChannelBufferData),
 }
 
-/// A `wgpu::Buffer` produced by `RtnUniformBuffer`. The buffer handle is
+/// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
 /// cheap to clone (Arc internally) so downstream render-pass nodes can bind
 /// it without copying.
 #[derive(Clone, Debug)]

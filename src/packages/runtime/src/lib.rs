@@ -1,23 +1,21 @@
-//! Materializes a `runtime_desc::RuntimeGraphDesc` into actual GPU/CPU
+//! Materializes a `crate::operations::OpSequenceDesc` into actual GPU/CPU
 //! resources (textures, pipelines, audio captures, video decoders, NDI senders)
-//! and runs the graph each frame. `Runtime::render` is the per-frame entry.
-//! App-agnostic: every app (editor, MapGyver, future tools) drives the same
-//! `Runtime`. See `1-RuntimeGraph Execution.md` and `5-Node Output Caching.md`.
+//! and runs the operation sequence each frame. `Runtime::render` is the
+//! per-frame entry. App-agnostic: every app (editor, MapGyver, future tools)
+//! drives the same `Runtime`. See `85-IrGraph and OpList.md` and
+//! `5-Node Output Caching.md`.
 
 mod audio;
-mod graph;
 pub mod gpu;
+mod graph;
 mod image_data;
 mod image_library;
 pub mod midi;
 pub mod ndi;
+pub mod operations;
 mod output;
 mod prelude;
 pub mod render_loop;
-mod rtn_load_image;
-mod rtn_subgraph;
-mod rtn_switcher;
-mod rtn_video_player;
 mod runtime;
 
 pub use audio::AudioDeviceInfo;

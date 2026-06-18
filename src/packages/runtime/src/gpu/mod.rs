@@ -1,13 +1,10 @@
-mod bind_group;
+pub(crate) mod bind_group;
 mod bind_group_layout;
 pub mod blitter_cache;
 pub mod evaluate_size_expression;
 pub mod mipmap_generator;
 pub mod ping_pong_texture;
-mod render_pipeline;
-pub mod rtn_render_pass;
-pub mod rtn_resize;
-pub mod rtn_uniform_buffer;
+pub(crate) mod render_pipeline;
 pub mod sampler_cache;
 pub mod texture_blitter;
 pub mod texture_pool;

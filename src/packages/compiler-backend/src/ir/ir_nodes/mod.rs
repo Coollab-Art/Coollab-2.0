@@ -1,0 +1,48 @@
+//! One file per `IrNode` variant - the editable IR struct plus its `impl IrNodeView`
+//! (pin shape). The enum, dispatch, `IntoIrNode` wiring, and `IrGraph` live in
+//! the parent `ir` module; each operation's lowered `Op*Desc` + `Operation`
+//! executor stay in the `runtime` crate. See `92-IR Layer in Compiler.md`.
+
+mod irn_audio_input;
+mod irn_audio_volume;
+mod irn_constant;
+mod irn_convert;
+mod irn_current_date;
+mod irn_fft;
+mod irn_flat_color;
+mod irn_graph_input;
+mod irn_load_image;
+mod irn_per_channel;
+mod irn_ping_pong_read;
+mod irn_render_pass;
+mod irn_render_size;
+mod irn_render_size_expression;
+mod irn_resize_image;
+mod irn_subgraph;
+mod irn_switcher;
+mod irn_time;
+mod irn_uniform_buffer;
+mod irn_variable;
+mod irn_video_player;
+
+pub use irn_audio_input::*;
+pub use irn_audio_volume::*;
+pub use irn_constant::*;
+pub use irn_convert::*;
+pub use irn_current_date::*;
+pub use irn_fft::*;
+pub use irn_flat_color::*;
+pub use irn_graph_input::*;
+pub use irn_load_image::*;
+pub use irn_per_channel::*;
+pub use irn_ping_pong_read::*;
+pub use irn_render_pass::*;
+pub use irn_render_size::*;
+pub use irn_render_size_expression::*;
+pub use irn_resize_image::*;
+pub use irn_subgraph::*;
+pub use irn_switcher::*;
+pub use irn_time::*;
+pub use irn_uniform_buffer::*;
+pub use irn_variable::*;
+pub use irn_video_player::*;

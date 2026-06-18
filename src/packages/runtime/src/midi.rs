@@ -218,7 +218,11 @@ impl MidiManager {
 
     /// Apply a batch of events against the current mappings. Returns any per-event
     /// errors; one failing event doesn't stop the rest.
-    pub fn apply_events(&self, events: &[MidiEvent], blackboard: &mut dyn VariableStore) -> Vec<Error> {
+    pub fn apply_events(
+        &self,
+        events: &[MidiEvent],
+        blackboard: &mut dyn VariableStore,
+    ) -> Vec<Error> {
         let mut errors = Vec::new();
         for event in events {
             let event_id = event.to_id();
@@ -328,7 +332,8 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::Time(_, _)
         | ValueWithMetadata::FrameIndex(_, _)
         | ValueWithMetadata::String(_, _)
-        | ValueWithMetadata::Path(_, _) => {
+        | ValueWithMetadata::Path(_, _)
+        | ValueWithMetadata::ImageSize(_, _) => {
             return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables".into());
         }
     }

@@ -1,13 +1,13 @@
 use crate::theme::{self, Palette};
-use compiler::isf::Metadata;
-use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler_frontend::isf::Metadata;
+use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{
+    InPin, NodeId, OutPin, Snarl,
     ui::{
         BackgroundPattern, Grid, NodeLayout, NodeLayoutKind, PinInfo, PinPlacement, PinShape,
         SelectionStyle, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
     },
-    InPin, NodeId, OutPin, Snarl,
 };
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -471,7 +471,7 @@ fn draw_switcher_body(
         .id(popup_id)
         .show(|ui| {
             if let Some(id) =
-                crate::nodes_menu::nodes_menu(ui, library, crate::nodes_menu::NodeKind::Generator)
+                crate::nodes_menu::nodes_menu(ui, library, crate::nodes_menu::OpKind::Generator)
             {
                 switcher.cards.push(SwitcherCard {
                     title: id.name.clone(),

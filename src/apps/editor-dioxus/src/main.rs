@@ -383,7 +383,7 @@ fn name_from_path(node_path: &str) -> String {
 #[component]
 fn App() -> Element {
     // Shared state for editor panels
-    let nodes_library = use_signal(compiler::nodeslib::NodesLibrary::default);
+    let nodes_library = use_signal(compiler_frontend::nodeslib::NodesLibrary::default);
     let messages: Signal<Vec<LogMessage>> = use_signal(Vec::new);
     let switcher_state = use_signal(|| {
         let mut state = SwitcherState::new();

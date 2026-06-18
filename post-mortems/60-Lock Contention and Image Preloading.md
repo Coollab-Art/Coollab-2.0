@@ -18,7 +18,7 @@ The UI was freezing when switching scenes in the Switcher, and also when adding 
 
 ### Implementation
 
-Added `preload()` method to the `RuntimeNode` trait (default no-op). `RtnLoadImage` caches its `ImageData` after first load and implements `preload()` to load eagerly. `RtnSwitcher` delegates `preload()` to ALL subgraphs. `Runtime::set_runtime_graph()` calls `preload()` after graph creation.
+Added `preload()` method to the `RuntimeNode` trait (default no-op). `RtnLoadImage` caches its `ImageData` after first load and implements `preload()` to load eagerly. `RtnSwitcher` delegates `preload()` to ALL subgraphs. `Runtime::set_runtime_graph()` calls `preload()` after graph creation. (`preload()` later took a `PreloadContext` instead of a bare `&mut ImageLibrary`, so nodes resolve their input pins - including variable-driven paths - at preload time; see `90-LoadImage Path Pin and Preload Context.md`.)
 
 ## Problem 2: Render threads held Blackboard lock too long
 

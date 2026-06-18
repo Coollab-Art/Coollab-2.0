@@ -23,8 +23,8 @@ Pattern: file-based covers almost everything. Live-state matters only for the li
 - The test runner now accepts non-ISF inputs (see [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)); the remaining piece is feeding it full v2 project files once [[Serialization]] lands.
 - Useful regardless of agents — CI, batch render, reproducibility, snapshot diffs for projects.
 - Concrete shape when the time comes:
-	- Either extend `apps/tests` with a `TestInput::SerializedGraph` (or project-file) variant alongside ISF + RuntimeGraph
-	- Or add `apps/coollab-cli` with `compile` (dump `RuntimeGraphDesc` JSON) and `render` (project -> PNG with optional variable overrides)
+	- Either extend `apps/tests` with a `TestInput::SerializedGraph` (or project-file) variant alongside ISF + IrGraph
+	- Or add `apps/coollab-cli` with `compile` (dump `OpSequenceDesc` JSON) and `render` (project -> PNG with optional variable overrides)
 
 ## What needs to be stable before the end-user-agent path is unblocked
 

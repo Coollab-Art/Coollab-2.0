@@ -4,7 +4,7 @@
 //! See `80-Runtime Graph Snapshot Tests.md` for why the patterns are committed
 //! PNGs rather than generated at test time.
 
-use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{Rgba, RgbaImage};
 use std::path::Path;
 use std::sync::LazyLock;

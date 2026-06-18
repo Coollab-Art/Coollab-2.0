@@ -6,6 +6,7 @@ use crate::val_enum::*;
 use crate::val_event::*;
 use crate::val_float::*;
 use crate::val_frame_index::*;
+use crate::val_image_size::*;
 use crate::val_int::*;
 use crate::val_path::*;
 use crate::val_string::*;
@@ -37,6 +38,7 @@ macro_rules! for_each_value_variant {
             FrameIndex => FrameIndexValue, FrameIndexMetadata;
             String => StringValue, StringMetadata;
             Path => PathValue, PathMetadata;
+            ImageSize => ImageSizeValue, ImageSizeMetadata;
         }
     };
 }
@@ -97,6 +99,13 @@ macro_rules! define_value_types {
                 }
             }
 
+            /// The owned value, dropping the metadata.
+            pub fn to_value(&self) -> Value {
+                match self {
+                    $(Self::$variant(value, _) => Value::$variant(value.clone()),)*
+                }
+            }
+
             pub fn value_mut(&mut self) -> ValueMutRef<'_> {
                 match self {
                     $(Self::$variant(value, _) => ValueMutRef::$variant(value),)*
@@ -136,6 +145,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
         ValueRef::String(value) => hasher.write(value.0.as_bytes()),
         ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
+        ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }
 }
 

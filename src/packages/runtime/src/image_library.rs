@@ -74,7 +74,7 @@ impl ImageLibrary {
     }
 
     /// Evict entries that no one else references (ref_count == 1 means only the library holds it).
-    /// Nodes that need their images to stay alive hold their own clone (e.g. `RtnLoadImage::cached_image`).
+    /// Nodes that need their images to stay alive hold their own clone (e.g. `OpLoadImage::cached_image`).
     /// See `60-Lock Contention and Image Preloading.md`.
     pub fn maybe_cleanup(&mut self) {
         self.entries.retain(|path, entry| {

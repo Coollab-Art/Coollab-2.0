@@ -1,13 +1,13 @@
 
 ![[Pasted image 20251106175216.png]]
-- [ ] ~~Variables can be in different spaces (CPU vs GPU, the different color spaces for an Image or a Color). When requested, if not already in the right space, they convert and cache the result (nice for Images, and also for Float they can tell us where in the uniform buffer they are if they have already been sent)~~ => No, Images are not a Variable type, and it's the responsibility of the runtime graph to upload to GPU, variables are simple CPU types
+- [ ] ~~Variables can be in different spaces (CPU vs GPU, the different color spaces for an Image or a Color). When requested, if not already in the right space, they convert and cache the result (nice for Images, and also for Float they can tell us where in the uniform buffer they are if they have already been sent)~~ => No, Images are not a Variable type, and it's the responsibility of the runtime to upload to GPU, variables are simple CPU types
 
 - [ ] Variables are split in 3 categories: Custom (created by the user), Exposed (time speed, camera, and other coollab variables that are intended to be modified by the user) and Internal (all the variables of all the nodes, it's messy, there are a ton of them, they don't have a name just a uuid, but if you really want to modify them you can). Right-click on a variable anywhere in the UI -> copy ID (maybe only shown if hidden dev option activated ? or when u start sending osc / midi signals ?)
 
 - [ ] In code, a variable has several parts: name, id, data and metadata. It kinda needs to be split, because in the Player we only care about id and data, whereas in the editor the ui will need name and metadata (but still the runtime only needs id and data (and type? more precisely it only needs to know how to send the data to a shader / lua script (and get it back in the case of lua)))
 - [ ] Metadata should only be accessible on the UI side? (if so, rename as UiMetadata) This would save space on the backend side. But maybe we sometimes need the Metadata? E.g. if we receive a float value from OSC, and enable the option to always force clamp to the Min and Max values set in the UI for the slider. That could be handy if your OSC script doesn't know the Min / Max values, but you still want to make sure you don't go above them. Or for MIDI mapping where the `[0, 1]` range of MIDI is automatically remapped to the Min / Max of the variable
 
-- [ ] Variables should not store the result of intermediate computations of the runtime graph, only constants set by the user (or by OSC/Midi/etc.). Intermediate computations should be stored in another table of some kind (with the current state of the data, e.g. color space of an image, CPU and / or GPU, etc.)
+- [ ] Variables should not store the result of intermediate computations of the runtime, only constants set by the user (or by OSC/Midi/etc.). Intermediate computations should be stored in another table of some kind (with the current state of the data, e.g. color space of an image, CPU and / or GPU, etc.)
 
 - [ ] Maybe "type" should be a metadata: e.g. we have a Float number, and its "type" could be Slider, or Angle, or Hue, etc. (Pb: for Angle we need to know the unit (degree vs radian) so its a fundamentally different primitive type than float)
 
@@ -45,7 +45,7 @@
 - Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names.
 - Handle duplicate variable IDs properly (silently rename with unique suffix).
 - Clear variables when switching shader? (currently system vars are preserved, ISF vars are re-registered).
-- Should the compiler add system variables like `/Exposed/time` to `RuntimeGraphDesc.variables`? Currently it does, but feels weird that the compiler is responsible for declaring globals the runtime would need anyway?
+- Should the compiler add system variables like `/Exposed/time` to `IrGraph.variables`? Currently it does, but feels weird that the compiler is responsible for declaring globals the runtime would need anyway?
 - Long-term: Time/Date auto-update could move out of the Runtime into the app layer, or into a "VariableManager" that wraps the Blackboard and handles auto-updates + MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Today the Runtime takes `&mut dyn VariableStore` because it updates Time, Date, and Event each frame - but ideally that'd be `&dyn VariableStore` (read-only). Scripting graphs do need write access though, so the trait stays as the right boundary.
 
 ## Followups from [65-Time and FrameIndex Variable Types](../../post-mortems/65-Time%20and%20FrameIndex%20Variable%20Types.md)
@@ -64,10 +64,10 @@
 
 ## Followups from [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)
 
-- `add_system_variables` is clunky and feels like a design we haven't converged on yet. Every `RuntimeGraphDesc` producer (`compile_isf`, the test infra's `new_graph` helper, future scene loaders, future marketplace deserializers) has to remember to register the built-in system variables (Date, global_time_speed, per-graph Time/FrameIndex) by hand — forgetting them makes the runtime panic at render time (see AGENTS.md gotcha). The test infra wraps the two-step dance into `new_graph()` to hide it, but the underlying API is still awkward. Concretely the same concern as the open question on line 48 above. Cleaner designs we haven't picked:
-	- `RuntimeGraphDesc::default()` itself registers the built-ins (loses the "this is just a plain default" semantics, but matches what every caller actually wants).
+- `add_system_variables` is clunky and feels like a design we haven't converged on yet. Every `IrGraph` producer (`compile_isf`, the test infra's `new_graph` helper, future scene loaders, future marketplace deserializers) has to remember to register the built-in system variables (Date, global_time_speed, per-graph Time/FrameIndex) by hand — forgetting them makes the runtime panic at render time (see AGENTS.md gotcha). The test infra wraps the two-step dance into `new_graph()` to hide it, but the underlying API is still awkward. Concretely the same concern as the open question on line 48 above. Cleaner designs we haven't picked:
+	- `IrGraph::default()` itself registers the built-ins (loses the "this is just a plain default" semantics, but matches what every caller actually wants).
 	- Move the well-known variables out of the graph entirely — make them implicit on the [[Blackboard]] and have the runtime inject them at render time. Removes the per-graph registration step but couples the Blackboard to the runtime's notion of "well-known vars".
-	- Type-level distinction: `RuntimeGraphDesc::with_system_variables()` named constructor (explicit) vs a `MinimalRuntimeGraphDesc` for cases that genuinely don't want them.
+	- Type-level distinction: `IrGraph::with_system_variables()` named constructor (explicit) vs a `MinimalIrGraph` for cases that genuinely don't want them.
 
 ## Followups from [83-Node Parameters as Variables](../../post-mortems/83-Node%20Parameters%20as%20Variables.md)
 

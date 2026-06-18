@@ -1,0 +1,14 @@
+[package]
+edition = "2024"
+name = "compiler-backend"
+
+[dependencies]
+# Internal
+runtime = {path = "../runtime"}
+utils = {path = "../utils"}
+values = {path = "../values"}
+variables = {path = "../variables"}
+
+# External
+# Used only to compute uniform-buffer std140 layout from field types (see `ir/ubo_layout.rs`).
+naga = {workspace = true, features = ["glsl-in"]}

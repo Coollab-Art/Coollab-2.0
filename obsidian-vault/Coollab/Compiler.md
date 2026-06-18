@@ -17,7 +17,7 @@ The compiler should be able to export just one specific Scene as a shader. And c
 
 Default Curve -> Image should not go through Shape, but rasterize the Curve directly (can be achieved by having a [[Conversion Graph]] where the cost is higher to go Curve -> Shape -> Image rather then Curve->Image)
 
-- [ ] When compiling and exporting to a RuntimeGraphDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
+- [ ] When compiling and exporting to an OpSequenceDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
 
 - [ ] [[Incremental compilation]]: eg when adding a new scene to a switcher, don't recompile all the other scenes
 - [ ] Should pre-compile all ISFs in the background, so we don't have have to recompile each time we instantiate them
@@ -57,9 +57,14 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 ### Pure Node Inputs
 
-The swap-input approach is a workaround: nodes read inputs from `ctx.node_outputs[index]` rather than receiving them explicitly. A future refactor could make all RuntimeNodes receive inputs as `execute(inputs: &[&RuntimeData], ctx)`, which would:
+The swap-input approach is a workaround: nodes read inputs from `ctx.node_outputs[index]` rather than receiving them explicitly. A future refactor could make all Operations receive inputs as `execute(inputs: &[&Data], ctx)`, which would:
 - Make PerChannel trivial (pass channel data directly).
 - Enable subgraph input pins (e.g. a Transition subgraph in the Switcher receiving 2 images + a percentage).
 - Potentially resolve the ExecutionContext/SharedContext split.
 
 RenderPass already declares all its deps in `nodes_we_depend_on()` so this is feasible.
+
+## Followups from [95-Uniform Buffer Pins and Backend Layout](../../post-mortems/95-Uniform%20Buffer%20Pins%20and%20Backend%20Layout.md)
+
+- **Move shader compilation into the backend**: today the frontend does GLSL -> naga -> WGSL and stores WGSL text in the IR; the backend re-parses a UBO-only snippet with naga just to read the UBO layout. Cleaner: the `IrGraph` stores shader *source* in some language and the backend owns the compile step + bind-group-layout reflection (the `ShaderSource::Wgsl` TODO in `pass_nodes.rs` already gestures at this, for naga-version portability so other runtimes aren't forced onto naga). Large orthogonal refactor; the UBO layout work was deliberately decoupled from it. If/when it lands, the UBO layout could read from the real compiled shader instead of a synthetic snippet.
+- **Compound UBO field types**: `OpRenderSize` / `IrnRenderSizeExpression` and the std140 layout helper are ready to grow, but vec3 / matrices / arrays / nested structs can't be UBO fields until the [[Variable]] / `Value` / `DataType` system gains variants to represent them. The layout helper takes a growable field-type list precisely so this slots in later.

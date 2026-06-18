@@ -677,15 +677,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "compiler"
+name = "compiler-backend"
 version = "0.0.0"
 dependencies = [
+ "naga 28.0.0",
+ "runtime",
+ "utils",
+ "values",
+ "variables",
+]
+
+[[package]]
+name = "compiler-frontend"
+version = "0.0.0"
+dependencies = [
+ "compiler-backend",
  "glam",
  "glsl-lang",
  "naga 28.0.0",
  "petgraph 0.8.3",
  "rand 0.10.0",
- "runtime_desc",
+ "runtime",
  "serde",
  "serde_json",
  "tracing",
@@ -1102,7 +1114,7 @@ dependencies = [
 name = "editor"
 version = "0.0.0"
 dependencies = [
- "compiler",
+ "compiler-frontend",
  "egui",
  "egui-snarl",
  "egui-wgpu",
@@ -3985,7 +3997,6 @@ dependencies = [
  "pollster",
  "raw-window-handle",
  "realfft",
- "runtime_desc",
  "serde",
  "tokio",
  "tracing",
@@ -3995,17 +4006,6 @@ dependencies = [
  "walkdir",
  "wgpu",
  "wmidi",
-]
-
-[[package]]
-name = "runtime_desc"
-version = "0.0.0"
-dependencies = [
- "serde",
- "utils",
- "values",
- "variables",
- "wgpu",
 ]
 
 [[package]]
@@ -4489,13 +4489,13 @@ name = "tests"
 version = "0.0.0"
 dependencies = [
  "colored",
- "compiler",
+ "compiler-backend",
+ "compiler-frontend",
  "image",
  "image-compare",
  "indicatif",
  "json5",
  "runtime",
- "runtime_desc",
  "serde",
  "serde_json",
  "utils",

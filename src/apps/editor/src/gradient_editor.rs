@@ -1,5 +1,5 @@
 use egui::{Color32, Rect, Vec2};
-use values::prelude::{ColorValue, ColorGradient, ColorStop};
+use values::prelude::{ColorGradient, ColorStop, ColorValue};
 
 const GRADIENT_BAR_HEIGHT: f32 = 30.0;
 const SEGMENT_WIDTH: f32 = 20.0;
@@ -245,9 +245,7 @@ fn sort_stops_and_ids(gradient: &mut ColorGradient, stop_ids: &mut Vec<u64>) {
     gradient.stops.clear();
     stop_ids.clear();
     for (color, position, id) in paired {
-        gradient
-            .stops
-            .push(ColorStop { position, color });
+        gradient.stops.push(ColorStop { position, color });
         stop_ids.push(id);
     }
 }

@@ -8,8 +8,8 @@ pub enum Resource {
     PingPongTexture(PingPongTexture),
 }
 
-/// All persistent resources owned by a `RuntimeGraph`. Built from
-/// `RuntimeGraphDesc::resources`; each node refers to a resource by
+/// All persistent resources owned by a `OpSequence`. Built from
+/// `OpSequenceDesc::resources`; each node refers to a resource by
 /// `ResourceIndex`.
 #[derive(Debug, Default)]
 pub struct ResourceStore {

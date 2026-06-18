@@ -1,0 +1,20 @@
+pub use crate::operations::gpu_desc::*;
+// Re-export the per-operation `Op*Desc` defined in their operation files so the
+// rest of the crate sees them alongside the ones from `operation_desc`.
+pub use crate::operations::op_audio_input::OpAudioInputDesc;
+pub use crate::operations::op_audio_volume::OpAudioVolumeDesc;
+pub use crate::operations::op_convert::{convert_value, is_convertible, OpConvertDesc};
+pub use crate::operations::op_fft::OpFftDesc;
+pub use crate::operations::op_flat_color::OpFlatColorDesc;
+pub use crate::operations::op_load_image::OpLoadImageDesc;
+pub use crate::operations::op_sequence_desc::OpSequenceDesc;
+pub use crate::operations::op_uniform_buffer::OpUniformBufferDesc;
+pub use crate::operations::op_video_player::OpVideoPlayerDesc;
+pub use crate::operations::operation_desc::*;
+pub use crate::operations::pin::*;
+pub use crate::operations::resize::*;
+pub use crate::operations::resource_desc::*;
+pub use crate::operations::resource_id::ResourceIndex;
+pub use crate::operations::source::{Source, TimeField};
+pub use crate::operations::typed_value::TypedValue;
+pub use std::path::PathBuf;

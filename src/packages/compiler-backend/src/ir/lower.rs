@@ -1,0 +1,596 @@
+//! Lowers an `IrGraph` (IR) to the flat, executable `OpSequenceDesc`. Each IR
+//! node resolves to an `OutputPinRef` - operations append to the ordered
+//! execution list, sources to the resolved-on-reference pool - and **subgraphs
+//! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
+//! redirected to the producers the parent wired to them). An unplugged pin is a
+//! lowering error. See `85-IrGraph and OpList.md`.
+
+use super::*;
+use std::collections::HashMap;
+use utils::Result;
+
+pub fn lower(graph: &IrGraph) -> Result<OpSequenceDesc> {
+    let mut lowering = Lowering {
+        out: OpSequenceDesc::default(),
+    };
+    let output = lowering.flatten_graph(graph, &[])?;
+    lowering.out.output = Some(output);
+    Ok(lowering.out)
+}
+
+struct Lowering {
+    out: OpSequenceDesc,
+}
+
+/// Immutable view of the graph currently being flattened.
+struct GraphView<'a> {
+    graph: &'a IrGraph,
+    /// `OutputPinRef` feeding each `GraphInput` slot (the parent's producers).
+    input_refs: &'a [OutputPinRef],
+    /// Added to this graph's `PingPongRead` resource indices after its resources
+    /// were appended to the shared pool.
+    resource_offset: usize,
+}
+
+/// IR `NodeIndex` -> lowered base `OutputPinRef` (operation output 0, source
+/// ref, or an inlined subgraph's inner output), per graph instance.
+#[derive(Default)]
+struct Memo {
+    nodes: HashMap<NodeIndex, OutputPinRef>,
+}
+
+impl Lowering {
+    /// Flatten `graph` into the shared `out`, returning the `OutputPinRef` of its
+    /// output. `input_refs` supplies a producer per `GraphInput` slot.
+    fn flatten_graph(
+        &mut self,
+        graph: &IrGraph,
+        input_refs: &[OutputPinRef],
+    ) -> Result<OutputPinRef> {
+        let resource_offset = self.out.resources.len();
+        self.out.resources.extend(graph.resources.iter().cloned());
+        for (id, var) in &graph.variables {
+            if !self
+                .out
+                .variables
+                .iter()
+                .any(|(existing, _)| existing == id)
+            {
+                self.out.variables.push((id.clone(), var.clone()));
+            }
+        }
+
+        let view = GraphView {
+            graph,
+            input_refs,
+            resource_offset,
+        };
+        let mut memo = Memo::default();
+
+        // Force-resolve every operation node (preserves side-effecting / unreferenced
+        // ones), in node order; sources are added lazily when first referenced.
+        for i in 0..graph.nodes.len() {
+            if is_operation(&graph.nodes[i]) {
+                self.resolve_node(&view, &mut memo, NodeIndex(i))?;
+            }
+        }
+        let output = graph
+            .output
+            .ok_or_else(|| "graph has no output".to_string())?;
+        self.resolve_pin_ref(&view, &mut memo, output)
+    }
+
+    /// Resolve an IR pin reference (node + output index) to its lowered producer.
+    fn resolve_pin_ref(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: IrPinRef,
+    ) -> Result<OutputPinRef> {
+        let base = self.resolve_node(view, memo, pin.node)?;
+        // Carry the requested output index through (operations are single-output
+        // today; a source / inlined-subgraph output ignores it).
+        Ok(match base {
+            OutputPinRef::Operation { op, .. } => OutputPinRef::Operation {
+                op,
+                output: pin.output,
+            },
+            other => other,
+        })
+    }
+
+    /// Resolve a node (by index) to its lowered base `OutputPinRef`: append the
+    /// lowered operation (or inline a subgraph), or add the source to the pool.
+    /// This is where lowering hardcodes what to do with each kind of node, and
+    /// where the operation/source distinction is (re)introduced - the IR has
+    /// none. See `91-IrNode Unification.md`. Memoized per graph instance.
+    fn resolve_node(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        index: NodeIndex,
+    ) -> Result<OutputPinRef> {
+        if let Some(reference) = memo.nodes.get(&index) {
+            return Ok(*reference);
+        }
+        let reference = match &view.graph.nodes[index.0] {
+            // --- Operations: appended to the ordered execution list ---
+            IrNode::RenderPass(render_pass) => {
+                let desc = self.lower_render_pass(view, memo, render_pass)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::RenderPass(Box::new(desc))),
+                )
+            }
+            IrNode::FlatColor(op) => {
+                let color = self.resolve_pin(view, memo, &op.color)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::FlatColor(OpFlatColorDesc {
+                            label: op.label.clone(),
+                            color: InputPin::new(color),
+                        })),
+                )
+            }
+            IrNode::LoadImage(op) => {
+                let path = self.resolve_pin(view, memo, &op.path)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::LoadImage(OpLoadImageDesc {
+                            label: op.label.clone(),
+                            path: InputPin::new(path),
+                            is_hot_reloaded: op.is_hot_reloaded,
+                        })),
+                )
+            }
+            IrNode::UniformBuffer(op) => {
+                let field_types: Vec<DataType> =
+                    op.uniforms.iter().map(|pin| pin.data_type()).collect();
+                let layout = ubo_layout::ubo_layout(&field_types)?;
+                let mut uniforms = Vec::with_capacity(op.uniforms.len());
+                for (pin, offset) in op.uniforms.iter().zip(layout.offsets) {
+                    let from = self.resolve_pin(view, memo, pin)?;
+                    uniforms.push(UniformDesc { offset, from });
+                }
+                op_ref(self.out.add_operation(OperationDesc::UniformBuffer(
+                    OpUniformBufferDesc {
+                        label: op.label.clone(),
+                        size: layout.size,
+                        uniforms,
+                    },
+                )))
+            }
+            IrNode::RenderSizeExpression(op) => {
+                let render_size = self.lower_render_size(view, memo, &op.render_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::RenderSize(OpRenderSizeDesc {
+                            label: op.label.clone(),
+                            render_size,
+                        })),
+                )
+            }
+            IrNode::ResizeImage(op) => {
+                let image = self.resolve_pin(view, memo, &op.image)?;
+                let placement = self.resolve_pin(view, memo, &op.placement)?;
+                let filter = self.resolve_pin(view, memo, &op.filter)?;
+                let target_size = self.resolve_pin(view, memo, &op.target_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ResizeImage(OpResizeImageDesc {
+                            label: op.label.clone(),
+                            image: InputPin::new(image),
+                            target_size: InputPin::new(target_size),
+                            behaviour: ResizeBehaviourDesc {
+                                placement: InputPin::new(placement),
+                                filter: InputPin::new(filter),
+                            },
+                        })),
+                )
+            }
+            IrNode::Convert(op) => {
+                let from = op.input.data_type();
+                if !is_convertible(from, op.to) {
+                    return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
+                }
+                let input = self.resolve_pin(view, memo, &op.input)?;
+                op_ref(self.out.add_operation(OperationDesc::Convert(OpConvertDesc {
+                    label: None,
+                    input,
+                    to: op.to,
+                })))
+            }
+            IrNode::Switcher(switcher) => {
+                let scenes = switcher
+                    .subgraphs
+                    .iter()
+                    .map(|scene| {
+                        // Scenes are generators (no parent inputs); each is its own sequence.
+                        let mut sub = Lowering {
+                            out: OpSequenceDesc::default(),
+                        };
+                        let output = sub.flatten_graph(scene, &[])?;
+                        sub.out.output = Some(output);
+                        Ok(sub.out)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Switcher(OpSwitcherDesc {
+                            label: switcher.label.clone(),
+                            scenes,
+                            active_subgraph_variable_id: switcher
+                                .active_subgraph_variable_id
+                                .clone(),
+                            variables_per_subgraph: switcher.variables_per_subgraph.clone(),
+                            reset_time_on_scene_change_variable_id: switcher
+                                .reset_time_on_scene_change_variable_id
+                                .clone(),
+                        })),
+                )
+            }
+            IrNode::Subgraph(sub) => {
+                // Inline: resolve the producers feeding this subgraph's pins, then
+                // splice the inner graph in with its GraphInputs redirected to them.
+                let mut inner_input_refs = Vec::with_capacity(sub.image_inputs.len());
+                for pin in &sub.image_inputs {
+                    inner_input_refs.push(self.resolve_pin(view, memo, pin)?);
+                }
+                self.flatten_graph(&sub.inner, &inner_input_refs)?
+            }
+            IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
+                OpAudioInputDesc {
+                    label: op.label.clone(),
+                    input_duration: op.input_duration,
+                    output_sample_count: op.output_sample_count,
+                },
+            ))),
+            IrNode::Fft(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
+                    label: op.label.clone(),
+                    audio: InputPin::new(audio),
+                    output_sample_count: op.output_sample_count,
+                })))
+            }
+            IrNode::AudioVolume(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
+                            label: op.label.clone(),
+                            audio: InputPin::new(audio),
+                        })),
+                )
+            }
+            IrNode::PerChannel(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                let inner_seq = build_per_channel_inner(&op.inner)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::PerChannel(OpPerChannelDesc {
+                            audio: InputPin::new(audio),
+                            inner: inner_seq,
+                        })),
+                )
+            }
+            IrNode::VideoPlayer(op) => {
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                op_ref(self.out.add_operation(OperationDesc::VideoPlayer(
+                    OpVideoPlayerDesc {
+                        label: op.label.clone(),
+                        path: op.path.clone(),
+                        time: InputPin::new(time),
+                    },
+                )))
+            }
+            // --- Sources: added to the resolved-on-reference pool ---
+            IrNode::Constant(source) => {
+                OutputPinRef::Source(self.out.add_source(Source::Constant(source.value.clone())))
+            }
+            IrNode::Variable(source) => {
+                OutputPinRef::Source(self.out.add_source(Source::Variable(source.id.clone())))
+            }
+            IrNode::Time(source) => OutputPinRef::Source(self.out.add_source(Source::TimeField {
+                id: source.id.clone(),
+                field: source.field,
+            })),
+            IrNode::RenderSize(_) => OutputPinRef::Source(self.out.add_source(Source::RenderSize)),
+            IrNode::CurrentDate(_) => OutputPinRef::Source(self.out.add_source(Source::Date)),
+            IrNode::PingPongRead(source) => {
+                OutputPinRef::Source(self.out.add_source(Source::PingPongRead {
+                    resource_index: ResourceIndex(source.resource_index.0 + view.resource_offset),
+                }))
+            }
+            // GraphInput is fed by the enclosing context (the parent's producer).
+            IrNode::GraphInput(source) => *view
+                .input_refs
+                .get(source.slot)
+                .ok_or_else(|| format!("GraphInput slot {} has no supplied input", source.slot))?,
+        };
+        memo.nodes.insert(index, reference);
+        Ok(reference)
+    }
+
+    /// Resolve a single input pin to its lowered producer reference, erroring if
+    /// the pin is left unplugged.
+    fn resolve_pin(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: &dyn InputPinView,
+    ) -> Result<OutputPinRef> {
+        let from = pin
+            .from()
+            .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name()))?;
+        self.resolve_pin_ref(view, memo, from)
+    }
+
+    /// Lower an `IrRenderSize` (raw expressions + pins) to a `RenderSizeDesc`
+    /// (expressions + resolved producer references).
+    fn lower_render_size(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        ir: &IrRenderSize,
+    ) -> Result<RenderSizeDesc> {
+        let render_size = match &ir.render_size {
+            Some(pin) => Some(self.resolve_pin(view, memo, pin)?),
+            None => None,
+        };
+        let variables = ir
+            .variables
+            .iter()
+            .map(|variable| {
+                Ok(RenderSizeVariable {
+                    name_in_expression: variable.name_in_expression.clone(),
+                    from: self.resolve_pin(view, memo, &variable.pin)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(RenderSizeDesc {
+            width: ir.width.clone(),
+            height: ir.height.clone(),
+            render_size,
+            variables,
+        })
+    }
+
+    fn lower_render_pass(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        render_pass: &IrnRenderPass,
+    ) -> Result<OpRenderPassDesc> {
+        let mut bind_groups = Vec::with_capacity(render_pass.bind_groups.len());
+        for bind_group in &render_pass.bind_groups {
+            let mut entries = Vec::with_capacity(bind_group.entries.len());
+            for entry in &bind_group.entries {
+                let lowered = match entry {
+                    IrBindGroupEntry::UniformBuffer(pin) => {
+                        let source = self.resolve_pin(view, memo, pin)?;
+                        BindGroupEntryDesc::UniformBuffer(InputPin::new(source))
+                    }
+                    IrBindGroupEntry::Texture2d { source, filter } => {
+                        let resolved = self.resolve_pin(view, memo, source)?;
+                        BindGroupEntryDesc::Texture2d(Texture2dDesc {
+                            source: InputPin::new(resolved),
+                            filter: *filter,
+                        })
+                    }
+                };
+                entries.push(lowered);
+            }
+            bind_groups.push(BindGroupDesc { entries });
+        }
+        let output_size = self.lower_render_size(view, memo, &render_pass.output_size)?;
+        Ok(OpRenderPassDesc {
+            label: render_pass.label.clone(),
+            pipeline: render_pass.pipeline.clone(),
+            bind_groups,
+            output_target: render_pass.output_target.clone(),
+            output_format: render_pass.output_format,
+            output_size,
+        })
+    }
+}
+
+/// The output reference of a freshly-added lowered operation (single output).
+fn op_ref(op: OpIndex) -> OutputPinRef {
+    OutputPinRef::Operation { op, output: 0 }
+}
+
+/// Whether a node lowers to an operation (vs. a source). Drives the pre-pass that
+/// force-adds every operation in node order; sources are added on reference.
+fn is_operation(node: &IrNode) -> bool {
+    // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
+    match node {
+        IrNode::RenderPass(_)
+        | IrNode::FlatColor(_)
+        | IrNode::LoadImage(_)
+        | IrNode::UniformBuffer(_)
+        | IrNode::RenderSizeExpression(_)
+        | IrNode::ResizeImage(_)
+        | IrNode::Convert(_)
+        | IrNode::Switcher(_)
+        | IrNode::Subgraph(_)
+        | IrNode::AudioInput(_)
+        | IrNode::Fft(_)
+        | IrNode::AudioVolume(_)
+        | IrNode::PerChannel(_)
+        | IrNode::VideoPlayer(_) => true,
+        IrNode::Constant(_)
+        | IrNode::Variable(_)
+        | IrNode::Time(_)
+        | IrNode::RenderSize(_)
+        | IrNode::CurrentDate(_)
+        | IrNode::PingPongRead(_)
+        | IrNode::GraphInput(_) => false,
+    }
+}
+
+/// Build a `PerChannel` decorator's inner sequence: a single `GraphInput` source
+/// (the channel buffer the decorator supplies each iteration) feeding the inner
+/// FFT/Volume operation.
+fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
+    let mut seq = OpSequenceDesc::default();
+    let channel = OutputPinRef::Source(seq.add_source(Source::GraphInput { slot: 0 }));
+    let audio = InputPin::new(channel);
+    let op = match inner {
+        IrNode::Fft(op) => seq.add_operation(OperationDesc::Fft(OpFftDesc {
+            label: op.label.clone(),
+            audio,
+            output_sample_count: op.output_sample_count,
+        })),
+        IrNode::AudioVolume(op) => {
+            seq.add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
+                label: op.label.clone(),
+                audio,
+            }))
+        }
+        other => {
+            return Err(format!(
+                "PerChannel inner operation must be FFT or AudioVolume, got {other:?}"
+            )
+            .into());
+        }
+    };
+    seq.output = Some(op_ref(op));
+    Ok(seq)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use values::prelude::PathValue;
+
+    /// Constant sources fold into the pool; the operation references them, and
+    /// the LoadImage operation is the sequence output.
+    #[test]
+    fn lowers_a_constant_fed_load_image() {
+        let mut graph = IrGraph::default();
+        let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
+        let mut load_image = IrnLoadImage::new(false);
+        load_image.label = Some("load".to_owned());
+        load_image.path.connect_raw(path);
+        let load = graph.add_node(load_image);
+        graph.set_output(load);
+
+        let seq = lower(&graph).unwrap();
+
+        assert_eq!(seq.operations.len(), 1);
+        assert_eq!(seq.sources.len(), 1);
+        let OperationDesc::LoadImage(desc) = &seq.operations[0] else {
+            panic!("expected LoadImage operation");
+        };
+        assert_eq!(desc.path.from, OutputPinRef::Source(SourceIndex(0)));
+        assert_eq!(
+            seq.output,
+            Some(OutputPinRef::Operation {
+                op: OpIndex(0),
+                output: 0
+            })
+        );
+    }
+
+    #[test]
+    fn unplugged_pin_is_an_error() {
+        let mut graph = IrGraph::default();
+        let load = graph.add_node(IrnLoadImage::new(false));
+        graph.set_output(load);
+        assert!(lower(&graph).is_err());
+    }
+
+    /// The backend computes the uniform fields' std140 byte layout at lowering:
+    /// a float at 0, a vec4 aligned to 16, struct span 32.
+    #[test]
+    fn lowers_uniform_buffer_with_computed_layout() {
+        use variables::prelude::VariableId;
+
+        let mut graph = IrGraph::default();
+        let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
+        let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
+
+        let mut float_pin = ErasedValuePin::new("a", DataType::Float);
+        float_pin.set_from(Some(float_var));
+        let mut vec4_pin = ErasedValuePin::new("b", DataType::Vec4);
+        vec4_pin.set_from(Some(vec4_var));
+
+        let ubo = graph.add_node(IrnUniformBuffer {
+            label: Some("ubo".to_owned()),
+            uniforms: vec![float_pin, vec4_pin],
+        });
+        graph.set_output(ubo);
+
+        let seq = lower(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| {
+                if let OperationDesc::UniformBuffer(desc) = op {
+                    Some(desc)
+                } else {
+                    None
+                }
+            })
+            .expect("expected a UniformBuffer operation");
+
+        assert_eq!(
+            desc.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
+            vec![0, 16]
+        );
+        assert_eq!(desc.size, 32);
+    }
+
+    /// A render-size expression reads no ambient state: its `$WIDTH`/`$HEIGHT` and
+    /// each `$name` resolve to source-fed pins (resolved on reference).
+    #[test]
+    fn lowers_render_size_expression_to_source_fed_pins() {
+        use variables::prelude::VariableId;
+
+        let mut graph = IrGraph::default();
+
+        let render_size_source = graph.add_node(IrnRenderSize);
+        let mut render_size_pin = IrInputPin::new("render_size");
+        render_size_pin.connect(render_size_source);
+
+        let variable_source = graph.add_variable_node(VariableId("scale".to_owned()), DataType::Float);
+        let mut variable_pin = ErasedValuePin::new("scale", DataType::Float);
+        variable_pin.set_from(Some(variable_source));
+
+        let expr = graph.add_node(IrnRenderSizeExpression {
+            label: Some("size".to_owned()),
+            render_size: IrRenderSize {
+                width: Some("$WIDTH * $scale".to_owned()),
+                height: None,
+                render_size: Some(render_size_pin),
+                variables: vec![IrRenderSizeVariable {
+                    name_in_expression: "scale".to_owned(),
+                    pin: variable_pin,
+                }],
+            },
+        });
+        graph.set_output(expr);
+
+        let seq = lower(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderSize(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderSize operation");
+
+        assert!(
+            matches!(desc.render_size.render_size, Some(OutputPinRef::Source(_))),
+            "render-size pin should be fed by a source, not read ambiently"
+        );
+        assert_eq!(desc.render_size.variables.len(), 1);
+        assert_eq!(desc.render_size.variables[0].name_in_expression, "scale");
+        assert!(matches!(
+            desc.render_size.variables[0].from,
+            OutputPinRef::Source(_)
+        ));
+    }
+}

@@ -1,21 +1,17 @@
-Pure-node-inputs foundation shipped per `post-mortems/84-Pure Node Inputs.md` (trait change to `execute(inputs: &[&VersionedRuntimeData], ctx)`, runtime gather + pre-fill, `RuntimeNodeDesc::GraphInput` source node, linker rewrites `Texture2dSourceDesc::InputPin` to `RuntimeNode` pointing at `RtnGraphInput`, all node migrations including `RtnRenderPass` via `input_nodes` lookup, contexts no longer expose `node_outputs` or `input_pins`). The remaining items below are mechanical desc cleanups + Plan 2 territory, tracked here.
-
-## Remaining cleanup
-
-- The per-frame O(N) `iter().position()` lookup in `bind_group.rs` / `RtnRenderPass::version` is gone (chunk A killed it runtime-side via a precomputed `node_to_slot` map). The desc-level slot encoding it motivated - collapsing `Texture2dSourceDesc::{RuntimeNode, InputPin}` + `BindGroupEntryDesc::UniformBuffer` into slot-indexed references with an ordered/deduped `input_nodes` on the render-pass desc - is deferred into chunk B's lowering, where it becomes `DataSource::NodeOutput(slot)` (needs the IR/desc split; `InputPin` is gone from the runtime form there). See `85-IrGraph and OpList.md`.
+Open follow-ups from `84-Pure Node Inputs.md`. The foundation shipped, then the runtime model was reworked in `85-IrGraph and OpList.md` (typed pins, `OpSequence`), which superseded most of the original cleanup list. What still stands:
 
 ## Plan 2 territory ([[IrGraph and OpList]])
 
-- Once render-size/`Date` become source tags, `UniformSourceDesc`'s remaining `BlackboardVariable` and `RenderSize` arms collapse into the unified `DataSource` (PR 6); `ctx.variables` and `ctx.render_size` then only get read by the framework's `DataSource` resolution. (Sources are logic-less *tags* folded at lowering, not runtime nodes - `85-IrGraph and OpList.md` supersedes the earlier `RtnConstant`/`RtnVariable`/`RtnRenderSize`-as-nodes plan.)
-- `PerChannel`'s inner is still a single `Box<dyn RuntimeNode>`. Could evolve to own an inner `RuntimeGraphDesc` with a `GraphInput { slot: 0 }` node + arbitrary processing. Buys "PerChannel of a pipeline" (multi-stage per-channel processing) for free. Defer until a concrete use case asks for it.
-- Connection-storage model question (consumer-stored vs graph-stored): see "Consumer-stored connections" in `post-mortems/84-Pure Node Inputs.md`. Worth revisiting for the authoring graph in [[IrGraph and OpList]] — editor operations (undo/redo, multi-select, validation) benefit from connections-as-first-class-entities.
-- Bevy-style typed-input layer on top of `&[&VersionedRuntimeData]`: a `TypedNode` trait with `impl TypedNode for RtnFFT { fn execute(&mut self, buffer: &Buffer, ctx) }` bridged via a `FromInputs` extractor (Bevy's `SystemParam` analog). Pure ergonomic; no capability change. Non-breaking — each node opts in independently. Defer until concrete usage patterns are clear.
+- `PerChannel`'s inner is still a single `Box<dyn Operation>`. Could evolve to own an inner `OpSequence` with a `GraphInput { slot: 0 }` node + arbitrary processing. Buys "PerChannel of a pipeline" (multi-stage per-channel processing) for free. Defer until a concrete use case asks for it.
 - Cross-subgraph CSE — a lowering pass that detects identical sub-chains across the graph (same op + same inputs + same params) and consolidates them. Standard SSA optimization. Plan 2 compiler pass.
 - Exposed-parameter signature model (main signature vs auxiliary params) and explicit-conversion-between-signature-types: see [[IrGraph and OpList]] design notes.
 
-## Implementation notes / minor follow-ups
-
-- `RuntimeGraph` carries parallel arrays `node_input_nodes: Vec<Vec<RuntimeNodeIndex>>`, `graph_inputs: Vec<(NodeIndex, usize)>`, `is_graph_input: Vec<bool>`. The third is derivable from the second; kept as a Vec for O(1) skip in the execute loop. If RuntimeGraph grows more parallel arrays, or the skip path moves elsewhere, fold the three into a single `Vec<NodeInfo>` per node.
-- `MultiChannelBufferData` carries a `gpu_cache: Option<PooledTexture>`. After pure-node-inputs, `bind_group.rs` clones the buffer (Arc-shallow) before calling `as_gpu_texture`, so the cache populates on a throwaway. For the only current producer (`RtnAudioInput`, which creates a fresh buffer each frame anyway) this matches pre-refactor behavior. Future producers that intend to reuse a multi-channel buffer across frames need the cache to live somewhere it can be reused — either on the producer node, on the source via interior mutability, or by exposing `&mut` access through the inputs API.
-
 See [[IrGraph and OpList]] for the surrounding design: authoring IR with everything-as-a-node, lowering passes producing the optimized form for [[Coollab Player]] and [[Perform Mode]] jumbo builds.
+
+## Follow-ups after `98-Pure Operations and Derived Versioning.md`
+
+Operations are now pure functions of their pins (ambient state only in leaf sources), and a pure op's `version()` derives from its inputs. Enabled but not built:
+
+- Split I/O from transformation: `ReadFileContent` (impure -> bytes) -> `DecodeImage` (pure bytes -> Image), so `LoadImage`'s residual filesystem impurity is isolated and the decode becomes pure/cacheable. Needs `lower` to support one IR node -> N operations (today only subgraph inlining is multi-op). Same shape would help `VideoPlayer`.
+- Constant-folding: a lowering pass that evaluates a pure op whose inputs are all constants and replaces it with a `Constant` source. Pairs with the cross-subgraph CSE above.
+- Intra-frame memoization of resolved-on-reference values => NO for now: only helps a pure node that is expensive *and* multi-referenced *and* fed by a volatile input, and in that case a cached `Operation` is the better answer. Revisit only if a cheap-to-make-but-not-trivial pure source appears with many consumers.

@@ -4,7 +4,7 @@
 
 A test-only fix added `image_input_fallback: Option<&Path>` to `compile_isf`. The parameter was `None` at every production call site, which exposed three deeper problems: the compiler conflated "input mechanism" with "fallback when nothing's wired"; the ISF role (Generator/Modifier/Transition) was buried in string conventions (layer chaining only worked because it knew `"inputImage"`); and Scenes faced the same composition question that a small refactor of `compile_isf` wouldn't help with.
 
-We landed on the compiled-module + linker architecture: each ISF (and eventually each Scene, etc) compiles to a self-contained `CompiledModule` carrying a typed `ModuleSignature`. A linker composes them by wrapping each as a `RuntimeNodeDesc::Subgraph` node and wiring per-pin connections. Magenta-for-unwired-pin moved out of the compiler into a single `finalize_for_runtime` step.
+We landed on the compiled-module + linker architecture: each ISF (and eventually each Scene, etc) compiles to a self-contained `CompiledModule` carrying a typed `ModuleSignature`. A linker composes them by wrapping each as a ~~`RuntimeNodeDesc::Subgraph`~~ `OperationKind::Subgraph` node and wiring per-pin connections. ~~Magenta-for-unwired-pin moved out of the compiler into a single `finalize_for_runtime` step.~~ (Superseded: `RuntimeGraphDesc`/`RuntimeNodeDesc` were deleted in chunk D - see `85-IrGraph and OpList.md` - and `finalize_for_runtime` no longer exists. Magenta is now wired in at graph-construction time: the linker's `wrap_module_as_subgraph` plugs it into auxiliary subgraph pins, and `pass_nodes` plugs it into transient-buffer reads. See the 2026 June 14 section of `85-IrGraph and OpList.md`.)
 
 ## Alternatives considered
 

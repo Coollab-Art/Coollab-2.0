@@ -38,7 +38,7 @@ impl PingPongTexture {
 
     /// **IMPORTANT - ordering pitfall**: Bind groups that use `read_texture()` MUST be created
     /// BEFORE calling this method. After the swap, `read_texture()` returns the yet-to-be-written
-    /// texture instead of last frame's data. Cf how `RtnFullscreenShader::render()` handles this
+    /// texture instead of last frame's data. Cf how `OpFullscreenShader::render()` handles this
     pub fn acquire_for_write_and_swap_textures(
         &mut self,
         device: &wgpu::Device,

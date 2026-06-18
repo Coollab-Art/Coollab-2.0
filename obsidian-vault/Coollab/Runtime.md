@@ -3,7 +3,7 @@
 
 ## Followups from [2-TexturePool](../../post-mortems/2-TexturePool.md)
 
-- **Feedback node** ([[Performance]]): Hold `PooledTexture` across frames. Check `DataOwnership` to decide blit vs claim. Need to solve `RuntimeNode::execute(&self)` mutability (currently immutable).
+- **Feedback node** ([[Performance]]): Hold `PooledTexture` across frames. Check `DataOwnership` to decide blit vs claim. Need to solve `Operation::execute(&self)` mutability (currently immutable).
 - **Pre-allocation** ([[Performance]]): `pool.preallocate(specs)` called at graph creation. Compiler computes budgets.
 - **Per-frame linear scan** ([[Performance]]): `TexturePool::acquire()` is O(pool_size), called many times per frame. Fine for tens of textures; flag for later. Fix: bucket by `(width, height, format)` into `HashMap<TextureKey, Vec<PooledTexture>>` if profiling shows it matters.
 
@@ -40,3 +40,4 @@
 ## Code-quality followups
 
 - **Sampler builder duplicated.** `SamplerCache::get_or_create` (`sampler_cache.rs`) and `texture_blitter/mod.rs` both build a ClampToEdge sampler with `mag/min/mipmap = filter`. Configs differ on anisotropy / label / `SamplerBindingType`, so unifying probably waits until "address mode configurable per texture binding" (`sampler_cache.rs:33` TODO) is resolved. Low priority.
+- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context.rs`). `SharedContext` bundles ambient resources (wgpu, variables, image_library, texture_pool, caches) with per-frame state (`render_size`, `encoder`). Factoring the frame state out would let `preload` reuse the slimmed ambient context directly, likely removing the separate `PreloadContext` added in `90-LoadImage Path Pin and Preload Context.md`. Deferred there because it ripples through `execute_graph` and `OpSequence::execute`.

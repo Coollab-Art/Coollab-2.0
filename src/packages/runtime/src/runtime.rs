@@ -18,7 +18,7 @@ use variables::prelude::*;
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct Runtime {
-    graph: RuntimeGraph,
+    sequence: OpSequence,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     texture_pool: TexturePool,
@@ -65,7 +65,7 @@ impl Runtime {
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
-            graph: RuntimeGraph::empty(),
+            sequence: OpSequence::empty(),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
@@ -83,7 +83,7 @@ impl Runtime {
     /// pool and image library, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        self.graph = RuntimeGraph::empty(); // TODO(Runtime) should be set to None
+        self.sequence = OpSequence::empty(); // TODO(Runtime) should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.clear_gpu_caches();
@@ -166,7 +166,7 @@ impl Runtime {
         &mut self,
         image_data: &ImageData,
         target_size: ImageSize,
-        behaviour: runtime_desc::prelude::ResizeBehaviour,
+        behaviour: crate::operations::prelude::ResizeBehaviour,
     ) -> Result<ImageData> {
         image_data.resized(target_size, behaviour, &mut self.texture_context())
     }
@@ -190,17 +190,33 @@ impl Runtime {
             .get_or_create(&self.wgpu.device, format, filter)
     }
 
-    #[instrument]
-    pub fn set_runtime_graph(&mut self, desc: &RuntimeGraphDesc) -> Result<()> {
-        // Transitional: raise the desc into the `LlGraph` IR and lower it back,
-        // so the executor runs the IR's output. Chunk C swaps the `lower` target
-        // to `OpSequence`; chunk D deletes the round-trip once the compiler emits
-        // `LlGraph` natively. See `85-IrGraph and OpList.md`.
-        let desc = &runtime_desc::prelude::lower(&runtime_desc::prelude::raise(desc)?)?;
-        let mut graph = RuntimeGraph::new(&self.wgpu, desc)?;
-        graph.preload(&mut self.image_library);
-        self.graph = graph;
-        self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new runtime graph requires less/different textures than the old one. It's okay to recreate some textures during runtime graph creation time, since it should't happen live during a show anyways.
+    #[instrument(skip(variables))]
+    pub fn set_op_sequence(
+        &mut self,
+        desc: &OpSequenceDesc,
+        variables: &dyn VariableStore,
+    ) -> Result<()> {
+        // The runtime consumes the lowered `OpSequenceDesc`; a frontend builds
+        // the `IrGraph` that `compiler_backend::ir::lower` turns into this desc.
+        // See `85-IrGraph and OpList.md`.
+        let mut graph = OpSequence::new(&self.wgpu, desc)?;
+        // Preload resources before the first frame. Each op resolves its own
+        // input pins against the source pool + variables; a pin it can't resolve
+        // yet (e.g. a not-yet-set variable) is simply skipped and loads lazily.
+        // No `render_size`/`encoder` here - those are frame-execution state.
+        let no_operation_outputs = HashMap::new();
+        let mut preload_ctx = PreloadContext {
+            variables,
+            image_library: &mut self.image_library,
+            inputs: OpInputs {
+                operation_outputs: &no_operation_outputs,
+                sources: &[],
+                graph_inputs: &[],
+            },
+        };
+        graph.preload(&mut preload_ctx);
+        self.sequence = graph;
+        self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new op sequence requires less/different textures than the old one. It's okay to recreate some textures during op sequence creation time, since it should't happen live during a show anyways.
 
         // Lazy audio activation: open the mic only if the graph needs it.
         // Preallocate the buffer using the actual device sample rate so the first frame has data.
@@ -229,7 +245,7 @@ impl Runtime {
             self.window_output = Some(WindowOutput::new(&self.wgpu));
         }
         self.clear_gpu_caches();
-        self.graph = RuntimeGraph::empty();
+        self.sequence = OpSequence::empty();
         Ok(())
     }
 
@@ -314,7 +330,7 @@ impl Runtime {
             audio_capture: self.audio_capture.as_ref(),
         };
 
-        self.graph.execute(&[], &mut shared)?;
+        self.sequence.execute(&[], &mut shared)?;
 
         // Flush any remaining GPU work
         if let Some(enc) = encoder {
@@ -323,7 +339,7 @@ impl Runtime {
 
         self.image_library.maybe_cleanup();
 
-        Ok(self.graph.output_data())
+        Ok(self.sequence.output_data())
     }
 
     /// Call once per frame, before rendering.
@@ -333,7 +349,7 @@ impl Runtime {
         Self::update_time(variables, real_delta_time);
         Self::update_frame_index(variables);
         Self::update_date(variables);
-        self.graph.on_before_frame(variables);
+        self.sequence.on_before_frame(variables);
         // TODO(Runtime) Event
     }
 
@@ -432,20 +448,32 @@ impl Runtime {
     }
 }
 
-fn max_audio_input_duration(desc: &RuntimeGraphDesc) -> Option<Duration> {
-    desc.nodes
+fn max_audio_input_duration(desc: &OpSequenceDesc) -> Option<Duration> {
+    desc.operations
         .iter()
-        .filter_map(|node| {
-            let from_subgraphs = node
-                .subgraphs()
-                .iter()
-                .filter_map(max_audio_input_duration)
-                .max();
-            let from_self = match node {
-                RuntimeNodeDesc::AudioInput(audio) => Some(audio.input_duration),
-                _ => None,
-            };
-            from_self.max(from_subgraphs)
-        })
+        .filter_map(operation_audio_input_duration)
         .max()
+}
+
+fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration> {
+    match operation {
+        OperationDesc::AudioInput(audio) => Some(audio.input_duration),
+        // Recurse into nested sequences (alternative scenes / per-channel inner).
+        OperationDesc::Switcher(switcher) => switcher
+            .scenes
+            .iter()
+            .filter_map(max_audio_input_duration)
+            .max(),
+        OperationDesc::PerChannel(per_channel) => max_audio_input_duration(&per_channel.inner),
+        OperationDesc::RenderPass(_)
+        | OperationDesc::FlatColor(_)
+        | OperationDesc::LoadImage(_)
+        | OperationDesc::UniformBuffer(_)
+        | OperationDesc::RenderSize(_)
+        | OperationDesc::ResizeImage(_)
+        | OperationDesc::Convert(_)
+        | OperationDesc::Fft(_)
+        | OperationDesc::AudioVolume(_)
+        | OperationDesc::VideoPlayer(_) => None,
+    }
 }

@@ -1,0 +1,101 @@
+//! The lowered, executable operation descriptors. `OperationDesc` is the closed
+//! opcode set the runtime materializes into live `Op*` operations. Each variant
+//! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
+//! and inter-operation edges are referenced via `OutputPinRef`. See
+//! `85-IrGraph and OpList.md`.
+
+use crate::operations::prelude::*;
+
+/// One field of a uniform buffer: where its value comes from (`from`) and the
+/// byte offset the backend computed for it. See `6-Uniform Buffer as Operation.md`.
+#[derive(Debug, Clone)]
+pub struct UniformDesc {
+    /// Byte offset inside the buffer.
+    pub offset: u32,
+    pub from: OutputPinRef,
+}
+
+pub use super::op_per_channel::OpPerChannelDesc;
+pub use super::op_render_pass::OpRenderPassDesc;
+pub use super::op_render_size::OpRenderSizeDesc;
+pub use super::op_resize_image::OpResizeImageDesc;
+pub use super::op_switcher::OpSwitcherDesc;
+
+/// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
+/// here); subgraphs are inlined away by `lower` (no variant). Each variant
+/// materializes into a concrete `Op*` runtime operation.
+#[derive(Debug, Clone)]
+pub enum OperationDesc {
+    // Boxed because OpRenderPassDesc is much larger than the other variants.
+    RenderPass(Box<OpRenderPassDesc>),
+    FlatColor(OpFlatColorDesc),
+    LoadImage(OpLoadImageDesc),
+    UniformBuffer(OpUniformBufferDesc),
+    RenderSize(OpRenderSizeDesc),
+    ResizeImage(OpResizeImageDesc),
+    Convert(OpConvertDesc),
+    Switcher(OpSwitcherDesc),
+    AudioInput(OpAudioInputDesc),
+    Fft(OpFftDesc),
+    AudioVolume(OpAudioVolumeDesc),
+    PerChannel(OpPerChannelDesc),
+    VideoPlayer(OpVideoPlayerDesc),
+}
+
+impl OperationDesc {
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            OperationDesc::RenderPass(desc) => desc.label.as_deref(),
+            OperationDesc::FlatColor(desc) => desc.label.as_deref(),
+            OperationDesc::LoadImage(desc) => desc.label.as_deref(),
+            OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
+            OperationDesc::RenderSize(desc) => desc.label.as_deref(),
+            OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
+            OperationDesc::Convert(desc) => desc.label.as_deref(),
+            OperationDesc::Switcher(desc) => desc.label.as_deref(),
+            OperationDesc::AudioInput(desc) => desc.label.as_deref(),
+            OperationDesc::Fft(desc) => desc.label.as_deref(),
+            OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
+            OperationDesc::PerChannel(desc) => desc.inner.output_label(),
+            OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+        }
+    }
+
+    /// Every input pin's producer, in pin order. The single source of truth for
+    /// an op's inputs - drives both the version hash (`ResolveContext`) and the
+    /// executor's toposort edges (via `input_operations`). `Source` references
+    /// included; the op resolves each by `OutputPinRef`. See
+    /// `98-Pure Operations and Derived Versioning.md`.
+    pub fn inputs(&self) -> Vec<OutputPinRef> {
+        match self {
+            OperationDesc::RenderPass(desc) => desc.inputs(),
+            OperationDesc::FlatColor(desc) => desc.inputs(),
+            OperationDesc::LoadImage(desc) => desc.inputs(),
+            OperationDesc::UniformBuffer(desc) => desc.inputs(),
+            OperationDesc::RenderSize(desc) => desc.inputs(),
+            OperationDesc::ResizeImage(desc) => desc.inputs(),
+            OperationDesc::Convert(desc) => desc.inputs(),
+            OperationDesc::Switcher(desc) => desc.inputs(),
+            OperationDesc::AudioInput(desc) => desc.inputs(),
+            OperationDesc::Fft(desc) => desc.inputs(),
+            OperationDesc::AudioVolume(desc) => desc.inputs(),
+            OperationDesc::PerChannel(desc) => desc.inputs(),
+            OperationDesc::VideoPlayer(desc) => desc.inputs(),
+        }
+    }
+
+    /// Distinct upstream operations this op reads. Drives the executor's toposort
+    /// edges + per-op gather. `Source` references produce no edge. Order is
+    /// irrelevant - ops resolve pins by `OutputPinRef`.
+    pub fn input_operations(&self) -> Vec<OpIndex> {
+        let mut deps = Vec::new();
+        for from in self.inputs() {
+            if let OutputPinRef::Operation { op, .. } = from
+                && !deps.contains(&op)
+            {
+                deps.push(op);
+            }
+        }
+        deps
+    }
+}

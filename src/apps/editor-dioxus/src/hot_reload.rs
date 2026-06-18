@@ -1,4 +1,4 @@
-use compiler::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
 use dioxus::prelude::*;
 use std::path::Path;
 use std::time::Duration;

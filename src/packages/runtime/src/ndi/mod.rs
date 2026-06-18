@@ -4,15 +4,15 @@
 #[allow(non_camel_case_types, dead_code)]
 mod ffi;
 
-use ffi::{
-    NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e, NDIlib_send_create_t,
-    NDIlib_video_frame_v2_t, NdiFunctions, NDILIB_SEND_TIMECODE_SYNTHESIZE,
-};
 use crate::prelude::*;
-use std::ffi::{c_int, CString};
+use PathBuf;
+use ffi::{
+    NDILIB_SEND_TIMECODE_SYNTHESIZE, NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e,
+    NDIlib_send_create_t, NDIlib_video_frame_v2_t, NdiFunctions,
+};
+use std::ffi::{CString, c_int};
 use std::path::Path;
 use std::ptr;
-use PathBuf;
 
 /// Loaded NDI runtime library. Created once, used to spawn senders.
 /// Cheap to clone (wraps an Arc).

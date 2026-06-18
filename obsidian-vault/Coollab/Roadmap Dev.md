@@ -22,7 +22,7 @@
     - must be very easy to add new debug options (use macros ? or a stringly-typed system)
   - debug option to print whenever we rerender
   - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
-  - debug option to output the runtime graph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
+  - debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
   - Revisit this section of AGENTS.md, probably make a dedicated ddebug option section
 > **Invest in debug tools.** They pay off later, and many of them (history viewers, registry inspectors, etc.) are also useful to power users - keep them in the final build rather than gating them behind a debug feature flag.
 - also revisit the error handling section of agents.md
@@ -53,8 +53,8 @@
 
 ##
 
-- start by a UI for the runtime graph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
-  - Also allow to create/edit runtime graphs from that UI
+- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+  - Also allow to create/edit IrGraphs from that UI
 - Generate node thumbnails
 
 ### Docs
@@ -117,14 +117,14 @@ Build a nice resolution picker, with presets and ability to save your own, and a
   - remove fallback_image_path
 - start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
-- Reuse Group 0 bind group across passes: create a runtime node responsible for creating the bind group (separate from the one creating the uniform buffer)
+- Reuse Group 0 bind group across passes: create an operation responsible for creating the bind group (separate from the one creating the uniform buffer)
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
-- for switcher node we should have a RtnSubRuntimeGraph node. Maybe then we remove the RuntimeGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing a RuntimeGraph for each Output, either we store a `dyn RuntimeNode`, or we hardcode the fact that it's always a `RtnSubRuntimeGraph`
+- for switcher node we should have a Subgraph node. Maybe then we remove the IrGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing an IrGraph for each Output, either we store a `dyn Operation`, or we hardcode the fact that it's always a `Subgraph`
 - Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
-- For post-process switcher, the sub-graphs need the input image? We probably need a new texture source with the ID of the "pin" inside the switcher, or maybe we point them directly to the right RuntimeNode in the parent graph at compile time.
+- For post-process switcher, the sub-graphs need the input image? We probably need a new texture source with the ID of the "pin" inside the switcher, or maybe we point them directly to the right Operation in the parent graph at compile time.
 - How do we share the command encoder between the parent and child graph?
 - Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
-- a RuntimeNode could output several textures (e.g. a 3D Render has both color and depth). Maybe for now we just create a dedicated RuntimeData type? I don't think we would have a node creating two color textures, especially since they are supposed to be quite atomic
+- an Operation could output several textures (e.g. a 3D Render has both color and depth). Maybe for now we just create a dedicated Data type? I don't think we would have a node creating two color textures, especially since they are supposed to be quite atomic
 
 ##
 
@@ -141,9 +141,9 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 		- remove `fallback_image_path`
 - [[Image Switcher (Launchpad Node)]]. The plan is to test that feature, which is the big highlight of 2.0, and be able to demo it to people quickly during the [[Crowdfunding]]. And then the rest of the compiler will be built later, but for now with [[ISF]] we already have enough generators and modifiers and transitions.
 	- start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
-	- for switcher node we should have a `RtnSubRuntimeGraph` node. Maybe then we remove the `RuntimeGraph` class completely and move all the code to the node? This avoids duplication. By default instead of storing a `RuntimeGraph` for each Output, either store a `dyn RuntimeNode` or hardcode that it's always a `RtnSubRuntimeGraph`
+	- for switcher node we should have a `Subgraph` node. Maybe then we remove the `IrGraph` class completely and move all the code to the node? This avoids duplication. By default instead of storing an `IrGraph` for each Output, either store a `dyn Operation` or hardcode that it's always a `Subgraph`
 	- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
-	- For post-process switcher, the sub-graphs need the input image — probably need a new texture source with the ID of the "pin" inside the switcher, or point them directly to the right RuntimeNode in the parent graph at compile time
+	- For post-process switcher, the sub-graphs need the input image — probably need a new texture source with the ID of the "pin" inside the switcher, or point them directly to the right Operation in the parent graph at compile time
 	- How do we share the command encoder between the parent and child graph?
 	- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
 - Coollab 1.x Export to ISF — could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1→v2 specifics
@@ -154,8 +154,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Output to wifi (LED)
 - Choose a [[License]]
 - Color Ramp
-	- Handling bind groups for textures and buffers in the Runtime Graph
-	- Runtime Graph with several shader passes
+	- Handling bind groups for textures and buffers in the IrGraph
+	- IrGraph with several shader passes
 	- Color Spaces
 		- I need to learn more about HDR. Are there things I need to think about now to prepare support in the future?
 		- And learn about OCIO

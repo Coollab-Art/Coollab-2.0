@@ -1,8 +1,8 @@
-use compiler::nodeslib::{NodeDefinitionId, NodesLibrary, Tab};
+use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, Tab};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // PostProcess menu UI not yet wired up
-pub enum NodeKind {
+pub enum OpKind {
     Generator,
     PostProcess,
 }
@@ -27,11 +27,11 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 pub fn nodes_menu(
     ui: &mut egui::Ui,
     nodes_lib: &NodesLibrary,
-    kind: NodeKind,
+    kind: OpKind,
 ) -> Option<NodeDefinitionId> {
     let tabs: &[Tab] = match kind {
-        NodeKind::Generator => &nodes_lib.generators,
-        NodeKind::PostProcess => &nodes_lib.post_process,
+        OpKind::Generator => &nodes_lib.generators,
+        OpKind::PostProcess => &nodes_lib.post_process,
     };
 
     // Rendered once per frame. Finishing the loop (rather than returning early

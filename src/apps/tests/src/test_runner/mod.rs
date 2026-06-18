@@ -11,13 +11,13 @@ use image_comparison::compare_images;
 use reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
 
 use crate::Result;
-use crate::rtgraph_tests::RuntimeGraphTestSpec;
+use crate::irgraph_tests::IrGraphTestSpec;
 use crate::test_config_json::TestCase;
 use crate::test_isf::{build_isf_graph, isf_relative_dir};
 use colored::Colorize;
+use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
-use runtime_desc::prelude::RuntimeGraphDesc;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -27,15 +27,15 @@ use variables::prelude::*;
 
 /// One discovered test, ready to run. Both variants flow through the same
 /// `run_test` -> `run_single_test_case` pipeline. ISF tests get their graph
-/// from the compiler; runtime graph tests build it directly in Rust. Both
+/// from the compiler; IrGraph tests build it directly in Rust. Both
 /// load their test cases at discovery time (eagerly from the sidecar JSON5
-/// for ISF, or already on `RuntimeGraphTestSpec` for runtime graph).
+/// for ISF, or already on `IrGraphTestSpec` for IrGraph).
 pub enum Test {
     Isf {
         path: PathBuf,
         test_cases: Vec<TestCase>,
     },
-    RuntimeGraph(RuntimeGraphTestSpec),
+    IrGraph(IrGraphTestSpec),
 }
 
 impl Test {
@@ -46,7 +46,7 @@ impl Test {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("<unknown>"),
-            Test::RuntimeGraph(spec) => spec.file,
+            Test::IrGraph(spec) => spec.file,
         }
     }
 
@@ -56,13 +56,13 @@ impl Test {
     pub fn relative_dir(&self) -> String {
         match self {
             Test::Isf { path, .. } => isf_relative_dir(path),
-            Test::RuntimeGraph(spec) => spec.folder.to_owned(),
+            Test::IrGraph(spec) => spec.folder.to_owned(),
         }
     }
 
     /// True if any segment of the test's `relative_dir` is `failing` -
-    /// ISF tests under `isf-tests/failing/`, runtime graph tests under
-    /// `rtgraph_tests/failing/`, future Lua/Python tests with the
+    /// ISF tests under `isf-tests/failing/`, IrGraph tests under
+    /// `irgraph_tests/failing/`, future Lua/Python tests with the
     /// same convention. Failing tests are skipped by default and only run
     /// when filters explicitly target them.
     pub fn is_in_failing_folder(&self) -> bool {
@@ -77,7 +77,7 @@ impl Test {
     pub fn test_cases(&self) -> &[TestCase] {
         match self {
             Test::Isf { test_cases, .. } => test_cases,
-            Test::RuntimeGraph(spec) => &spec.test_cases,
+            Test::IrGraph(spec) => &spec.test_cases,
         }
     }
 
@@ -87,19 +87,19 @@ impl Test {
     pub fn kind(&self) -> Kind {
         match self {
             Test::Isf { .. } => Kind::Isf,
-            Test::RuntimeGraph(_) => Kind::RuntimeGraph,
+            Test::IrGraph(_) => Kind::IrGraph,
         }
     }
 }
 
 /// Test kind, the variant axis behind `--kind`. ISF tests live under
-/// `isf-tests/` and compile through the shader pipeline; RuntimeGraph tests
-/// are Rust-defined builders under `rtgraph_tests/`. CLI accepts the
-/// short forms (`isf`, `rtgraph`).
+/// `isf-tests/` and compile through the shader pipeline; IrGraph tests
+/// are Rust-defined builders under `irgraph_tests/`. CLI accepts the
+/// short forms (`isf`, `irgraph`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Isf,
-    RuntimeGraph,
+    IrGraph,
 }
 
 impl Kind {
@@ -108,9 +108,9 @@ impl Kind {
     pub fn from_arg(arg: &str) -> Result<Self> {
         match arg {
             "isf" => Ok(Kind::Isf),
-            "rtgraph" => Ok(Kind::RuntimeGraph),
+            "irgraph" => Ok(Kind::IrGraph),
             other => Err(format!(
-                "unknown test kind '{other}'. Use one of: 'isf', 'rtgraph'"
+                "unknown test kind '{other}'. Use one of: 'isf', 'irgraph'"
             )),
         }
     }
@@ -318,10 +318,10 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
             Ok(graph) => graph,
             Err(message) => return fail_early(message),
         },
-        Test::RuntimeGraph(spec) => match (spec.build)() {
+        Test::IrGraph(spec) => match (spec.build)() {
             Ok(graph) => graph,
             Err(message) => {
-                return fail_early(format!("Graph builder '{}' failed: {message}", spec.file))
+                return fail_early(format!("Graph builder '{}' failed: {message}", spec.file));
             }
         },
     };
@@ -384,7 +384,7 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
 
 fn run_single_test_case(
     runtime: &mut Runtime,
-    graph_desc: &RuntimeGraphDesc,
+    graph_desc: &IrGraph,
     test_case: &TestCase,
     name_for_frame: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
@@ -401,12 +401,17 @@ fn run_single_test_case(
     // In benchmark mode, reset GPU caches so each test starts fair.
     runtime.reset(config.benchmark /* reset_gpu_caches */);
 
-    // Set the runtime graph (must be done after reset to regenerate resources)
-    if let Err(e) = runtime.set_runtime_graph(graph_desc) {
-        results.push(failed(None, format!("Failed to set runtime graph: {e}")));
-        return results;
-    }
-
+    // Lower the IR graph to the executable desc, then set it (after reset, to
+    // regenerate resources).
+    let desc = match compiler_backend::ir::lower(graph_desc) {
+        Ok(desc) => desc,
+        Err(e) => {
+            results.push(failed(None, format!("Failed to lower graph: {e}")));
+            return results;
+        }
+    };
+    // Build the blackboard before setting the graph so preload can resolve
+    // variable-driven inputs (e.g. a LoadImage path from a variable).
     let mut blackboard = match build_test_blackboard(graph_desc, test_case) {
         Ok(b) => b,
         Err(e) => {
@@ -414,6 +419,11 @@ fn run_single_test_case(
             return results;
         }
     };
+
+    if let Err(e) = runtime.set_op_sequence(&desc, &blackboard) {
+        results.push(failed(None, format!("Failed to set op sequence: {e}")));
+        return results;
+    }
 
     let render_size = match config.run_mode {
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
@@ -506,10 +516,7 @@ fn run_single_test_case(
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the test case's variable overrides.
-fn build_test_blackboard(
-    graph_desc: &runtime_desc::prelude::RuntimeGraphDesc,
-    test_case: &TestCase,
-) -> Result<Blackboard> {
+fn build_test_blackboard(graph_desc: &IrGraph, test_case: &TestCase) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
     for (id, desc) in &graph_desc.variables {
