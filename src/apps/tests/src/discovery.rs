@@ -1,6 +1,5 @@
-use super::{Kind, Test};
-use crate::irgraph_tests::{all_irgraph_source_file_stems, all_irgraph_tests};
-use crate::test_isf::{collect_isf_files, load_isf_test_cases};
+use crate::test_spec::{Kind, TestSpec};
+use crate::{irgraph_tests, isf_tests};
 use colored::Colorize;
 use utils::is_snake_case;
 
@@ -26,14 +25,14 @@ pub struct Filters {
 
 impl Filters {
     /// True if `test` passes every filter.
-    pub fn keep(&self, test: &Test) -> bool {
-        let relative_dir = test.relative_dir();
-        let file = test.file();
+    pub fn keep(&self, test: &TestSpec) -> bool {
+        let relative_dir = test.folder.as_str();
+        let file = test.file.as_str();
 
         if !self.folders.is_empty()
             && !self.folders.iter().any(|folder| {
                 let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, &relative_dir)
+                folder_matches(&normalized, relative_dir)
             })
         {
             return false;
@@ -48,14 +47,14 @@ impl Filters {
             return false;
         }
 
-        if !self.kinds.is_empty() && !self.kinds.contains(&test.kind()) {
+        if !self.kinds.is_empty() && !self.kinds.contains(&test.kind) {
             return false;
         }
 
         if !self.ignore_folders.is_empty()
             && self.ignore_folders.iter().any(|folder| {
                 let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, &relative_dir)
+                folder_matches(&normalized, relative_dir)
             })
         {
             return false;
@@ -85,44 +84,56 @@ impl Filters {
 
     pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
         &self,
-        all_tests: &[Test],
+        all_tests: &[TestSpec],
     ) -> Vec<String> {
-        let all_dirs: Vec<String> = all_tests.iter().map(|test| test.relative_dir()).collect();
         let mut errors = Vec::new();
         let folder_does_not_match = |pattern: &str| {
             let normalized = pattern.replace('\\', "/");
-            !all_dirs.iter().any(|dir| folder_matches(&normalized, dir))
+            !all_tests
+                .iter()
+                .any(|test| folder_matches(&normalized, &test.folder))
         };
         let file_does_not_match = |pattern: &str| {
             !all_tests
                 .iter()
-                .any(|test| matches_wildcard(pattern, test.file()))
+                .any(|test| matches_wildcard(pattern, &test.file))
         };
+
+        // Listed in the error messages so a typo'd filter shows what was actually
+        // available. Folders drop the empty top-level one; both are deduped + sorted.
+        let available_folders = sorted_unique(
+            all_tests
+                .iter()
+                .map(|test| test.folder.as_str())
+                .filter(|f| !f.is_empty()),
+        );
+        let available_files = sorted_unique(all_tests.iter().map(|test| test.file.as_str()));
+
         for folder in &self.folders {
             if folder_does_not_match(folder) {
                 errors.push(format!(
-                    "--folder '{folder}' does not match any ISF folder under isf-tests/ or any IrGraph folder in src/irgraph_tests"
+                    "--folder '{folder}' does not match any test folder. Available folders: {available_folders}"
                 ));
             }
         }
         for folder in &self.ignore_folders {
             if folder_does_not_match(folder) {
                 errors.push(format!(
-                    "--ignore-folder '{folder}' does not match any ISF folder under isf-tests/ or any IrGraph folder in src/irgraph_tests"
+                    "--ignore-folder '{folder}' does not match any test folder. Available folders: {available_folders}"
                 ));
             }
         }
         for filter in &self.files {
             if file_does_not_match(filter) {
                 errors.push(format!(
-                    "--file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/irgraph_tests)"
+                    "--file '{filter}' does not match any test file. Available files: {available_files}"
                 ));
             }
         }
         for filter in &self.ignore_files {
             if file_does_not_match(filter) {
                 errors.push(format!(
-                    "--ignore-file '{filter}' does not match any file (.fs under isf-tests/ or .rs in src/irgraph_tests)"
+                    "--ignore-file '{filter}' does not match any test file. Available files: {available_files}"
                 ));
             }
         }
@@ -130,35 +141,14 @@ impl Filters {
     }
 }
 
-/// Discover and filter all tests: ISF `.fs` files under the ISF root plus
-/// the registered IrGraph specs in irgraph_tests. The "failing" folder holds tests that
-/// are known to fail (e.g. unsupported features, driver bugs) - they are
-/// skipped unless `filters.folders` / `filters.files` explicitly target them.
-/// `filters.ignore_folders` / `filters.ignore_files` let the caller drop
+/// Discover and filter every test kind's specs. The "failing" folder holds
+/// tests that are known to fail (e.g. unsupported features, driver bugs) - they
+/// are skipped unless `filters.folders` / `filters.files` explicitly target
+/// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
 /// specific folders or tests by pattern, useful for skipping tests that are
 /// known broken on the current machine.
-pub fn discover_tests(filters: &Filters) -> Vec<Test> {
-    let mut all_tests: Vec<Test> = collect_isf_files()
-        .into_iter()
-        .map(|path| {
-            // Load ISF test cases at discovery so a malformed sidecar surfaces
-            // before any test runs, matching IrGraphTestSpec's behaviour.
-            let test_cases = load_isf_test_cases(&path).unwrap_or_else(|e| {
-                panic!(
-                    "Failed to load ISF test config for '{}': {e}",
-                    path.display()
-                )
-            });
-            Test::Isf { path, test_cases }
-        })
-        .chain(all_irgraph_tests().into_iter().map(Test::IrGraph))
-        .collect();
-
-    // Catch a graph test file that was never added to an `irgraph_tests!`
-    // list - it isn't `mod`-declared, so it silently never runs. Checked before
-    // the filter-match errors below so a dev running `--file my_test` gets "you
-    // forgot to register it" instead of the misleading "no such file".
-    enforce_all_irgraph_files_registered_or_exit(&all_tests);
+pub fn discover_tests(filters: &Filters) -> Vec<TestSpec> {
+    let mut all_tests = all_tests();
 
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
@@ -177,7 +167,7 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
     enforce_unique_files_or_exit(&all_tests);
 
     all_tests.retain(|test| filters.keep(test));
-    all_tests.sort_by(|a, b| a.file().cmp(b.file()));
+    all_tests.sort_by(|a, b| a.file.cmp(&b.file));
 
     // Run only on filtered tests: when adding several with non-snake_case files
     // at once but running just one for now, we don't want every other unformatted
@@ -187,47 +177,30 @@ pub fn discover_tests(filters: &Filters) -> Vec<Test> {
     all_tests
 }
 
-/// Exits if a `.rs` file under `irgraph_tests/` isn't registered as a test -
-/// the convention is that every non-`mod.rs` file there is a graph test, and an
-/// unregistered one (missing from its `irgraph_tests!` list) never runs.
-fn enforce_all_irgraph_files_registered_or_exit(tests: &[Test]) {
-    let registered: std::collections::HashSet<&str> = tests
-        .iter()
-        .filter_map(|test| match test {
-            Test::IrGraph(spec) => Some(spec.file),
-            Test::Isf { .. } => None,
-        })
-        .collect();
-    let unregistered: Vec<String> = all_irgraph_source_file_stems()
+/// Every kind's tests, converged to `TestSpec`. Each kind owns a `tests()` that
+/// builds (and self-validates) its own specs; adding a kind is one entry here
+/// (plus a `Kind` variant and a `mod` line in `main`). `Vec` of fn pointers so
+/// the list takes no manual length. See `99-Self-Contained Test Kinds.md`.
+fn all_tests() -> Vec<TestSpec> {
+    let kinds: Vec<fn() -> Vec<TestSpec>> = vec![isf_tests::tests, irgraph_tests::tests];
+    kinds
         .into_iter()
-        .filter(|stem| !registered.contains(stem.as_str()))
-        .collect();
-    if !unregistered.is_empty() {
-        eprintln!(
-            "{}: irgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `irgraph_tests!(...)` list in its folder's mod.rs.",
-            "ERROR".red(),
-            unregistered.join(", ")
-        );
-        std::process::exit(1);
-    }
+        .flat_map(|kind_tests| kind_tests())
+        .collect()
 }
 
-fn enforce_unique_files_or_exit(tests: &[Test]) {
-    let mut by_file: std::collections::HashMap<&str, Vec<&Test>> = std::collections::HashMap::new();
+fn enforce_unique_files_or_exit(tests: &[TestSpec]) {
+    let mut by_file: std::collections::HashMap<&str, Vec<&TestSpec>> =
+        std::collections::HashMap::new();
     for test in tests {
-        by_file.entry(test.file()).or_default().push(test);
+        by_file.entry(&test.file).or_default().push(test);
     }
     let mut has_errors = false;
     for (file, dupes) in &by_file {
         if dupes.len() > 1 {
             eprintln!("ERROR: Multiple tests with file name '{file}', please rename:");
             for test in dupes {
-                match test {
-                    Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                    Test::IrGraph(spec) => {
-                        eprintln!("  graph test (folder '{}')", spec.folder)
-                    }
-                }
+                eprintln!("  {:?} test (folder '{}')", test.kind, test.folder);
             }
             has_errors = true;
         }
@@ -237,10 +210,10 @@ fn enforce_unique_files_or_exit(tests: &[Test]) {
     }
 }
 
-fn enforce_snake_case_files_or_exit(tests: &[Test]) {
-    let bad: Vec<&Test> = tests
+fn enforce_snake_case_files_or_exit(tests: &[TestSpec]) {
+    let bad: Vec<&TestSpec> = tests
         .iter()
-        .filter(|test| !is_snake_case(test.file()))
+        .filter(|test| !is_snake_case(&test.file))
         .collect();
     if !bad.is_empty() {
         eprintln!(
@@ -248,12 +221,10 @@ fn enforce_snake_case_files_or_exit(tests: &[Test]) {
             "ERROR".red()
         );
         for test in &bad {
-            match test {
-                Test::Isf { path, .. } => eprintln!("  ISF file: {}", path.display()),
-                Test::IrGraph(spec) => {
-                    eprintln!("  graph test '{}' (folder '{}')", spec.file, spec.folder)
-                }
-            }
+            eprintln!(
+                "  {:?} test '{}' (folder '{}')",
+                test.kind, test.file, test.folder
+            );
         }
         std::process::exit(1);
     }
@@ -311,4 +282,13 @@ fn matches_wildcard(pattern: &str, text: &str) -> bool {
     }
 
     true
+}
+
+/// Deduplicated, sorted, comma-joined - for listing the available folders/files
+/// back to the user when a filter matches nothing.
+fn sorted_unique<'a>(values: impl Iterator<Item = &'a str>) -> String {
+    let mut unique: Vec<&str> = values.collect();
+    unique.sort_unstable();
+    unique.dedup();
+    unique.join(", ")
 }

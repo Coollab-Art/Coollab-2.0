@@ -1,21 +1,27 @@
-//! ISF-specific test input: walking `isf-tests/` for `.fs` files and turning
-//! them into `OpSequenceDesc`s via the compiler. The runner side
-//! (`test_runner`) calls these from the `TestInput::Isf` branch.
+//! ISF test kind: walks `src/isf_tests/` for `.fs` shader files and turns each
+//! into a `TestSpec` (the converged form the runner executes). `tests()` is the
+//! kind's whole public surface, called from `discovery`'s kinds registry.
 
 use crate::Result;
 use crate::test_config_json::{TestCase, load_test_cases};
+use crate::test_spec::{Kind, TestSpec};
 use compiler_backend::ir::{IrGraph, IrnConstant, IrnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::link::wrap_module_as_subgraph;
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
-pub fn isf_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("isf-tests")
+/// Every ISF `.fs` file under the ISF root, converged to `TestSpec`s.
+pub fn tests() -> Vec<TestSpec> {
+    collect_isf_files().into_iter().map(isf_test_spec).collect()
+}
+
+fn isf_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests")
 }
 
 /// Walk the ISF root recursively for `.fs` source files.
-pub fn collect_isf_files() -> Vec<PathBuf> {
+fn collect_isf_files() -> Vec<PathBuf> {
     walkdir::WalkDir::new(isf_root())
         .into_iter()
         .filter_map(|e| e.ok())
@@ -28,7 +34,7 @@ pub fn collect_isf_files() -> Vec<PathBuf> {
 /// Panics if `isf_file` isn't a descendant of the ISF root or its path
 /// can't be expressed as UTF-8: callers are expected to pass only paths
 /// from `collect_isf_files`.
-pub fn isf_relative_dir(isf_file: &Path) -> String {
+fn isf_relative_dir(isf_file: &Path) -> String {
     let parent = isf_file
         .parent()
         .unwrap_or_else(|| panic!("ISF file '{}' has no parent directory", isf_file.display()));
@@ -47,10 +53,9 @@ pub fn isf_relative_dir(isf_file: &Path) -> String {
 }
 
 /// Load the sidecar JSON5 (`<stem>.json5`) next to `path` and return its
-/// test cases (or a single default case when no sidecar exists). Symmetric
-/// with how `IrGraphTestSpec::new` loads cases eagerly at registration:
-/// any malformed sidecar surfaces at discovery, not mid-run.
-pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
+/// test cases (or a single default case when no sidecar exists). Cases load
+/// eagerly at discovery so any malformed sidecar surfaces then, not mid-run.
+fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -58,6 +63,36 @@ pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     let isf_folder = path.parent().unwrap_or(Path::new("."));
     let config_path = isf_folder.join(format!("{isf_stem}.json5"));
     load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
+}
+
+/// Build the converged `TestSpec` for one ISF `.fs` file. Loads its cases
+/// eagerly so a malformed sidecar surfaces at discovery, not mid-run; the
+/// `build` closure captures the path and compiles it on demand.
+fn isf_test_spec(path: PathBuf) -> TestSpec {
+    let file = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_else(|| {
+            panic!(
+                "ISF file '{}' has no UTF-8 file stem to use as a test name",
+                path.display()
+            )
+        })
+        .to_owned();
+    let folder = isf_relative_dir(&path);
+    let test_cases = load_isf_test_cases(&path).unwrap_or_else(|e| {
+        panic!(
+            "Failed to load ISF test config for '{}': {e}",
+            path.display()
+        )
+    });
+    TestSpec {
+        file,
+        folder,
+        kind: Kind::Isf,
+        test_cases,
+        build: Box::new(move || build_isf_graph(&path)),
+    }
 }
 
 /// Every ISF image input pin is wired to a single shared `IrnLoadImage`
@@ -68,7 +103,7 @@ pub fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
 /// with image inputs is wrapped as a `IrnSubgraph` whose pins are plugged by a
 /// shared test-image `IrnLoadImage`; the caller-plugs model leaves any extra pins
 /// unwired (they lower to magenta). The runtime `lower`s the returned `IrGraph`.
-pub fn build_isf_graph(path: &Path) -> Result<IrGraph> {
+fn build_isf_graph(path: &Path) -> Result<IrGraph> {
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -91,7 +126,7 @@ pub fn build_isf_graph(path: &Path) -> Result<IrGraph> {
         // One shared LoadImage feeding every pin: avoids loading and caching the
         // texture once per pin when an ISF samples multiple inputs.
         let test_image_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/isf_test_image.png");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
         let path_source = parent.add_node(IrnConstant::new(PathValue::new(test_image_path)));
         let mut load = IrnLoadImage::new(false);
         load.label = Some("ISF test image)".to_owned());

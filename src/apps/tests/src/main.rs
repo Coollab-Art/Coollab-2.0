@@ -1,16 +1,21 @@
 //! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
-//! two sources - ISF `.fs` files under `isf-tests/` and Rust-defined
-//! `IrGraphTestSpec`s in `irgraph_tests/` - renders one frame
+//! two sources - ISF `.fs` files under `src/isf_tests/` and Rust-defined
+//! builders in `irgraph_tests/` (both converge to a `TestSpec`) - renders one frame
 //! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
+mod apply_variable_overrides;
+mod discovery;
+mod image_comparison;
 mod irgraph_tests;
+mod isf_tests;
+mod reference_files;
+mod run;
 mod test_config_json;
-mod test_isf;
-mod test_runner;
+mod test_spec;
 
 /// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
 /// Shadowing the prelude `Result` at crate root makes the one-type-param
@@ -19,9 +24,12 @@ mod test_runner;
 pub type Result<T> = std::result::Result<T, String>;
 
 use colored::Colorize;
+use discovery::{discover_tests, Filters};
+use image_comparison::ComparisonTolerance;
+use run::run_all_tests;
 use std::path::PathBuf;
 use std::time::Instant;
-use test_runner::*;
+use test_spec::{Kind, PreviewSize, RunMode, TestRunConfig};
 use utils::ImageSize;
 
 struct Args {
@@ -305,7 +313,7 @@ fn main() {
     let files: Vec<&str> = tests
         .iter()
         .take(preview_count)
-        .map(|test| test.file())
+        .map(|test| test.file.as_str())
         .collect();
     let preview = files.join(", ");
     if tests.len() <= preview_count {

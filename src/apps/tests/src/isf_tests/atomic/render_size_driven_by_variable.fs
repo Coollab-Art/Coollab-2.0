@@ -12,7 +12,7 @@
     ],
     "IMPORTED": {
         "importedImage": {
-            "PATH": "../../test-images/isf_test_image.png"
+            "PATH": "../isf_test_image.png"
         }
     },
     "PASSES": [

@@ -1,208 +1,28 @@
-mod apply_variable_overrides;
-mod discovery;
-mod image_comparison;
-mod reference_files;
+//! Executes discovered tests: builds each graph once, renders every case's
+//! frames headlessly, and either compares against a reference, writes one, or
+//! dumps a preview to `tmp/` (per `RunMode`). The test vocabulary it operates on
+//! lives in `test_spec`.
 
-pub use discovery::{Filters, discover_tests};
-pub use image_comparison::ComparisonTolerance;
-
-use apply_variable_overrides::apply_variable_overrides;
-use image_comparison::compare_images;
-use reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
-
-use crate::Result;
-use crate::irgraph_tests::IrGraphTestSpec;
+use crate::apply_variable_overrides::apply_variable_overrides;
+use crate::image_comparison::{compare_images, ComparisonTolerance};
+use crate::reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
 use crate::test_config_json::TestCase;
-use crate::test_isf::{build_isf_graph, isf_relative_dir};
+use crate::test_spec::{
+    PreviewSize, RunMode, TestOutcome, TestResult, TestRunConfig, TestSpec, TestsSummary,
+};
+use crate::Result;
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
 
-/// One discovered test, ready to run. Both variants flow through the same
-/// `run_test` -> `run_single_test_case` pipeline. ISF tests get their graph
-/// from the compiler; IrGraph tests build it directly in Rust. Both
-/// load their test cases at discovery time (eagerly from the sidecar JSON5
-/// for ISF, or already on `IrGraphTestSpec` for IrGraph).
-pub enum Test {
-    Isf {
-        path: PathBuf,
-        test_cases: Vec<TestCase>,
-    },
-    IrGraph(IrGraphTestSpec),
-}
-
-impl Test {
-    /// File name as it appears in reference image filenames and CLI `--file` filters.
-    pub fn file(&self) -> &str {
-        match self {
-            Test::Isf { path, .. } => path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("<unknown>"),
-            Test::IrGraph(spec) => spec.file,
-        }
-    }
-
-    /// Folder for `--folder` / `--ignore-folder` matching, "/"-separated.
-    /// Panics on a malformed ISF path (programming bug - `collect_isf_files`
-    /// only returns descendants of the root).
-    pub fn relative_dir(&self) -> String {
-        match self {
-            Test::Isf { path, .. } => isf_relative_dir(path),
-            Test::IrGraph(spec) => spec.folder.to_owned(),
-        }
-    }
-
-    /// True if any segment of the test's `relative_dir` is `failing` -
-    /// ISF tests under `isf-tests/failing/`, IrGraph tests under
-    /// `irgraph_tests/failing/`, future Lua/Python tests with the
-    /// same convention. Failing tests are skipped by default and only run
-    /// when filters explicitly target them.
-    pub fn is_in_failing_folder(&self) -> bool {
-        self.relative_dir()
-            .split('/')
-            .any(|segment| segment == "failing")
-    }
-
-    /// Cases to render for this test (resolution + frames + variable
-    /// overrides). Loaded once at discovery so a malformed sidecar fails
-    /// before any test runs, instead of mid-suite.
-    pub fn test_cases(&self) -> &[TestCase] {
-        match self {
-            Test::Isf { test_cases, .. } => test_cases,
-            Test::IrGraph(spec) => &spec.test_cases,
-        }
-    }
-
-    /// Test kind for the `--kind` filter. The two kinds share the same
-    /// `folder` namespace (so `--folder failing` matches both); `--kind`
-    /// is the orthogonal axis when you specifically want one kind only.
-    pub fn kind(&self) -> Kind {
-        match self {
-            Test::Isf { .. } => Kind::Isf,
-            Test::IrGraph(_) => Kind::IrGraph,
-        }
-    }
-}
-
-/// Test kind, the variant axis behind `--kind`. ISF tests live under
-/// `isf-tests/` and compile through the shader pipeline; IrGraph tests
-/// are Rust-defined builders under `irgraph_tests/`. CLI accepts the
-/// short forms (`isf`, `irgraph`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    Isf,
-    IrGraph,
-}
-
-impl Kind {
-    /// Parse a `--kind` CLI argument. Returns an `Err` with a user-facing
-    /// message when the value isn't recognised.
-    pub fn from_arg(arg: &str) -> Result<Self> {
-        match arg {
-            "isf" => Ok(Kind::Isf),
-            "irgraph" => Ok(Kind::IrGraph),
-            other => Err(format!(
-                "unknown test kind '{other}'. Use one of: 'isf', 'irgraph'"
-            )),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum RunMode {
-    /// Run tests and compare against existing references. Error if a reference is missing.
-    Compare,
-    /// Overwrite all reference images with current output.
-    UpdateAll,
-    /// Only process tests whose reference images are missing. Skip tests that already have references.
-    CreateMissing,
-    /// Render at a custom size and dump to `tmp/` for eyeballing while developing -
-    /// no comparison, no reference I/O. Drop the flag to return to normal testing.
-    Preview(PreviewSize),
-}
-
-/// Requested preview render size. `Scale` multiplies each case's own resolution
-/// (keeps aspect ratio); `Resolution` overrides every case to an exact size.
-#[derive(Clone, Copy, PartialEq)]
-pub enum PreviewSize {
-    Scale(f32),
-    Resolution(ImageSize),
-}
-
-pub struct TestResult {
-    /// Same string used as the reference image stem (see `full_test_case_name`):
-    /// `{test_name}[-{case_id}][-frame{n}]`. Reused verbatim for CLI output
-    /// so what you see in the terminal matches the filename on disk.
-    pub full_test_case_name: String,
-    pub outcome: TestOutcome,
-    /// Time spent in `runtime.render()` for this frame (only measured in benchmark mode).
-    pub render_duration: Option<Duration>,
-}
-
-pub enum TestOutcome {
-    /// Comparison ran and met the SSIM threshold.
-    Passed {
-        ssim: f64,
-    },
-    /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
-    Failed(String),
-    MissingReference,
-    ReferenceCreated,
-    /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
-    Preview {
-        rendered_size: ImageSize,
-    },
-}
-
-#[derive(Default)]
-pub struct TestsSummary {
-    pub passed: u32,
-    pub failed: u32,
-    pub missing_references: u32,
-    pub references_created: u32,
-}
-
-/// Configuration shared by every layer of a test run. Built once in `main` and
-/// threaded by reference through `run_all_tests` -> `run_isf_tests` ->
-/// `run_single_test_case`. Leaf comparison helpers take only the fields they
-/// need (`tmp_dir`, `tolerance`) rather than the whole config.
-///
-/// `reference_override_dir` is checked before `reference_dir`: if a per-test
-/// override reference exists in that folder, the runner uses it; otherwise it
-/// falls back to `reference_dir`. CI uses this to keep a sparse set of
-/// lavapipe-specific override references on top of the primary dev-GPU
-/// references (only shaders that genuinely differ between renderers).
-pub struct TestRunConfig<'a> {
-    pub reference_dir: &'a Path,
-    pub reference_override_dir: Option<&'a Path>,
-    pub tmp_dir: &'a Path,
-    pub run_mode: RunMode,
-    pub verbose: bool,
-    pub benchmark: bool,
-    pub tolerance: ComparisonTolerance,
-}
-
-impl TestsSummary {
-    fn record(&mut self, result: &TestResult) {
-        match &result.outcome {
-            TestOutcome::Passed { .. } => self.passed += 1,
-            TestOutcome::Failed(_) => self.failed += 1,
-            TestOutcome::MissingReference => self.missing_references += 1,
-            TestOutcome::ReferenceCreated => self.references_created += 1,
-            TestOutcome::Preview { .. } => {}
-        }
-    }
-}
-
-pub fn run_all_tests(tests: &[Test], config: &TestRunConfig) -> TestsSummary {
+pub fn run_all_tests(tests: &[TestSpec], config: &TestRunConfig) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
@@ -218,7 +38,7 @@ pub fn run_all_tests(tests: &[Test], config: &TestRunConfig) -> TestsSummary {
     for (test_index, test) in tests.iter().enumerate() {
         if let Some(progress_bar) = &progress_bar {
             progress_bar.set_position(test_index as u64 + 1);
-            progress_bar.set_message(test.file().to_owned());
+            progress_bar.set_message(test.file.clone());
         }
 
         let results = run_test(&mut runtime, test, config);
@@ -299,8 +119,8 @@ fn make_progress_bar(total: u64) -> ProgressBar {
     progress_bar
 }
 
-fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<TestResult> {
-    let test_name = test.file().to_owned();
+fn run_test(runtime: &mut Runtime, test: &TestSpec, config: &TestRunConfig) -> Vec<TestResult> {
+    let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
         vec![TestResult {
             full_test_case_name: test_name.clone(),
@@ -309,21 +129,13 @@ fn run_test(runtime: &mut Runtime, test: &Test, config: &TestRunConfig) -> Vec<T
         }]
     };
 
-    let test_cases = test.test_cases();
+    let test_cases = &test.test_cases;
 
-    // Both kinds build the graph once and reuse it for every case; cases differ
-    // only by the variable overrides applied to the blackboard at render time.
-    let prebuilt_graph = match test {
-        Test::Isf { path, .. } => match build_isf_graph(path) {
-            Ok(graph) => graph,
-            Err(message) => return fail_early(message),
-        },
-        Test::IrGraph(spec) => match (spec.build)() {
-            Ok(graph) => graph,
-            Err(message) => {
-                return fail_early(format!("Graph builder '{}' failed: {message}", spec.file));
-            }
-        },
+    // The graph is built once and reused for every case; cases differ only by
+    // the variable overrides applied to the blackboard at render time.
+    let prebuilt_graph = match (test.build)() {
+        Ok(graph) => graph,
+        Err(message) => return fail_early(message),
     };
 
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)

@@ -6,7 +6,7 @@ use variables::prelude::VariableId;
 
 /// One snapshot test case: resolution, the frames to capture, and any variable
 /// overrides applied before rendering. Shared by ISF tests (loaded from a sidecar
-/// `.json5`) and graph tests (built in Rust). See `test_runner` for how it's used.
+/// `.json5`) and graph tests (built in Rust). See `run` for how it's used.
 #[derive(Deserialize, Debug, Clone)]
 pub struct TestCase {
     /// Goes into the reference image filename (`{test_name}-{case_name}.png`
@@ -61,7 +61,7 @@ pub fn load_test_cases(json_path: &Path) -> Result<Vec<TestCase>> {
         return Ok(vec![TestCase::default()]);
     }
     // Case names land in reference image filenames, so hold them to the same
-    // snake_case rule as test names (enforced in `test_runner`).
+    // snake_case rule as test names (enforced in `discovery`).
     for case in &cases {
         if let Some(name) = &case.name
             && !is_snake_case(name)

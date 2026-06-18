@@ -11,9 +11,16 @@ So the rule is: make the feature work and look right in `tests` first, then wire
 
 Most of the time you'll write an IrGraph (`irgraph`) test - a Rust `fn test() -> Result<IrGraph>` that builds the graph and renders it (per-case variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
 
-Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, set up a dedicated file-based kind: a `<kind>-tests/` folder of input files plus extend the discovery code that turns each file into its own test.
+Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. Today ISF is the only file-based kind - `.fs` shaders in `src/isf_tests/`, compiled through the shader pipeline.
 
-Today ISF is the only such kind - `.fs` shaders in `isf-tests/`, compiled through the shader pipeline. Adding another (Shadertoy, 3D models, ...) is the same recipe: a `Kind`, a `Test` variant, and a discovery source. `80-Runtime Graph Snapshot Tests.md` walks through how that registration works, and the README covers the sibling `<kind>-tests/` folders.
+Adding a new kind (Shadertoy, 3D models, ...) is four small, local steps:
+
+1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestSpec>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), or hand-register Rust builders (like `irgraph_tests`).
+2. Add a `Kind` variant in `test_spec.rs` and a matching arm in `Kind::from_arg`.
+3. Add the module's `tests` fn to the `all_tests()` list in `discovery.rs`.
+4. `mod <kind>_tests;` in `main.rs`.
+
+Everything else - filtering, the `failing/` convention, sidecar JSON5 cases, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.
 
 ## json parametrization
 
