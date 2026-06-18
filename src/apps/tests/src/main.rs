@@ -14,6 +14,7 @@ mod irgraph_tests;
 mod isf_tests;
 mod reference_files;
 mod run;
+mod shadertoy_tests;
 mod test_config_json;
 mod test_spec;
 
@@ -24,7 +25,7 @@ mod test_spec;
 pub type Result<T> = std::result::Result<T, String>;
 
 use colored::Colorize;
-use discovery::{discover_tests, Filters};
+use discovery::{Filters, discover_tests};
 use image_comparison::ComparisonTolerance;
 use run::run_all_tests;
 use std::path::PathBuf;

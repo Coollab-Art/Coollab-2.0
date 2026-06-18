@@ -1,5 +1,5 @@
 use crate::test_spec::{Kind, TestSpec};
-use crate::{irgraph_tests, isf_tests};
+use crate::{irgraph_tests, isf_tests, shadertoy_tests};
 use colored::Colorize;
 use utils::is_snake_case;
 
@@ -182,7 +182,11 @@ pub fn discover_tests(filters: &Filters) -> Vec<TestSpec> {
 /// (plus a `Kind` variant and a `mod` line in `main`). `Vec` of fn pointers so
 /// the list takes no manual length. See `99-Self-Contained Test Kinds.md`.
 fn all_tests() -> Vec<TestSpec> {
-    let kinds: Vec<fn() -> Vec<TestSpec>> = vec![isf_tests::tests, irgraph_tests::tests];
+    let kinds: Vec<fn() -> Vec<TestSpec>> = vec![
+        isf_tests::tests,
+        irgraph_tests::tests,
+        shadertoy_tests::tests,
+    ];
     kinds
         .into_iter()
         .flat_map(|kind_tests| kind_tests())

@@ -3,9 +3,9 @@
 //! tests collapse to a single `TestSpec` at discovery, so the runner treats
 //! every test uniformly - no per-kind branching.
 
+use crate::Result;
 use crate::image_comparison::ComparisonTolerance;
 use crate::test_config_json::TestCase;
-use crate::Result;
 use compiler_backend::ir::IrGraph;
 use std::path::Path;
 use std::time::Duration;
@@ -54,6 +54,7 @@ impl TestSpec {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Isf,
+    Shadertoy,
     IrGraph,
 }
 
@@ -63,6 +64,7 @@ impl Kind {
     pub fn from_arg(arg: &str) -> Result<Self> {
         match arg {
             "isf" => Ok(Kind::Isf),
+            "shadertoy" => Ok(Kind::Shadertoy),
             "irgraph" => Ok(Kind::IrGraph),
             other => Err(format!(
                 "unknown test kind '{other}'. Use one of: 'isf', 'irgraph'"

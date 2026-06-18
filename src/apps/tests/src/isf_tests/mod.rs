@@ -1,7 +1,3 @@
-//! ISF test kind: walks `src/isf_tests/` for `.fs` shader files and turns each
-//! into a `TestSpec` (the converged form the runner executes). `tests()` is the
-//! kind's whole public surface, called from `discovery`'s kinds registry.
-
 use crate::Result;
 use crate::test_config_json::{TestCase, load_test_cases};
 use crate::test_spec::{Kind, TestSpec};
@@ -11,16 +7,10 @@ use compiler_frontend::link::wrap_module_as_subgraph;
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
-/// Every ISF `.fs` file under the ISF root, converged to `TestSpec`s.
 pub fn tests() -> Vec<TestSpec> {
     collect_isf_files().into_iter().map(isf_test_spec).collect()
 }
 
-fn isf_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests")
-}
-
-/// Walk the ISF root recursively for `.fs` source files.
 fn collect_isf_files() -> Vec<PathBuf> {
     walkdir::WalkDir::new(isf_root())
         .into_iter()
@@ -28,6 +18,10 @@ fn collect_isf_files() -> Vec<PathBuf> {
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "fs"))
         .map(|entry| entry.into_path())
         .collect()
+}
+
+fn isf_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests")
 }
 
 /// Path of `isf_file` relative to `isf_root()`, with `/` separators.

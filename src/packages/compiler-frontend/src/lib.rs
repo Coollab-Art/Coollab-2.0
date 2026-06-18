@@ -17,4 +17,6 @@ pub mod compile_switcher;
 pub mod compiled_module;
 pub mod isf;
 pub mod link;
-pub mod nodeslib; // TODO(Compiler) should be public?
+// TODO(Compiler) should be public?
+pub mod nodeslib;
+pub mod shadertoy;
