@@ -128,7 +128,6 @@ pub fn compile(
         &shared_image_entries,
         ubo_node.as_ref(),
         &render_size_ubo_nodes,
-        &var_name_in_code_to_var_id,
         &mut graph,
     )?;
 

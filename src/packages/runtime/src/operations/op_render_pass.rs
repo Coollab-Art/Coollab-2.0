@@ -1,7 +1,7 @@
-use crate::gpu::evaluate_size_expression::{resolve_render_size_inputs, RenderSizeEvaluator};
 use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
 use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
+use values::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct OpRenderPassDesc {
@@ -10,7 +10,7 @@ pub struct OpRenderPassDesc {
     pub bind_groups: Vec<BindGroupDesc>,
     pub output_target: OutputTargetDesc,
     pub output_format: wgpu::TextureFormat,
-    pub output_size: RenderSizeDesc,
+    pub render_size: InputPin<data_type::ImageSize>,
 }
 
 impl OpRenderPassDesc {
@@ -19,7 +19,7 @@ impl OpRenderPassDesc {
         for bind_group in &self.bind_groups {
             bind_group.collect_inputs(&mut |from| inputs.push(from));
         }
-        inputs.extend(self.output_size.inputs());
+        inputs.push(self.render_size.from);
         inputs
     }
 }
@@ -33,9 +33,8 @@ pub struct OpRenderPass {
     bind_groups_desc: Vec<BindGroupDesc>,
     output_target: OutputTargetDesc,
     output_format: wgpu::TextureFormat,
-    /// Pins feeding the output-size expression (resolved each frame).
-    output_size: RenderSizeDesc,
-    output_size_evaluator: RenderSizeEvaluator,
+    /// Pin feeding the render size (resolved to an `ImageSize` each frame).
+    render_size: InputPin<data_type::ImageSize>,
 }
 
 impl OpRenderPass {
@@ -62,8 +61,7 @@ impl OpRenderPass {
             bind_groups_desc: desc.bind_groups.clone(),
             output_target: desc.output_target.clone(),
             output_format: desc.output_format,
-            output_size: desc.output_size.clone(),
-            output_size_evaluator: RenderSizeEvaluator::new(&desc.output_size)?,
+            render_size: desc.render_size,
         })
     }
 
@@ -81,8 +79,27 @@ impl OpRenderPass {
             .collect::<Result<_>>()?;
 
         // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
-        let (render_size, size_variables) = resolve_render_size_inputs(ctx, &self.output_size)?;
-        let pass_size = self.output_size_evaluator.evaluate(render_size, &size_variables)?;
+        let pass_size = match ctx.resolve_value(self.render_size.from)? {
+            Value::ImageSize(size) => size.0,
+            value @ (Value::Float(_)
+            | Value::Int(_)
+            | Value::Enum(_)
+            | Value::Bool(_)
+            | Value::Event(_)
+            | Value::Vec2(_)
+            | Value::Vec4(_)
+            | Value::Color(_)
+            | Value::Date(_)
+            | Value::Time(_)
+            | Value::FrameIndex(_)
+            | Value::String(_)
+            | Value::Path(_)) => {
+                return Err(format!(
+                    "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
+                )
+                .into())
+            }
+        };
         let texture = match &self.output_target {
             OutputTargetDesc::TransientTexture => ctx.texture_pool.acquire(
                 &ctx.wgpu.device,
@@ -175,7 +192,7 @@ impl Operation for OpRenderPass {
         for bind_group in &self.bind_groups_desc {
             bind_group.collect_inputs(&mut |from| inputs.push(from));
         }
-        inputs.extend(self.output_size.inputs());
+        inputs.push(self.render_size.from);
         ctx.version_from_inputs(&inputs)
     }
 }

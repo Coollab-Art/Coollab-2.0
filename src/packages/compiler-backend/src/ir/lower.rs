@@ -152,13 +152,14 @@ impl Lowering {
                     let from = self.resolve_pin(view, memo, pin)?;
                     uniforms.push(UniformDesc { offset, from });
                 }
-                op_ref(self.out.add_operation(OperationDesc::UniformBuffer(
-                    OpUniformBufferDesc {
-                        label: op.label.clone(),
-                        size: layout.size,
-                        uniforms,
-                    },
-                )))
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::UniformBuffer(OpUniformBufferDesc {
+                            label: op.label.clone(),
+                            size: layout.size,
+                            uniforms,
+                        })),
+                )
             }
             IrNode::RenderSizeExpression(op) => {
                 let render_size = self.lower_render_size(view, memo, &op.render_size)?;
@@ -194,11 +195,14 @@ impl Lowering {
                     return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
                 }
                 let input = self.resolve_pin(view, memo, &op.input)?;
-                op_ref(self.out.add_operation(OperationDesc::Convert(OpConvertDesc {
-                    label: None,
-                    input,
-                    to: op.to,
-                })))
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Convert(OpConvertDesc {
+                            label: None,
+                            input,
+                            to: op.to,
+                        })),
+                )
             }
             IrNode::Switcher(switcher) => {
                 let scenes = switcher
@@ -276,13 +280,14 @@ impl Lowering {
             }
             IrNode::VideoPlayer(op) => {
                 let time = self.resolve_pin(view, memo, &op.time)?;
-                op_ref(self.out.add_operation(OperationDesc::VideoPlayer(
-                    OpVideoPlayerDesc {
-                        label: op.label.clone(),
-                        path: op.path.clone(),
-                        time: InputPin::new(time),
-                    },
-                )))
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::VideoPlayer(OpVideoPlayerDesc {
+                            label: op.label.clone(),
+                            path: op.path.clone(),
+                            time: InputPin::new(time),
+                        })),
+                )
             }
             // --- Sources: added to the resolved-on-reference pool ---
             IrNode::Constant(source) => {
@@ -383,14 +388,14 @@ impl Lowering {
             }
             bind_groups.push(BindGroupDesc { entries });
         }
-        let output_size = self.lower_render_size(view, memo, &render_pass.output_size)?;
+        let render_size = InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
         Ok(OpRenderPassDesc {
             label: render_pass.label.clone(),
             pipeline: render_pass.pipeline.clone(),
             bind_groups,
             output_target: render_pass.output_target.clone(),
             output_format: render_pass.output_format,
-            output_size,
+            render_size,
         })
     }
 }
@@ -554,7 +559,8 @@ mod tests {
         let mut render_size_pin = IrInputPin::new("render_size");
         render_size_pin.connect(render_size_source);
 
-        let variable_source = graph.add_variable_node(VariableId("scale".to_owned()), DataType::Float);
+        let variable_source =
+            graph.add_variable_node(VariableId("scale".to_owned()), DataType::Float);
         let mut variable_pin = ErasedValuePin::new("scale", DataType::Float);
         variable_pin.set_from(Some(variable_source));
 

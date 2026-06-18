@@ -39,7 +39,8 @@ impl RenderSizeEvaluator {
             match expr {
                 Some(expr) => Ok(evaluate_expression(expr, &context)?.max(1.0) as u32),
                 None => fallback.ok_or_else(|| {
-                    "render-size pin missing for a None WIDTH/HEIGHT dimension (compiler bug)".into()
+                    "render-size pin missing for a None WIDTH/HEIGHT dimension (compiler bug)"
+                        .into()
                 }),
             }
         };
@@ -59,7 +60,10 @@ impl RenderSizeEvaluator {
         context.func("round", f64::round);
         if let Some(render_size) = render_size {
             context.var(format!("{VARIABLE_PREFIX}WIDTH"), render_size.width as f64);
-            context.var(format!("{VARIABLE_PREFIX}HEIGHT"), render_size.height as f64);
+            context.var(
+                format!("{VARIABLE_PREFIX}HEIGHT"),
+                render_size.height as f64,
+            );
         }
         for (name, value) in variables {
             context.var(format!("{VARIABLE_PREFIX}{name}"), *value);
@@ -81,8 +85,11 @@ fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
 pub type RenderSizeInputs = (Option<ImageSize>, Vec<(String, f64)>);
 
 /// Resolve a `RenderSizeDesc`'s pins to the values `RenderSizeEvaluator::evaluate`
-/// needs. Shared by `OpRenderSize` and `OpRenderPass`.
-pub fn resolve_render_size_inputs(ctx: &GpuContext, desc: &RenderSizeDesc) -> Result<RenderSizeInputs> {
+/// needs.
+pub fn resolve_render_size_inputs(
+    ctx: &GpuContext,
+    desc: &RenderSizeDesc,
+) -> Result<RenderSizeInputs> {
     let render_size = match desc.render_size {
         Some(from) => match ctx.resolve_value(from)? {
             Value::ImageSize(size) => Some(size.0),

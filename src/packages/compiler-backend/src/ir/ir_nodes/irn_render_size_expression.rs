@@ -3,7 +3,8 @@ use runtime::operations::prelude::*;
 
 /// IR form of an ISF render-size expression: the raw `WIDTH`/`HEIGHT` strings plus
 /// the pins feeding the values they reference. Lowered to a `RenderSizeDesc`.
-/// Shared by `IrnRenderSizeExpression` and `IrnRenderPass`'s output size.
+/// The payload of `IrnRenderSizeExpression` (its only consumer; see
+/// `100-Render Pass Output Size Pin.md`).
 #[derive(Debug, Clone, Default)]
 pub struct IrRenderSize {
     pub width: Option<String>,

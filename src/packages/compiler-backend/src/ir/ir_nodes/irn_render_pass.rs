@@ -1,10 +1,7 @@
-use crate::ir::{image_output, InputPinView, IrInputPin, IrNodeView, IrOutputPin, IrRenderSize};
+use crate::ir::{image_output, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
-/// A GPU render pass. Dynamic-arity: its image/uniform inputs live in the
-/// bind-group entries; its output size flows through the `output_size` pins. ISF
-/// shaders compile to this.
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
@@ -12,7 +9,29 @@ pub struct IrnRenderPass {
     pub bind_groups: Vec<IrBindGroup>,
     pub output_target: OutputTargetDesc,
     pub output_format: wgpu::TextureFormat,
-    pub output_size: IrRenderSize,
+    pub render_size: IrInputPin<data_type::ImageSize>,
+}
+
+impl IrnRenderPass {
+    /// Builds the `render_size` pin (owning its name); the caller connects it.
+    /// The dynamic-arity bind-group pins are passed in already wired (see
+    /// `89-Operation Pin Constructors.md`).
+    pub fn new(
+        label: Option<String>,
+        pipeline: RenderPipelineDesc,
+        bind_groups: Vec<IrBindGroup>,
+        output_target: OutputTargetDesc,
+        output_format: wgpu::TextureFormat,
+    ) -> Self {
+        Self {
+            label,
+            pipeline,
+            bind_groups,
+            output_target,
+            output_format,
+            render_size: IrInputPin::new("render_size"),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +90,7 @@ impl IrNodeView for IrnRenderPass {
             .iter()
             .flat_map(|group| group.entries.iter().map(|entry| entry.pin()))
             .collect();
-        pins.extend(self.output_size.input_pins());
+        pins.push(&self.render_size);
         pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
@@ -80,7 +99,7 @@ impl IrNodeView for IrnRenderPass {
             .iter_mut()
             .flat_map(|group| group.entries.iter_mut().map(|entry| entry.pin_mut()))
             .collect();
-        pins.extend(self.output_size.input_pins_mut());
+        pins.push(&mut self.render_size);
         pins
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {

@@ -29,15 +29,23 @@ pub(super) fn create_ubo_node(
         .into()
 }
 
-/// Deduplicates passes that share a `(WIDTH, HEIGHT)` expression pair: one RENDERSIZE
-/// UBO node per distinct pair, keyed by that pair in the returned map.
+/// The shared per-`(WIDTH, HEIGHT)` render-size nodes: the `IrnRenderSizeExpression`
+/// producer (an `ImageSize`, feeding each pass's `render_size`) and the RENDERSIZE
+/// UBO node (a `vec2`, plugged into the per-pass bind group).
+type RenderSizeNodes = (OutputPin<data_type::ImageSize>, IrPinRef);
+
+/// Deduplicates passes that share a `(WIDTH, HEIGHT)` expression pair: one
+/// `IrnRenderSizeExpression` + RENDERSIZE UBO per distinct pair, keyed by that pair
+/// in the returned map. The single expression node feeds both the UBO and every
+/// sharing pass's render size, so the expression is evaluated once per frame, not
+/// twice. See `100-Render Pass Output Size Pin.md`.
 pub(super) fn create_render_size_ubo_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
     var_name_in_code_to_var_id: &HashMap<String, VariableId>,
     graph: &mut IrGraph,
-) -> HashMap<(Option<String>, Option<String>), IrPinRef> {
-    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), IrPinRef> =
+) -> HashMap<(Option<String>, Option<String>), RenderSizeNodes> {
+    let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RenderSizeNodes> =
         HashMap::new();
 
     for pass in passes {
@@ -62,11 +70,11 @@ pub(super) fn create_render_size_ubo_nodes(
         let render_size_as_vec2 = graph.add_node(convert);
         let mut pin = ErasedValuePin::new("RENDERSIZE", DataType::Vec2);
         pin.set_from(Some(render_size_as_vec2.into()));
-        let node = graph.add_node(IrnUniformBuffer {
+        let ubo = graph.add_node(IrnUniformBuffer {
             label: Some(label),
             uniforms: vec![pin],
         });
-        render_size_ubo_nodes.insert(key, node.into());
+        render_size_ubo_nodes.insert(key, (render_size_producer, ubo.into()));
     }
 
     render_size_ubo_nodes
@@ -174,8 +182,7 @@ pub(super) fn create_pass_nodes(
     named_buffers: &[NamedBuffer],
     shared_image_entries: &[SharedImageEntry],
     ubo_node: Option<&IrPinRef>,
-    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), IrPinRef>,
-    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RenderSizeNodes>,
     graph: &mut IrGraph,
 ) -> Result<IrPinRef> {
     // Initialize sources: persistent buffers always read from their PingPongRead
@@ -214,9 +221,8 @@ pub(super) fn create_pass_nodes(
 
         // Group 1 (per-pass): RENDERSIZE UBO + named buffer textures
         let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
-        let mut per_pass_entries = vec![IrBindGroupEntry::uniform_buffer(
-            render_size_ubo_nodes[&render_size_key],
-        )];
+        let (render_size_producer, render_size_ubo) = render_size_ubo_nodes[&render_size_key];
+        let mut per_pass_entries = vec![IrBindGroupEntry::uniform_buffer(render_size_ubo)];
         for buffer in named_buffers {
             let producer = match named_buffer_sources.get(&buffer.name) {
                 Some(node) => *node,
@@ -269,9 +275,6 @@ pub(super) fn create_pass_nodes(
             None => OutputTargetDesc::TransientTexture,
         };
 
-        // Build output size desc
-        let output_size = build_render_size(pass, var_name_in_code_to_var_id, graph);
-
         // Create the shader node
         let label = if is_multi_pass {
             let target_suffix = pass
@@ -283,33 +286,32 @@ pub(super) fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let node: IrPinRef = graph
-            .add_node(IrnRenderPass {
-                label: Some(label),
-                pipeline: RenderPipelineDesc {
-                    vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
-                        &vertex_module,
-                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
-                    vertex_entry_point: Some("main"),
-                    vertex_count,
-                    fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
-                        &fragment_module,
-                    )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO(ISF) if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-                    fragment_entry_point: Some("main"),
+        let mut render_pass = IrnRenderPass::new(
+            Some(label),
+            RenderPipelineDesc {
+                vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(&vertex_module)?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
+                vertex_entry_point: Some("main"),
+                vertex_count,
+                fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
+                    &fragment_module,
+                )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO(ISF) if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
+                fragment_entry_point: Some("main"),
+            },
+            vec![
+                IrBindGroup {
+                    entries: shared_entries,
                 },
-                bind_groups: vec![
-                    IrBindGroup {
-                        entries: shared_entries,
-                    },
-                    IrBindGroup {
-                        entries: per_pass_entries,
-                    },
-                ],
-                output_target,
-                output_format,
-                output_size,
-            })
-            .into();
+                IrBindGroup {
+                    entries: per_pass_entries,
+                },
+            ],
+            output_target,
+            output_format,
+        );
+        // The render size is fed by the same `IrnRenderSizeExpression` that feeds
+        // this pass's RENDERSIZE UBO, so the expression is evaluated once.
+        render_pass.render_size.connect(render_size_producer);
+        let node: IrPinRef = graph.add_node(render_pass).into();
 
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers point at this pass node here to
