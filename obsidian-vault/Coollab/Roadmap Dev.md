@@ -7,8 +7,6 @@
 
 ### Shadertoy
 
-- iResolution is bugged
-- flip y
 - test many shaders
 - multi pass
 - parse from url / api / webpage?

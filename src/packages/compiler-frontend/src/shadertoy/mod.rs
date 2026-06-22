@@ -308,7 +308,7 @@ layout (set = 0, binding = 0) uniform _coollab_UniformBufferObject {{
         let fragment = format!(
             "\
 out vec4 _coollab_OutColor;
- // #define gl_FragCoord vec4(gl_FragCoord.x, iResolution.y - gl_FragCoord.y, gl_FragCoord.zw) // TODO(Shadertoy) Do we really need this hack ?
+#define gl_FragCoord vec4(gl_FragCoord.x, iResolution.y - gl_FragCoord.y, gl_FragCoord.zw) // TODO(Shadertoy) TODO(ISF) Do we really need this hack ? Can't we just flip the image afterwards or something?
 {shared_preamble}
 {fragment_code}
 void main()
