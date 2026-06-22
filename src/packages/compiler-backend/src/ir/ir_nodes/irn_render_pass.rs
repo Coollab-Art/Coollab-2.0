@@ -1,34 +1,32 @@
-use crate::ir::{image_output, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{InputPinView, IrInputPin, IrNodeView, IrOutputPin, image_output};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
-    pub pipeline: RenderPipelineDesc,
+    pub pipeline: IrInputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<IrBindGroup>,
     pub output_target: OutputTargetDesc,
-    pub output_format: wgpu::TextureFormat,
-    pub render_size: IrInputPin<data_type::ImageSize>,
+    pub vertex_count: u32,
+    pub render_size: IrInputPin<dtype::ImageSize>,
 }
 
 impl IrnRenderPass {
-    /// Builds the `render_size` pin (owning its name); the caller connects it.
-    /// The dynamic-arity bind-group pins are passed in already wired (see
-    /// `89-Operation Pin Constructors.md`).
+    /// The dynamic-arity bind-group pins are passed in
+    /// already wired (see `89-Operation Pin Constructors.md`).
     pub fn new(
         label: Option<String>,
-        pipeline: RenderPipelineDesc,
         bind_groups: Vec<IrBindGroup>,
         output_target: OutputTargetDesc,
-        output_format: wgpu::TextureFormat,
+        vertex_count: u32,
     ) -> Self {
         Self {
             label,
-            pipeline,
+            pipeline: IrInputPin::new("pipeline"),
             bind_groups,
             output_target,
-            output_format,
+            vertex_count,
             render_size: IrInputPin::new("render_size"),
         }
     }
@@ -39,11 +37,29 @@ pub struct IrBindGroup {
     pub entries: Vec<IrBindGroupEntry>,
 }
 
+impl IrBindGroup {
+    /// The layout shape (binding kinds, in order) this bind group fits into,
+    /// for the `IrnMakeRenderPipeline` that builds the matching pipeline. Mirrors
+    /// the runtime's `BindGroupDesc::layout` so the two never drift.
+    pub fn layout(&self) -> BindGroupLayoutDesc {
+        BindGroupLayoutDesc {
+            entries: self
+                .entries
+                .iter()
+                .map(|entry| match entry {
+                    IrBindGroupEntry::UniformBuffer(_) => BindGroupLayoutEntryDesc::UniformBuffer,
+                    IrBindGroupEntry::Texture2d { .. } => BindGroupLayoutEntryDesc::Texture2D,
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum IrBindGroupEntry {
-    UniformBuffer(IrInputPin<data_type::UniformBuffer>),
+    UniformBuffer(IrInputPin<dtype::UniformBuffer>),
     Texture2d {
-        source: IrInputPin<data_type::Image>,
+        source: IrInputPin<dtype::Image>,
         filter: wgpu::FilterMode,
     },
 }
@@ -85,20 +101,22 @@ impl IrNodeView for IrnRenderPass {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = self
-            .bind_groups
-            .iter()
-            .flat_map(|group| group.entries.iter().map(|entry| entry.pin()))
-            .collect();
+        let mut pins: Vec<&dyn InputPinView> = vec![&self.pipeline];
+        pins.extend(
+            self.bind_groups
+                .iter()
+                .flat_map(|group| group.entries.iter().map(|entry| entry.pin())),
+        );
         pins.push(&self.render_size);
         pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> = self
-            .bind_groups
-            .iter_mut()
-            .flat_map(|group| group.entries.iter_mut().map(|entry| entry.pin_mut()))
-            .collect();
+        let mut pins: Vec<&mut dyn InputPinView> = vec![&mut self.pipeline];
+        pins.extend(
+            self.bind_groups
+                .iter_mut()
+                .flat_map(|group| group.entries.iter_mut().map(|entry| entry.pin_mut())),
+        );
         pins.push(&mut self.render_size);
         pins
     }

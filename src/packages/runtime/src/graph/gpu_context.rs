@@ -294,6 +294,31 @@ impl<'a> GpuContext<'a> {
         }
     }
 
+    /// Resolve a shader pin to its compiled module (cheap Arc clone).
+    pub fn resolve_shader(&self, from: OutputPinRef) -> Result<std::sync::Arc<CompiledShader>> {
+        let OutputPinRef::Operation { op, .. } = from else {
+            return Err("shader pin must be fed by an operation (compiler bug)".into());
+        };
+        match &self.inputs.operation_output(op)?.data {
+            Data::Shader(shader) => Ok(shader.clone()),
+            other => Err(format!("shader pin fed by {other:?} (compiler bug)").into()),
+        }
+    }
+
+    /// Resolve a render-pipeline pin to its linked pipeline (cheap Arc clone).
+    pub fn resolve_render_pipeline(
+        &self,
+        from: OutputPinRef,
+    ) -> Result<std::sync::Arc<RenderPipelineData>> {
+        let OutputPinRef::Operation { op, .. } = from else {
+            return Err("render-pipeline pin must be fed by an operation (compiler bug)".into());
+        };
+        match &self.inputs.operation_output(op)?.data {
+            Data::RenderPipeline(pipeline) => Ok(pipeline.clone()),
+            other => Err(format!("render-pipeline pin fed by {other:?} (compiler bug)").into()),
+        }
+    }
+
     /// Resolve a value pin to its current `Value`.
     pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
         // `RenderSize` needs the ambient render size, which lives here and not in

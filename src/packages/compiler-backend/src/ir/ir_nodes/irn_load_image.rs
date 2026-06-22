@@ -1,4 +1,4 @@
-// See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
+﻿// See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
 use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
@@ -9,7 +9,7 @@ use runtime::operations::prelude::*;
 pub struct IrnLoadImage {
     pub label: Option<String>,
     // TODO(IrnLoadImage) option to choose if we hot reload or not; default "Only in Preview".
-    pub path: IrInputPin<data_type::Path>,
+    pub path: IrInputPin<dtype::Path>,
     pub is_hot_reloaded: bool,
 }
 

@@ -1,4 +1,4 @@
-// See `66-Video Playback Node.md`
+﻿// See `66-Video Playback Node.md`
 
 use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
@@ -10,7 +10,7 @@ use runtime::operations::prelude::*;
 pub struct IrnVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
-    pub time: IrInputPin<data_type::Float>,
+    pub time: IrInputPin<dtype::Float>,
 }
 
 impl IrnVideoPlayer {

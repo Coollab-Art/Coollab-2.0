@@ -1,4 +1,4 @@
-use super::super::{horizontal_pattern, new_graph};
+﻿use super::super::{horizontal_pattern, new_graph};
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -22,7 +22,7 @@ pub fn test() -> Result<IrGraph> {
         },
     );
 
-    let path = graph.add_node(IrnVariable::<data_type::Path>::new(path_id));
+    let path = graph.add_node(IrnVariable::<dtype::Path>::new(path_id));
     let mut load = IrnLoadImage::new(false);
     load.path.connect_raw(path);
     let load_image = graph.add_node(load);

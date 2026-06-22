@@ -1,4 +1,4 @@
-//! The editable IR input pin and the object-safe `InputPinView` trait the editor
+﻿//! The editable IR input pin and the object-safe `InputPinView` trait the editor
 //! iterates over. Unlike the lowered, thin `InputPin<T>` (just a concrete
 //! `from`), the IR pin is "fat": it also carries the display name, description,
 //! and the value-editing metadata the editor needs. `lower` validates that the
@@ -12,7 +12,7 @@ use values::prelude::ValueMetadata;
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
 /// turns a plugged pin into a thin `InputPin<T>` and errors on an unplugged pin.
-/// The data type `T` is one of the `data_type::*` markers and gives compile-time
+/// The data type `T` is one of the `dtype::*` markers and gives compile-time
 /// wiring safety at construction.
 #[derive(Debug, Clone)]
 pub struct IrInputPin<T> {

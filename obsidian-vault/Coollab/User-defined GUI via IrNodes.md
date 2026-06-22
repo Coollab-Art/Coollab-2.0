@@ -1,0 +1,1 @@
+Create some IrNodes that creates ui like, some buttons, sliders, or a [[Text Editor]] for the [[IrGraph that does a Live Coding setup.canvas]]

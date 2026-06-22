@@ -1,4 +1,4 @@
-use super::super::new_graph;
+﻿use super::super::new_graph;
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -43,14 +43,14 @@ pub fn test() -> Result<IrGraph> {
         },
     );
 
-    let source = graph.add_node(IrnVariable::<data_type::Path>::new(source_id));
+    let source = graph.add_node(IrnVariable::<dtype::Path>::new(source_id));
     let mut load = IrnLoadImage::new(false);
     load.label = Some("test pattern".to_owned());
     load.path.connect_raw(source);
     let load_image = graph.add_node(load);
 
-    let placement = graph.add_node(IrnVariable::<data_type::Enum>::new(placement_id));
-    let filter = graph.add_node(IrnVariable::<data_type::Enum>::new(filter_id));
+    let placement = graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id));
+    let filter = graph.add_node(IrnVariable::<dtype::Enum>::new(filter_id));
     let render_size = graph.add_node(IrnRenderSize);
     let mut resize = IrnResizeImage::new();
     resize.image.connect_raw(load_image);

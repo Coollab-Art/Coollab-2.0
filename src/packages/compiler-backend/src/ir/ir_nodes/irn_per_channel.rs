@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+﻿use crate::ir::{ir_input_pins, IrInputPin, IrNode, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// Runs `inner` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding
@@ -6,7 +6,7 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnPerChannel {
     pub label: Option<String>,
-    pub audio: IrInputPin<data_type::MultiChannelBuffer>,
+    pub audio: IrInputPin<dtype::MultiChannelBuffer>,
     pub inner: Box<IrNode>,
 }
 

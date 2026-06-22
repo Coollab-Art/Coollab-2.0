@@ -1,4 +1,4 @@
-// See `90-LoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
+﻿// See `90-LoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -7,7 +7,7 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpLoadImageDesc {
     pub label: Option<String>,
-    pub path: InputPin<data_type::Path>,
+    pub path: InputPin<dtype::Path>,
     // TODO(LoadImage) wire up file watcher and reload when this is true
     pub is_hot_reloaded: bool,
 }

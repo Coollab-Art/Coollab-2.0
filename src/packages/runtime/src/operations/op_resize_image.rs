@@ -1,4 +1,4 @@
-// See `33-Resize Node in OpSequence.md`, `81-Render Size at the Output Boundary.md`,
+﻿// See `33-Resize Node in OpSequence.md`, `81-Render Size at the Output Boundary.md`,
 // and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;
@@ -10,8 +10,8 @@ use values::prelude::{EnumValueBridge, Value};
 #[derive(Debug, Clone)]
 pub struct OpResizeImageDesc {
     pub label: Option<String>,
-    pub image: InputPin<data_type::Image>,
-    pub target_size: InputPin<data_type::ImageSize>,
+    pub image: InputPin<dtype::Image>,
+    pub target_size: InputPin<dtype::ImageSize>,
     pub behaviour: ResizeBehaviourDesc,
 }
 
@@ -41,7 +41,7 @@ impl OpResizeImage {
     }
 }
 
-fn resolve_enum<T: EnumValueBridge>(ctx: &GpuContext, pin: InputPin<data_type::Enum>) -> Result<T> {
+fn resolve_enum<T: EnumValueBridge>(ctx: &GpuContext, pin: InputPin<dtype::Enum>) -> Result<T> {
     let value = ctx.resolve_value(pin.from)?;
     T::from_value(&value).map_err(|e| format!("ResizeImage: {e}").into())
 }

@@ -1,4 +1,4 @@
-//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
+﻿//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
 //! references one `OutputPin<T>` (same data type `T`), so mis-wiring - e.g.
 //! plugging an image into a value pin - is a Rust compile error. Fine-grained
 //! `Value` kinds (Float vs Path) are still checked at resolution time, not here.
@@ -52,12 +52,14 @@ pub enum OutputPinRef {
 /// data types (`Image`, `UniformBuffer`, ...) are spelled out.
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        pub mod data_type {
+        pub mod dtype {
             // Data types that are not CPU `Value`s.
             #[derive(Debug, Clone, Copy)] pub struct Image;
             #[derive(Debug, Clone, Copy)] pub struct UniformBuffer;
             #[derive(Debug, Clone, Copy)] pub struct Buffer;
             #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
+            #[derive(Debug, Clone, Copy)] pub struct Shader;
+            #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
             // One marker per `Value` kind.
             $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
         }
@@ -70,6 +72,8 @@ macro_rules! define_pin_data_types {
             UniformBuffer,
             Buffer,
             MultiChannelBuffer,
+            Shader,
+            RenderPipeline,
             $( $variant, )*
         }
 
@@ -77,11 +81,13 @@ macro_rules! define_pin_data_types {
         pub trait WithDataType {
             const DATA_TYPE: DataType;
         }
-        impl WithDataType for data_type::Image { const DATA_TYPE: DataType = DataType::Image; }
-        impl WithDataType for data_type::UniformBuffer { const DATA_TYPE: DataType = DataType::UniformBuffer; }
-        impl WithDataType for data_type::Buffer { const DATA_TYPE: DataType = DataType::Buffer; }
-        impl WithDataType for data_type::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
-        $( impl WithDataType for data_type::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
+        impl WithDataType for dtype::Image { const DATA_TYPE: DataType = DataType::Image; }
+        impl WithDataType for dtype::UniformBuffer { const DATA_TYPE: DataType = DataType::UniformBuffer; }
+        impl WithDataType for dtype::Buffer { const DATA_TYPE: DataType = DataType::Buffer; }
+        impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
+        impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
+        impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
+        $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
 
         impl DataType {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.

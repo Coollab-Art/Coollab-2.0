@@ -1,0 +1,24 @@
+{
+	"nodes":[
+		{"id":"feb5310c63f8e7fa","x":-341,"y":-73,"width":250,"height":60,"type":"text","text":"String Variable (Fragment code)"},
+		{"id":"d2aa5ca772a41d64","x":-40,"y":-73,"width":250,"height":60,"type":"text","text":"Make Shader"},
+		{"id":"717681d4c590f0d1","type":"text","text":"Make Shader","x":-40,"y":40,"width":250,"height":60},
+		{"id":"60295af485c54dba","x":280,"y":-73,"width":250,"height":173,"type":"text","text":"Make Render Pipeline\n- Fragment\n- Vertex"},
+		{"id":"b6a8f6c8e49eaaf6","x":-341,"y":40,"width":250,"height":60,"type":"text","text":"String Constant (Vertex code)"},
+		{"id":"6cb541567b5051a2","x":620,"y":-16,"width":250,"height":60,"type":"text","text":"RenderPass"},
+		{"id":"21493f4de200827d","x":620,"y":140,"width":250,"height":60,"type":"text","text":"Render Text"},
+		{"id":"951fc93c3af0d2c6","x":960,"y":70,"width":250,"height":60,"type":"text","text":"Over"},
+		{"id":"3dbeb9eaf734e345","x":280,"y":140,"width":250,"height":60,"type":"text","text":"Syntax Highlight (Text Modifier)"}
+	],
+	"edges":[
+		{"id":"646e4d077655f760","fromNode":"feb5310c63f8e7fa","fromSide":"right","toNode":"d2aa5ca772a41d64","toSide":"left"},
+		{"id":"1e47071eeeb089d2","fromNode":"d2aa5ca772a41d64","fromSide":"right","toNode":"60295af485c54dba","toSide":"left"},
+		{"id":"aff15166a0af75a1","fromNode":"717681d4c590f0d1","fromSide":"right","toNode":"60295af485c54dba","toSide":"left"},
+		{"id":"4c95fe3cee84fe1a","fromNode":"b6a8f6c8e49eaaf6","fromSide":"right","toNode":"717681d4c590f0d1","toSide":"left"},
+		{"id":"56ad8d133577cddf","fromNode":"60295af485c54dba","fromSide":"right","toNode":"6cb541567b5051a2","toSide":"left"},
+		{"id":"199344a2b725d2c3","fromNode":"6cb541567b5051a2","fromSide":"right","toNode":"951fc93c3af0d2c6","toSide":"left"},
+		{"id":"37918a64ac589c9b","fromNode":"21493f4de200827d","fromSide":"right","toNode":"951fc93c3af0d2c6","toSide":"left"},
+		{"id":"b751b691b9f8ca7d","fromNode":"feb5310c63f8e7fa","fromSide":"right","toNode":"3dbeb9eaf734e345","toSide":"left"},
+		{"id":"2e0c982cbd1a9247","fromNode":"3dbeb9eaf734e345","fromSide":"right","toNode":"21493f4de200827d","toSide":"left"}
+	]
+}

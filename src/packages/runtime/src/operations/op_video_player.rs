@@ -1,4 +1,4 @@
-// See `66-Video Playback Node.md`
+﻿// See `66-Video Playback Node.md`
 
 use crate::prelude::*;
 use std::sync::Mutex;
@@ -9,7 +9,7 @@ pub struct OpVideoPlayerDesc {
     pub label: Option<String>,
     pub path: PathBuf,
     /// Playback time in seconds (fed by a `Time` source).
-    pub time: InputPin<data_type::Float>,
+    pub time: InputPin<dtype::Float>,
 }
 
 impl OpVideoPlayerDesc {
@@ -20,7 +20,7 @@ impl OpVideoPlayerDesc {
 
 /// Runtime materialization of `OpVideoPlayerDesc`. Owns an ffmpeg
 /// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
-/// configured Time variable. CPU-only — the render loop must call
+/// configured Time variable. CPU-only - the render loop must call
 /// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
 pub struct OpVideoPlayer {
     desc: OpVideoPlayerDesc,
@@ -72,9 +72,7 @@ impl Operation for OpVideoPlayer {
         let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
             Value::Float(seconds) => seconds.0 as f64,
             other => {
-                return Err(
-                    format!("Video player: expected a Float time, got {other:?}").into(),
-                )
+                return Err(format!("Video player: expected a Float time, got {other:?}").into());
             }
         };
 

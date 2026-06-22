@@ -1,11 +1,11 @@
-use crate::prelude::*;
+﻿use crate::prelude::*;
 use derivative::Derivative;
 use realfft::RealFftPlanner;
 
 #[derive(Debug, Clone)]
 pub struct OpFftDesc {
     pub label: Option<String>,
-    pub audio: InputPin<data_type::Buffer>,
+    pub audio: InputPin<dtype::Buffer>,
     /// How many frequency bins to output.
     pub output_sample_count: u32,
 }

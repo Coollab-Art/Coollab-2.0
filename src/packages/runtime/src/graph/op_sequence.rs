@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpLoadImage, OpPerChannel, OpRenderPass, OpRenderSize, OpResizeImage, OpSwitcher,
-    OpUniformBuffer, OpVideoPlayer,
+    OpFFT, OpLoadImage, OpMakeRenderPipeline, OpMakeShader, OpPerChannel, OpRenderSize,
+    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -211,7 +211,9 @@ impl OpSequence {
 
 fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
-        OperationDesc::RenderPass(desc) => Box::new(OpRenderPass::new(wgpu, desc)?),
+        OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
+        OperationDesc::MakeShader(desc) => Box::new(OpMakeShader::new(desc)),
+        OperationDesc::MakeRenderPipeline(desc) => Box::new(OpMakeRenderPipeline::new(wgpu, desc)?),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),
         OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),

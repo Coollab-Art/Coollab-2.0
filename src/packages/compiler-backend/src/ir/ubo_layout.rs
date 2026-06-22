@@ -93,6 +93,8 @@ fn glsl_ubo_type(data_type: DataType) -> Result<&'static str> {
         | DataType::UniformBuffer
         | DataType::Buffer
         | DataType::MultiChannelBuffer
+        | DataType::Shader
+        | DataType::RenderPipeline
         | DataType::String
         | DataType::Path => {
             Err(format!("data type {data_type:?} cannot be a uniform-buffer field").into())

@@ -1,8 +1,8 @@
-use crate::operations::prelude::*;
+﻿use crate::operations::prelude::*;
 
 #[derive(Debug, Clone)]
 pub enum BindGroupEntryDesc {
-    UniformBuffer(InputPin<data_type::UniformBuffer>),
+    UniformBuffer(InputPin<dtype::UniformBuffer>),
     Texture2d(Texture2dDesc),
 }
 
@@ -13,7 +13,7 @@ pub struct BindGroupDesc {
 
 #[derive(Debug, Clone)]
 pub struct Texture2dDesc {
-    pub source: InputPin<data_type::Image>,
+    pub source: InputPin<dtype::Image>,
     pub filter: wgpu::FilterMode,
     // TODO(RuntimeDesc) flags to tell which info we need to send in a UBO alongside? (width, height, aspect_ratio, inverse_aspect_ratio, color/alpha space??)
 }

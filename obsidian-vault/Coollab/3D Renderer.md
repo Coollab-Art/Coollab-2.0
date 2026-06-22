@@ -11,4 +11,5 @@
 - Creative effects :
 	- [[Procedural Mesh Generation]]
 	- [[Spawn particles on mesh]]
-	- 
+
+Make dedicated IR nodes ? For eg Generate GBuffer, maybe even Generate Shadow Map ?

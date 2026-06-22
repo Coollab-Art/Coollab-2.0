@@ -1,4 +1,4 @@
-use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnFlatColor {
     pub label: Option<String>,
-    pub color: IrInputPin<data_type::Color>,
+    pub color: IrInputPin<dtype::Color>,
 }
 
 impl IrnFlatColor {

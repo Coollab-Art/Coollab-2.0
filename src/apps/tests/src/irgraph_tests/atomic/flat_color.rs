@@ -1,4 +1,4 @@
-use super::super::new_graph;
+﻿use super::super::new_graph;
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -25,7 +25,7 @@ pub fn test() -> Result<IrGraph> {
         },
     );
 
-    let color = graph.add_node(IrnVariable::<data_type::Color>::new(color_id));
+    let color = graph.add_node(IrnVariable::<dtype::Color>::new(color_id));
     let mut flat_color = IrnFlatColor::new();
     flat_color.color.connect_raw(color);
     let flat_color = graph.add_node(flat_color);

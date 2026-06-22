@@ -1,4 +1,4 @@
-//! The intermediate graph (`IrGraph`): the compiler's editable working form, a
+﻿//! The intermediate graph (`IrGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `lower`'s job). Each node is a concrete
 //! type implementing `IrNodeView`, holding its input pins as named, typed fields
@@ -86,6 +86,9 @@ pub(crate) use ir_input_pins;
 pub enum IrNode {
     // Operations.
     RenderPass(Box<IrnRenderPass>),
+    // Boxed: their fat IR pins make them much larger than the other variants.
+    MakeShader(Box<IrnMakeShader>),
+    MakeRenderPipeline(Box<IrnMakeRenderPipeline>),
     FlatColor(IrnFlatColor),
     LoadImage(IrnLoadImage),
     UniformBuffer(IrnUniformBuffer),
@@ -116,6 +119,8 @@ macro_rules! with_node {
     ($self:expr, $node:ident => $body:expr) => {
         match $self {
             IrNode::RenderPass($node) => $body,
+            IrNode::MakeShader($node) => $body,
+            IrNode::MakeRenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
             IrNode::LoadImage($node) => $body,
             IrNode::UniformBuffer($node) => $body,
@@ -177,7 +182,7 @@ pub trait IntoIrNode {
 macro_rules! impl_into_ir_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
         impl IntoIrNode for $ty {
-            type DataType = data_type::$data_type;
+            type DataType = dtype::$data_type;
             fn into_node(self) -> IrNode {
                 IrNode::$variant(self)
             }
@@ -185,7 +190,7 @@ macro_rules! impl_into_ir_node {
     };
     (boxed $ty:ident => $data_type:ident, $variant:ident) => {
         impl IntoIrNode for $ty {
-            type DataType = data_type::$data_type;
+            type DataType = dtype::$data_type;
             fn into_node(self) -> IrNode {
                 IrNode::$variant(Box::new(self))
             }
@@ -193,6 +198,8 @@ macro_rules! impl_into_ir_node {
     };
 }
 impl_into_ir_node!(boxed IrnRenderPass => Image, RenderPass);
+impl_into_ir_node!(boxed IrnMakeShader => Shader, MakeShader);
+impl_into_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
 impl_into_ir_node!(IrnFlatColor => Image, FlatColor);
 impl_into_ir_node!(IrnLoadImage => Image, LoadImage);
 impl_into_ir_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);

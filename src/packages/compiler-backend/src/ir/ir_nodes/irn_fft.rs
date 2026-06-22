@@ -1,11 +1,11 @@
-use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// Computes FFT on each channel of its audio buffer input. See `56-ISF Audio.md`.
 #[derive(Debug, Clone)]
 pub struct IrnFft {
     pub label: Option<String>,
-    pub audio: IrInputPin<data_type::Buffer>,
+    pub audio: IrInputPin<dtype::Buffer>,
     /// How many frequency bins to output.
     pub output_sample_count: u32,
 }

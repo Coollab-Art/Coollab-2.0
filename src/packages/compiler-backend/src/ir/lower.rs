@@ -122,6 +122,35 @@ impl Lowering {
                         .add_operation(OperationDesc::RenderPass(Box::new(desc))),
                 )
             }
+            IrNode::MakeShader(node) => {
+                let code = self.resolve_pin(view, memo, &node.code)?;
+                let language = self.resolve_pin(view, memo, &node.language)?;
+                let stage = self.resolve_pin(view, memo, &node.stage)?;
+                let entry_point = self.resolve_pin(view, memo, &node.entry_point)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::MakeShader(OpMakeShaderDesc {
+                            label: node.label.clone(),
+                            code: InputPin::new(code),
+                            language: InputPin::new(language),
+                            stage: InputPin::new(stage),
+                            entry_point: InputPin::new(entry_point),
+                        })),
+                )
+            }
+            IrNode::MakeRenderPipeline(node) => {
+                let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
+                let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
+                op_ref(self.out.add_operation(OperationDesc::MakeRenderPipeline(
+                    OpMakeRenderPipelineDesc {
+                        label: node.label.clone(),
+                        vertex_shader: InputPin::new(vertex_shader),
+                        fragment_shader: InputPin::new(fragment_shader),
+                        output_format: node.output_format,
+                        bind_group_layouts: node.bind_group_layouts.clone(),
+                    },
+                )))
+            }
             IrNode::FlatColor(op) => {
                 let color = self.resolve_pin(view, memo, &op.color)?;
                 op_ref(
@@ -388,14 +417,15 @@ impl Lowering {
             }
             bind_groups.push(BindGroupDesc { entries });
         }
+        let pipeline = InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
         let render_size = InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
         Ok(OpRenderPassDesc {
             label: render_pass.label.clone(),
-            pipeline: render_pass.pipeline.clone(),
+            pipeline,
             bind_groups,
             output_target: render_pass.output_target.clone(),
-            output_format: render_pass.output_format,
             render_size,
+            vertex_count: render_pass.vertex_count,
         })
     }
 }
@@ -411,6 +441,8 @@ fn is_operation(node: &IrNode) -> bool {
     // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
     match node {
         IrNode::RenderPass(_)
+        | IrNode::MakeShader(_)
+        | IrNode::MakeRenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::LoadImage(_)
         | IrNode::UniformBuffer(_)
@@ -504,6 +536,80 @@ mod tests {
         let load = graph.add_node(IrnLoadImage::new(false));
         graph.set_output(load);
         assert!(lower(&graph).is_err());
+    }
+
+    /// The shader -> pipeline -> render-pass chain lowers so the render pass's
+    /// `pipeline` pin references a `MakeRenderPipeline` op, whose two shader pins
+    /// reference `MakeShader` ops.
+    #[test]
+    fn lowers_shader_pipeline_render_pass_chain() {
+        use runtime::operations::prelude::{ShaderLanguage, ShaderStage};
+        use runtime::operations::wgpu;
+        use values::prelude::{EnumValue, EnumValueBridge, StringValue};
+
+        fn make_shader_node(graph: &mut IrGraph, stage: ShaderStage) -> OutputPin<dtype::Shader> {
+            let code = graph.add_node(IrnConstant::new(StringValue("// wgsl".to_owned())));
+            let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
+                ShaderLanguage::Wgsl.label(),
+            )));
+            let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label())));
+            let entry = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
+            let mut shader = IrnMakeShader::new();
+            shader.code.connect(code);
+            shader.language.connect(language);
+            shader.stage.connect(stage);
+            shader.entry_point.connect(entry);
+            graph.add_node(shader)
+        }
+
+        let mut graph = IrGraph::default();
+        let vertex = make_shader_node(&mut graph, ShaderStage::Vertex);
+        let fragment = make_shader_node(&mut graph, ShaderStage::Fragment);
+
+        let mut pipeline = IrnMakeRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        let pipeline_node = graph.add_node(pipeline);
+
+        let render_size = graph.add_node(IrnRenderSize);
+        let mut render_pass =
+            IrnRenderPass::new(None, vec![], OutputTargetDesc::TransientTexture, 3);
+        render_pass.pipeline.connect(pipeline_node);
+        render_pass.render_size.connect(render_size);
+        let output = graph.add_node(render_pass);
+        graph.set_output(output);
+
+        let seq = lower(&graph).unwrap();
+
+        // The render pass's pipeline pin -> a MakeRenderPipeline op.
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        let OutputPinRef::Operation { op: pipeline_op, .. } = render_pass_desc.pipeline.from else {
+            panic!("pipeline pin should be fed by an operation");
+        };
+        let OperationDesc::MakeRenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+            panic!("pipeline pin should reference a MakeRenderPipeline op");
+        };
+
+        // The pipeline's two shader pins -> MakeShader ops.
+        for shader_pin in [
+            pipeline_desc.vertex_shader.from,
+            pipeline_desc.fragment_shader.from,
+        ] {
+            let OutputPinRef::Operation { op, .. } = shader_pin else {
+                panic!("shader pin should be fed by an operation");
+            };
+            assert!(matches!(
+                seq.operations[op.0],
+                OperationDesc::MakeShader(_)
+            ));
+        }
     }
 
     /// The backend computes the uniform fields' std140 byte layout at lowering:

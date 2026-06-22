@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// Computes the RMS volume of its audio buffer input.
@@ -6,7 +6,7 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnAudioVolume {
     pub label: Option<String>,
-    pub audio: IrInputPin<data_type::Buffer>,
+    pub audio: IrInputPin<dtype::Buffer>,
 }
 
 impl IrnAudioVolume {

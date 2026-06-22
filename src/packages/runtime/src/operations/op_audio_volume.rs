@@ -1,10 +1,10 @@
-use crate::prelude::*;
+﻿use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
 #[derive(Debug, Clone)]
 pub struct OpAudioVolumeDesc {
     pub label: Option<String>,
-    pub audio: InputPin<data_type::Buffer>,
+    pub audio: InputPin<dtype::Buffer>,
 }
 
 impl OpAudioVolumeDesc {

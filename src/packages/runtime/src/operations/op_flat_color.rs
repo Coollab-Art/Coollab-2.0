@@ -1,10 +1,10 @@
-use crate::prelude::*;
+﻿use crate::prelude::*;
 use values::prelude::Value;
 
 #[derive(Debug, Clone)]
 pub struct OpFlatColorDesc {
     pub label: Option<String>,
-    pub color: InputPin<data_type::Color>,
+    pub color: InputPin<dtype::Color>,
 }
 
 impl OpFlatColorDesc {

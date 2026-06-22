@@ -1,6 +1,7 @@
-- Live coding setup: take a String variable (or an OpLoadFileContent), create a shader from it, and also render that text on top of the rendered shader.
+- [[IrGraph that does a Live Coding setup.canvas]]: take a String variable (or an OpLoadFileContent), create a shader from it, and also render that text on top of the rendered shader.
 	- Syntax highlighting : need an Operation that does that, and that outputs text with color info
 	- Word wrapping when reaching border of screen
+	- Add a background behind the text (surligner, eg to make a slightly transparent background behind the text like in Bonzomatic)
 	- Choose font
 	- The frontend will generate all of those IrNodes from one UI thing "Live Coding Setup", with a few options like Shader Source which can be inline string or a file
 	- We need IrNode to represent the creation of a Shader, as sometimes we have shaders created dynamically

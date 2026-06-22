@@ -1,4 +1,4 @@
-use crate::audio::MultiChannelBufferData;
+﻿use crate::audio::MultiChannelBufferData;
 use crate::graph::OpSequence;
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
@@ -9,7 +9,7 @@ use variables::prelude::VariableStore;
 /// iteration. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct OpPerChannelDesc {
-    pub audio: InputPin<data_type::Buffer>,
+    pub audio: InputPin<dtype::Buffer>,
     pub inner: OpSequenceDesc,
 }
 
@@ -26,7 +26,7 @@ impl OpPerChannelDesc {
 #[derive(Debug)]
 pub struct OpPerChannel {
     label: String,
-    audio: InputPin<data_type::Buffer>,
+    audio: InputPin<dtype::Buffer>,
     inner: OpSequence,
 }
 

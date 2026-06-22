@@ -1,4 +1,4 @@
-//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
+﻿//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
 //! ShaderCodeBuilder declarations.
 
 use super::compile::{
@@ -164,7 +164,7 @@ pub(super) fn add_isf_image_inputs(
             graph.signature_input_pins.push(InputPinDesc {
                 label: input.NAME.clone(),
             });
-            let producer = graph.add_node(IrnGraphInput::<data_type::Image>::new(slot));
+            let producer = graph.add_node(IrnGraphInput::<dtype::Image>::new(slot));
             shared_image_entries.push(SharedImageEntry {
                 producer: producer.into(),
                 filter: wgpu::FilterMode::Linear,

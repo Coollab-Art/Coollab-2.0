@@ -25,6 +25,8 @@ pub enum Data {
     UniformBuffer(UniformBufferData),
     Buffer(Arc<Vec<f32>>),
     MultiChannelBuffer(MultiChannelBufferData),
+    Shader(Arc<CompiledShader>),
+    RenderPipeline(Arc<RenderPipelineData>),
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
@@ -33,6 +35,24 @@ pub enum Data {
 #[derive(Clone, Debug)]
 pub struct UniformBufferData {
     pub buffer: wgpu::Buffer,
+}
+
+/// One compiled shader stage produced by `OpMakeShader`. `entry_point` is the
+/// name the pipeline links against (resolved from the node's pin).
+#[derive(Clone, Debug)]
+pub struct CompiledShader {
+    pub module: wgpu::ShaderModule,
+    pub entry_point: String,
+}
+
+/// A linked render pipeline produced by `OpMakeRenderPipeline`. Owns the
+/// bind-group layouts the pipeline was built with so `OpRenderPass` reuses the
+/// same objects to create its bind groups - one source of truth, no drift.
+#[derive(Clone, Debug)]
+pub struct RenderPipelineData {
+    pub pipeline: wgpu::RenderPipeline,
+    pub bind_group_layouts: Vec<wgpu::BindGroupLayout>,
+    pub output_format: wgpu::TextureFormat,
 }
 
 #[derive(Clone, Debug)]

@@ -1,4 +1,4 @@
-use crate::ir::{image_output, ir_input_pins, IrGraph, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{image_output, ir_input_pins, IrGraph, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// A nested graph, inlined away by `lower`. Dynamic-arity: one image input pin
@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 pub struct IrnSubgraph {
     pub label: Option<String>,
     pub inner: Box<IrGraph>,
-    pub image_inputs: Vec<IrInputPin<data_type::Image>>,
+    pub image_inputs: Vec<IrInputPin<dtype::Image>>,
 }
 
 impl IrNodeView for IrnSubgraph {

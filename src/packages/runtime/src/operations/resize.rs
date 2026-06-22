@@ -1,4 +1,4 @@
-use crate::operations::pin::{data_type, InputPin};
+﻿use crate::operations::pin::{dtype, InputPin};
 use utils::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -9,8 +9,8 @@ pub struct ResizeBehaviour {
 
 #[derive(Clone, Debug)]
 pub struct ResizeBehaviourDesc {
-    pub placement: InputPin<data_type::Enum>,
-    pub filter: InputPin<data_type::Enum>,
+    pub placement: InputPin<dtype::Enum>,
+    pub filter: InputPin<dtype::Enum>,
 }
 
 /// How the source image is placed within the target area.

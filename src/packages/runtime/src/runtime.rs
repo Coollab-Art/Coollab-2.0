@@ -466,6 +466,8 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
             .max(),
         OperationDesc::PerChannel(per_channel) => max_audio_input_duration(&per_channel.inner),
         OperationDesc::RenderPass(_)
+        | OperationDesc::MakeShader(_)
+        | OperationDesc::MakeRenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::LoadImage(_)
         | OperationDesc::UniformBuffer(_)

@@ -1,21 +1,25 @@
+use crate::gpu::bind_group::*;
 use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
-use crate::gpu::{bind_group::*, render_pipeline::*};
 use crate::prelude::*;
 use values::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct OpRenderPassDesc {
     pub label: Option<String>,
-    pub pipeline: RenderPipelineDesc,
+    /// The linked pipeline to render with. Carries the bind-group layouts (reused
+    /// to create the bind groups below) and the output format. See
+    /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
+    pub pipeline: InputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<BindGroupDesc>,
     pub output_target: OutputTargetDesc,
-    pub output_format: wgpu::TextureFormat,
-    pub render_size: InputPin<data_type::ImageSize>,
+    pub render_size: InputPin<dtype::ImageSize>,
+    pub vertex_count: u32,
 }
 
 impl OpRenderPassDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
+        inputs.push(self.pipeline.from);
         for bind_group in &self.bind_groups {
             bind_group.collect_inputs(&mut |from| inputs.push(from));
         }
@@ -24,57 +28,25 @@ impl OpRenderPassDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpRenderPass {
-    label: String,
-    pipeline: wgpu::RenderPipeline,
-    bind_group_layouts: Vec<wgpu::BindGroupLayout>,
-    vertex_count: u32,
-    bind_groups_desc: Vec<BindGroupDesc>,
-    output_target: OutputTargetDesc,
-    output_format: wgpu::TextureFormat,
-    /// Pin feeding the render size (resolved to an `ImageSize` each frame).
-    render_size: InputPin<data_type::ImageSize>,
-}
+/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
+/// arrives through a pin each frame), so it *is* the desc. See `91-IrNode Unification.md`.
+pub type OpRenderPass = OpRenderPassDesc;
 
-impl OpRenderPass {
-    pub fn new(ctx: &WgpuContext, desc: &OpRenderPassDesc) -> Result<Self> {
-        let default = "RenderPass";
-        // The layout is derived from the bind groups, never authored separately.
-        // See `96-Bind Group Layout Derivation.md`.
-        let bind_group_layouts_desc: Vec<BindGroupLayoutDesc> =
-            desc.bind_groups.iter().map(BindGroupDesc::layout).collect();
-        let (pipeline, bind_group_layouts) = make_render_pipeline(
-            ctx,
-            &desc.output_format,
-            &desc.pipeline,
-            &bind_group_layouts_desc,
-        )?;
-        Ok(Self {
-            label: match &desc.label {
-                Some(desc_label) => format!("{default} {desc_label}"),
-                None => default.to_owned(),
-            },
-            pipeline,
-            bind_group_layouts,
-            vertex_count: desc.pipeline.vertex_count,
-            bind_groups_desc: desc.bind_groups.clone(),
-            output_target: desc.output_target.clone(),
-            output_format: desc.output_format,
-            render_size: desc.render_size,
-        })
-    }
-
+impl OpRenderPassDesc {
     fn render(&self, ctx: &mut GpuContext) -> Result<PooledTexture> {
+        // The pipeline carries the bind-group layouts we create bind groups
+        // against and the output format we allocate the target with.
+        let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
+
         // 1. Create all bind groups FIRST.
         // IMPORTANT: This must happen BEFORE acquiring the write texture for PingPongWrite targets.
         // Bind groups for PingPongRead call read_texture() which returns the pre-swap read side
         // (last frame's data). If we acquired the write texture first, the swap would have already
         // happened and read_texture() would return the wrong data.
         let bind_groups: Vec<wgpu::BindGroup> = self
-            .bind_groups_desc
+            .bind_groups
             .iter()
-            .zip(self.bind_group_layouts.iter())
+            .zip(pipeline_data.bind_group_layouts.iter())
             .map(|(desc, layout)| make_bind_group(ctx, layout, desc))
             .collect::<Result<_>>()?;
 
@@ -105,7 +77,7 @@ impl OpRenderPass {
                 &ctx.wgpu.device,
                 &TextureSpec {
                     size: pass_size,
-                    format: self.output_format,
+                    format: pipeline_data.output_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     mip_level_count: max_mip_levels(pass_size),
@@ -123,7 +95,7 @@ impl OpRenderPass {
                 "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
             );
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(&self.label),
+                label: self.label.as_deref(),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     depth_slice: None,
                     view: &texture.create_view(&wgpu::TextureViewDescriptor {
@@ -150,7 +122,7 @@ impl OpRenderPass {
                 multiview_mask: None,
             });
 
-            render_pass.set_pipeline(&self.pipeline);
+            render_pass.set_pipeline(&pipeline_data.pipeline);
             for (index, bind_group) in bind_groups.iter().enumerate() {
                 render_pass.set_bind_group(index as u32, bind_group, &[]);
             }
@@ -165,7 +137,7 @@ impl OpRenderPass {
 
 impl Operation for OpRenderPass {
     fn label(&self) -> &str {
-        &self.label
+        self.label.as_deref().unwrap_or("RenderPass")
     }
 
     #[instrument(skip(ctx))]
@@ -188,11 +160,6 @@ impl Operation for OpRenderPass {
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        let mut inputs = Vec::new();
-        for bind_group in &self.bind_groups_desc {
-            bind_group.collect_inputs(&mut |from| inputs.push(from));
-        }
-        inputs.push(self.render_size.from);
-        ctx.version_from_inputs(&inputs)
+        ctx.version_from_inputs(&self.inputs())
     }
 }

@@ -1,4 +1,4 @@
-//! UBO and per-pass runtime-node construction for an ISF shader.
+﻿//! UBO and per-pass runtime-node construction for an ISF shader.
 
 use super::compile::{CompiledPasses, NamedBuffer, SharedImageEntry};
 use super::parse as isf;
@@ -6,7 +6,6 @@ use crate::glsl::naga_module_to_wgsl;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use std::borrow::Cow;
 use std::collections::HashMap;
 use utils::Result;
 use values::prelude::*;
@@ -32,7 +31,7 @@ pub(super) fn create_ubo_node(
 /// The shared per-`(WIDTH, HEIGHT)` render-size nodes: the `IrnRenderSizeExpression`
 /// producer (an `ImageSize`, feeding each pass's `render_size`) and the RENDERSIZE
 /// UBO node (a `vec2`, plugged into the per-pass bind group).
-type RenderSizeNodes = (OutputPin<data_type::ImageSize>, IrPinRef);
+type RenderSizeNodes = (OutputPin<dtype::ImageSize>, IrPinRef);
 
 /// Deduplicates passes that share a `(WIDTH, HEIGHT)` expression pair: one
 /// `IrnRenderSizeExpression` + RENDERSIZE UBO per distinct pair, keyed by that pair
@@ -65,7 +64,7 @@ pub(super) fn create_render_size_ubo_nodes(
         });
         // The producer is an `ImageSize` (ivec2); the ISF `RENDERSIZE` uniform is a
         // float `vec2` per spec, so convert.
-        let mut convert = IrnConvert::<data_type::ImageSize, data_type::Vec2>::new();
+        let mut convert = IrnConvert::<dtype::ImageSize, dtype::Vec2>::new();
         convert.input.connect(render_size_producer);
         let render_size_as_vec2 = graph.add_node(convert);
         let mut pin = ErasedValuePin::new("RENDERSIZE", DataType::Vec2);
@@ -286,28 +285,38 @@ pub(super) fn create_pass_nodes(
         } else {
             format!("'{isf_name}'")
         };
-        let mut render_pass = IrnRenderPass::new(
-            Some(label),
-            RenderPipelineDesc {
-                vertex_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(&vertex_module)?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere
-                vertex_entry_point: Some("main"),
-                vertex_count,
-                fragment_source: ShaderSource::Wgsl(Cow::Owned(naga_module_to_wgsl(
-                    &fragment_module,
-                )?)), // TODO(ISF) switch back to ShaderSource::Naga once our naga fixes are merged upstream and we can use the same naga version everywhere// TODO(ISF) if naga changes their serialization it will break us which is annoying. Also for portability, if someone else wants to write a runtime it's not nice to force them to use naga. Probably the compiler needs to choose: when in the editor using naga::Ir is fine, but when saving the exported file we should use wgsl (or glsl)
-                fragment_entry_point: Some("main"),
+        let bind_groups = vec![
+            IrBindGroup {
+                entries: shared_entries,
             },
-            vec![
-                IrBindGroup {
-                    entries: shared_entries,
-                },
-                IrBindGroup {
-                    entries: per_pass_entries,
-                },
-            ],
-            output_target,
-            output_format,
+            IrBindGroup {
+                entries: per_pass_entries,
+            },
+        ];
+
+        // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
+        // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
+        // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
+        let vertex_shader = make_wgsl_shader_node(
+            graph,
+            naga_module_to_wgsl(&vertex_module)?,
+            ShaderStage::Vertex,
         );
+        let fragment_shader = make_wgsl_shader_node(
+            graph,
+            naga_module_to_wgsl(&fragment_module)?,
+            ShaderStage::Fragment,
+        );
+        let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
+        let mut pipeline = IrnMakeRenderPipeline::new(output_format, bind_group_layouts);
+        pipeline.label = Some(format!("{label} pipeline"));
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
+        let pipeline_node = graph.add_node(pipeline);
+
+        let mut render_pass =
+            IrnRenderPass::new(Some(label), bind_groups, output_target, vertex_count);
+        render_pass.pipeline.connect(pipeline_node);
         // The render size is fed by the same `IrnRenderSizeExpression` that feeds
         // this pass's RENDERSIZE UBO, so the expression is evaluated once.
         render_pass.render_size.connect(render_size_producer);
@@ -331,6 +340,28 @@ pub(super) fn create_pass_nodes(
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is injected here.
     Ok(output_node)
+}
+
+/// A `MakeShader` node compiling WGSL for one stage, its pins fed by constants.
+/// (The live-coding path would feed `code` from a `String` variable instead.)
+fn make_wgsl_shader_node(
+    // TODO this function should move to a helper file, its generic
+    graph: &mut IrGraph,
+    wgsl: String,
+    stage: ShaderStage,
+) -> OutputPin<dtype::Shader> {
+    let code = graph.add_node(IrnConstant::new(StringValue(wgsl)));
+    let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
+        ShaderLanguage::Wgsl.label(),
+    )));
+    let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label()))); // TODO use the auto bridge for enums
+    let entry_point = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
+    let mut shader = IrnMakeShader::new();
+    shader.code.connect(code);
+    shader.language.connect(language);
+    shader.stage.connect(stage);
+    shader.entry_point.connect(entry_point);
+    graph.add_node(shader)
 }
 
 #[cfg(test)]

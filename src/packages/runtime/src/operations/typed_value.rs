@@ -1,9 +1,9 @@
-//! Maps each concrete `Value` kind to its compile-time pin data type, so a typed
+﻿//! Maps each concrete `Value` kind to its compile-time pin data type, so a typed
 //! `Constant` source can infer its `OutputPin<DataType>` from the value it holds
-//! (e.g. a `PathValue` produces `OutputPin<data_type::Path>`). See
+//! (e.g. a `PathValue` produces `OutputPin<dtype::Path>`). See
 //! `94-Typed Node Creation.md`.
 
-use super::pin::{data_type, WithDataType};
+use super::pin::{dtype, WithDataType};
 use values::prelude::*;
 
 /// A concrete value type whose pin data type is known at compile time. Lets
@@ -18,7 +18,7 @@ macro_rules! impl_typed_value {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
         $(
             impl TypedValue for $value {
-                type DataType = data_type::$variant;
+                type DataType = dtype::$variant;
                 fn into_value(self) -> Value {
                     Value::$variant(self)
                 }

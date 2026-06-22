@@ -1,4 +1,4 @@
-use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
@@ -7,10 +7,10 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnResizeImage {
     pub label: Option<String>,
-    pub image: IrInputPin<data_type::Image>,
-    pub placement: IrInputPin<data_type::Enum>,
-    pub filter: IrInputPin<data_type::Enum>,
-    pub target_size: IrInputPin<data_type::ImageSize>,
+    pub image: IrInputPin<dtype::Image>,
+    pub placement: IrInputPin<dtype::Enum>,
+    pub filter: IrInputPin<dtype::Enum>,
+    pub target_size: IrInputPin<dtype::ImageSize>,
 }
 
 impl IrnResizeImage {
