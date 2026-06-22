@@ -314,6 +314,7 @@ out vec4 _coollab_OutColor;
 void main()
 {{
   mainImage(_coollab_OutColor, gl_FragCoord.xy);
+  _coollab_OutColor.a = 1.;
 }}
 "
         );
