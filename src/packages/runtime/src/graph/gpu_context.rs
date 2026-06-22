@@ -140,6 +140,7 @@ impl<'a> OpInputs<'a> {
                     let seconds = match field {
                         TimeField::Time => time.time_in_seconds_f64() as f32,
                         TimeField::DeltaTime => time.delta_time_in_seconds_f64() as f32,
+                        TimeField::FrameRate => 1. / time.delta_time_in_seconds_f64() as f32,
                     };
                     Ok(Value::Float(FloatValue(seconds)))
                 }

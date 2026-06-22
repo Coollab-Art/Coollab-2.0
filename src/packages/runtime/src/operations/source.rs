@@ -32,4 +32,5 @@ pub enum Source {
 pub enum TimeField {
     Time,
     DeltaTime,
+    FrameRate,
 }

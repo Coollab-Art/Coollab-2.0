@@ -347,7 +347,7 @@ pub(super) fn create_pass_nodes(
 fn make_wgsl_shader_node(
     // TODO this function should move to a helper file, its generic
     graph: &mut IrGraph,
-    wgsl: String,
+    wgsl: String, // TODO should be &str ?
     stage: ShaderStage,
 ) -> OutputPin<dtype::Shader> {
     let code = graph.add_node(IrnConstant::new(StringValue(wgsl)));

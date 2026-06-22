@@ -8,12 +8,12 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
+    UBO_NAME, create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node,
 };
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
-    VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    has_varying_declarations,
 };
 use compiler_backend::ir::*;
 use compiler_backend::system_variables::add_system_variables;
