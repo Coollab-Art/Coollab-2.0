@@ -25,5 +25,5 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
   vec3 Final = mix(finalColour, finalPattern, finalColour);
 
-  fragColor = vec4(Final, 0);
+  fragColor = vec4(Final, 1);
 }
