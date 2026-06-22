@@ -1,4 +1,4 @@
-use crate::gpu::evaluate_size_expression::{resolve_render_size_inputs, RenderSizeEvaluator};
+use crate::gpu::evaluate_size_expression::{RenderSizeEvaluator, resolve_render_size_inputs};
 use crate::prelude::*;
 use values::prelude::*;
 

@@ -1,7 +1,7 @@
 use compiler_backend::{
     ir::{
         ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrGraph, IrnConstant,
-        IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime,
+        IrnConvert, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime,
         IrnUniformBuffer,
     },
     system_variables::add_system_variables,
@@ -157,6 +157,19 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
+        if uses_time {
+            let producer = graph_desc
+                .add_node(IrnTime::new(time_var_id.clone(), TimeField::Time))
+                .into();
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iTime",
+                DataType::Float,
+                producer,
+            );
+        }
         if uses_timedelta {
             let producer = graph_desc
                 .add_node(IrnTime::new(time_var_id.clone(), TimeField::DeltaTime)) // TODO should have two nodes IrnTime and IrnDeltaTime, not a single one with a TimeField
@@ -172,26 +185,13 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         }
         if uses_framerate {
             let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id.clone(), TimeField::FrameRate)) // TODO should have two nodes IrnTime and IrnDeltaTime, not a single one with a TimeField
+                .add_node(IrnTime::new(time_var_id, TimeField::FrameRate)) // TODO should have two nodes IrnTime and IrnDeltaTime, not a single one with a TimeField
                 .into();
             add_builtin_uniform(
                 code_builder,
                 uniforms,
                 "float",
                 "iFrameRate",
-                DataType::Float,
-                producer,
-            );
-        }
-        if uses_time {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id, TimeField::Time))
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "iTime",
                 DataType::Float,
                 producer,
             );
@@ -237,18 +237,22 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         );
     }
 
-    // if contains_keyword(shader_code, "iResolution") {
-    // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
-    let producer = graph_desc.add_node(IrnRenderSize);
-    add_builtin_uniform(
-        code_builder,
-        uniforms,
-        "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
-        "iResolution",
-        DataType::ImageSize,
-        producer.into(),
-    );
-    // }
+    // if contains_keyword(shader_code, "iResolution")
+    {
+        // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
+        let render_size = graph_desc.add_node(IrnRenderSize);
+        let mut render_size_as_vec2 = IrnConvert::<dtype::ImageSize, dtype::Vec2>::new();
+        render_size_as_vec2.input.connect(render_size);
+        let render_size_as_vec2 = graph_desc.add_node(render_size_as_vec2);
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
+            "iResolution",
+            DataType::ImageSize,
+            render_size_as_vec2.into(),
+        );
+    }
 }
 
 fn add_builtin_uniform(
