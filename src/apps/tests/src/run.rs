@@ -3,14 +3,14 @@
 //! dumps a preview to `tmp/` (per `RunMode`). The test vocabulary it operates on
 //! lives in `test_spec`.
 
+use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
-use crate::image_comparison::{compare_images, ComparisonTolerance};
+use crate::image_comparison::{ComparisonTolerance, compare_images};
 use crate::reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
 use crate::test_config_json::TestCase;
 use crate::test_spec::{
     PreviewSize, RunMode, TestOutcome, TestResult, TestRunConfig, TestSpec, TestsSummary,
 };
-use crate::Result;
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -79,7 +79,7 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
         TestOutcome::ReferenceCreated => None,
         TestOutcome::Preview { rendered_size } => verbose.then(|| {
             format!(
-                "  {}: {name} -> tmp/{}-preview.png ({}x{})",
+                "  {}: {name} -> tmp/{}.png ({}x{})",
                 "PREVIEW".cyan(),
                 result.full_test_case_name,
                 rendered_size.width,
@@ -409,10 +409,9 @@ fn save_reference(
     }
 }
 
-/// Save a preview render into `tmp/` for eyeballing. No comparison, no reference
-/// touched - the per-test PREVIEW line (see `format_result_line`) points the dev at it.
+/// Save a preview render into `tmp/` for eyeballing. No comparison, no reference touched.
 fn save_preview(cpu_image: &image::RgbaImage, tmp_dir: &Path, frame_name: &str) {
-    let preview_path = tmp_dir.join(format!("{frame_name}-preview.png"));
+    let preview_path = tmp_dir.join(format!("{frame_name}.png"));
     cpu_image.save(&preview_path).unwrap_or_else(|err| {
         panic!(
             "Failed to save preview image '{}': {err}",
