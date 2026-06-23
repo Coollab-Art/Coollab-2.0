@@ -1,6 +1,6 @@
 use crate::test_definition::{Kind, TestDefinition};
-use crate::{irgraph_tests, isf_tests, shadertoy_tests};
 use colored::Colorize;
+use strum::IntoEnumIterator;
 use utils::is_snake_case;
 
 #[derive(Default)]
@@ -177,20 +177,12 @@ pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
     all_tests
 }
 
-/// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()` that
-/// builds (and self-validates) its own specs; adding a kind is one entry here
-/// (plus a `Kind` variant and a `mod` line in `main`). `Vec` of fn pointers so
-/// the list takes no manual length. See `99-Self-Contained Test Kinds.md`.
+/// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()`
+/// that builds (and self-validates) its own specs; the variant -> `tests()`
+/// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
+/// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
 fn all_tests() -> Vec<TestDefinition> {
-    let kinds: Vec<fn() -> Vec<TestDefinition>> = vec![
-        isf_tests::tests,
-        irgraph_tests::tests,
-        shadertoy_tests::tests,
-    ];
-    kinds
-        .into_iter()
-        .flat_map(|kind_tests| kind_tests())
-        .collect()
+    Kind::iter().flat_map(|kind| kind.tests()).collect()
 }
 
 fn enforce_unique_files_or_exit(tests: &[TestDefinition]) {

@@ -6,13 +6,14 @@ use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
+use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 use utils::ImageSize;
 use variables::prelude::VariableId;
 
 pub struct TestDefinition {
     /// File for `--file` / `--ignore-file`
     /// This is NOT the name to use for the output reference image. Use name() instead.
-   // TODO(tests) make the doc comment true ^^^^^^ 
+    // TODO(tests) make the doc comment true ^^^^^^
     pub file: String,
     /// Folder for `--folder` / `--ignore-folder`, "/"-separated.
     /// Shared namespace across kinds (so `--folder failing` matches both);
@@ -248,29 +249,41 @@ mod tests {
     }
 }
 
-/// Test kind, the variant axis behind `--kind`. ISF tests live under
-/// `isf_tests/` and compile through the shader pipeline; IrGraph tests
-/// are Rust-defined builders under `irgraph_tests/`. CLI accepts the
-/// short forms (`isf`, `irgraph`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
 pub enum Kind {
+    #[strum(serialize = "isf")]
     Isf,
+    #[strum(serialize = "shadertoy")]
     Shadertoy,
+    #[strum(serialize = "irgraph")]
     IrGraph,
 }
 
 impl Kind {
-    /// Parse a `--kind` CLI argument. Returns an `Err` with a user-facing
-    /// message when the value isn't recognised.
-    pub fn from_arg(arg: &str) -> Result<Self> {
-        match arg {
-            "isf" => Ok(Kind::Isf),
-            "shadertoy" => Ok(Kind::Shadertoy),
-            "irgraph" => Ok(Kind::IrGraph),
-            other => Err(format!(
-                "unknown test kind '{other}'. Use one of: 'isf', 'irgraph'"
-            )),
+    pub fn tests(self) -> Vec<TestDefinition> {
+        match self {
+            Kind::Isf => crate::isf_tests::tests(),
+            Kind::Shadertoy => crate::shadertoy_tests::tests(),
+            Kind::IrGraph => crate::irgraph_tests::tests(),
         }
+    }
+
+    /// Parse a `--kind` CLI argument
+    pub fn from_arg(arg: &str) -> Result<Self> {
+        arg.parse().map_err(|_| {
+            format!(
+                "unknown test kind '{arg}'. Use one of: {}",
+                Self::accepted_args()
+            )
+        })
+    }
+
+    /// The `--kind` values, comma-joined and quoted ('isf', 'shadertoy', ...`)
+    pub fn accepted_args() -> String {
+        Kind::iter()
+            .map(|kind| format!("'{kind}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 

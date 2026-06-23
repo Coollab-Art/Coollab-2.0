@@ -92,6 +92,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 ### Dependencies
 
 - **Declare external dependency versions in the workspace `Cargo.toml`** (`[workspace.dependencies]`) and reference them from package `Cargo.toml` via `{workspace = true}`.
+- **Workspace pins the version; the consuming crate picks the features.** Keep `[workspace.dependencies]` to a bare version (`strum = "0.28"`) and enable features per crate (`strum = {workspace = true, features = ["derive"]}`), like `serde`. Features unify across the build graph so this doesn't change what compiles, but it documents what each crate actually needs and stays correct if a crate is ever built in isolation.
 - **Use the latest version when adding a new dependency** - check crates.io first, e.g. `cargo search <crate> --limit 1`
 
 ### Testing

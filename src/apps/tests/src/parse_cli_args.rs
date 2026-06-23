@@ -49,7 +49,7 @@ pub fn parse_cli_args() -> Args {
             }
             "--kind" => {
                 let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--kind requires a value ('isf' or 'irgraph')");
+                    eprintln!("--kind requires a value ({})", Kind::accepted_args());
                     std::process::exit(1);
                 });
                 let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
