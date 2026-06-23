@@ -1,16 +1,16 @@
 //! Executes discovered tests: builds each graph once, renders every case's
 //! frames headlessly, and either compares against a reference, writes one, or
 //! dumps a preview to `tmp/` (per `RunMode`). The test vocabulary it operates on
-//! lives in `test_spec`.
+//! lives in `test_definition`.
 
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
-use crate::image_comparison::{ComparisonTolerance, compare_images};
-use crate::reference_files::{find_stale_references, full_test_case_name, remove_reference_files};
-use crate::test_config_json::TestCase;
-use crate::test_spec::{
-    PreviewSize, RunMode, TestOutcome, TestResult, TestRunConfig, TestSpec, TestsSummary,
+use crate::compare_images::{ComparisonTolerance, compare_images};
+use crate::test_definition::{
+    TestCase, TestDefinition, TestOutcome, TestResult, TestsSummary, find_stale_references,
+    full_test_case_name, remove_reference_files,
 };
+use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -22,7 +22,27 @@ use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
 
-pub fn run_all_tests(tests: &[TestSpec], config: &TestRunConfig) -> TestsSummary {
+/// Configuration shared by every layer of a test run. Built once in `main` and
+/// threaded by reference through `run_all_tests` -> `run_test` ->
+/// `run_single_test_case`. Leaf comparison helpers take only the fields they
+/// need (`tmp_dir`, `tolerance`) rather than the whole config.
+///
+/// `reference_override_dir` is checked before `reference_dir`: if a per-test
+/// override reference exists in that folder, the runner uses it; otherwise it
+/// falls back to `reference_dir`. CI uses this to keep a sparse set of
+/// lavapipe-specific override references on top of the primary dev-GPU
+/// references (only shaders that genuinely differ between renderers).
+pub struct TestRunConfig<'a> {
+    pub reference_dir: &'a Path,
+    pub reference_override_dir: Option<&'a Path>,
+    pub tmp_dir: &'a Path,
+    pub run_mode: RunMode,
+    pub verbose: bool,
+    pub benchmark: bool,
+    pub tolerance: ComparisonTolerance,
+}
+
+pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
@@ -119,7 +139,7 @@ fn make_progress_bar(total: u64) -> ProgressBar {
     progress_bar
 }
 
-fn run_test(runtime: &mut Runtime, test: &TestSpec, config: &TestRunConfig) -> Vec<TestResult> {
+fn run_test(runtime: &mut Runtime, test: &TestDefinition, config: &TestRunConfig) -> Vec<TestResult> {
     let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
         vec![TestResult {
@@ -133,7 +153,7 @@ fn run_test(runtime: &mut Runtime, test: &TestSpec, config: &TestRunConfig) -> V
 
     // The graph is built once and reused for every case; cases differ only by
     // the variable overrides applied to the blackboard at render time.
-    let prebuilt_graph = match (test.build)() {
+    let prebuilt_graph = match (test.build_irgraph)() {
         Ok(graph) => graph,
         Err(message) => return fail_early(message),
     };
@@ -142,13 +162,13 @@ fn run_test(runtime: &mut Runtime, test: &TestSpec, config: &TestRunConfig) -> V
     // and the tmp diffs (so the user's manual review queue isn't polluted by
     // diffs we're about to overwrite).
     if config.run_mode == RunMode::UpdateAll {
-        remove_reference_files(config.reference_dir, &test_name, |path, e| {
+        remove_reference_files(config.reference_dir, test, |path, e| {
             panic!(
                 "Failed to delete old reference file '{}':\n{e}",
                 path.display()
             )
         });
-        remove_reference_files(config.tmp_dir, &test_name, |path, e| {
+        remove_reference_files(config.tmp_dir, test, |path, e| {
             eprintln!(
                 "Warning: failed to delete tmp file '{}': {e}",
                 path.display()

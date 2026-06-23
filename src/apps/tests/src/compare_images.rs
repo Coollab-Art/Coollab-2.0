@@ -1,10 +1,5 @@
 use image::RgbaImage;
 
-/// Tolerance for snapshot comparisons. `min_ssim` is the lowest SSIM score the
-/// comparison will accept as a pass; defaults to 1.0 (strict, every pixel must
-/// match exactly) so local runs catch any regression. CI passes a smaller
-/// value (e.g. 0.97) to absorb the sub-perceptual drift between dev GPUs and
-/// software-rendered Vulkan (lavapipe).
 #[derive(Clone, Copy)]
 pub struct ComparisonTolerance {
     pub min_ssim: f64,

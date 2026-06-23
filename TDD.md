@@ -15,10 +15,10 @@ Some features aren't one graph, though - they're a whole pile of input files you
 
 Adding a new kind (Shadertoy, 3D models, ...) is four small, local steps:
 
-1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestSpec>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), or hand-register Rust builders (like `irgraph_tests`).
+1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestDefinition>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), or hand-register Rust builders (like `irgraph_tests`).
 2. `mod <kind>_tests;` in `main.rs`.
-3. Add a `Kind` variant in `test_spec.rs` and a matching arm in `Kind::from_arg`.
-4. Add the module's `tests` fn to the `all_tests()` list in `discovery.rs`.
+3. Add a `Kind` variant in `test_definition.rs` and a matching arm in `Kind::from_arg`.
+4. Add the module's `tests` fn to the `all_tests()` list in `all_tests_to_run.rs`.
 
 Everything else - filtering, the `failing/` convention, sidecar JSON5 cases, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.
 

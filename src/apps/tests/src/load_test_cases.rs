@@ -1,51 +1,8 @@
-use serde::Deserialize;
-use std::collections::HashMap;
+//! Helper shared by all the kind-specific tests (eg isf_tests) to load their json
+
+use crate::test_definition::TestCase;
 use std::path::Path;
 use utils::{Result, is_snake_case};
-use variables::prelude::VariableId;
-
-/// One snapshot test case: resolution, the frames to capture, and any variable
-/// overrides applied before rendering. Shared by ISF tests (loaded from a sidecar
-/// `.json5`) and graph tests (built in Rust). See `run` for how it's used.
-#[derive(Deserialize, Debug, Clone)]
-pub struct TestCase {
-    /// Goes into the reference image filename (`{test_name}-{case_name}.png`
-    /// when present; falls back to `{test_name}-case{idx}.png` otherwise).
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default = "default_width")]
-    pub width: u32,
-    #[serde(default = "default_height")]
-    pub height: u32,
-    #[serde(default = "default_frames")]
-    pub frames: Vec<u32>,
-    #[serde(default)]
-    pub variables: HashMap<VariableId, serde_json::Value>,
-}
-
-fn default_width() -> u32 {
-    128
-}
-
-fn default_height() -> u32 {
-    96
-}
-
-fn default_frames() -> Vec<u32> {
-    vec![0]
-}
-
-impl Default for TestCase {
-    fn default() -> Self {
-        Self {
-            name: None,
-            width: default_width(),
-            height: default_height(),
-            frames: default_frames(),
-            variables: HashMap::new(),
-        }
-    }
-}
 
 /// Returns a single default test case when the file doesn't exist.
 /// Errors if a case name isn't snake_case (it ends up in a reference filename).

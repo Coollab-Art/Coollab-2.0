@@ -1,22 +1,22 @@
 //! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
 //! two sources - ISF `.fs` files under `src/isf_tests/` and Rust-defined
-//! builders in `irgraph_tests/` (both converge to a `TestSpec`) - renders one frame
+//! builders in `irgraph_tests/` (both converge to a `Test`) - renders one frame
 //! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
+mod all_tests_to_run;
 mod apply_variable_overrides;
-mod discovery;
-mod image_comparison;
+mod compare_images;
 mod irgraph_tests;
 mod isf_tests;
-mod reference_files;
-mod run;
+mod load_test_cases;
+mod parse_cli_args;
+mod run_tests;
 mod shadertoy_tests;
-mod test_config_json;
-mod test_spec;
+mod test_definition;
 
 /// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
 /// Shadowing the prelude `Result` at crate root makes the one-type-param
@@ -24,227 +24,34 @@ mod test_spec;
 /// `std::result::Result<T, E>` explicitly.
 pub type Result<T> = std::result::Result<T, String>;
 
+use all_tests_to_run::all_tests_to_run;
 use colored::Colorize;
-use discovery::{Filters, discover_tests};
-use image_comparison::ComparisonTolerance;
-use run::run_all_tests;
+use run_tests::{TestRunConfig, run_tests};
 use std::path::PathBuf;
 use std::time::Instant;
-use test_spec::{Kind, PreviewSize, RunMode, TestRunConfig};
 use utils::ImageSize;
 
-struct Args {
-    filters: Filters,
-    reference_dir: Option<PathBuf>,
-    reference_override_dir: Option<PathBuf>,
-    run_mode: RunMode,
-    verbose: bool,
-    benchmark: bool,
-    tolerance: ComparisonTolerance,
+use crate::parse_cli_args::parse_cli_args;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum RunMode {
+    /// Run tests and compare against existing references. Error if a reference is missing.
+    Compare,
+    /// Overwrite all reference images with current output.
+    UpdateAll,
+    /// Only process tests whose reference images are missing. Skip tests that already have references.
+    CreateMissing,
+    /// Render at a custom size and dump to `tmp/` for eyeballing while developing -
+    /// no comparison, no reference I/O. Drop the flag to return to normal testing.
+    Preview(PreviewSize),
 }
 
-fn print_help() {
-    println!("Options:");
-    #[rustfmt::skip]
-    println!("  --folder <PATTERN>             Run tests in a specific folder (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf' or 'irgraph' (repeatable)");
-    #[rustfmt::skip]
-    println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine");
-    #[rustfmt::skip]
-    println!("  --refs <DIR>                   Reference image folder (default: apps/tests/refs/)");
-    #[rustfmt::skip]
-    println!("  --refs-override <DIR>          Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe");
-    #[rustfmt::skip]
-    println!("  --update-refs                  Overwrite all reference images with current output");
-    #[rustfmt::skip]
-    println!("  --create-refs                  Generate references only for tests that don't have one yet");
-    #[rustfmt::skip]
-    println!("  --resolution <WxH>             Preview: render every test at this exact size into tmp/, no compare, no refs (e.g. 1920x1080)");
-    #[rustfmt::skip]
-    println!("  --scale <N>                    Preview: render every test at N times its own size (keeps aspect) into tmp/, no compare, no refs (N > 0, e.g. 2 or 1.5)");
-    println!("  --benchmark                    Measure render time for each test");
-    println!("  --verbose, -v                  Print each test name as it runs");
-    #[rustfmt::skip]
-    println!("  --min-ssim <F>                 Minimum mean-SSIM score to accept as a pass, F in [0, 1] (default 1.0, strict). Set < 1.0 in CI to absorb cross-GPU drift");
-    println!("  --help, -h                     Show this help");
-}
-
-fn parse_args() -> Args {
-    let mut args = Args {
-        filters: Filters::default(),
-        reference_dir: None,
-        reference_override_dir: None,
-        run_mode: RunMode::Compare,
-        verbose: false,
-        benchmark: false,
-        tolerance: ComparisonTolerance::STRICT,
-    };
-
-    // The run mode is set by at most one of --update-refs / --create-refs / --scale
-    // / --resolution. Track which flag set it so a second one errors naming both.
-    let mut run_mode: Option<(RunMode, &'static str)> = None;
-
-    let mut iter = std::env::args().skip(1);
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--folder" => {
-                if let Some(value) = iter.next() {
-                    args.filters.folders.push(value);
-                } else {
-                    eprintln!("--folder requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--file" => {
-                if let Some(value) = iter.next() {
-                    args.filters.files.push(value);
-                } else {
-                    eprintln!("--file requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--kind" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--kind requires a value ('isf' or 'irgraph')");
-                    std::process::exit(1);
-                });
-                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
-                    eprintln!("--kind: {e}");
-                    std::process::exit(1);
-                });
-                args.filters.kinds.push(kind);
-            }
-            "--ignore-folder" => {
-                if let Some(value) = iter.next() {
-                    args.filters.ignore_folders.push(value);
-                } else {
-                    eprintln!("--ignore-folder requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--ignore-file" => {
-                if let Some(value) = iter.next() {
-                    args.filters.ignore_files.push(value);
-                } else {
-                    eprintln!("--ignore-file requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--refs" => {
-                if let Some(value) = iter.next() {
-                    args.reference_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--refs-override" => {
-                if let Some(value) = iter.next() {
-                    args.reference_override_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs-override requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--min-ssim" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--min-ssim requires a value in [0, 1]");
-                    std::process::exit(1);
-                });
-                let parsed: f64 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--min-ssim: invalid float ({value:?}): {e}");
-                    std::process::exit(1);
-                });
-                if !(0.0..=1.0).contains(&parsed) {
-                    eprintln!("--min-ssim must be in [0, 1], got {parsed}");
-                    std::process::exit(1);
-                }
-                args.tolerance.min_ssim = parsed;
-            }
-            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateAll, "--update-refs"),
-            "--create-refs" => set_run_mode(&mut run_mode, RunMode::CreateMissing, "--create-refs"),
-            "--resolution" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--resolution requires a value like 1920x1080");
-                    std::process::exit(1);
-                });
-                let size = parse_resolution(&value).unwrap_or_else(|e| {
-                    eprintln!("--resolution: {e}");
-                    std::process::exit(1);
-                });
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Resolution(size)),
-                    "--resolution",
-                );
-            }
-            "--scale" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--scale requires a positive number (e.g. 2 or 1.5)");
-                    std::process::exit(1);
-                });
-                let scale: f32 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--scale: invalid number ({value:?}): {e}");
-                    std::process::exit(1);
-                });
-                if !scale.is_finite() || scale <= 0.0 {
-                    eprintln!("--scale must be a finite positive number, got {scale}");
-                    std::process::exit(1);
-                }
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Scale(scale)),
-                    "--scale",
-                );
-            }
-            "--benchmark" => args.benchmark = true,
-            "--verbose" | "-v" => args.verbose = true,
-            "--help" | "-h" => {
-                print_help();
-                std::process::exit(0);
-            }
-            other => {
-                eprintln!("Unknown argument: {other}");
-                print_help();
-                std::process::exit(1);
-            }
-        }
-    }
-
-    args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
-    args
-}
-
-/// Set the run mode, exiting with a conflict message that names both flags if
-/// one was already set (only one of --update-refs / --create-refs / --scale /
-/// --resolution is allowed per run).
-fn set_run_mode(slot: &mut Option<(RunMode, &'static str)>, mode: RunMode, flag: &'static str) {
-    if let Some((_, existing)) = slot {
-        eprintln!("{flag} conflicts with {existing}: you can only set one run mode at a time");
-        std::process::exit(1);
-    }
-    *slot = Some((mode, flag));
-}
-
-fn parse_resolution(value: &str) -> std::result::Result<ImageSize, String> {
-    let (width, height) = value
-        .split_once('x')
-        .ok_or_else(|| format!("expected WxH like 1920x1080, got {value:?}"))?;
-    let width: u32 = width
-        .parse()
-        .map_err(|e| format!("invalid width in {value:?}: {e}"))?;
-    let height: u32 = height
-        .parse()
-        .map_err(|e| format!("invalid height in {value:?}: {e}"))?;
-    if width == 0 || height == 0 {
-        return Err(format!("width and height must be > 0, got {value:?}"));
-    }
-    Ok(ImageSize { width, height })
+/// Requested preview render size. `Scale` multiplies each case's own resolution
+/// (keeps aspect ratio); `Resolution` overrides every case to an exact size.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PreviewSize {
+    Scale(f32),
+    Resolution(ImageSize),
 }
 
 fn main() {
@@ -261,20 +68,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let args = parse_args();
-
-    // --refs-override only makes sense in Compare mode. In write modes the override
-    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
-    // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        eprintln!(
-            "--refs-override cannot be combined with --update-refs or --create-refs. \
-             The override folder is curated manually; drop --refs-override to refresh \
-             the primary refs instead."
-        );
-        std::process::exit(1);
-    }
+    let args = parse_cli_args();
 
     // Resolve paths relative to the crate root (where Cargo.toml is). CLI paths
     // are resolved relative to the crate root too, so callers can use short names
@@ -303,7 +97,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let tests = discover_tests(&args.filters);
+    let tests = all_tests_to_run(&args.filters);
     if tests.is_empty() {
         println!("No test files found.");
         return;
@@ -342,7 +136,7 @@ fn main() {
         benchmark: args.benchmark,
         tolerance: args.tolerance,
     };
-    let summary = run_all_tests(&tests, &config);
+    let summary = run_tests(&tests, &config);
 
     // Print summary
     match args.run_mode {

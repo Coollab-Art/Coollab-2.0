@@ -1,13 +1,13 @@
 use crate::Result;
-use crate::test_config_json::{TestCase, load_test_cases};
-use crate::test_spec::{Kind, TestSpec};
+use crate::load_test_cases::load_test_cases;
+use crate::test_definition::{Kind, TestCase, TestDefinition};
 use compiler_backend::ir::{IrGraph, IrnConstant, IrnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::link::wrap_module_as_subgraph;
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
-pub fn tests() -> Vec<TestSpec> {
+pub fn tests() -> Vec<TestDefinition> {
     collect_isf_files().into_iter().map(isf_test_spec).collect()
 }
 
@@ -59,10 +59,10 @@ fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
     load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
 }
 
-/// Build the converged `TestSpec` for one ISF `.fs` file. Loads its cases
+/// Build the converged `Test` for one ISF `.fs` file. Loads its cases
 /// eagerly so a malformed sidecar surfaces at discovery, not mid-run; the
 /// `build` closure captures the path and compiles it on demand.
-fn isf_test_spec(path: PathBuf) -> TestSpec {
+fn isf_test_spec(path: PathBuf) -> TestDefinition {
     let file = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -80,12 +80,12 @@ fn isf_test_spec(path: PathBuf) -> TestSpec {
             path.display()
         )
     });
-    TestSpec {
+    TestDefinition {
         file,
         folder,
         kind: Kind::Isf,
         test_cases,
-        build: Box::new(move || build_isf_graph(&path)),
+        build_irgraph: Box::new(move || build_isf_graph(&path)),
     }
 }
 

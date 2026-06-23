@@ -6,9 +6,9 @@ mod atomic;
 mod complex;
 mod failing;
 
-use crate::test_config_json::load_test_cases;
-use crate::test_spec::{Kind, TestSpec};
 use crate::Result;
+use crate::load_test_cases::load_test_cases;
+use crate::test_definition::{Kind, TestDefinition};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use compiler_backend::system_variables::add_system_variables;
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// The IrGraph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
 /// verifies every `.rs` file on disk is actually registered.
-pub fn tests() -> Vec<TestSpec> {
+pub fn tests() -> Vec<TestDefinition> {
     let mut all = Vec::new();
     all.extend(atomic::tests());
     all.extend(complex::tests());
@@ -29,7 +29,7 @@ pub fn tests() -> Vec<TestSpec> {
 /// Exits if a `.rs` file under `irgraph_tests/` isn't registered as a test -
 /// the convention is that every non-`mod.rs` file there is a graph test, and an
 /// unregistered one (missing from its `irgraph_tests!` list) never runs.
-fn enforce_all_files_registered_or_exit(tests: &[TestSpec]) {
+fn enforce_all_files_registered_or_exit(tests: &[TestDefinition]) {
     let registered: std::collections::HashSet<&str> =
         tests.iter().map(|test| test.file.as_str()).collect();
     let unregistered: Vec<String> = all_source_file_stems()
@@ -70,7 +70,7 @@ macro_rules! irgraph_tests {
         $(
             mod $module;
         )*
-        pub fn tests() -> Vec<$crate::test_spec::TestSpec> {
+        pub fn tests() -> Vec<$crate::test_definition::TestDefinition> {
             vec![
                 $(
                     $crate::irgraph_tests::irgraph_test_spec(
@@ -83,14 +83,14 @@ macro_rules! irgraph_tests {
     };
 }
 
-/// Build the converged `TestSpec` for one IrGraph test, deriving `file` and
+/// Build the converged `Test` for one IrGraph test, deriving `file` and
 /// `folder` from `module_path!()` at the call site. For a test in
 /// `irgraph_tests::atomic::load_image`, this gives `file = "load_image"` and
 /// `folder = "atomic"` - the source layout is the single source of truth for
 /// test identity, no per-test duplication. The crate name and the kind module
 /// (`irgraph_tests`) are dropped, leaving an in-kind folder symmetric with
 /// ISF's so `--folder failing` matches both kinds uniformly.
-pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<IrGraph>) -> TestSpec {
+pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<IrGraph>) -> TestDefinition {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let file = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
@@ -114,12 +114,12 @@ pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<IrGrap
         )
     });
 
-    TestSpec {
+    TestDefinition {
         file,
         folder,
         kind: Kind::IrGraph,
         test_cases,
-        build: Box::new(build),
+        build_irgraph: Box::new(build),
     }
 }
 

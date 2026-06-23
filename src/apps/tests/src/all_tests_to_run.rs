@@ -1,17 +1,17 @@
-use crate::test_spec::{Kind, TestSpec};
+use crate::test_definition::{Kind, TestDefinition};
 use crate::{irgraph_tests, isf_tests, shadertoy_tests};
 use colored::Colorize;
 use utils::is_snake_case;
 
 #[derive(Default)]
 pub struct Filters {
-    /// `--folder <PATTERN>`: include only tests whose `relative_dir` is
+    /// Include only tests whose `folder` is
     /// matched by one of these (`*` wildcards allowed).
     pub folders: Vec<String>,
     /// `--file <PATTERN>`: include only tests whose file matches one of
     /// these (`*` wildcards allowed).
     pub files: Vec<String>,
-    /// `--kind <isf|irgraph>`: include only tests of one of these kinds.
+    /// `--kind <the kind>`: include only tests of one of these kinds.
     /// Orthogonal to `folders` (folders are kind-agnostic).
     pub kinds: Vec<Kind>,
     /// `--ignore-folder <PATTERN>`: exclude tests whose `relative_dir`
@@ -25,7 +25,7 @@ pub struct Filters {
 
 impl Filters {
     /// True if `test` passes every filter.
-    pub fn keep(&self, test: &TestSpec) -> bool {
+    fn keep(&self, test: &TestDefinition) -> bool {
         let relative_dir = test.folder.as_str();
         let file = test.file.as_str();
 
@@ -84,7 +84,7 @@ impl Filters {
 
     pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
         &self,
-        all_tests: &[TestSpec],
+        all_tests: &[TestDefinition],
     ) -> Vec<String> {
         let mut errors = Vec::new();
         let folder_does_not_match = |pattern: &str| {
@@ -147,7 +147,7 @@ impl Filters {
 /// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
 /// specific folders or tests by pattern, useful for skipping tests that are
 /// known broken on the current machine.
-pub fn discover_tests(filters: &Filters) -> Vec<TestSpec> {
+pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
     let mut all_tests = all_tests();
 
     let filter_errors =
@@ -177,12 +177,12 @@ pub fn discover_tests(filters: &Filters) -> Vec<TestSpec> {
     all_tests
 }
 
-/// Every kind's tests, converged to `TestSpec`. Each kind owns a `tests()` that
+/// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()` that
 /// builds (and self-validates) its own specs; adding a kind is one entry here
 /// (plus a `Kind` variant and a `mod` line in `main`). `Vec` of fn pointers so
 /// the list takes no manual length. See `99-Self-Contained Test Kinds.md`.
-fn all_tests() -> Vec<TestSpec> {
-    let kinds: Vec<fn() -> Vec<TestSpec>> = vec![
+fn all_tests() -> Vec<TestDefinition> {
+    let kinds: Vec<fn() -> Vec<TestDefinition>> = vec![
         isf_tests::tests,
         irgraph_tests::tests,
         shadertoy_tests::tests,
@@ -193,9 +193,8 @@ fn all_tests() -> Vec<TestSpec> {
         .collect()
 }
 
-fn enforce_unique_files_or_exit(tests: &[TestSpec]) {
-    let mut by_file: std::collections::HashMap<&str, Vec<&TestSpec>> =
-        std::collections::HashMap::new();
+fn enforce_unique_files_or_exit(tests: &[TestDefinition]) {
+    let mut by_file = std::collections::HashMap::<&str, Vec<&TestDefinition>>::new();
     for test in tests {
         by_file.entry(&test.file).or_default().push(test);
     }
@@ -214,8 +213,8 @@ fn enforce_unique_files_or_exit(tests: &[TestSpec]) {
     }
 }
 
-fn enforce_snake_case_files_or_exit(tests: &[TestSpec]) {
-    let bad: Vec<&TestSpec> = tests
+fn enforce_snake_case_files_or_exit(tests: &[TestDefinition]) {
+    let bad: Vec<&TestDefinition> = tests
         .iter()
         .filter(|test| !is_snake_case(&test.file))
         .collect();

@@ -8,6 +8,7 @@
 ### Shadertoy
 
 - test many shaders
+- mouse input
 - multi pass
 - parse from url / api / webpage?
 - input images/video/sound/cubemap
