@@ -3,8 +3,5 @@ edition = "2024"
 name = "variables"
 
 [dependencies]
-bytemuck = {workspace = true, features = ["derive"]}
-glam = {workspace = true, features = ["bytemuck", "serde"]}
 serde = {workspace = true, features = ["derive"]}
-utils = {path = "../utils"}
 values = {path = "../values"}

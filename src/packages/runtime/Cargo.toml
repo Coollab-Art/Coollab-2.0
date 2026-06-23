@@ -24,9 +24,13 @@ pollster = {workspace = true}
 raw-window-handle = {workspace = true}
 realfft = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
-tokio = {workspace = true}
 tracing = {workspace = true}
 walkdir = {workspace = true}
 wgpu = {workspace = true, features = ["naga-ir"]}# TODO do we still need naga-ir feature?
 wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
+
+# `ffmpeg-prebuilt` is a no-API marker crate: its build.rs copies FFmpeg DLLs and
+# sets FFMPEG_DIR. Depended on for that build-time side effect, not a Rust API.
+[package.metadata.cargo-machete]
+ignored = ["ffmpeg-prebuilt"]
