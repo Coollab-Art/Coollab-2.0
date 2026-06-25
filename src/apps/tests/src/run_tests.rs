@@ -64,15 +64,10 @@ pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSumma
     // None when not a TTY: callers use plain println instead.
     let progress_bar: Option<ProgressBar> = std::io::stderr()
         .is_terminal()
-        .then(|| make_progress_bar(tests.len() as u64));
+        .then(|| make_progress_bar(total as u64));
 
     for (test_index, test) in tests.iter().enumerate() {
-        if let Some(progress_bar) = &progress_bar {
-            progress_bar.set_position(test_index as u64 + 1);
-            progress_bar.set_message(test.file.clone());
-        }
-
-        let results = run_test(&mut runtime, test, config);
+              let results = run_test(&mut runtime, test, config, &progress_bar);
 
         for result in &results {
             summary.record(result);
@@ -155,6 +150,7 @@ fn run_test(
     runtime: &mut Runtime,
     test: &TestDefinition,
     config: &TestRunConfig,
+    progress_bar: & Option<ProgressBar>
 ) -> Vec<TestResult> {
     let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
@@ -212,6 +208,7 @@ fn run_test(
             test_case,
             calc_ref_file_name,
             config,
+        progress_bar
         ));
     }
     results
@@ -223,6 +220,8 @@ fn run_single_test_case(
     test_case: &TestCase,
     calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
+    progress_bar: & Option<ProgressBar>
+
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
@@ -279,7 +278,12 @@ fn run_single_test_case(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
+
         let ref_file_name = calc_ref_file_name(Some(target_frame));
+          if let Some(progress_bar) = &progress_bar {
+            progress_bar.set_position(progress_bar.position()+1);
+            progress_bar.set_message(ref_file_name.clone());
+        }
         let reference_image_name = format!("{ref_file_name}.png");
         let primary_reference_path = config.reference_dir.join(&reference_image_name);
         // Compare against the curated override (e.g. refs-ci/) when one exists for
