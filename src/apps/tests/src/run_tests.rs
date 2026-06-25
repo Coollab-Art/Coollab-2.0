@@ -48,6 +48,16 @@ pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSumma
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
 
+    let mut total = tests
+        .iter()
+        .map(|def| {
+            def.test_cases
+                .iter()
+                .map(|case| case.frames.len())
+                .sum::<usize>()
+        })
+        .sum::<usize>();
+
     // Progress bar only makes sense for a TTY (local dev). In CI / piped output
     // its ANSI cursor-clear escapes can wipe the failure lines we print in
     // between bar redraws, hiding the per-test SSIM scores from the CI log.
