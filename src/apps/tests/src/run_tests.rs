@@ -7,14 +7,15 @@ use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{ComparisonTolerance, compare_images};
 use crate::test_definition::{
-    TestCase, TestDefinition, TestOutcome, TestResult, TestsSummary, find_stale_references,
-    full_test_case_name, remove_reference_files,
+    TestCase, TestDefinition, TestOutcome, TestResult, TestsSummary, is_reference_file_for_test,
+    ref_file_name,
 };
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::Runtime;
+use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -86,7 +87,7 @@ pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSumma
 }
 
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
-    let name = result.full_test_case_name.bold();
+    let name = result.ref_file_name.bold();
     match &result.outcome {
         TestOutcome::Passed { ssim } => {
             verbose.then(|| format!("  {}: {name} (SSIM {ssim:.3})", "SUCCESS".green()))
@@ -101,7 +102,7 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             format!(
                 "  {}: {name} -> tmp/{}.png ({}x{})",
                 "PREVIEW".cyan(),
-                result.full_test_case_name,
+                result.ref_file_name,
                 rendered_size.width,
                 rendered_size.height,
             )
@@ -112,9 +113,10 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
 fn print_benchmark_results(results: &[TestResult]) {
     let mut benchmarked: Vec<_> = results
         .iter()
-        .filter_map(|r| {
-            r.render_duration
-                .map(|duration| (&r.full_test_case_name, duration))
+        .filter_map(|result| {
+            result
+                .render_duration
+                .map(|duration| (&result.ref_file_name, duration))
         })
         .collect();
 
@@ -139,11 +141,15 @@ fn make_progress_bar(total: u64) -> ProgressBar {
     progress_bar
 }
 
-fn run_test(runtime: &mut Runtime, test: &TestDefinition, config: &TestRunConfig) -> Vec<TestResult> {
+fn run_test(
+    runtime: &mut Runtime,
+    test: &TestDefinition,
+    config: &TestRunConfig,
+) -> Vec<TestResult> {
     let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
         vec![TestResult {
-            full_test_case_name: test_name.clone(),
+            ref_file_name: test_name.clone(),
             outcome: TestOutcome::Failed(message),
             render_duration: None,
         }]
@@ -178,7 +184,7 @@ fn run_test(runtime: &mut Runtime, test: &TestDefinition, config: &TestRunConfig
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
     if config.run_mode == RunMode::Compare
-        && let Some(stale) = find_stale_references(&test_name, test_cases, config.reference_dir)
+        && let Some(stale) = find_stale_references(&test, config.reference_dir)
     {
         return fail_early(format!(
             "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
@@ -186,28 +192,15 @@ fn run_test(runtime: &mut Runtime, test: &TestDefinition, config: &TestRunConfig
         ));
     }
 
-    // `is_single_unnamed_case` drops the `-case<idx>` segment from ref filenames
-    // when the test has exactly one case and that case has no name, so most
-    // single-case tests get the clean `{test_name}.png` form.
-    let is_single_unnamed_case = test_cases.len() == 1 && test_cases[0].name.is_none();
-
     let mut results = Vec::new();
     for (case_index, test_case) in test_cases.iter().enumerate() {
-        let name_for_frame = |frame: Option<u32>| {
-            full_test_case_name(
-                &test_name,
-                case_index,
-                test_case,
-                is_single_unnamed_case,
-                frame,
-            )
-        };
+        let calc_ref_file_name = |frame: Option<u32>| ref_file_name(&test, case_index, frame);
         let graph_desc = prebuilt_graph.clone();
         results.extend(run_single_test_case(
             runtime,
             &graph_desc,
             test_case,
-            name_for_frame,
+            calc_ref_file_name,
             config,
         ));
     }
@@ -218,13 +211,13 @@ fn run_single_test_case(
     runtime: &mut Runtime,
     graph_desc: &IrGraph,
     test_case: &TestCase,
-    name_for_frame: impl Fn(Option<u32>) -> String,
+    calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
     let failed = |frame: Option<u32>, message: String| TestResult {
-        full_test_case_name: name_for_frame(frame),
+        ref_file_name: calc_ref_file_name(frame),
         outcome: TestOutcome::Failed(message),
         render_duration: None,
     };
@@ -276,8 +269,8 @@ fn run_single_test_case(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let frame_name = name_for_frame(Some(target_frame));
-        let reference_image_name = format!("{frame_name}.png");
+        let ref_file_name = calc_ref_file_name(Some(target_frame));
+        let reference_image_name = format!("{ref_file_name}.png");
         let primary_reference_path = config.reference_dir.join(&reference_image_name);
         // Compare against the curated override (e.g. refs-ci/) when one exists for
         // this filename, else the primary ref. Writes always target the primary -
@@ -314,7 +307,7 @@ fn run_single_test_case(
                 &cpu_image,
                 effective_reference_path,
                 config.tmp_dir,
-                &frame_name,
+                &ref_file_name,
                 config.tolerance,
             ),
             RunMode::UpdateAll | RunMode::CreateMissing => {
@@ -327,7 +320,7 @@ fn run_single_test_case(
                 TestOutcome::ReferenceCreated
             }
             RunMode::Preview(_) => {
-                save_preview(&cpu_image, config.tmp_dir, &frame_name);
+                save_preview(&cpu_image, config.tmp_dir, &ref_file_name);
                 TestOutcome::Preview {
                     rendered_size: render_size,
                 }
@@ -335,7 +328,7 @@ fn run_single_test_case(
         };
 
         results.push(TestResult {
-            full_test_case_name: frame_name,
+            ref_file_name,
             outcome,
             render_duration,
         });
@@ -344,6 +337,58 @@ fn run_single_test_case(
     }
 
     results
+}
+
+fn remove_reference_files(
+    dir: &Path,
+    def: &TestDefinition,
+    on_error: impl Fn(&Path, std::io::Error),
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|file_name| is_reference_file_for_test(def, file_name))
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            on_error(&entry.path(), e);
+        }
+    }
+}
+
+fn find_stale_references(def: &TestDefinition, reference_dir: &Path) -> Option<Vec<String>> {
+    if !reference_dir.exists() {
+        return None;
+    }
+
+    let expected: HashSet<String> =
+        def.test_cases
+            .iter()
+            .enumerate()
+            .flat_map(|(case_index, test_case)| {
+                test_case.frames.iter().map(move |&frame| {
+                    format!("{}.png", ref_file_name(def, case_index, Some(frame),))
+                })
+            })
+            .collect();
+
+    let entries = std::fs::read_dir(reference_dir).ok()?;
+    let stale: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_owned();
+            if is_reference_file_for_test(def, &name) && !expected.contains(&name) {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    if stale.is_empty() { None } else { Some(stale) }
 }
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies

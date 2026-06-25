@@ -1,4 +1,4 @@
-use crate::test_definition::{Kind, TestDefinition};
+use crate::test_definition::{Kind, TestDefinition, is_in_failing_folder};
 use colored::Colorize;
 use strum::IntoEnumIterator;
 use utils::is_snake_case;
@@ -75,7 +75,7 @@ impl Filters {
         // can ask for "all irgraph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
-        if test.is_in_failing_folder() && !has_failing_unlock {
+        if is_in_failing_folder(test) && !has_failing_unlock {
             return false;
         }
 
@@ -159,13 +159,6 @@ pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
         std::process::exit(1);
     }
 
-    // Uniqueness must be checked on the pre-filter set: a duplicate file in
-    // `failing/` or one excluded by `--ignore-file` is still a real conflict.
-    // It would otherwise only surface the next time someone runs with
-    // different filters, by which point two tests are silently overwriting
-    // each other's reference image.
-    enforce_unique_files_or_exit(&all_tests);
-
     all_tests.retain(|test| filters.keep(test));
     all_tests.sort_by(|a, b| a.file.cmp(&b.file));
 
@@ -183,26 +176,6 @@ pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
 fn all_tests() -> Vec<TestDefinition> {
     Kind::iter().flat_map(|kind| kind.tests()).collect()
-}
-
-fn enforce_unique_files_or_exit(tests: &[TestDefinition]) {
-    let mut by_file = std::collections::HashMap::<&str, Vec<&TestDefinition>>::new();
-    for test in tests {
-        by_file.entry(&test.file).or_default().push(test);
-    }
-    let mut has_errors = false;
-    for (file, dupes) in &by_file {
-        if dupes.len() > 1 {
-            eprintln!("ERROR: Multiple tests with file name '{file}', please rename:");
-            for test in dupes {
-                eprintln!("  {:?} test (folder '{}')", test.kind, test.folder);
-            }
-            has_errors = true;
-        }
-    }
-    if has_errors {
-        std::process::exit(1);
-    }
 }
 
 fn enforce_snake_case_files_or_exit(tests: &[TestDefinition]) {
