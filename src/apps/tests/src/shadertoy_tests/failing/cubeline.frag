@@ -1,3 +1,5 @@
+// Uses `isnan` which is currently not supported by naga
+
 // Created by Danil (2021+) https://github.com/danilw
 // License Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported License.
 // self https://www.shadertoy.com/view/NslGRN

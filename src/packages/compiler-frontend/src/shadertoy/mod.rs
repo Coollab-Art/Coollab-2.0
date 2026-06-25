@@ -15,10 +15,8 @@ use runtime::operations::{
 };
 use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
 use values::{
-    EnumValueBridge,
-    prelude::{
-        EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue,
-        ValueWithMetadata,
+    EnumValueBridge, prelude::{
+        EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue, ValueWithMetadata, Vec4Value,
     },
 };
 use variables::prelude::{NamedVariable, VariableId};
@@ -234,6 +232,20 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             "iDate",
             DataType::Date,
             producer,
+        );
+    }
+    if contains_keyword(shader_code, "iMouse") {
+        let producer =
+            graph_desc.add_node(IrnConstant{
+                value : Vec4Value::new(0., 0., 0., 0.)
+            });
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "iMouse",
+            DataType::Vec4,
+            producer.into(),
         );
     }
 
