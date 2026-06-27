@@ -48,7 +48,7 @@ pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSumma
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
 
-    let mut total = tests
+    let total = tests
         .iter()
         .map(|def| {
             def.test_cases
@@ -66,8 +66,8 @@ pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSumma
         .is_terminal()
         .then(|| make_progress_bar(total as u64));
 
-    for (test_index, test) in tests.iter().enumerate() {
-              let results = run_test(&mut runtime, test, config, &progress_bar);
+    for test in tests {
+        let results = run_test(&mut runtime, test, config, &progress_bar);
 
         for result in &results {
             summary.record(result);
@@ -150,7 +150,7 @@ fn run_test(
     runtime: &mut Runtime,
     test: &TestDefinition,
     config: &TestRunConfig,
-    progress_bar: & Option<ProgressBar>
+    progress_bar: &Option<ProgressBar>,
 ) -> Vec<TestResult> {
     let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
@@ -208,7 +208,7 @@ fn run_test(
             test_case,
             calc_ref_file_name,
             config,
-        progress_bar
+            progress_bar,
         ));
     }
     results
@@ -220,8 +220,7 @@ fn run_single_test_case(
     test_case: &TestCase,
     calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
-    progress_bar: & Option<ProgressBar>
-
+    progress_bar: &Option<ProgressBar>,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
@@ -278,10 +277,9 @@ fn run_single_test_case(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-
         let ref_file_name = calc_ref_file_name(Some(target_frame));
-          if let Some(progress_bar) = &progress_bar {
-            progress_bar.set_position(progress_bar.position()+1);
+        if let Some(progress_bar) = &progress_bar {
+            progress_bar.set_position(progress_bar.position() + 1);
             progress_bar.set_message(ref_file_name.clone());
         }
         let reference_image_name = format!("{ref_file_name}.png");

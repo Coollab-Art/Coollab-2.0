@@ -15,18 +15,17 @@ use runtime::operations::{
 };
 use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
 use values::{
-    EnumValueBridge, prelude::{
-        EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue, ValueWithMetadata, Vec4Value,
+    EnumValueBridge,
+    prelude::{
+        EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue,
+        ValueWithMetadata, Vec4Value,
     },
 };
 use variables::prelude::{NamedVariable, VariableId};
 
-use crate::{
-    compiled_module::CompiledModule,
-    glsl::{
-        ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-        naga_module_to_wgsl,
-    },
+use crate::glsl::{
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    naga_module_to_wgsl,
 };
 
 pub fn compile(shader_code: &str) -> Result<IrGraph> {
@@ -39,7 +38,7 @@ pub fn compile(shader_code: &str) -> Result<IrGraph> {
 
     add_system_variables(&mut graph);
 
-    let mut isf_name = "some_shadertoy"; // TODO
+    let isf_name = "some_shadertoy"; // TODO
 
     let fragment_code = ast::emit(&fragment_tu);
 
@@ -235,10 +234,9 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         );
     }
     if contains_keyword(shader_code, "iMouse") {
-        let producer =
-            graph_desc.add_node(IrnConstant{
-                value : Vec4Value::new(0., 0., 0., 0.)
-            });
+        let producer = graph_desc.add_node(IrnConstant {
+            value: Vec4Value::new(0., 0., 0., 0.),
+        });
         add_builtin_uniform(
             code_builder,
             uniforms,
