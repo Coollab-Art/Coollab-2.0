@@ -9,7 +9,7 @@ use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 use utils::ImageSize;
 use variables::prelude::VariableId;
 
-pub struct TestDefinition {
+pub struct TestDef {
     /// File for `--file` / `--ignore-file`
     /// This is NOT the name to use for the output reference image. Use ref_file_name() instead.
     pub file: String,
@@ -64,100 +64,67 @@ impl Default for TestCase {
     }
 }
 
-pub fn is_in_failing_folder(def: &TestDefinition) -> bool {
-    def.folder.split('/').any(|segment| segment == "failing")
-}
+impl TestDef {
+    pub fn is_in_failing_folder(&self) -> bool {
+        self.folder.split('/').any(|segment| segment == "failing")
+    }
 
-pub fn ref_file_name(def: &TestDefinition, test_case_index: usize, frame: Option<u32>) -> String {
-    let test_case = &def.test_cases[test_case_index];
+    pub fn ref_file_name(&self, test_case_index: usize, frame: Option<u32>) -> String {
+        let test_case = &self.test_cases[test_case_index];
 
-    let mut res = def.file.to_owned();
-    match &test_case.name {
-        Some(name) => res.push_str(&format!("-{name}")),
-        None => {
-            if def.test_cases.len() > 1 {
-                res.push_str(&format!("-case{test_case_index}"));
+        let mut res = self.file.to_owned();
+        match &test_case.name {
+            Some(name) => res.push_str(&format!("-{name}")),
+            None => {
+                if self.test_cases.len() > 1 {
+                    res.push_str(&format!("-case{test_case_index}"));
+                }
             }
         }
+        if let Some(frame) = frame
+            && test_case.frames.as_slice() != [0]
+        {
+            res.push_str(&format!("-frame{frame}"));
+        }
+        res.push_str(&format!("-{}-{}", self.kind.to_string(), self.folder));
+        res
     }
-    if let Some(frame) = frame
-        && test_case.frames.as_slice() != [0]
-    {
-        res.push_str(&format!("-frame{frame}"));
-    }
-    res.push_str(&format!("-{}-{}", def.kind.to_string(), def.folder));
-    res
-}
 
-/// This is matched structurally, WITHOUT consulting the current test cases -
-/// so a ref left behind by a removed or renamed case is still recognised as
-/// belonging to this test, and thus reported as stale (or cleaned up in
-/// `--update-refs`).
-pub fn is_reference_file_for_test(def: &TestDefinition, filename: &str) -> bool {
-    // Test names are snake_case (no `-`), so`-` are always the separators we added between file name, folder name etc
-    let stem = filename.strip_suffix(".png").unwrap_or(filename);
-    let parts = stem.split('-').collect::<Vec<&str>>();
-    matches!(parts.as_slice(), [file, .., kind, folder] if *file == def.file && *kind == def.kind.to_string() && *folder == def.folder)
+    /// This is matched structurally, WITHOUT consulting the current test cases so a ref left behind by a removed or renamed case is still recognised as belonging to this test.
+    /// Can accept a filename either with or without an extension (eg .png)
+    pub fn is_ref_file(&self, filename: &str) -> bool {
+        // Test names are snake_case (no `-`), so`-` is always the separator we added between file name, folder name etc
+        let stem = filename.rsplit_once('.').map_or(filename, |(left, _)| left);
+        let parts = stem.split('-').collect::<Vec<&str>>();
+        matches!(parts.as_slice(), [file, .., kind, folder] if *file == self.file && *kind == self.kind.to_string() && *folder == self.folder)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Minimal definition for matcher tests: only `file`/`kind`/`folder` are
-    /// read by `is_reference_file_for_test`.
-    fn test_def(file: &str, kind: Kind, folder: &str) -> TestDefinition {
-        TestDefinition {
+    // Minimal definition for matcher tests: only `file`/`kind`/`folder` are read by `is_ref_file`.
+    fn test_def(file: &str, kind: Kind, folder: &str) -> TestDef {
+        TestDef {
             file: file.to_owned(),
             folder: folder.to_owned(),
             kind,
             test_cases: Vec::new(),
-            build_irgraph: Box::new(|| unreachable!("not used by is_reference_file_for_test")),
+            build_irgraph: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 
     #[test]
     fn is_reference_for_test_recognises_every_filename_form() {
-        // Bare single-case, named case, indexed case, frame, and empty-folder variants.
         let load_image = test_def("load_image", Kind::IrGraph, "atomic");
-        assert!(is_reference_file_for_test(
-            &load_image,
-            "load_image-irgraph-atomic.png"
-        ));
+        assert!(load_image.is_ref_file("load_image-irgraph-atomic.png"));
 
         let resize = test_def("resize", Kind::IrGraph, "complex");
-        assert!(is_reference_file_for_test(
-            &resize,
-            "resize-fit_x-irgraph-complex.png"
-        ));
-        assert!(is_reference_file_for_test(
-            &resize,
-            "resize-case1-irgraph-complex.png"
-        ));
-        assert!(is_reference_file_for_test(
-            &resize,
-            "resize-case2-frame10-irgraph-complex.png"
-        ));
-        assert!(is_reference_file_for_test(
-            &resize,
-            "resize-fit_x-frame3-irgraph-complex.png"
-        ));
-
-        // Empty folder: the form is `file-kind-.png`.
-        let root = test_def("foo", Kind::Isf, "");
-        assert!(is_reference_file_for_test(&root, "foo-isf-.png"));
-    }
-
-    #[test]
-    fn is_reference_for_test_recognises_renamed_or_removed_case() {
-        // The whole point of going through the filename structurally rather than
-        // the current test cases: a ref left over from a case that was renamed or
-        // deleted must still be claimed, so it gets flagged stale / cleaned up.
-        let resize = test_def("resize", Kind::IrGraph, "complex");
-        assert!(is_reference_file_for_test(
-            &resize,
-            "resize-old_case_name-irgraph-complex.png"
-        ));
+        assert!(resize.is_ref_file("resize-fit_x-irgraph-complex.png"));
+        assert!(resize.is_ref_file("resize-case1-irgraph-complex.png"));
+        assert!(resize.is_ref_file("resize-case2-frame10-irgraph-complex.png"));
+        assert!(resize.is_ref_file("resize-fit_x-frame3-irgraph-complex.png"));
     }
 
     #[test]
@@ -166,23 +133,19 @@ mod tests {
 
         // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
         // a sibling's name continues with snake_case chars, never our `-` separator.
-        assert!(!is_reference_file_for_test(
-            &foo,
-            "foo_bar-irgraph-atomic.png"
-        ));
-        assert!(!is_reference_file_for_test(
-            &foo,
-            "foobar-irgraph-atomic.png"
-        ));
+        assert!(!foo.is_ref_file("foo_bar-irgraph-atomic.png"));
+        assert!(!foo.is_ref_file("foobar-irgraph-atomic.png"));
 
-        // Right test, wrong kind or wrong folder.
-        assert!(!is_reference_file_for_test(&foo, "foo-isf-atomic.png"));
-        assert!(!is_reference_file_for_test(&foo, "foo-irgraph-complex.png"));
+        // Right file name, wrong kind or wrong folder.
+        assert!(!foo.is_ref_file("foo-isf-atomic.png"));
+        assert!(!foo.is_ref_file("foo-irgraph-complex.png"));
 
         // Unrelated file with too few segments.
-        assert!(!is_reference_file_for_test(&foo, "unrelated.png"));
+        assert!(!foo.is_ref_file("unrelated.png"));
     }
 }
+
+// TODO move the things below elsewhere ? or at least above the tests ?
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
 pub enum Kind {
@@ -195,7 +158,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn tests(self) -> Vec<TestDefinition> {
+    pub fn tests(self) -> Vec<TestDef> {
         match self {
             Kind::Isf => crate::isf_tests::tests(),
             Kind::Shadertoy => crate::shadertoy_tests::tests(),

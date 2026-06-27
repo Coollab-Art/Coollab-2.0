@@ -6,10 +6,7 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{ComparisonTolerance, compare_images};
-use crate::test_definition::{
-    TestCase, TestDefinition, TestOutcome, TestResult, TestsSummary, is_reference_file_for_test,
-    ref_file_name,
-};
+use crate::test_definition::{TestCase, TestDef, TestOutcome, TestResult, TestsSummary};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
@@ -43,7 +40,7 @@ pub struct TestRunConfig<'a> {
     pub tolerance: ComparisonTolerance,
 }
 
-pub fn run_tests(tests: &[TestDefinition], config: &TestRunConfig) -> TestsSummary {
+pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> TestsSummary {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
@@ -148,7 +145,7 @@ fn make_progress_bar(total: u64) -> ProgressBar {
 
 fn run_test(
     runtime: &mut Runtime,
-    test: &TestDefinition,
+    test: &TestDef,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
 ) -> Vec<TestResult> {
@@ -200,7 +197,7 @@ fn run_test(
 
     let mut results = Vec::new();
     for (case_index, test_case) in test_cases.iter().enumerate() {
-        let calc_ref_file_name = |frame: Option<u32>| ref_file_name(&test, case_index, frame);
+        let calc_ref_file_name = |frame: Option<u32>| test.ref_file_name(case_index, frame);
         let graph_desc = prebuilt_graph.clone();
         results.extend(run_single_test_case(
             runtime,
@@ -351,11 +348,7 @@ fn run_single_test_case(
     results
 }
 
-fn remove_reference_files(
-    dir: &Path,
-    def: &TestDefinition,
-    on_error: impl Fn(&Path, std::io::Error),
-) {
+fn remove_reference_files(dir: &Path, def: &TestDef, on_error: impl Fn(&Path, std::io::Error)) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -363,7 +356,7 @@ fn remove_reference_files(
         if entry
             .file_name()
             .to_str()
-            .is_some_and(|file_name| is_reference_file_for_test(def, file_name))
+            .is_some_and(|file_name| def.is_ref_file(file_name))
             && let Err(e) = std::fs::remove_file(entry.path())
         {
             on_error(&entry.path(), e);
@@ -371,7 +364,7 @@ fn remove_reference_files(
     }
 }
 
-fn find_stale_references(def: &TestDefinition, reference_dir: &Path) -> Option<Vec<String>> {
+fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<String>> {
     if !reference_dir.exists() {
         return None;
     }
@@ -382,7 +375,7 @@ fn find_stale_references(def: &TestDefinition, reference_dir: &Path) -> Option<V
             .enumerate()
             .flat_map(|(case_index, test_case)| {
                 test_case.frames.iter().map(move |&frame| {
-                    format!("{}.png", ref_file_name(def, case_index, Some(frame),))
+                    format!("{}.png", def.ref_file_name(case_index, Some(frame),))
                 })
             })
             .collect();
@@ -392,7 +385,7 @@ fn find_stale_references(def: &TestDefinition, reference_dir: &Path) -> Option<V
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_str()?.to_owned();
-            if is_reference_file_for_test(def, &name) && !expected.contains(&name) {
+            if def.is_ref_file(&name) && !expected.contains(&name) {
                 Some(name)
             } else {
                 None

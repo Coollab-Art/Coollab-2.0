@@ -1,11 +1,11 @@
 use crate::Result;
 use crate::load_test_cases::load_test_cases;
-use crate::test_definition::{Kind, TestDefinition};
+use crate::test_definition::{Kind, TestDef};
 use compiler_backend::ir::IrGraph;
 use compiler_frontend::shadertoy;
 use std::path::{Path, PathBuf};
 
-pub fn tests() -> Vec<TestDefinition> {
+pub fn tests() -> Vec<TestDef> {
     walkdir::WalkDir::new(folder_root())
         .into_iter()
         .filter_map(|e| e.ok())
@@ -37,7 +37,7 @@ fn isf_relative_dir(isf_file: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn test_spec(path: PathBuf) -> TestDefinition {
+fn test_spec(path: PathBuf) -> TestDef {
     let file = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -55,7 +55,7 @@ fn test_spec(path: PathBuf) -> TestDefinition {
             path.display()
         )
     });
-    TestDefinition {
+    TestDef {
         file,
         folder,
         kind: Kind::Shadertoy,

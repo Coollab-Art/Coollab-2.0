@@ -1,4 +1,4 @@
-use crate::test_definition::{Kind, TestDefinition, is_in_failing_folder};
+use crate::test_definition::{Kind, TestDef};
 use colored::Colorize;
 use strum::IntoEnumIterator;
 use utils::is_snake_case;
@@ -16,7 +16,7 @@ pub struct Filters {
 
 impl Filters {
     /// True iff `test` passes every filter.
-    fn keep(&self, test: &TestDefinition) -> bool {
+    fn keep(&self, test: &TestDef) -> bool {
         let relative_dir = test.folder.as_str();
         let file = test.file.as_str();
 
@@ -67,7 +67,7 @@ impl Filters {
         // can ask for "all irgraph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
-        if is_in_failing_folder(test) && !has_failing_unlock {
+        if test.is_in_failing_folder() && !has_failing_unlock {
             return false;
         }
 
@@ -76,7 +76,7 @@ impl Filters {
 
     pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
         &self,
-        all_tests: &[TestDefinition],
+        all_tests: &[TestDef],
     ) -> Vec<String> {
         let mut errors = Vec::new();
         let folder_does_not_match = |pattern: &str| {
@@ -139,7 +139,7 @@ impl Filters {
 /// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
 /// specific folders or tests by pattern, useful for skipping tests that are
 /// known broken on the current machine.
-pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
+pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDef> {
     let mut all_tests = all_tests();
 
     let filter_errors =
@@ -166,12 +166,12 @@ pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDefinition> {
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
-fn all_tests() -> Vec<TestDefinition> {
+fn all_tests() -> Vec<TestDef> {
     Kind::iter().flat_map(|kind| kind.tests()).collect()
 }
 
-fn enforce_snake_case_files_or_exit(tests: &[TestDefinition]) {
-    let bad: Vec<&TestDefinition> = tests
+fn enforce_snake_case_files_or_exit(tests: &[TestDef]) {
+    let bad: Vec<&TestDef> = tests
         .iter()
         .filter(|test| !is_snake_case(&test.file))
         .collect();
