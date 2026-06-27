@@ -17,6 +17,7 @@ mod parse_cli_args;
 mod run_tests;
 mod shadertoy_tests;
 mod test_definition;
+mod test_kind;
 
 /// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
 /// Shadowing the prelude `Result` at crate root makes the one-type-param

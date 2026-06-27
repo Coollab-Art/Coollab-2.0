@@ -6,7 +6,7 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{ComparisonTolerance, compare_images};
-use crate::test_definition::{TestCase, TestDef, TestOutcome, TestResult, TestsSummary};
+use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
@@ -528,5 +528,47 @@ fn compare_with_reference(
         });
 
         TestOutcome::Failed(format!("SSIM {:.3}", comparison.ssim))
+    }
+}
+
+struct TestResult {
+    ref_file_name: String,
+    outcome: TestOutcome,
+    /// Time spent in `runtime.render()` for this frame (only measured in benchmark mode).
+    render_duration: Option<Duration>,
+}
+
+enum TestOutcome {
+    /// Comparison ran and met the SSIM threshold.
+    Passed {
+        ssim: f64,
+    },
+    /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
+    Failed(String),
+    MissingReference,
+    ReferenceCreated,
+    /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
+    Preview {
+        rendered_size: ImageSize,
+    },
+}
+
+#[derive(Default)]
+pub struct TestsSummary {
+    pub passed: u32,
+    pub failed: u32,
+    pub missing_references: u32,
+    pub references_created: u32,
+}
+
+impl TestsSummary {
+    fn record(&mut self, result: &TestResult) {
+        match &result.outcome {
+            TestOutcome::Passed { .. } => self.passed += 1,
+            TestOutcome::Failed(_) => self.failed += 1,
+            TestOutcome::MissingReference => self.missing_references += 1,
+            TestOutcome::ReferenceCreated => self.references_created += 1,
+            TestOutcome::Preview { .. } => {}
+        }
     }
 }

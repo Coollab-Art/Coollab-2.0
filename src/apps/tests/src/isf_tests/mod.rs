@@ -1,6 +1,7 @@
-use crate::Result;
 use crate::load_test_cases::load_test_cases;
-use crate::test_definition::{Kind, TestCase, TestDef};
+use crate::test_definition::{TestCase, TestDef};
+use crate::test_kind::Kind;
+use crate::Result;
 use compiler_backend::ir::{IrGraph, IrnConstant, IrnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::link::wrap_module_as_subgraph;

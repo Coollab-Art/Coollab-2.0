@@ -1,4 +1,5 @@
-use crate::test_definition::{Kind, TestDef};
+use crate::test_definition::TestDef;
+use crate::test_kind::Kind;
 use colored::Colorize;
 use strum::IntoEnumIterator;
 use utils::is_snake_case;

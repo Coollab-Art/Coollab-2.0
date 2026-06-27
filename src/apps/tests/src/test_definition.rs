@@ -1,12 +1,10 @@
 //! Defines a test to run
 
 use crate::Result;
+use crate::test_kind::Kind;
 use compiler_backend::ir::IrGraph;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::time::Duration;
-use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
-use utils::ImageSize;
 use variables::prelude::VariableId;
 
 pub struct TestDef {
@@ -142,87 +140,5 @@ mod tests {
 
         // Unrelated file with too few segments.
         assert!(!foo.is_ref_file("unrelated.png"));
-    }
-}
-
-// TODO move the things below elsewhere ? or at least above the tests ?
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
-pub enum Kind {
-    #[strum(serialize = "isf")]
-    Isf,
-    #[strum(serialize = "shadertoy")]
-    Shadertoy,
-    #[strum(serialize = "irgraph")]
-    IrGraph,
-}
-
-impl Kind {
-    pub fn tests(self) -> Vec<TestDef> {
-        match self {
-            Kind::Isf => crate::isf_tests::tests(),
-            Kind::Shadertoy => crate::shadertoy_tests::tests(),
-            Kind::IrGraph => crate::irgraph_tests::tests(),
-        }
-    }
-
-    /// Parse a `--kind` CLI argument
-    pub fn from_arg(arg: &str) -> Result<Self> {
-        arg.parse().map_err(|_| {
-            format!(
-                "unknown test kind '{arg}'. Use one of: {}",
-                Self::accepted_args()
-            )
-        })
-    }
-
-    /// The `--kind` values, comma-joined and quoted ('isf', 'shadertoy', ...`)
-    pub fn accepted_args() -> String {
-        Kind::iter()
-            .map(|kind| format!("'{kind}'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
-}
-
-pub struct TestResult {
-    pub ref_file_name: String,
-    pub outcome: TestOutcome,
-    /// Time spent in `runtime.render()` for this frame (only measured in benchmark mode).
-    pub render_duration: Option<Duration>,
-}
-
-pub enum TestOutcome {
-    /// Comparison ran and met the SSIM threshold.
-    Passed {
-        ssim: f64,
-    },
-    /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
-    Failed(String),
-    MissingReference,
-    ReferenceCreated,
-    /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
-    Preview {
-        rendered_size: ImageSize,
-    },
-}
-
-#[derive(Default)]
-pub struct TestsSummary {
-    pub passed: u32,
-    pub failed: u32,
-    pub missing_references: u32,
-    pub references_created: u32,
-}
-
-impl TestsSummary {
-    pub fn record(&mut self, result: &TestResult) {
-        match &result.outcome {
-            TestOutcome::Passed { .. } => self.passed += 1,
-            TestOutcome::Failed(_) => self.failed += 1,
-            TestOutcome::MissingReference => self.missing_references += 1,
-            TestOutcome::ReferenceCreated => self.references_created += 1,
-            TestOutcome::Preview { .. } => {}
-        }
     }
 }

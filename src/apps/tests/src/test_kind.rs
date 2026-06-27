@@ -1,0 +1,41 @@
+use crate::test_definition::TestDef;
+use crate::Result;
+use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
+pub enum Kind {
+    #[strum(serialize = "isf")]
+    Isf,
+    #[strum(serialize = "shadertoy")]
+    Shadertoy,
+    #[strum(serialize = "irgraph")]
+    IrGraph,
+}
+
+impl Kind {
+    pub fn tests(self) -> Vec<TestDef> {
+        match self {
+            Kind::Isf => crate::isf_tests::tests(),
+            Kind::Shadertoy => crate::shadertoy_tests::tests(),
+            Kind::IrGraph => crate::irgraph_tests::tests(),
+        }
+    }
+
+    /// Parse a `--kind` CLI argument
+    pub fn from_arg(arg: &str) -> Result<Self> {
+        arg.parse().map_err(|_| {
+            format!(
+                "unknown test kind '{arg}'. Use one of: {}",
+                Self::accepted_args()
+            )
+        })
+    }
+
+    /// The `--kind` values, comma-joined and quoted ('isf', 'shadertoy', ...`)
+    pub fn accepted_args() -> String {
+        Kind::iter()
+            .map(|kind| format!("'{kind}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}

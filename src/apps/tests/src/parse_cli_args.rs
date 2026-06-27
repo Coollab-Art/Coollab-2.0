@@ -1,6 +1,6 @@
 use crate::{
-    PreviewSize, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
-    test_definition::Kind,
+    all_tests_to_run::Filters, compare_images::ComparisonTolerance, test_kind::Kind, PreviewSize,
+    RunMode,
 };
 use std::path::PathBuf;
 use utils::ImageSize;

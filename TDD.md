@@ -17,7 +17,7 @@ Adding a new kind (Lua, 3D models, ...) is a few small, local steps:
 
 1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestDefinition>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), hand-register Rust builders (like `irgraph_tests`), or anything else.
 2. Add `mod <kind>_tests;` in `main.rs`.
-3. Add a `Kind` variant in `test_definition.rs`
+3. Add a `Kind` variant in `test_kind.rs`
 
 Everything else - filtering, the `failing/` convention, sidecar JSON5 cases, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.
 

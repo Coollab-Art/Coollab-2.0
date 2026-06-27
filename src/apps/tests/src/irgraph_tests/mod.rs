@@ -6,9 +6,10 @@ mod atomic;
 mod complex;
 mod failing;
 
-use crate::Result;
 use crate::load_test_cases::load_test_cases;
-use crate::test_definition::{Kind, TestDef};
+use crate::test_definition::TestDef;
+use crate::test_kind::Kind;
+use crate::Result;
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use compiler_backend::system_variables::add_system_variables;
@@ -70,7 +71,7 @@ macro_rules! irgraph_tests {
         $(
             mod $module;
         )*
-        pub fn tests() -> Vec<$crate::test_definition::TestDefinition> {
+        pub fn tests() -> Vec<$crate::test_definition::TestDef> {
             vec![
                 $(
                     $crate::irgraph_tests::irgraph_test_spec(
