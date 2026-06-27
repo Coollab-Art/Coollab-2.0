@@ -8,6 +8,9 @@ Design rationale: [29-Snapshot Test Infrastructure.md](../../../post-mortems/29-
 
 ## Quick Start
 
+- For the list of all commands, run `cargo run -p tests -- --help`
+- To filter which tests run, use `--kind`, `--folder`, `--file`, `--ignore-kind`, `--ignore-folder`, `--ignore-file`.
+
 ```bash
 # Run all tests
 cargo run -p tests
@@ -19,19 +22,8 @@ cargo run -p tests -- --update-refs
 cargo run -p tests -- --create-refs
 
 # Preview while developing: render bigger into tmp/ for eyeballing.
-# No comparison, no references touched - nothing to reset before committing.
-cargo run -p tests -- --file my_feature --resolution 1920x1080   # exact size
-cargo run -p tests -- --file my_feature --scale 4                # N times its own size (keeps aspect ratio)
-
-# Run a specific test file (repeatable) (`*` wildcards allowed)
-cargo run -p tests -- --file "Soft Gradient"
-
-# Run all tests in a folder (repeatable) (`*` wildcards allowed).
-cargo run -p tests -- --folder complex
-
-# Narrow by test kind (repeatable). Eg 'isf', 'shadertoy', etc. Pass an unknown kind to see the available ones.
-cargo run -p tests -- --kind irgraph
-cargo run -p tests -- --folder failing --kind irgraph   # irgraph failing only
+cargo run -p tests -- --resolution 1920x1080   # exact size
+cargo run -p tests -- --scale 4                # N times its own size (keeps aspect ratio)
 
 # Benchmark render times
 cargo run -p tests -- --benchmark

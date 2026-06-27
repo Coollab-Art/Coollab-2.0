@@ -5,26 +5,17 @@ use utils::is_snake_case;
 
 #[derive(Default)]
 pub struct Filters {
-    /// Include only tests whose `folder` is
-    /// matched by one of these (`*` wildcards allowed).
-    pub folders: Vec<String>,
-    /// `--file <PATTERN>`: include only tests whose file matches one of
-    /// these (`*` wildcards allowed).
-    pub files: Vec<String>,
-    /// `--kind <the kind>`: include only tests of one of these kinds.
-    /// Orthogonal to `folders` (folders are kind-agnostic).
     pub kinds: Vec<Kind>,
-    /// `--ignore-folder <PATTERN>`: exclude tests whose `relative_dir`
-    /// matches one of these (same matching rules as `folders`,
-    /// `*` wildcards allowed).
+    pub folders: Vec<String>,
+    pub files: Vec<String>,
+
+    pub ignore_kinds: Vec<Kind>,
     pub ignore_folders: Vec<String>,
-    /// `--ignore-file <PATTERN>`: exclude tests whose file matches one of
-    /// these (`*` wildcards allowed).
     pub ignore_files: Vec<String>,
 }
 
 impl Filters {
-    /// True if `test` passes every filter.
+    /// True iff `test` passes every filter.
     fn keep(&self, test: &TestDefinition) -> bool {
         let relative_dir = test.folder.as_str();
         let file = test.file.as_str();
@@ -51,20 +42,21 @@ impl Filters {
             return false;
         }
 
-        if !self.ignore_folders.is_empty()
-            && self.ignore_folders.iter().any(|folder| {
-                let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, relative_dir)
-            })
-        {
+        if self.ignore_kinds.contains(&test.kind) {
             return false;
         }
 
-        if !self.ignore_files.is_empty()
-            && self
-                .ignore_files
-                .iter()
-                .any(|skip| matches_wildcard(skip, file))
+        if self.ignore_folders.iter().any(|folder| {
+            let normalized = folder.replace('\\', "/");
+            folder_matches(&normalized, relative_dir)
+        }) {
+            return false;
+        }
+
+        if self
+            .ignore_files
+            .iter()
+            .any(|skip| matches_wildcard(skip, file))
         {
             return false;
         }

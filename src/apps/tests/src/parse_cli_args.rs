@@ -31,22 +31,6 @@ pub fn parse_cli_args() -> Args {
     let mut iter = std::env::args().skip(1);
     while let Some(arg) = iter.next() {
         match arg.as_str() {
-            "--folder" => {
-                if let Some(value) = iter.next() {
-                    args.filters.folders.push(value);
-                } else {
-                    eprintln!("--folder requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--file" => {
-                if let Some(value) = iter.next() {
-                    args.filters.files.push(value);
-                } else {
-                    eprintln!("--file requires a value");
-                    std::process::exit(1);
-                }
-            }
             "--kind" => {
                 let value = iter.next().unwrap_or_else(|| {
                     eprintln!("--kind requires a value ({})", Kind::accepted_args());
@@ -58,21 +42,44 @@ pub fn parse_cli_args() -> Args {
                 });
                 args.filters.kinds.push(kind);
             }
+            "--ignore-kind" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--ignore-kind requires a value ({})", Kind::accepted_args());
+                    std::process::exit(1);
+                });
+                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
+                    eprintln!("--ignore-kind: {e}");
+                    std::process::exit(1);
+                });
+                args.filters.ignore_kinds.push(kind);
+            }
+            "--folder" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--folder requires a value");
+                    std::process::exit(1);
+                });
+                args.filters.folders.push(value);
+            }
             "--ignore-folder" => {
-                if let Some(value) = iter.next() {
-                    args.filters.ignore_folders.push(value);
-                } else {
+                let value = iter.next().unwrap_or_else(|| {
                     eprintln!("--ignore-folder requires a value");
                     std::process::exit(1);
-                }
+                });
+                args.filters.ignore_folders.push(value);
+            }
+            "--file" => {
+                let value = iter.next().unwrap_or_else(|| {
+                    eprintln!("--file requires a value");
+                    std::process::exit(1);
+                });
+                args.filters.files.push(value);
             }
             "--ignore-file" => {
-                if let Some(value) = iter.next() {
-                    args.filters.ignore_files.push(value);
-                } else {
+                let value = iter.next().unwrap_or_else(|| {
                     eprintln!("--ignore-file requires a value");
                     std::process::exit(1);
-                }
+                });
+                args.filters.ignore_files.push(value);
             }
             "--refs" => {
                 if let Some(value) = iter.next() {
@@ -179,11 +186,13 @@ fn validate_args(args: &Args) {
 fn print_help() {
     println!("Options:");
     #[rustfmt::skip]
+    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)");
+    #[rustfmt::skip]
     println!("  --folder <PATTERN>             Run tests in a specific folder (repeatable, supports * wildcards)");
     #[rustfmt::skip]
     println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
     #[rustfmt::skip]
-    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf' or 'irgraph' (repeatable)");
+    println!("  --ignore-kind <PATTERN>        Exclude a kind from the run (repeatable)");
     #[rustfmt::skip]
     println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
     #[rustfmt::skip]
