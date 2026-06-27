@@ -2,17 +2,7 @@
 
 ### Tests
 
-- test names should be prefixed by folder ? So that flat_color test in shadertoy and irgraph tests don't conflict 
 - setup tests for all the new features
-
-### Shadertoy
-
-- test many shaders
-- mouse input
-- multi pass
-- parse from url / api / webpage?
-- input images/video/sound/cubemap
-- fft
 
 ### Error logging / debug options
 

@@ -1,1 +1,2 @@
 - Using the unofficial shadertoy extension we can export the full thing as a json (all the buffers, which assets are used, etc.). The official API is unfortunately not an option because most public shaders are not exposed as public+API so they are not accessible via the API. Also it would not allow people to import their private shaders.
+- Maybe we can also support the custom params defined by the extension ?
