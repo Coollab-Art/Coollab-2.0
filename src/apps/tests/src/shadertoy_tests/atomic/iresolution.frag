@@ -1,3 +1,3 @@
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-  fragColor = vec4(fragCoord / iResolution, 0, 1);
+  fragColor = vec4(gl_FragCoord.xy / iResolution, 0, 1);
 }

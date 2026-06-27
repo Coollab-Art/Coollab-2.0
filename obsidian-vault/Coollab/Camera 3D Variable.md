@@ -1,0 +1,1 @@
+- Be able to set it from a lookAt (and other modes too like position + rotation). The lookAt position can be set either with XYZ or with polar coordinates (two angles and a radius)
