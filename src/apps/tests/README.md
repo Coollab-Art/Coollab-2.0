@@ -59,21 +59,15 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    function name itself adds no information. Template:
 
    ```rust
-   use super::super::new_graph;
    use crate::Result;
    use compiler_backend::ir::*;
 
    pub fn test() -> Result<IrGraph> {
-       let mut graph = new_graph();
+       let mut graph = IrGraph::default();
        // …add operations (graph.add_node(...)), set output…
        Ok(graph)
    }
    ```
-
-   `new_graph()` (in `irgraph_tests/mod.rs`) gives you an
-   `IrGraph` with the global system variables already registered -
-   use it instead of `IrGraph::default()` or the runtime will panic
-   at render time (see `## Gotchas` in [CODING_GUIDELINES.md](../../../CODING_GUIDELINES.md)).
 
 3. Add `<test_name>` to the `irgraph_tests!(...)` list in the folder's
    `mod.rs`. The macro emits the `mod` declaration AND the spec for you.
@@ -92,7 +86,7 @@ takes no arguments - see `atomic/resize_image.rs`).
 
 ```rust
 pub fn test() -> Result<IrGraph> {
-    let mut graph = new_graph();
+    let mut graph = IrGraph::default();
     let placement_id = VariableId("placement".to_owned());
     graph.add_variable(placement_id.clone(), NamedVariable {
         name: "placement".to_owned(),

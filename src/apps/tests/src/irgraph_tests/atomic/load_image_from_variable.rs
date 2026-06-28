@@ -1,4 +1,4 @@
-﻿use super::super::{horizontal_pattern, new_graph};
+﻿use super::super::horizontal_pattern;
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -8,7 +8,7 @@ use variables::prelude::*;
 // Drives the LoadImage path pin from a variable (rather than a constant), so the
 // path is resolved through the blackboard at preload + execute time.
 pub fn test() -> Result<IrGraph> {
-    let mut graph = new_graph();
+    let mut graph = IrGraph::default();
 
     let path_id = VariableId("image_path".to_owned());
     graph.add_variable(

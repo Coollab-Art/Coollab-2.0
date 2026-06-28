@@ -5,7 +5,6 @@
 //! `85-IrGraph and OpList.md`.
 
 use crate::operations::prelude::*;
-use variables::prelude::{NamedVariable, VariableId};
 
 #[derive(Debug, Clone, Default)]
 pub struct OpSequenceDesc {
@@ -16,7 +15,6 @@ pub struct OpSequenceDesc {
     /// The pin whose value is this sequence's result.
     pub output: Option<OutputPinRef>,
     pub resources: Vec<ResourceDesc>,
-    pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl OpSequenceDesc {
@@ -36,10 +34,6 @@ impl OpSequenceDesc {
         let index = ResourceIndex(self.resources.len());
         self.resources.push(resource);
         index
-    }
-
-    pub fn add_variable(&mut self, id: VariableId, desc: NamedVariable) {
-        self.variables.push((id, desc));
     }
 
     /// Label of the operation producing this sequence's output, if any.

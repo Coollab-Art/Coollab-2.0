@@ -8,15 +8,14 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    UBO_NAME, create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node,
+    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
 };
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    has_varying_declarations,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
+    VaryingRewrite,
 };
 use compiler_backend::ir::*;
-use compiler_backend::system_variables::add_system_variables;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
@@ -91,8 +90,6 @@ pub fn compile(
 
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph);
-
-    add_system_variables(&mut graph);
 
     let ShaderCodeBuildOutput {
         code_builder,

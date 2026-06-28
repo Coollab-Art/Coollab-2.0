@@ -367,7 +367,7 @@ impl Runtime {
     #[instrument(skip(variables))]
     fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
         let global_time_speed = match variables
-            .get(VariableIdRef::new("/Exposed/global_time_speed"))
+            .get(VariableIdRef::new(crate::system_variables::GLOBAL_TIME_SPEED_ID))
         {
             Some(NamedVariable {
                 value: ValueWithMetadata::Float(value, _),
@@ -376,7 +376,7 @@ impl Runtime {
             _ => {
                 debug_assert!(
                     false,
-                    "global_time_speed system variable missing or wrong type - should be added by add_system_variables"
+                    "global_time_speed system variable missing or wrong type - the blackboard owner must register it via register_system_variables"
                 );
                 1.0
             }

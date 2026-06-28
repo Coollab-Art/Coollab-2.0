@@ -1,12 +1,11 @@
-﻿use super::super::new_graph;
-use crate::Result;
+﻿use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<IrGraph> {
-    let mut graph = new_graph();
+    let mut graph = IrGraph::default();
 
     let color_id = VariableId("color".to_owned());
     graph.add_variable(

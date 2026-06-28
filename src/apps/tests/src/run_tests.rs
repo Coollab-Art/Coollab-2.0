@@ -11,7 +11,7 @@ use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
 use indicatif::{ProgressBar, ProgressStyle};
-use runtime::Runtime;
+use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::path::Path;
@@ -401,6 +401,7 @@ fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<Stri
 fn build_test_blackboard(graph_desc: &IrGraph, test_case: &TestCase) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
+    register_system_variables(&mut blackboard);
     for (id, desc) in &graph_desc.variables {
         blackboard.register(id.clone(), desc.clone());
     }

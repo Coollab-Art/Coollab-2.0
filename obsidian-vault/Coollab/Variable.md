@@ -45,7 +45,6 @@
 - Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names.
 - Handle duplicate variable IDs properly (silently rename with unique suffix).
 - Clear variables when switching shader? (currently system vars are preserved, ISF vars are re-registered).
-- Should the compiler add system variables like `/Exposed/time` to `IrGraph.variables`? Currently it does, but feels weird that the compiler is responsible for declaring globals the runtime would need anyway?
 - Long-term: Time/Date auto-update could move out of the Runtime into the app layer, or into a "VariableManager" that wraps the Blackboard and handles auto-updates + MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Today the Runtime takes `&mut dyn VariableStore` because it updates Time, Date, and Event each frame - but ideally that'd be `&dyn VariableStore` (read-only). Scripting graphs do need write access though, so the trait stays as the right boundary.
 
 ## Followups from [65-Time and FrameIndex Variable Types](../../post-mortems/65-Time%20and%20FrameIndex%20Variable%20Types.md)
@@ -61,13 +60,6 @@
 	 - BUT the whole point of internal_variables is that the user can't modify them via osc. For delta time it makes sense, for frameindex maybe we allow them to modify it? It can't hurt
 
 - `macro_rules! for_each_variable_variant!` for the 11-variant × 5-conversion mapping table in `variables/src/variable.rs`. Worth doing once a new variant is added, so the cost of adding one becomes visible. Must preserve the "explicit-variant in `match`" property (one macro arm per variant, no `_`). NB: an earlier attempt to combine `hash_data` and `write_var_data_ubo_bytes` through a shared byte-chunk visitor leaked the GPU UBO representation (`Bool`/`Event` as `u32`, `Time` as `f32` seconds) into the cache hash key — reverted. Lesson: a macro that emits each variant's mapping independently is fine, but a runtime helper that "produces bytes for both hashing and UBO upload" conflates two concerns that shouldn't share encoding.
-
-## Followups from [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)
-
-- `add_system_variables` is clunky and feels like a design we haven't converged on yet. Every `IrGraph` producer (`compile_isf`, the test infra's `new_graph` helper, future scene loaders, future marketplace deserializers) has to remember to register the built-in system variables (Date, global_time_speed, per-graph Time/FrameIndex) by hand — forgetting them makes the runtime panic at render time (see AGENTS.md gotcha). The test infra wraps the two-step dance into `new_graph()` to hide it, but the underlying API is still awkward. Concretely the same concern as the open question on line 48 above. Cleaner designs we haven't picked:
-	- `IrGraph::default()` itself registers the built-ins (loses the "this is just a plain default" semantics, but matches what every caller actually wants).
-	- Move the well-known variables out of the graph entirely — make them implicit on the [[Blackboard]] and have the runtime inject them at render time. Removes the per-graph registration step but couples the Blackboard to the runtime's notion of "well-known vars".
-	- Type-level distinction: `IrGraph::with_system_variables()` named constructor (explicit) vs a `MinimalIrGraph` for cases that genuinely don't want them.
 
 ## Followups from [83-Node Parameters as Variables](../../post-mortems/83-Node%20Parameters%20as%20Variables.md)
 

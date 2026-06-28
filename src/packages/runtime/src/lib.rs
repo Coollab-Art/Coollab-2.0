@@ -17,6 +17,7 @@ mod output;
 mod prelude;
 pub mod render_loop;
 mod runtime;
+mod system_variables;
 
 pub use audio::AudioDeviceInfo;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
@@ -24,3 +25,4 @@ pub use gpu::wgpu_context::{configure_default_surface, prefer_non_srgb_surface_f
 pub use image_data::{ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PreviewRect};
 pub use runtime::Runtime;
+pub use system_variables::register_system_variables;

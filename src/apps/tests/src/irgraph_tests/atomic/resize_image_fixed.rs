@@ -1,5 +1,4 @@
-﻿use super::super::new_graph;
-use crate::Result;
+﻿use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use utils::ImageSize;
@@ -12,7 +11,7 @@ use variables::prelude::*;
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<IrGraph> {
-    let mut graph = new_graph();
+    let mut graph = IrGraph::default();
 
     let source_id = VariableId("source".to_owned());
     graph.add_variable(

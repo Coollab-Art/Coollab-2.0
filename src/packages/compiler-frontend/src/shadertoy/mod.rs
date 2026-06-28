@@ -1,31 +1,27 @@
-use compiler_backend::{
-    ir::{
-        ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrGraph, IrnConstant,
-        IrnConvert, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime,
-        IrnUniformBuffer,
-    },
-    system_variables::add_system_variables,
+use compiler_backend::ir::{
+    ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrGraph, IrnConstant, IrnConvert,
+    IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime, IrnUniformBuffer,
 };
 use runtime::operations::{
     prelude::{
-        DataType, IrPinRef, OutputPin, OutputTargetDesc, ShaderLanguage, ShaderStage, TimeField,
-        dtype,
+        dtype, DataType, IrPinRef, OutputPin, OutputTargetDesc, ShaderLanguage, ShaderStage,
+        TimeField,
     },
     wgpu,
 };
-use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
+use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
 use values::{
-    EnumValueBridge,
     prelude::{
         EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue,
         ValueWithMetadata, Vec4Value,
     },
+    EnumValueBridge,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    naga_module_to_wgsl,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl, ForeignGlslFixes,
+    VaryingRewrite,
 };
 
 pub fn compile(shader_code: &str) -> Result<IrGraph> {
@@ -35,8 +31,6 @@ pub fn compile(shader_code: &str) -> Result<IrGraph> {
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
     // `ShaderCodeBuilder::build`, once the image names are known.
     let fragment_tu = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
-
-    add_system_variables(&mut graph);
 
     let isf_name = "some_shadertoy"; // TODO
 

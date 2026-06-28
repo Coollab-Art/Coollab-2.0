@@ -12,7 +12,6 @@ use crate::test_kind::Kind;
 use crate::Result;
 use colored::Colorize;
 use compiler_backend::ir::IrGraph;
-use compiler_backend::system_variables::add_system_variables;
 use std::path::{Path, PathBuf};
 
 /// The IrGraph kind's whole public surface: concatenates each submodule's
@@ -140,24 +139,6 @@ fn sidecar_json5_path(module_path: &str) -> PathBuf {
     }
     path.set_extension("json5");
     path
-}
-
-/// Start a graph that's already runnable by the runtime: empty topology plus
-/// the global system variables (`Date`, `global_time_speed`) the runtime
-/// requires on every blackboard. Use this instead of `IrGraph::default()`
-/// in graph builders - missing the system variables surfaces as a runtime
-/// panic, not a test failure.
-///
-/// HACK(Variables) We know it's clunky: `add_system_variables` is a workaround until the
-/// Variables / Blackboard design is settled. The runtime panicking on a
-/// missing built-in variable means "produce an IrGraph" is a two-step
-/// dance (allocate the struct + register the well-known vars) instead of
-/// one. See `Variable.md` / `Blackboard.md` in the vault for the ongoing
-/// design and why we haven't converged on a cleaner constructor yet.
-pub fn new_graph() -> IrGraph {
-    let mut graph = IrGraph::default();
-    add_system_variables(&mut graph);
-    graph
 }
 
 /// Path to the 16:9 procedurally-generated test pattern. Regenerate

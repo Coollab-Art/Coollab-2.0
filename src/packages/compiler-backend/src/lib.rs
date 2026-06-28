@@ -7,4 +7,3 @@
 //! `93-Compiler Frontend Backend Split.md`.
 
 pub mod ir;
-pub mod system_variables;

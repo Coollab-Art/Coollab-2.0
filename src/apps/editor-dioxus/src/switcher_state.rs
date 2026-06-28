@@ -147,6 +147,15 @@ impl SwitcherState {
             // Preserve system variables, clear the rest
             blackboard.clear_non_system_variables();
 
+            // Register the system variables (Date, global_time_speed) on first build;
+            // clear_non_system_variables() preserves them on later rebuilds.
+            if blackboard
+                .get(&VariableId("/Exposed/global_time_speed".to_owned()))
+                .is_none()
+            {
+                runtime::register_system_variables(&mut *blackboard);
+            }
+
             // Register active subgraph variable
             let active_var = self.build_active_subgraph_variable();
             if blackboard.get(&self.active_subgraph_variable_id).is_none() {

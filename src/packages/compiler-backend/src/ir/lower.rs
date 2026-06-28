@@ -49,16 +49,6 @@ impl Lowering {
     ) -> Result<OutputPinRef> {
         let resource_offset = self.out.resources.len();
         self.out.resources.extend(graph.resources.iter().cloned());
-        for (id, var) in &graph.variables {
-            if !self
-                .out
-                .variables
-                .iter()
-                .any(|(existing, _)| existing == id)
-            {
-                self.out.variables.push((id.clone(), var.clone()));
-            }
-        }
 
         let view = GraphView {
             graph,
@@ -590,10 +580,14 @@ mod tests {
                 _ => None,
             })
             .expect("expected a RenderPass operation");
-        let OutputPinRef::Operation { op: pipeline_op, .. } = render_pass_desc.pipeline.from else {
+        let OutputPinRef::Operation {
+            op: pipeline_op, ..
+        } = render_pass_desc.pipeline.from
+        else {
             panic!("pipeline pin should be fed by an operation");
         };
-        let OperationDesc::MakeRenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+        let OperationDesc::MakeRenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0]
+        else {
             panic!("pipeline pin should reference a MakeRenderPipeline op");
         };
 
@@ -605,10 +599,7 @@ mod tests {
             let OutputPinRef::Operation { op, .. } = shader_pin else {
                 panic!("shader pin should be fed by an operation");
             };
-            assert!(matches!(
-                seq.operations[op.0],
-                OperationDesc::MakeShader(_)
-            ));
+            assert!(matches!(seq.operations[op.0], OperationDesc::MakeShader(_)));
         }
     }
 

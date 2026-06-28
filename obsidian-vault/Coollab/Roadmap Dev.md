@@ -2,10 +2,47 @@
 
 ### Tests
 
+- test json should allow to override default SSIM (eg for audio_fft for now which is slightly non-deterministic) (though this is bad practice to allow non-1 SSIM, tests should always be deterministic)
 - setup tests for all the new features
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+## IrGraph
+
+- A good irgraph test for the pingpong feature : gen image, then Write, then a simple shader that does the Difference between the Write and the Read (good to test caching etc i think)
+
+- Shouldn't the IrGraph be just a true graph, and keep the list of variables somewhere else ? And then the unit we cary around is not the runtime graph but a type wrapping the graph and list of var ?
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+
+- IrDesc / OpDesc should also specify the outputs : how many, which types
+- on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
+- nodes with dyamic number of pins (renderpass)
+
+- would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
+pub placement: IrInputPin<dtype::Enum>,
+pub filter: IrInputPin<dtype::Enum>,
+- Crate rename runtime_desc → operation_desc
+- rename OpLoadImageDesc -> OpDesc_LoadImage
+- rename OpSequence -> Executable / ByteCode ?
+- Code review the resize_image test
+- The IrnUBO should type check, make sure the pins plugged in match what the actualy shader uses (otherwise bug when we try to pass ImageSize (ivec2) as a vec2 in the shader)
+- subgraph/wrapper node (per-channel) are akward. Need to cleanup the GraphInput concept
+- Subgraph Signature model — nominal kinds (Filter / Transition / Generator / Modifier / BlendMode) + composition/matching rules. Needed to build the node library and link modifiers properly.
 - split again the irnodes folder in to gpu, text, etc, because there will be many many irnodes (eg all the text transformations like making uppercase (unless we always do them via script ?))
+- One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
+- code-review lower.rs
+
+- Next step : build features that exercise the new compiler and runtime structure : not features that simply need a new Operation, but features that are purely on the compiler side and then get lowered to a LlGraph with a few ops:
+  - JumpFloodingAlgorithm is a great use case. A few tricky things:
+    - The number of render passes we need to do depends on the size of the texture: this will probably require introducing the notion of Loop into the OpList / IrGraph
+    - The output of JFA is a Texture, but a Texture that contains an SDF, not normal color data. How and at which level (compiler, runtime, ... ?) do we handle that, how to "convert" so that the next effect which wants an SDF as input knows to use that texture, just as it could use a hardcoded wgpu string defining the sdf function.
+      - This also starts to beg the question of generating shader code from the UiGraph, so we are connecting with what Coollab v1 did and maybe start bridging that gap
+  - Bloom is a great use case too : just spawn a few ImageDownscale ops (in a loop, with a dynamic amount of iterations) Probably simpler than JFA as it does not introduce the notion of SDF, just the notion of Loop
+- all our small logic and arithmetic ops (eg taking render size and dividing it by two, or looping until a texture size is 1, etc) should they be expressed via a scripting language ? Probably not we don't want to spawn a Lua interpreter if we know at compile time that we just want to divide a number by 2 (Script are great for custom user-defined complex number processing pipelines). So we probably need an efficient way to represent them for the runtime. The are kind of ops, but still quite different from the current ones : no heavy calculation, no need for caching, they just output one number / bool, not a full image or buffer. In some sense they are similar to the ValueSources : they produce a Value that doesn't need caching. Maybe we should revisit our design and have ValueSources be normal ops that put a value into a register. Some ops need caching, others don't and that's okay maybe ? Also : is a register really a nice perf gain ? or simplicity gain ? Maybe we can use another concept. Anyways, we need a way to express compute the bool "is image.width > 1" and then pass that bool as a loop condition / jump statement condition. Or maybe we need a completely other level than the OpList ? Maybe these two concepts do not mix well together ? (big computation intensive ops, and small computation ops) Though it would be nice to unify them.
+
+- todo: internal warning if the preload of an image fails (eg because the variable can't be found yet. This shouldn't happen ideally)
+
+- update the AGENTS.md section about compiler and runtime to talk about the new concepts
 
 ### Error logging / debug options
 
