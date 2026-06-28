@@ -84,7 +84,7 @@ impl TestDef {
         {
             res.push_str(&format!("-frame{frame}"));
         }
-        res.push_str(&format!("-{}-{}", self.kind.to_string(), self.folder));
+        res.push_str(&format!("-{}-{}", self.kind, self.folder));
         res
     }
 

@@ -5,9 +5,6 @@ use runtime::operations::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
 
-// Source image paths are relative to the crate root, which the runner pins as
-// the working directory at startup (see `main`), so they're machine-portable -
-// an absolute path couldn't be committed to the json5.
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<IrGraph> {

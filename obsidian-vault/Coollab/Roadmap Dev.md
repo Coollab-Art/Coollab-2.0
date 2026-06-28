@@ -3,6 +3,9 @@
 ### Tests
 
 - setup tests for all the new features
+- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
+- How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+- split again the irnodes folder in to gpu, text, etc, because there will be many many irnodes (eg all the text transformations like making uppercase (unless we always do them via script ?))
 
 ### Error logging / debug options
 

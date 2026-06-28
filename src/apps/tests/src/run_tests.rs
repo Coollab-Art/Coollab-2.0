@@ -187,7 +187,7 @@ fn run_test(
 
     // In Compare mode, check for stale reference images that don't match any current test case/frame.
     if config.run_mode == RunMode::Compare
-        && let Some(stale) = find_stale_references(&test, config.reference_dir)
+        && let Some(stale) = find_stale_references(test, config.reference_dir)
     {
         return fail_early(format!(
             "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
@@ -375,7 +375,7 @@ fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<Stri
             .enumerate()
             .flat_map(|(case_index, test_case)| {
                 test_case.frames.iter().map(move |&frame| {
-                    format!("{}.png", def.ref_file_name(case_index, Some(frame),))
+                    format!("{}.png", def.ref_file_name(case_index, Some(frame)))
                 })
             })
             .collect();
