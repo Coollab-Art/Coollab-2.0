@@ -25,7 +25,7 @@ pub fn test() -> Result<IrGraph> {
     let history_id = graph.allocate_frame_history_id();
     let mut write = IrnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
     write.image.connect_raw(producer);
-    graph.add_node(write);
+    graph.add_sink_node(write);
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
     let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback());

@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{ir_input_pins, IrNode, IrNodeView, IrOutputPin, SingleOutputNode};
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
@@ -34,7 +34,7 @@ impl<V: TypedValue> IrnConstant<V> {
     }
 }
 
-impl<V: TypedValue> IntoIrNode for IrnConstant<V> {
+impl<V: TypedValue> SingleOutputNode for IrnConstant<V> {
     type DataType = V::DataType;
     fn into_node(self) -> IrNode {
         IrNode::Constant(ConstantSource {

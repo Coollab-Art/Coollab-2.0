@@ -170,19 +170,28 @@ pub struct InputPinDesc {
     pub label: String,
 }
 
-/// Lets `graph.add_node(node)` return a typed `OutputPin<DataType>` handle.
-/// Implemented by every node whose output data type is statically known: all
-/// operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`), and the
-/// typed source builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`),
-/// which erase into their `*Source` payload via `T::DATA_TYPE`.
-pub trait IntoIrNode {
+/// A node with exactly one statically-typed output, letting `graph.add_node(node)`
+/// return a typed `OutputPin<DataType>` handle. Implemented by every node whose
+/// output data type is statically known: all single-output operations, the
+/// fixed-data-type sources (`RenderSize`/`CurrentDate`), and the typed source
+/// builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`), which erase
+/// into their `*Source` payload via `T::DATA_TYPE`. Output-less sinks implement
+/// `SinkNode` instead.
+pub trait SingleOutputNode {
     type DataType;
     fn into_node(self) -> IrNode;
 }
 
-macro_rules! impl_into_ir_node {
+/// A node with no output (a side-effecting sink, e.g. `IrnFrameHistoryWrite`).
+/// Added via `graph.add_sink_node(node)`, which returns no handle - a sink is never
+/// referenced as a producer. See `104-Zero-Output IrNodes.md`.
+pub trait SinkNode {
+    fn into_node(self) -> IrNode;
+}
+
+macro_rules! impl_single_output_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
-        impl IntoIrNode for $ty {
+        impl SingleOutputNode for $ty {
             type DataType = dtype::$data_type;
             fn into_node(self) -> IrNode {
                 IrNode::$variant(self)
@@ -190,7 +199,7 @@ macro_rules! impl_into_ir_node {
         }
     };
     (boxed $ty:ident => $data_type:ident, $variant:ident) => {
-        impl IntoIrNode for $ty {
+        impl SingleOutputNode for $ty {
             type DataType = dtype::$data_type;
             fn into_node(self) -> IrNode {
                 IrNode::$variant(Box::new(self))
@@ -198,27 +207,32 @@ macro_rules! impl_into_ir_node {
         }
     };
 }
-impl_into_ir_node!(boxed IrnRenderPass => Image, RenderPass);
-impl_into_ir_node!(IrnFrameHistoryRead => Image, FrameHistoryRead);
-impl_into_ir_node!(IrnFrameHistoryWrite => Image, FrameHistoryWrite);
-impl_into_ir_node!(boxed IrnMakeShader => Shader, MakeShader);
-impl_into_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
-impl_into_ir_node!(IrnFlatColor => Image, FlatColor);
-impl_into_ir_node!(IrnLoadImage => Image, LoadImage);
-impl_into_ir_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);
-impl_into_ir_node!(IrnRenderSizeExpression => ImageSize, RenderSizeExpression);
-impl_into_ir_node!(boxed IrnResizeImage => Image, ResizeImage);
-impl_into_ir_node!(IrnSwitcher => Image, Switcher);
-impl_into_ir_node!(IrnSubgraph => Image, Subgraph);
-impl_into_ir_node!(IrnAudioInput => MultiChannelBuffer, AudioInput);
-impl_into_ir_node!(IrnFft => Buffer, Fft);
-impl_into_ir_node!(IrnAudioVolume => Buffer, AudioVolume);
-impl_into_ir_node!(IrnPerChannel => MultiChannelBuffer, PerChannel);
-impl_into_ir_node!(IrnVideoPlayer => Image, VideoPlayer);
+impl_single_output_node!(boxed IrnRenderPass => Image, RenderPass);
+impl_single_output_node!(IrnFrameHistoryRead => Image, FrameHistoryRead);
+impl_single_output_node!(boxed IrnMakeShader => Shader, MakeShader);
+impl_single_output_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
+impl_single_output_node!(IrnFlatColor => Image, FlatColor);
+impl_single_output_node!(IrnLoadImage => Image, LoadImage);
+impl_single_output_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);
+impl_single_output_node!(IrnRenderSizeExpression => ImageSize, RenderSizeExpression);
+impl_single_output_node!(boxed IrnResizeImage => Image, ResizeImage);
+impl_single_output_node!(IrnSwitcher => Image, Switcher);
+impl_single_output_node!(IrnSubgraph => Image, Subgraph);
+impl_single_output_node!(IrnAudioInput => MultiChannelBuffer, AudioInput);
+impl_single_output_node!(IrnFft => Buffer, Fft);
+impl_single_output_node!(IrnAudioVolume => Buffer, AudioVolume);
+impl_single_output_node!(IrnPerChannel => MultiChannelBuffer, PerChannel);
+impl_single_output_node!(IrnVideoPlayer => Image, VideoPlayer);
 // Fixed-data-type sources: their output data type is intrinsic, so they need no builder.
-impl_into_ir_node!(IrnTime => Float, Time);
-impl_into_ir_node!(IrnRenderSize => ImageSize, RenderSize);
-impl_into_ir_node!(IrnCurrentDate => Date, CurrentDate);
+impl_single_output_node!(IrnTime => Float, Time);
+impl_single_output_node!(IrnRenderSize => ImageSize, RenderSize);
+impl_single_output_node!(IrnCurrentDate => Date, CurrentDate);
+
+impl SinkNode for IrnFrameHistoryWrite {
+    fn into_node(self) -> IrNode {
+        IrNode::FrameHistoryWrite(self)
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct IrGraph {
@@ -239,13 +253,20 @@ pub struct IrGraph {
 }
 
 impl IrGraph {
-    /// Add a node, returning a data-type-typed handle to its (single) output that
-    /// can be plugged into a same-data-type pin via `IrInputPin::connect`. Every
-    /// node - operation or source - goes through here; sources whose data type is
+    /// Add a single-output node, returning a data-type-typed handle to its output
+    /// that can be plugged into a same-data-type pin via `IrInputPin::connect`.
+    /// Output-less sinks go through `add_sink_node` instead. Sources whose data type is
     /// value-dependent are built with `IrnVariable::<T>::new` / `IrnConstant::new`
     /// / `IrnGraphInput::<T>::new`. See `94-Typed Node Creation.md`.
-    pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> OutputPin<N::DataType> {
+    pub fn add_node<N: SingleOutputNode>(&mut self, node: N) -> OutputPin<N::DataType> {
         OutputPin::new(self.push_node(node.into_node()))
+    }
+
+    /// Add an output-less sink node (e.g. `IrnFrameHistoryWrite`). Returns no
+    /// handle - a sink is never referenced as a producer; it runs by force-
+    /// resolution regardless. See `94-Typed Node Creation.md`.
+    pub fn add_sink_node<N: SinkNode>(&mut self, node: N) {
+        self.push_node(node.into_node());
     }
 
     /// Push an already-erased node, returning a raw reference to its output.

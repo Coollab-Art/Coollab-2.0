@@ -1,6 +1,6 @@
 use crate::ir::{
-    ir_input_pins, ErasedValuePin, InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView,
-    IrOutputPin,
+    ir_input_pins, ErasedValuePin, InputPinView, IrInputPin, IrNode, IrNodeView, IrOutputPin,
+    SingleOutputNode,
 };
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
@@ -48,7 +48,7 @@ impl<From, To> Default for IrnConvert<From, To> {
     }
 }
 
-impl<From: WithDataType, To: WithDataType> IntoIrNode for IrnConvert<From, To> {
+impl<From: WithDataType, To: WithDataType> SingleOutputNode for IrnConvert<From, To> {
     type DataType = To;
     fn into_node(self) -> IrNode {
         let mut input = ErasedValuePin::new("input", From::DATA_TYPE);

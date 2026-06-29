@@ -1,4 +1,4 @@
-use crate::ir::{IrGraph, IrInputPin, IrNodeView, IrOutputPin, image_output, ir_input_pins};
+use crate::ir::{image_output, ir_input_pins, IrGraph, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` frames back

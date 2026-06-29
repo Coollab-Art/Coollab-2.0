@@ -326,7 +326,7 @@ pub(super) fn create_pass_nodes(
         }) {
             let mut write = IrnFrameHistoryWrite::new(history_id, 1); // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
             write.image.connect_raw(node);
-            graph.add_node(write);
+            graph.add_sink_node(write);
         }
 
         // Update named buffer sources for subsequent passes.

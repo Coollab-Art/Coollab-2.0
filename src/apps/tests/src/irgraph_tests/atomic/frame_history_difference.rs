@@ -1,7 +1,7 @@
 //! End-to-end exercise of the frame-history read/write split: a producer (a disk
 //! moving left->right with `iFrame`) is captured by `FrameHistoryWrite`, and an
 //! ISF shader with two image inputs outputs the difference between the current
-//! frame (the write's pass-through tap) and `FrameHistoryRead(frames_ago = 1)`
+//! frame (the producer directly) and `FrameHistoryRead(frames_ago = 1)`
 //! (last frame). The result is the disk's moving edges (two crescents) - which
 //! only renders right if the read serves the genuine previous frame. The warmup
 //! frame (no last frame yet, differenced against the transparent fallback) shows
@@ -32,7 +32,7 @@ pub fn test() -> Result<IrGraph> {
     let history_id = graph.allocate_frame_history_id();
     let mut write = IrnFrameHistoryWrite::new(history_id, 1);
     write.image.connect_raw(producer);
-    let current = graph.add_node(write);
+    graph.add_sink_node(write);
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
@@ -48,7 +48,7 @@ pub fn test() -> Result<IrGraph> {
     .map_err(|e| e.to_string())?;
     let difference = wrap_module_as_subgraph(&mut graph, module);
     // `abs` is symmetric, so which pin is `current` vs `previous` doesn't matter.
-    graph.wire(difference, 0, current);
+    graph.wire(difference, 0, producer);
     graph.wire(difference, 1, previous);
     graph.set_output(difference);
     Ok(graph)

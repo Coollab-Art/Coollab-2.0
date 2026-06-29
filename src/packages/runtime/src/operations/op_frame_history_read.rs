@@ -54,14 +54,13 @@ impl Operation for OpFrameHistoryRead {
         // variable), not a compiler bug - treat it as a miss and serve the fallback
         // rather than failing the whole render.
         // TODO(Feedback) surface a warning when frames_ago < 1.
-        if frames_ago >= 1 {
-            if let Some(entry) = ctx
+        if frames_ago >= 1
+            && let Some(entry) = ctx
                 .frame_histories
                 .get(self.history_id)
                 .and_then(|history| history.sample(frame_index - frames_ago))
-            {
-                return Ok(Data::Image(entry.image.clone()));
-            }
+        {
+            return Ok(Data::Image(entry.image.clone()));
         }
 
         // Miss (warmup, out of range, or frames_ago < 1): run the fallback generator.

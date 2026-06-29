@@ -558,7 +558,7 @@ mod tests {
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);
         write.image.connect_raw(produced);
-        graph.add_node(write); // output unused; force-resolved as an operation
+        graph.add_sink_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read_node);
 
@@ -573,7 +573,7 @@ mod tests {
             })
             .expect("expected a FrameHistoryWrite operation");
         assert_eq!(write_desc.history_id, history_id);
-        assert_eq!(write_desc.capacity, 2);
+        assert_eq!(write_desc.max_frames_ago, 2);
 
         let read_desc = seq
             .operations
@@ -608,7 +608,7 @@ mod tests {
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
         inner_write.image.connect_raw(inner_read);
-        inner.add_node(inner_write);
+        inner.add_sink_node(inner_write);
         inner.set_output(inner_read);
 
         // Parent: also allocates a buffer id (0 locally), writes to it, and inlines `inner`.
@@ -622,7 +622,7 @@ mod tests {
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
         parent_write.image.connect_raw(parent_read);
-        parent.add_node(parent_write);
+        parent.add_sink_node(parent_write);
         let subgraph = parent.add_node(IrnSubgraph {
             label: None,
             inner: Box::new(inner),
