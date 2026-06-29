@@ -1,4 +1,4 @@
-﻿use crate::ir::{InputPinView, IrInputPin, IrNodeView, IrOutputPin, image_output};
+use crate::ir::{image_output, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
@@ -7,7 +7,6 @@ pub struct IrnRenderPass {
     pub label: Option<String>,
     pub pipeline: IrInputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<IrBindGroup>,
-    pub output_target: OutputTargetDesc,
     pub vertex_count: u32,
     pub render_size: IrInputPin<dtype::ImageSize>,
 }
@@ -15,17 +14,11 @@ pub struct IrnRenderPass {
 impl IrnRenderPass {
     /// The dynamic-arity bind-group pins are passed in
     /// already wired (see `89-Operation Pin Constructors.md`).
-    pub fn new(
-        label: Option<String>,
-        bind_groups: Vec<IrBindGroup>,
-        output_target: OutputTargetDesc,
-        vertex_count: u32,
-    ) -> Self {
+    pub fn new(label: Option<String>, bind_groups: Vec<IrBindGroup>, vertex_count: u32) -> Self {
         Self {
             label,
             pipeline: IrInputPin::new("pipeline"),
             bind_groups,
-            output_target,
             vertex_count,
             render_size: IrInputPin::new("render_size"),
         }

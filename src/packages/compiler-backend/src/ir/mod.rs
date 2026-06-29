@@ -86,6 +86,8 @@ pub(crate) use ir_input_pins;
 pub enum IrNode {
     // Operations.
     RenderPass(Box<IrnRenderPass>),
+    FrameHistoryRead(IrnFrameHistoryRead),
+    FrameHistoryWrite(IrnFrameHistoryWrite),
     // Boxed: their fat IR pins make them much larger than the other variants.
     MakeShader(Box<IrnMakeShader>),
     MakeRenderPipeline(Box<IrnMakeRenderPipeline>),
@@ -110,7 +112,6 @@ pub enum IrNode {
     Time(IrnTime),
     RenderSize(IrnRenderSize),
     CurrentDate(IrnCurrentDate),
-    PingPongRead(IrnPingPongRead),
     GraphInput(GraphInputSource),
 }
 
@@ -119,6 +120,8 @@ macro_rules! with_node {
     ($self:expr, $node:ident => $body:expr) => {
         match $self {
             IrNode::RenderPass($node) => $body,
+            IrNode::FrameHistoryRead($node) => $body,
+            IrNode::FrameHistoryWrite($node) => $body,
             IrNode::MakeShader($node) => $body,
             IrNode::MakeRenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
@@ -139,7 +142,6 @@ macro_rules! with_node {
             IrNode::Time($node) => $body,
             IrNode::RenderSize($node) => $body,
             IrNode::CurrentDate($node) => $body,
-            IrNode::PingPongRead($node) => $body,
             IrNode::GraphInput($node) => $body,
         }
     };
@@ -170,10 +172,9 @@ pub struct InputPinDesc {
 
 /// Lets `graph.add_node(node)` return a typed `OutputPin<DataType>` handle.
 /// Implemented by every node whose output data type is statically known: all
-/// operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`/
-/// `PingPongRead`), and the typed source builders (`IrnVariable<T>`,
-/// `IrnConstant<V>`, `IrnGraphInput<T>`), which erase into their `*Source`
-/// payload via `T::DATA_TYPE`.
+/// operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`), and the
+/// typed source builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`),
+/// which erase into their `*Source` payload via `T::DATA_TYPE`.
 pub trait IntoIrNode {
     type DataType;
     fn into_node(self) -> IrNode;
@@ -198,6 +199,8 @@ macro_rules! impl_into_ir_node {
     };
 }
 impl_into_ir_node!(boxed IrnRenderPass => Image, RenderPass);
+impl_into_ir_node!(IrnFrameHistoryRead => Image, FrameHistoryRead);
+impl_into_ir_node!(IrnFrameHistoryWrite => Image, FrameHistoryWrite);
 impl_into_ir_node!(boxed IrnMakeShader => Shader, MakeShader);
 impl_into_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
 impl_into_ir_node!(IrnFlatColor => Image, FlatColor);
@@ -216,7 +219,6 @@ impl_into_ir_node!(IrnVideoPlayer => Image, VideoPlayer);
 impl_into_ir_node!(IrnTime => Float, Time);
 impl_into_ir_node!(IrnRenderSize => ImageSize, RenderSize);
 impl_into_ir_node!(IrnCurrentDate => Date, CurrentDate);
-impl_into_ir_node!(IrnPingPongRead => Image, PingPongRead);
 
 #[derive(Debug, Clone, Default)]
 pub struct IrGraph {
@@ -225,7 +227,11 @@ pub struct IrGraph {
     pub nodes: Vec<IrNode>,
     /// The pin whose value is this graph's final result.
     pub output: Option<IrPinRef>,
-    pub resources: Vec<ResourceDesc>,
+    /// How many `FrameHistoryId`s this graph allocated (via `allocate_frame_history`).
+    /// `lower` uses it to offset ids when this graph is inlined into a parent, the
+    /// way it offsets nothing else - ids only need to be unique within one
+    /// `OpSequence` (one ring store).
+    frame_history_count: u64,
     pub variables: Vec<(VariableId, NamedVariable)>,
     /// The graph's external inputs (sub-graphs only), read by `GraphInput` nodes
     /// via their `slot`.
@@ -249,10 +255,16 @@ impl IrGraph {
         IrPinRef::new(index)
     }
 
-    pub fn add_resource(&mut self, resource: ResourceDesc) -> ResourceIndex {
-        let index = ResourceIndex(self.resources.len());
-        self.resources.push(resource);
-        index
+    /// Allocate a fresh `FrameHistoryId`, local to this graph; `lower` offsets it
+    /// when the graph is inlined so ids stay unique within the resulting `OpSequence`.
+    pub fn allocate_frame_history_id(&mut self) -> FrameHistoryId {
+        let id = FrameHistoryId(self.frame_history_count);
+        self.frame_history_count += 1;
+        id
+    }
+
+    pub fn frame_history_count(&self) -> u64 {
+        self.frame_history_count
     }
 
     /// Register a blackboard variable (distinct from adding an `IrnVariable<C>`

@@ -13,7 +13,7 @@ pub struct ResolveContext<'a> {
     pub render_size: ImageSize,
     pub variables: &'a dyn VariableStore,
     pub image_library: &'a ImageLibrary,
-    pub resource_store: &'a ResourceStore,
+    pub frame_histories: &'a FrameHistoryStore,
     pub inputs: OpInputs<'a>,
 }
 
@@ -25,7 +25,7 @@ impl<'a> ResolveContext<'a> {
             render_size: ctx.render_size,
             variables: ctx.variables,
             image_library: ctx.image_library,
-            resource_store: ctx.resource_store,
+            frame_histories: ctx.frame_histories,
             inputs: ctx.inputs,
         }
     }
@@ -53,9 +53,6 @@ impl<'a> ResolveContext<'a> {
                 Source::TimeField { id, .. } => self.variable_hash(&id).hash(hasher),
                 Source::RenderSize => self.render_size.hash(hasher),
                 Source::Date => {} // TODO(Runtime) Date source not produced yet
-                Source::PingPongRead { resource_index } => {
-                    self.resource_version(&resource_index)?.hash(hasher)
-                }
                 Source::GraphInput { slot } => self.inputs.graph_input(slot)?.version.hash(hasher),
             },
         }
@@ -80,10 +77,6 @@ impl<'a> ResolveContext<'a> {
         let mut hasher = DefaultHasher::new();
         self.hash_inputs(inputs, &mut hasher)?;
         Ok(OpVersion::DependsOn(hasher.finish()))
-    }
-
-    pub fn resource_version(&self, id: &ResourceIndex) -> Result<u64> {
-        self.resource_store.resource_version(id)
     }
 
     pub fn image_library_version(&self, canonical_path: &CanonicalizedPath) -> u64 {

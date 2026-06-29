@@ -1,5 +1,5 @@
 use crate::gpu::bind_group::*;
-use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
+use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use values::prelude::*;
 
@@ -11,7 +11,6 @@ pub struct OpRenderPassDesc {
     /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
     pub pipeline: InputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<BindGroupDesc>,
-    pub output_target: OutputTargetDesc,
     pub render_size: InputPin<dtype::ImageSize>,
     pub vertex_count: u32,
 }
@@ -38,11 +37,6 @@ impl OpRenderPassDesc {
         // against and the output format we allocate the target with.
         let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
 
-        // 1. Create all bind groups FIRST.
-        // IMPORTANT: This must happen BEFORE acquiring the write texture for PingPongWrite targets.
-        // Bind groups for PingPongRead call read_texture() which returns the pre-swap read side
-        // (last frame's data). If we acquired the write texture first, the swap would have already
-        // happened and read_texture() would return the wrong data.
         let bind_groups: Vec<wgpu::BindGroup> = self
             .bind_groups
             .iter()
@@ -50,7 +44,6 @@ impl OpRenderPassDesc {
             .map(|(desc, layout)| make_bind_group(ctx, layout, desc))
             .collect::<Result<_>>()?;
 
-        // 2. THEN acquire the render target (PingPongWrite swaps the ping-pong here)
         let pass_size = match ctx.resolve_value(self.render_size.from)? {
             Value::ImageSize(size) => size.0,
             value @ (Value::Float(_)
@@ -69,25 +62,19 @@ impl OpRenderPassDesc {
                 return Err(format!(
                     "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
                 )
-                .into())
+                .into());
             }
         };
-        let texture = match &self.output_target {
-            OutputTargetDesc::TransientTexture => ctx.texture_pool.acquire(
-                &ctx.wgpu.device,
-                &TextureSpec {
-                    size: pass_size,
-                    format: pipeline_data.output_format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    mip_level_count: max_mip_levels(pass_size),
-                },
-            ),
-            OutputTargetDesc::PingPongWrite { resource_index } => ctx
-                .resource_store
-                .ping_pong_mut(resource_index)?
-                .acquire_for_write_and_swap_textures(&ctx.wgpu.device, ctx.texture_pool, pass_size),
-        };
+        let texture = ctx.texture_pool.acquire(
+            &ctx.wgpu.device,
+            &TextureSpec {
+                size: pass_size,
+                format: pipeline_data.output_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                mip_level_count: max_mip_levels(pass_size),
+            },
+        );
 
         // 3. Render pass + mipmap generation
         {
@@ -143,15 +130,11 @@ impl Operation for OpRenderPass {
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         let texture = self.render(ctx)?;
-        let ownership = match &self.output_target {
-            OutputTargetDesc::TransientTexture => DataOwnership::WontChange,
-            OutputTargetDesc::PingPongWrite { .. } => DataOwnership::MightChange,
-        };
         // TODO(GPU) color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `59-Surface Color Space Handling.md`)
         Ok(Data::Image(ImageData::from_gpu(
             texture,
             ColorSpace::Srgb,
-            ownership,
+            DataOwnership::WontChange,
         )))
     }
 

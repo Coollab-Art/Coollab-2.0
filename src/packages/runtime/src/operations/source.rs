@@ -4,7 +4,6 @@
 //! `OpSequenceDesc::sources` (an unordered pool), indexed by `SourceIndex`.
 //! See `85-IrGraph and OpList.md`.
 
-use crate::operations::resource_id::ResourceIndex;
 use values::prelude::Value;
 use variables::prelude::VariableId;
 
@@ -20,8 +19,6 @@ pub enum Source {
     RenderSize,
     /// The ambient wall-clock date.
     Date,
-    /// Reads the read-side of a ping-pong texture resource.
-    PingPongRead { resource_index: ResourceIndex },
     /// Supplied by the enclosing context (a Switcher scene / PerChannel loop),
     /// read by `slot`.
     GraphInput { slot: usize },

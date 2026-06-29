@@ -3,7 +3,6 @@ mod bind_group_layout;
 pub mod blitter_cache;
 pub mod evaluate_size_expression;
 pub mod mipmap_generator;
-pub mod ping_pong_texture;
 pub(crate) mod render_pipeline;
 pub mod sampler_cache;
 pub mod texture_blitter;

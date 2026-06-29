@@ -1,4 +1,4 @@
-﻿//! UBO and per-pass runtime-node construction for an ISF shader.
+//! UBO and per-pass runtime-node construction for an ISF shader.
 
 use super::compile::{CompiledPasses, NamedBuffer, SharedImageEntry};
 use super::parse as isf;
@@ -184,13 +184,22 @@ pub(super) fn create_pass_nodes(
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RenderSizeNodes>,
     graph: &mut IrGraph,
 ) -> Result<IrPinRef> {
-    // Initialize sources: persistent buffers always read from their PingPongRead
-    // side. Transient buffers are not inserted yet - they read magenta (a
-    // `FlatColor` source) until the pass that writes them.
+    // Seed the named-buffer read sources. A persistent buffer reads last frame
+    // from its frame history (seeded here). A transient buffer is filled in as
+    // its writing pass is built (below); until then it has no source.
+    //
+    // The two have different "not written yet" fallbacks, deliberately:
+    //  - persistent, frame-0 warmup (ring miss) -> transparent, the expected ISF
+    //    cleared-buffer start (an everyday correct state);
+    //  - transient, read by a pass before the pass that writes it this frame ->
+    //    magenta (below), a debug signal that a TARGET is read out of order.
     let mut named_buffer_sources: HashMap<String, IrPinRef> = HashMap::new();
     for buffer in named_buffers {
-        if let Some(resource_idx) = &buffer.persistent_resource_idx {
-            let source = graph.add_node(IrnPingPongRead::new(*resource_idx));
+        if let Some(history_id) = buffer.persistent_history_id {
+            let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback_graph());
+            read.frames_ago
+                .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+            let source = graph.add_node(read);
             named_buffer_sources.insert(buffer.name.clone(), source.into());
         }
     }
@@ -240,7 +249,7 @@ pub(super) fn create_pass_nodes(
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
             // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-            let filter = if buffer.persistent_resource_idx.is_some() && !buffer.has_custom_size {
+            let filter = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
                 wgpu::FilterMode::Nearest
             } else {
                 wgpu::FilterMode::Linear
@@ -248,7 +257,6 @@ pub(super) fn create_pass_nodes(
             per_pass_entries.push(IrBindGroupEntry::texture_2d(producer, filter));
         }
 
-        // Determine output target, format, and size
         let output_format = match &pass.TARGET {
             Some(target) => {
                 named_buffers
@@ -258,20 +266,6 @@ pub(super) fn create_pass_nodes(
                     .format
             }
             None => super::compile::pass_output_format(pass),
-        };
-        let output_target = match &pass.TARGET {
-            Some(target) => match named_buffers
-                .iter()
-                .find(|b| b.name == *target)
-                .expect("Named buffer not found")
-                .persistent_resource_idx
-            {
-                Some(ref resource_idx) => OutputTargetDesc::PingPongWrite {
-                    resource_index: *resource_idx,
-                },
-                None => OutputTargetDesc::TransientTexture,
-            },
-            None => OutputTargetDesc::TransientTexture,
         };
 
         // Create the shader node
@@ -314,13 +308,25 @@ pub(super) fn create_pass_nodes(
         pipeline.fragment_shader.connect(fragment_shader);
         let pipeline_node = graph.add_node(pipeline);
 
-        let mut render_pass =
-            IrnRenderPass::new(Some(label), bind_groups, output_target, vertex_count);
+        let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);
         render_pass.pipeline.connect(pipeline_node);
         // The render size is fed by the same `IrnRenderSizeExpression` that feeds
         // this pass's RENDERSIZE UBO, so the expression is evaluated once.
         render_pass.render_size.connect(render_size_producer);
         let node: IrPinRef = graph.add_node(render_pass).into();
+
+        // A persistent buffer captures this pass's output into its frame history,
+        // read back as last frame next frame.
+        if let Some(history_id) = pass.TARGET.as_ref().and_then(|target| {
+            named_buffers
+                .iter()
+                .find(|b| b.name == *target)
+                .and_then(|b| b.persistent_history_id)
+        }) {
+            let mut write = IrnFrameHistoryWrite::new(history_id, 1); // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
+            write.image.connect_raw(node);
+            graph.add_node(write);
+        }
 
         // Update named buffer sources for subsequent passes.
         // Both persistent and transient buffers point at this pass node here to
@@ -340,6 +346,22 @@ pub(super) fn create_pass_nodes(
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is injected here.
     Ok(output_node)
+}
+
+fn transparent_fallback_graph() -> IrGraph {
+    let mut graph = IrGraph::default();
+    let mut flat_color = IrnFlatColor::new();
+    flat_color
+        .color
+        .connect_raw(graph.add_node(IrnConstant::new(ColorValue {
+            r: 0.,
+            g: 0.,
+            b: 0.,
+            a: 0.,
+        })));
+    let output = graph.add_node(flat_color);
+    graph.set_output(output);
+    graph
 }
 
 /// A `MakeShader` node compiling WGSL for one stage, its pins fed by constants.

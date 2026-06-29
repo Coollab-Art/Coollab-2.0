@@ -14,7 +14,6 @@ pub struct OpSequenceDesc {
     pub sources: Vec<Source>,
     /// The pin whose value is this sequence's result.
     pub output: Option<OutputPinRef>,
-    pub resources: Vec<ResourceDesc>,
 }
 
 impl OpSequenceDesc {
@@ -27,12 +26,6 @@ impl OpSequenceDesc {
     pub fn add_source(&mut self, source: Source) -> SourceIndex {
         let index = SourceIndex(self.sources.len());
         self.sources.push(source);
-        index
-    }
-
-    pub fn add_resource(&mut self, resource: ResourceDesc) -> ResourceIndex {
-        let index = ResourceIndex(self.resources.len());
-        self.resources.push(resource);
         index
     }
 

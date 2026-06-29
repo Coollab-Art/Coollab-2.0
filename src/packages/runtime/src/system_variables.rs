@@ -5,11 +5,17 @@
 //! their consumption, and the ID strings are shared via the consts below rather
 //! than restated at each use site.
 
+use utils::Result;
 use values::prelude::*;
 use variables::prelude::*;
 
 pub const DATE_ID: &str = "/Exposed/date";
 pub const GLOBAL_TIME_SPEED_ID: &str = "/Exposed/global_time_speed";
+/// The global, monotonically-increasing frame counter. `update_frame_index`
+/// advances every `FrameIndex` variable, so this one too; the frame-history
+/// nodes key their ring buffer on it. TODO: Per-scene-isolated frame counts are a future
+/// concern - see `obsidian-vault/Coollab/Frame Index.md`.
+pub const FRAME_INDEX_ID: &str = "/Exposed/frame_index";
 
 /// Register the system variables on a blackboard. The blackboard owner calls
 /// this before seeding the graph's own declared variables; the runtime panics
@@ -38,4 +44,27 @@ pub fn register_system_variables(store: &mut dyn VariableStore) {
             ),
         },
     );
+    store.register(
+        VariableId(FRAME_INDEX_ID.to_owned()),
+        NamedVariable {
+            name: "Frame Index".to_owned(),
+            value: ValueWithMetadata::FrameIndex(
+                FrameIndexValue::ZERO,
+                FrameIndexMetadata::default(),
+            ),
+        },
+    );
+}
+
+/// The current value of the global frame counter. Errors if the system variable
+/// is missing or the wrong type (the blackboard owner must call
+/// `register_system_variables`).
+pub fn current_frame_index(variables: &dyn VariableStore) -> Result<i64> {
+    match variables.get(VariableIdRef::new(FRAME_INDEX_ID)) {
+        Some(NamedVariable {
+            value: ValueWithMetadata::FrameIndex(value, _),
+            ..
+        }) => Ok(value.frame_index() as i64),
+        _ => Err("frame_index system variable missing or wrong type - the blackboard owner must register it via register_system_variables".into()),
+    }
 }

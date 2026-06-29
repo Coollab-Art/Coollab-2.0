@@ -9,5 +9,7 @@ irgraph_tests!(
     load_image,
     load_image_from_variable,
     resize_image,
-    resize_image_fixed
+    resize_image_fixed,
+    frame_history_delay,
+    frame_history_difference
 );

@@ -28,6 +28,8 @@ pub use super::op_switcher::OpSwitcherDesc;
 pub enum OperationDesc {
     // Boxed because OpRenderPassDesc is much larger than the other variants.
     RenderPass(Box<OpRenderPassDesc>),
+    FrameHistoryRead(OpFrameHistoryReadDesc),
+    FrameHistoryWrite(OpFrameHistoryWriteDesc),
     MakeShader(OpMakeShaderDesc),
     MakeRenderPipeline(OpMakeRenderPipelineDesc),
     FlatColor(OpFlatColorDesc),
@@ -48,6 +50,8 @@ impl OperationDesc {
     pub fn label(&self) -> Option<&str> {
         match self {
             OperationDesc::RenderPass(desc) => desc.label.as_deref(),
+            OperationDesc::FrameHistoryRead(_) => None,
+            OperationDesc::FrameHistoryWrite(_) => None,
             OperationDesc::MakeShader(desc) => desc.label.as_deref(),
             OperationDesc::MakeRenderPipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColor(desc) => desc.label.as_deref(),
@@ -73,6 +77,8 @@ impl OperationDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         match self {
             OperationDesc::RenderPass(desc) => desc.inputs(),
+            OperationDesc::FrameHistoryRead(desc) => desc.inputs(),
+            OperationDesc::FrameHistoryWrite(desc) => desc.inputs(),
             OperationDesc::MakeShader(desc) => desc.inputs(),
             OperationDesc::MakeRenderPipeline(desc) => desc.inputs(),
             OperationDesc::FlatColor(desc) => desc.inputs(),

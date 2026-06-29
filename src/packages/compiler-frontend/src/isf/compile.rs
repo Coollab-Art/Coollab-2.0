@@ -8,12 +8,12 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
+    UBO_NAME, create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node,
 };
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
-    VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    has_varying_declarations,
 };
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -89,7 +89,7 @@ pub fn compile(
     };
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(isf_name, &passes, &mut graph);
+    let named_buffers = collect_named_buffers(&passes, &mut graph);
 
     let ShaderCodeBuildOutput {
         code_builder,
@@ -254,7 +254,7 @@ fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
 pub(super) struct NamedBuffer {
     pub name: String,
     pub format: wgpu::TextureFormat,
-    pub persistent_resource_idx: Option<ResourceIndex>, // Will be None for transient buffers
+    pub persistent_history_id: Option<FrameHistoryId>, // None for transient buffers
     pub has_custom_size: bool,
 }
 
@@ -289,29 +289,17 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(
-    isf_name: &str,
-    passes: &[isf::Pass],
-    graph_desc: &mut IrGraph,
-) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass], graph_desc: &mut IrGraph) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
-            let persistent_resource_idx = if pass.PERSISTENT == Some(true) {
-                Some(
-                    graph_desc.add_resource(ResourceDesc::PingPongTexture(PingPongTextureDesc {
-                        label: Some(format!("{target} ({isf_name})")),
-                        format,
-                    })),
-                )
-            } else {
-                None
-            };
+            let persistent_history_id =
+                (pass.PERSISTENT == Some(true)).then(|| graph_desc.allocate_frame_history_id());
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
-                persistent_resource_idx,
+                persistent_history_id,
                 has_custom_size: has_custom_size(pass),
             });
         }

@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpLoadImage, OpMakeRenderPipeline, OpMakeShader, OpPerChannel, OpRenderSize,
-    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpLoadImage, OpMakeRenderPipeline, OpMakeShader, OpPerChannel,
+    OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -23,7 +23,7 @@ pub struct OpSequence {
     /// Resolved-on-reference pool, indexed by `SourceIndex`.
     sources: Vec<Source>,
     output: Option<OutputPinRef>,
-    resource_store: ResourceStore,
+    frame_histories: FrameHistoryStore,
 }
 
 impl OpSequence {
@@ -36,7 +36,7 @@ impl OpSequence {
             op_inputs: Vec::new(),
             sources: Vec::new(),
             output: None,
-            resource_store: ResourceStore::new(&[]),
+            frame_histories: FrameHistoryStore::default(),
         }
     }
 
@@ -71,7 +71,7 @@ impl OpSequence {
             op_inputs,
             sources: desc.sources.clone(),
             output: desc.output,
-            resource_store: ResourceStore::new(&desc.resources),
+            frame_histories: FrameHistoryStore::default(),
         })
     }
 
@@ -137,7 +137,7 @@ impl OpSequence {
                     variables: shared.variables,
                     render_size: shared.render_size,
                     image_library: shared.image_library,
-                    resource_store: &self.resource_store,
+                    frame_histories: &self.frame_histories,
                     inputs: op_inputs,
                 };
                 current_version = node.version(&resolve_ctx)?;
@@ -182,7 +182,7 @@ impl OpSequence {
                 .unwrap_or(0);
 
             let node = &mut *self.graph[node_idx];
-            let mut ctx = GpuContext::new(shared.reborrow(), &mut self.resource_store, op_inputs);
+            let mut ctx = GpuContext::new(shared.reborrow(), &mut self.frame_histories, op_inputs);
 
             let data = node
                 .execute(&mut ctx)
@@ -212,6 +212,8 @@ impl OpSequence {
 fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
+        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
+        OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::MakeShader(desc) => Box::new(OpMakeShader::new(desc)),
         OperationDesc::MakeRenderPipeline(desc) => Box::new(OpMakeRenderPipeline::new(wgpu, desc)?),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),

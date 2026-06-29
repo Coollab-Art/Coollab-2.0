@@ -3,10 +3,7 @@ use compiler_backend::ir::{
     IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime, IrnUniformBuffer,
 };
 use runtime::operations::{
-    prelude::{
-        dtype, DataType, IrPinRef, OutputPin, OutputTargetDesc, ShaderLanguage, ShaderStage,
-        TimeField,
-    },
+    prelude::{dtype, DataType, IrPinRef, OutputPin, ShaderLanguage, ShaderStage, TimeField},
     wgpu,
 };
 use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
@@ -377,12 +374,7 @@ pub(super) fn create_render_pass_node(
     pipeline.fragment_shader.connect(fragment_shader);
     let pipeline_node = graph.add_node(pipeline);
 
-    let mut render_pass = IrnRenderPass::new(
-        Some(label),
-        bind_groups,
-        OutputTargetDesc::TransientTexture,
-        3,
-    );
+    let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass
         .render_size

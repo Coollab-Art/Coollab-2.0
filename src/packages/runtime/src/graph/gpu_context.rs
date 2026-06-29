@@ -144,10 +144,7 @@ impl<'a> OpInputs<'a> {
                     };
                     Ok(Value::Float(FloatValue(seconds)))
                 }
-                source @ (Source::RenderSize
-                | Source::Date
-                | Source::PingPongRead { .. }
-                | Source::GraphInput { .. }) => {
+                source @ (Source::RenderSize | Source::Date | Source::GraphInput { .. }) => {
                     Err(format!("value pin fed by source {source:?} (compiler bug)").into())
                 }
             },
@@ -169,7 +166,7 @@ pub struct GpuContext<'a> {
     /// Ops must acquire textures from here, never `device.create_texture()`.
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
-    pub resource_store: &'a mut ResourceStore,
+    pub frame_histories: &'a mut FrameHistoryStore,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub sampler_cache: &'a mut SamplerCache,
     pub blitter_cache: &'a mut BlitterCache,
@@ -180,7 +177,7 @@ pub struct GpuContext<'a> {
 impl<'a> GpuContext<'a> {
     pub fn new(
         shared: SharedContext<'a>,
-        resource_store: &'a mut ResourceStore,
+        frame_histories: &'a mut FrameHistoryStore,
         inputs: OpInputs<'a>,
     ) -> Self {
         Self {
@@ -193,7 +190,7 @@ impl<'a> GpuContext<'a> {
             mipmap_generator: shared.mipmap_generator,
             sampler_cache: shared.sampler_cache,
             blitter_cache: shared.blitter_cache,
-            resource_store,
+            frame_histories,
             audio_capture: shared.audio_capture,
             inputs,
         }
@@ -243,21 +240,6 @@ impl<'a> GpuContext<'a> {
                 self.data_as_texture(data)
             }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::PingPongRead { resource_index } => {
-                    let cached = self
-                        .resource_store
-                        .ping_pong(&resource_index)?
-                        .read_texture()
-                        .cloned();
-                    match cached {
-                        Some(texture) => Ok(texture),
-                        // First frame: not yet written. Transparent placeholder.
-                        None => self
-                            .image_library
-                            .get_flat_color(0., 0., 0., 0.)
-                            .as_gpu_texture(&mut self.texture_context()),
-                    }
-                }
                 Source::GraphInput { slot } => {
                     let data = self.inputs.graph_input(slot)?.data.clone();
                     self.data_as_texture(data)
@@ -271,6 +253,41 @@ impl<'a> GpuContext<'a> {
                 )
                 .into()),
             },
+        }
+    }
+
+    /// The producer's `ImageData` plus that producer op's output version - what
+    /// `OpFrameHistoryWrite` needs to capture a frame, and why it can't use
+    /// `resolve_image`:
+    /// - It needs the `ImageData`, not the `PooledTexture` `resolve_image` yields
+    ///   (that's for binding). The ring stores the `ImageData` and hands it back as
+    ///   `Data::Image`, and retaining it is what keeps the pooled texture alive
+    ///   across frames (Arc-backed, no blit).
+    /// - It needs the producer's output version to tag the stored frame, so
+    ///   `OpFrameHistoryRead::version()` can tell distinct frames apart. The typed
+    ///   `resolve_*` helpers throw that version away; here we read it off the
+    ///   gathered `VersionedData` directly.
+    ///
+    /// Only an operation output or subgraph `GraphInput` can feed an image pin.
+    pub fn resolve_image_with_version(&self, from: OutputPinRef) -> Result<(ImageData, u64)> {
+        let versioned = match from {
+            OutputPinRef::Operation { op, .. } => self.inputs.operation_output(op)?,
+            OutputPinRef::Source(index) => match self.inputs.source(index)? {
+                Source::GraphInput { slot } => self.inputs.graph_input(slot)?,
+                other => {
+                    return Err(format!(
+                        "frame-history image pin fed by source {other:?} (compiler bug)"
+                    )
+                    .into())
+                }
+            },
+        };
+        match &versioned.data {
+            Data::Image(image) => Ok((image.clone(), versioned.version)),
+            other => Err(format!(
+                "frame-history image pin fed by non-image data {other:?} (compiler bug)"
+            )
+            .into()),
         }
     }
 
@@ -346,8 +363,7 @@ impl<'a> GpuContext<'a> {
                 | Source::Variable(_)
                 | Source::TimeField { .. }
                 | Source::RenderSize
-                | Source::Date
-                | Source::PingPongRead { .. }) => {
+                | Source::Date) => {
                     Err(format!("data pin fed by source {source:?} (compiler bug)").into())
                 }
             },

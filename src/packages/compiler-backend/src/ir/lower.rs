@@ -10,16 +10,21 @@ use std::collections::HashMap;
 use utils::Result;
 
 pub fn lower(graph: &IrGraph) -> Result<OpSequenceDesc> {
-    let mut lowering = Lowering {
-        out: OpSequenceDesc::default(),
-    };
+    let mut lowering = Lowering::default();
     let output = lowering.flatten_graph(graph, &[])?;
     lowering.out.output = Some(output);
     Ok(lowering.out)
 }
 
+#[derive(Default)]
 struct Lowering {
     out: OpSequenceDesc,
+    /// How many `FrameHistoryId`s the sequence built so far has consumed. Each
+    /// inlined graph's local ids are offset by this so they stay unique within
+    /// the one `OpSequence` (one ring store). A nested sub-sequence (Switcher
+    /// scene, FrameHistoryRead fallback) gets its own fresh `Lowering`, so its
+    /// ids are independent.
+    frame_history_count: u64,
 }
 
 /// Immutable view of the graph currently being flattened.
@@ -27,9 +32,9 @@ struct GraphView<'a> {
     graph: &'a IrGraph,
     /// `OutputPinRef` feeding each `GraphInput` slot (the parent's producers).
     input_refs: &'a [OutputPinRef],
-    /// Added to this graph's `PingPongRead` resource indices after its resources
-    /// were appended to the shared pool.
-    resource_offset: usize,
+    /// Added to this graph's local `FrameHistoryId`s so they're unique within the
+    /// shared sequence (the analogue of the old `resource_offset`).
+    frame_history_offset: u64,
 }
 
 /// IR `NodeIndex` -> lowered base `OutputPinRef` (operation output 0, source
@@ -47,13 +52,13 @@ impl Lowering {
         graph: &IrGraph,
         input_refs: &[OutputPinRef],
     ) -> Result<OutputPinRef> {
-        let resource_offset = self.out.resources.len();
-        self.out.resources.extend(graph.resources.iter().cloned());
+        let frame_history_offset = self.frame_history_count;
+        self.frame_history_count += graph.frame_history_count();
 
         let view = GraphView {
             graph,
             input_refs,
-            resource_offset,
+            frame_history_offset,
         };
         let mut memo = Memo::default();
 
@@ -111,6 +116,31 @@ impl Lowering {
                     self.out
                         .add_operation(OperationDesc::RenderPass(Box::new(desc))),
                 )
+            }
+            IrNode::FrameHistoryWrite(node) => {
+                let image = self.resolve_pin(view, memo, &node.image)?;
+                op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
+                    OpFrameHistoryWriteDesc {
+                        history_id: FrameHistoryId(node.history_id.0 + view.frame_history_offset),
+                        max_frames_ago: node.max_frames_ago,
+                        image: InputPin::new(image),
+                    },
+                )))
+            }
+            IrNode::FrameHistoryRead(node) => {
+                let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
+                // The fallback is a generator (no parent inputs), lowered as its own
+                // self-contained sequence - like a Switcher scene.
+                let mut sub = Lowering::default();
+                let output = sub.flatten_graph(&node.fallback, &[])?;
+                sub.out.output = Some(output);
+                op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
+                    OpFrameHistoryReadDesc {
+                        history_id: FrameHistoryId(node.history_id.0 + view.frame_history_offset),
+                        frames_ago: InputPin::new(frames_ago),
+                        fallback: sub.out,
+                    },
+                )))
             }
             IrNode::MakeShader(node) => {
                 let code = self.resolve_pin(view, memo, &node.code)?;
@@ -229,9 +259,7 @@ impl Lowering {
                     .iter()
                     .map(|scene| {
                         // Scenes are generators (no parent inputs); each is its own sequence.
-                        let mut sub = Lowering {
-                            out: OpSequenceDesc::default(),
-                        };
+                        let mut sub = Lowering::default();
                         let output = sub.flatten_graph(scene, &[])?;
                         sub.out.output = Some(output);
                         Ok(sub.out)
@@ -321,11 +349,6 @@ impl Lowering {
             })),
             IrNode::RenderSize(_) => OutputPinRef::Source(self.out.add_source(Source::RenderSize)),
             IrNode::CurrentDate(_) => OutputPinRef::Source(self.out.add_source(Source::Date)),
-            IrNode::PingPongRead(source) => {
-                OutputPinRef::Source(self.out.add_source(Source::PingPongRead {
-                    resource_index: ResourceIndex(source.resource_index.0 + view.resource_offset),
-                }))
-            }
             // GraphInput is fed by the enclosing context (the parent's producer).
             IrNode::GraphInput(source) => *view
                 .input_refs
@@ -413,7 +436,6 @@ impl Lowering {
             label: render_pass.label.clone(),
             pipeline,
             bind_groups,
-            output_target: render_pass.output_target.clone(),
             render_size,
             vertex_count: render_pass.vertex_count,
         })
@@ -431,6 +453,8 @@ fn is_operation(node: &IrNode) -> bool {
     // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
     match node {
         IrNode::RenderPass(_)
+        | IrNode::FrameHistoryRead(_)
+        | IrNode::FrameHistoryWrite(_)
         | IrNode::MakeShader(_)
         | IrNode::MakeRenderPipeline(_)
         | IrNode::FlatColor(_)
@@ -451,7 +475,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Time(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
-        | IrNode::PingPongRead(_)
         | IrNode::GraphInput(_) => false,
     }
 }
@@ -489,7 +512,136 @@ fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::PathValue;
+    use values::prelude::{ColorValue, IntValue, PathValue};
+
+    fn transparent_generator() -> IrGraph {
+        let mut graph = IrGraph::default();
+        let color = graph.add_node(IrnConstant::new(ColorValue {
+            r: 0.,
+            g: 0.,
+            b: 0.,
+            a: 0.,
+        }));
+        let mut flat = IrnFlatColor::new();
+        flat.color.connect_raw(color);
+        let out = graph.add_node(flat);
+        graph.set_output(out);
+        graph
+    }
+
+    /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`
+    /// serving it back both lower to operations sharing the buffer id; the read's
+    /// fallback lowers to its own nested sub-sequence.
+    #[test]
+    fn lowers_frame_history_read_and_write() {
+        let mut graph = IrGraph::default();
+        let history_id = graph.allocate_frame_history_id();
+
+        let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
+        read.frames_ago
+            .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+        let read_node = graph.add_node(read);
+
+        let color = graph.add_node(IrnConstant::new(ColorValue {
+            r: 1.,
+            g: 0.,
+            b: 0.,
+            a: 1.,
+        }));
+        let mut produced = IrnFlatColor::new();
+        produced.color.connect_raw(color);
+        let produced = graph.add_node(produced);
+
+        let mut write = IrnFrameHistoryWrite::new(history_id, 2);
+        write.image.connect_raw(produced);
+        graph.add_node(write); // output unused; force-resolved as an operation
+
+        graph.set_output(read_node);
+
+        let seq = lower(&graph).unwrap();
+
+        let write_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::FrameHistoryWrite(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a FrameHistoryWrite operation");
+        assert_eq!(write_desc.history_id, history_id);
+        assert_eq!(write_desc.capacity, 2);
+
+        let read_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::FrameHistoryRead(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a FrameHistoryRead operation");
+        assert_eq!(read_desc.history_id, history_id);
+        // The fallback is a self-contained sub-sequence with its own output.
+        assert!(read_desc.fallback.output.is_some());
+        assert!(read_desc
+            .fallback
+            .operations
+            .iter()
+            .any(|op| matches!(op, OperationDesc::FlatColor(_))));
+    }
+
+    /// A frame-history id allocated inside an inlined subgraph is offset so it stays
+    /// distinct from the parent's, since both share one `OpSequence` (one ring store).
+    #[test]
+    fn frame_history_ids_are_offset_across_inlined_subgraph() {
+        // Inner generator: allocates a buffer id (0 locally) and writes to it.
+        let mut inner = IrGraph::default();
+        let inner_id = inner.allocate_frame_history_id();
+        assert_eq!(inner_id, FrameHistoryId(0));
+        let mut inner_read = IrnFrameHistoryRead::new(inner_id, transparent_generator());
+        inner_read
+            .frames_ago
+            .connect(inner.add_node(IrnConstant::new(IntValue(1))));
+        let inner_read = inner.add_node(inner_read);
+        let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
+        inner_write.image.connect_raw(inner_read);
+        inner.add_node(inner_write);
+        inner.set_output(inner_read);
+
+        // Parent: also allocates a buffer id (0 locally), writes to it, and inlines `inner`.
+        let mut parent = IrGraph::default();
+        let parent_id = parent.allocate_frame_history_id();
+        assert_eq!(parent_id, FrameHistoryId(0));
+        let mut parent_read = IrnFrameHistoryRead::new(parent_id, transparent_generator());
+        parent_read
+            .frames_ago
+            .connect(parent.add_node(IrnConstant::new(IntValue(1))));
+        let parent_read = parent.add_node(parent_read);
+        let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
+        parent_write.image.connect_raw(parent_read);
+        parent.add_node(parent_write);
+        let subgraph = parent.add_node(IrnSubgraph {
+            label: None,
+            inner: Box::new(inner),
+            image_inputs: vec![],
+        });
+        parent.set_output(subgraph);
+
+        let seq = lower(&parent).unwrap();
+
+        let history_ids: Vec<u64> = seq
+            .operations
+            .iter()
+            .filter_map(|op| match op {
+                OperationDesc::FrameHistoryWrite(desc) => Some(desc.history_id.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(history_ids.len(), 2, "both writes should be present");
+        assert_ne!(
+            history_ids[0], history_ids[1],
+            "the inlined subgraph's id must be offset from the parent's"
+        );
+    }
 
     /// Constant sources fold into the pool; the operation references them, and
     /// the LoadImage operation is the sequence output.
@@ -562,8 +714,7 @@ mod tests {
         let pipeline_node = graph.add_node(pipeline);
 
         let render_size = graph.add_node(IrnRenderSize);
-        let mut render_pass =
-            IrnRenderPass::new(None, vec![], OutputTargetDesc::TransientTexture, 3);
+        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
         render_pass.pipeline.connect(pipeline_node);
         render_pass.render_size.connect(render_size);
         let output = graph.add_node(render_pass);
