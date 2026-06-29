@@ -243,6 +243,7 @@ pub(super) fn create_pass_nodes(
                     }));
                     let mut flat_color = IrnFlatColor::new();
                     flat_color.color.connect_raw(color);
+                    flat_color.size.connect(graph.add_node(IrnRenderSize));
                     graph.add_node(flat_color).into()
                 }),
             };
@@ -359,6 +360,7 @@ fn transparent_fallback_graph() -> IrGraph {
             b: 0.,
             a: 0.,
         })));
+    flat_color.size.connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph

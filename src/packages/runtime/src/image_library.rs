@@ -11,8 +11,11 @@ struct ImageEntry {
 #[derive(Debug, Default)]
 pub struct ImageLibrary {
     entries: HashMap<CanonicalizedPath, ImageEntry>,
-    /// Cache of 1x1 flat-color textures, keyed by RGBA bit patterns.
-    flat_colors: HashMap<[u32; 4], ImageData>,
+    /// Cache of flat-color images, keyed by RGBA bit patterns and size. Keying on
+    /// size lets the many same-color fallbacks (transparent/magenta unwired ISF
+    /// inputs) share one render-size texture instead of allocating one each.
+    /// See `103-FlatColor Output Size Pin.md`.
+    flat_colors: HashMap<([u32; 4], ImageSize), ImageData>,
 }
 
 impl ImageLibrary {
@@ -36,9 +39,11 @@ impl ImageLibrary {
         Ok(image_data)
     }
 
-    /// Returns a 1x1 flat-color image with the given RGBA values (0.0-1.0, sRGB, straight alpha). // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
-    pub fn get_flat_color(&mut self, r: f32, g: f32, b: f32, a: f32) -> ImageData {
-        let key = [r.to_bits(), g.to_bits(), b.to_bits(), a.to_bits()];
+    /// Returns a `size`-sized flat-color image with the given RGBA values (0.0-1.0, sRGB, straight alpha). // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
+    // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
+    // allocating + uploading a full CPU image.
+    pub fn get_flat_color(&mut self, r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> ImageData {
+        let key = ([r.to_bits(), g.to_bits(), b.to_bits(), a.to_bits()], size);
         self.flat_colors
             .entry(key)
             .or_insert_with(|| {
@@ -50,7 +55,7 @@ impl ImageLibrary {
                 ]);
                 ImageData::from_cpu(
                     CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
-                        image::RgbaImage::from_pixel(1, 1, pixel),
+                        image::RgbaImage::from_pixel(size.width, size.height, pixel),
                     ))),
                     ColorSpace::Srgb,
                     DataOwnership::WontChange,

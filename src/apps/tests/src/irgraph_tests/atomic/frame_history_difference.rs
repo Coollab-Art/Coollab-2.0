@@ -64,6 +64,7 @@ fn transparent_fallback() -> IrGraph {
     }));
     let mut flat_color = IrnFlatColor::new();
     flat_color.color.connect_raw(color);
+    flat_color.size.connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph

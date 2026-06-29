@@ -289,14 +289,10 @@ impl Runtime {
                 image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
             }
             Some(_) => Err("Output node should produce an Image".into()),
-            // HACK: a graph with no output node has no image to size, so we stretch a
-            // transparent 1x1 up to render_size just to return the requested dimensions.
+            // HACK: a graph with no output node has no image to return, so we return a
+            // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
-            None => self.image_library.get_flat_color(0., 0., 0., 0.).resized(
-                render_size,
-                fit_to_render_size,
-                &mut self.texture_context(),
-            ),
+            None => Ok(self.image_library.get_flat_color(0., 0., 0., 0., render_size)),
         }
     }
 

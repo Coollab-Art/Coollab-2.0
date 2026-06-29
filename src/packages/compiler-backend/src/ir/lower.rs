@@ -173,11 +173,13 @@ impl Lowering {
             }
             IrNode::FlatColor(op) => {
                 let color = self.resolve_pin(view, memo, &op.color)?;
+                let size = self.resolve_pin(view, memo, &op.size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::FlatColor(OpFlatColorDesc {
                             label: op.label.clone(),
                             color: InputPin::new(color),
+                            size: InputPin::new(size),
                         })),
                 )
             }
@@ -524,6 +526,7 @@ mod tests {
         }));
         let mut flat = IrnFlatColor::new();
         flat.color.connect_raw(color);
+        flat.size.connect(graph.add_node(IrnRenderSize));
         let out = graph.add_node(flat);
         graph.set_output(out);
         graph
@@ -550,6 +553,7 @@ mod tests {
         }));
         let mut produced = IrnFlatColor::new();
         produced.color.connect_raw(color);
+        produced.size.connect(graph.add_node(IrnRenderSize));
         let produced = graph.add_node(produced);
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);

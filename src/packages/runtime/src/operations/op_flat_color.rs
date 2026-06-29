@@ -5,11 +5,12 @@ use values::prelude::Value;
 pub struct OpFlatColorDesc {
     pub label: Option<String>,
     pub color: InputPin<dtype::Color>,
+    pub size: InputPin<dtype::ImageSize>,
 }
 
 impl OpFlatColorDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.color.from]
+        vec![self.color.from, self.size.from]
     }
 }
 
@@ -30,10 +31,19 @@ impl Operation for OpFlatColorDesc {
             )
             .into());
         };
-        Ok(Data::Image(
-            ctx.image_library
-                .get_flat_color(color.r, color.g, color.b, color.a),
-        ))
+        let size = {
+            let value = ctx.resolve_value(self.size.from)?;
+            let Value::ImageSize(size) = value else {
+                return Err(format!(
+                    "FlatColor size pin fed by non-ImageSize value {value:?} (compiler bug)"
+                )
+                .into());
+            };
+            size.0
+        };
+        Ok(Data::Image(ctx.image_library.get_flat_color(
+            color.r, color.g, color.b, color.a, size,
+        )))
     }
 
     fn kind(&self) -> OpKind {

@@ -143,9 +143,13 @@ impl Operation for OpSwitcher {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         if self.subgraphs.is_empty() {
-            return Ok(Data::Image(
-                ctx.image_library.get_flat_color(0., 0., 0., 0.),
-            ));
+            return Ok(Data::Image(ctx.image_library.get_flat_color(
+                0.,
+                0.,
+                0.,
+                0.,
+                ctx.render_size,
+            )));
         }
 
         let index = self.active_subgraph_index(ctx.variables);

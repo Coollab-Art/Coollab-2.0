@@ -226,6 +226,7 @@ fn add_magenta_fallback(parent: &mut IrGraph) -> IrPinRef {
     }));
     let mut flat_color = IrnFlatColor::new();
     flat_color.color.connect_raw(color);
+    flat_color.size.connect(parent.add_node(IrnRenderSize));
     parent.add_node(flat_color).into()
 }
 
