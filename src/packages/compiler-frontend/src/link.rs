@@ -336,6 +336,6 @@ mod tests {
         assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColor(_)));
 
         // The whole scene lowers (every pin is plugged).
-        assert!(lower(&scene).is_ok());
+        assert!(lower(&scene.into_node()).is_ok());
     }
 }

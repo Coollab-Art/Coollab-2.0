@@ -9,7 +9,7 @@ So the rule is: make the feature work and look right in `tests` first, then wire
 
 ## How to set up the test
 
-Most of the time you'll write an IrGraph (`irgraph`) test - a Rust `fn test() -> Result<Ir>` that builds an `IrnGraph` (returned as an `Ir`, via `Ir::from_graph(graph)` or an `IrConstructionCtx`'s `finish(graph)` when it registers variables) and renders it (per-case variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
+Most of the time you'll write an IrGraph (`irgraph`) test - a Rust `fn test() -> Result<Ir>` that builds an `IrnGraph` (returned as an `Ir`, via `Ir::from_node(graph)` or an `IrConstructionCtx`'s `finish(graph)` when it registers variables) and renders it (per-case variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
 
 Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. The file-based kinds today are ISF (`.fs` shaders in `src/isf_tests/`) and Shadertoy (`.frag` in `src/shadertoy_tests/`), both compiled through the shader pipeline.
 

@@ -65,7 +65,7 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    pub fn test() -> Result<Ir> {
        let mut graph = IrnGraph::default();
        // …add operations (graph.add_node(...)), set output…
-       Ok(Ir::from_graph(graph))
+       Ok(Ir::from_node(graph))
    }
    ```
 

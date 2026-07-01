@@ -10,5 +10,5 @@ pub fn test() -> Result<Ir> {
         .connect_raw(graph.add_node(IrnConstant::new(PathValue::new(horizontal_pattern()))));
     let node = graph.add_node(node);
     graph.set_output(node);
-    Ok(Ir::from_graph(graph))
+    Ok(Ir::from_node(graph))
 }

@@ -5,7 +5,7 @@
 //! (fixed-arity ops) or a typed `Vec` (the dynamic-arity `RenderPass`); a nested
 //! graph is itself a node (`IrNode::Graph`, its pins the inner graph's boundary
 //! ports); sources have no inputs and one typed output. Producers are
-//! addressed by `IrPinRef` (a `NodeIndex`); `lower` turns the graph into a
+//! addressed by `IrPinRef` (a `NodeIndex`); `lower` turns a root node into a
 //! runnable `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`), and
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model).
@@ -406,24 +406,26 @@ impl IrnGraph {
 }
 
 /// The top-level compiled unit the compiler produces and the runtime
-/// instantiates: the root `IrnGraph` plus the global registries it needs
-/// (currently the blackboard variables it declares). **Inert data** - compiling
-/// produces an `Ir` with no side effects; the variables become active only when
-/// the runtime instantiates the `Ir` (seeding the blackboard from `variables()`).
-/// Built via `IrConstructionCtx`. See `105-Graph as Node and Ir Wrapper.md`.
-#[derive(Debug, Clone, Default)]
+/// instantiates: the root `IrNode` (any node - typically a `Graph`) plus the
+/// global registries it needs (currently the blackboard variables it declares).
+/// **Inert data** - compiling produces an `Ir` with no side effects; the
+/// variables become active only when the runtime instantiates the `Ir` (seeding
+/// the blackboard from `variables()`). Built via `IrConstructionCtx`. See
+/// `105-Graph as Node and Ir Wrapper.md` and `107-Ir Holds a Node.md` (why the
+/// root is any `IrNode`, not specifically an `IrnGraph`).
+#[derive(Debug, Clone)]
 pub struct Ir {
-    pub graph: IrnGraph,
+    pub node: IrNode,
     variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl Ir {
-    /// A graph that declares no blackboard variables (e.g. a hand-built test
-    /// graph or a pure generator). For graphs that register variables, build
+    /// A node that declares no blackboard variables (e.g. a hand-built test
+    /// graph or a pure generator). For nodes that register variables, build
     /// through `IrConstructionCtx` and call `finish`.
-    pub fn from_graph(graph: IrnGraph) -> Self {
+    pub fn from_node(node: impl IntoIrNode) -> Self {
         Self {
-            graph,
+            node: node.into_node(),
             variables: Vec::new(),
         }
     }
@@ -469,11 +471,11 @@ impl IrConstructionCtx {
         &self.variables
     }
 
-    /// Assemble the finished `Ir` from the built root graph and the registered
+    /// Assemble the finished `Ir` from the built root node and the registered
     /// globals.
-    pub fn finish(self, graph: IrnGraph) -> Ir {
+    pub fn finish(self, node: impl IntoIrNode) -> Ir {
         Ir {
-            graph,
+            node: node.into_node(),
             variables: self.variables,
         }
     }

@@ -1,8 +1,8 @@
-use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx, IrnGraph};
+use crate::Result;
+use compiler_backend::ir::{Ir, IrConstructionCtx};
 use compiler_frontend::shadertoy;
 use std::path::{Path, PathBuf};
 
@@ -72,9 +72,5 @@ fn build_ir_graph(path: &Path) -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
     let node = shadertoy::compile(&isf_content, &mut ctx)
         .map_err(|e| format!("Compilation failed: {e}"))?;
-
-    let mut graph = IrnGraph::default();
-    let output = graph.add_node(node);
-    graph.set_output(output);
-    Ok(ctx.finish(graph))
+    Ok(ctx.finish(node))
 }

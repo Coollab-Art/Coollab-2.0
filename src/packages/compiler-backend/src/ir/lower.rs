@@ -1,17 +1,22 @@
-//! Lowers an `IrnGraph` (IR) to the flat, executable `OpSequenceDesc`. Each IR
+//! Lowers a root `IrNode` (IR) to the flat, executable `OpSequenceDesc`. Each IR
 //! node resolves to an `OutputPinRef` - operations append to the ordered
 //! execution list, sources to the resolved-on-reference pool - and **subgraphs
 //! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
-//! redirected to the producers the parent wired to them). An unplugged pin is a
-//! lowering error. See `85-IrGraph and OpList.md`.
+//! redirected to the producers the parent wired to them). A `Graph` root inlines
+//! like any other node. An unplugged pin is a lowering error. See
+//! `85-IrGraph and OpList.md`.
 
 use super::*;
 use std::collections::HashMap;
 use utils::Result;
 
-pub fn lower(graph: &IrnGraph) -> Result<OpSequenceDesc> {
+/// Lower a self-contained root node (typically a `Graph`, but any node works: a
+/// Switcher scene or a FrameHistoryRead fallback is lowered the same way). The
+/// node has no parent inputs; its primary output is the sequence output. See
+/// `107-Ir Holds a Node.md`.
+pub fn lower(root: &IrNode) -> Result<OpSequenceDesc> {
     let mut lowering = Lowering::default();
-    let output = lowering.flatten_graph(graph, &[])?;
+    let output = lowering.flatten(std::slice::from_ref(root), IrPinRef::new(NodeIndex(0)), &[])?;
     lowering.out.output = Some(output);
     Ok(lowering.out)
 }
@@ -128,7 +133,7 @@ impl Lowering {
                 let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
                 // The fallback is a generator (no parent inputs), lowered as its own
                 // self-contained sequence - like a Switcher scene.
-                let fallback = lower_subsequence(&node.fallback)?;
+                let fallback = lower(&node.fallback)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
                         history_id: node.history_id,
@@ -255,7 +260,7 @@ impl Lowering {
                 let scenes = switcher
                     .subgraphs
                     .iter()
-                    .map(lower_subsequence)
+                    .map(lower)
                     .collect::<Result<Vec<_>>>()?;
                 op_ref(
                     self.out
@@ -440,17 +445,6 @@ fn op_ref(op: OpIndex) -> OutputPinRef {
     OutputPinRef::Operation { op, output: 0 }
 }
 
-/// Lower a self-contained generator node (a Switcher scene, a FrameHistoryRead
-/// fallback) into its own `OpSequenceDesc`. The node has no parent inputs; its
-/// primary output is the sequence output. A `Graph`-variant node inlines through
-/// the single-node path (`resolve_node` handles `IrNode::Graph`).
-fn lower_subsequence(node: &IrNode) -> Result<OpSequenceDesc> {
-    let mut sub = Lowering::default();
-    let output = sub.flatten(std::slice::from_ref(node), IrPinRef::new(NodeIndex(0)), &[])?;
-    sub.out.output = Some(output);
-    Ok(sub.out)
-}
-
 /// Whether a node lowers to an operation (vs. a source). Drives the pre-pass that
 /// force-adds every operation in node order; sources are added on reference.
 fn is_operation(node: &IrNode) -> bool {
@@ -564,7 +558,7 @@ mod tests {
 
         graph.set_output(read_node);
 
-        let seq = lower(&graph).unwrap();
+        let seq = lower(&graph.into_node()).unwrap();
 
         let write_desc = seq
             .operations
@@ -631,7 +625,7 @@ mod tests {
         let subgraph = parent.add_node(inner);
         parent.set_output(subgraph);
 
-        let seq = lower(&parent).unwrap();
+        let seq = lower(&parent.into_node()).unwrap();
 
         let history_ids: Vec<u64> = seq
             .operations
@@ -660,7 +654,7 @@ mod tests {
         let load = graph.add_node(load_image);
         graph.set_output(load);
 
-        let seq = lower(&graph).unwrap();
+        let seq = lower(&graph.into_node()).unwrap();
 
         assert_eq!(seq.operations.len(), 1);
         assert_eq!(seq.sources.len(), 1);
@@ -682,7 +676,7 @@ mod tests {
         let mut graph = IrnGraph::default();
         let load = graph.add_node(IrnLoadImage::new(false));
         graph.set_output(load);
-        assert!(lower(&graph).is_err());
+        assert!(lower(&graph.into_node()).is_err());
     }
 
     /// The shader -> pipeline -> render-pass chain lowers so the render pass's
@@ -725,7 +719,7 @@ mod tests {
         let output = graph.add_node(render_pass);
         graph.set_output(output);
 
-        let seq = lower(&graph).unwrap();
+        let seq = lower(&graph.into_node()).unwrap();
 
         // The render pass's pipeline pin -> a MakeRenderPipeline op.
         let render_pass_desc = seq
@@ -780,7 +774,7 @@ mod tests {
         });
         graph.set_output(ubo);
 
-        let seq = lower(&graph).unwrap();
+        let seq = lower(&graph.into_node()).unwrap();
         let desc = seq
             .operations
             .iter()
@@ -831,7 +825,7 @@ mod tests {
         });
         graph.set_output(expr);
 
-        let seq = lower(&graph).unwrap();
+        let seq = lower(&graph.into_node()).unwrap();
         let desc = seq
             .operations
             .iter()

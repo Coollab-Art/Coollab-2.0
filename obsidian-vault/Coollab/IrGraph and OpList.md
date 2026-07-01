@@ -35,3 +35,8 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Bind group layout derivation follow-ups (see `96-Bind Group Layout Derivation.md`)
 - Optional `IrnRenderPass::new(...)` constructor wrapping the entry-vectors + struct-literal boilerplate (operation-pin-constructor convention, see `89-Operation Pin Constructors.md`). Sugar, not a correctness fix - left open pending a look at the now-simpler call site in `isf/pass_nodes.rs`.
 - Runtime content-keyed `BindGroupCache` at `make_bind_group()` to reuse the identical Group 0 across passes of a multipass ISF (and frame-to-frame). Performance-only, small win; there is a `// TODO(GPU)` in `runtime/src/gpu/bind_group.rs`. Act on it when profiling justifies it.
+
+## Construction-model redesign shipped (2026 July 1, see `105-Graph as Node and Ir Wrapper.md`)
+
+- Typed `.output::<T>("name")` accessor on the graph-node handle (single-output graphs use `SubgraphHandle -> IrPinRef`); only matters once multi-output graph *consumption* exists.
+- Cut by the adversarial pass: leaf-op multi-output (one op, two textures - graph multi-output covers the real case for free; prefer a "3D image" `Data` type), and the render-pass fluent builder (no consumer; write a throwaway 3D pass-chain first). `wgsl_shader`/`uniform_buffer().field()` authoring helpers wait on the planned API rework.
