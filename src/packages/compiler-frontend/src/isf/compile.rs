@@ -1,5 +1,5 @@
 //! ISF compilation orchestrator: drives an ISF shader source (+ optional vertex
-//! shader) through the stages declared below into a `CompiledModule`.
+//! shader) through the stages declared below into a single blackbox `IrNode`.
 
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
@@ -10,7 +10,6 @@ use super::parse as isf;
 use super::pass_nodes::{
     create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
 };
-use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::glsl::{
     apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
     VaryingRewrite,
@@ -30,33 +29,18 @@ pub(super) const SHARED_BIND_GROUP: u32 = 0;
 /// Bind group index for the per-pass group (RENDERSIZE UBO + named buffer textures).
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
 
-/// Used to derive a `ModuleSignature` and the auxiliary-pin index list.
-#[derive(Default)]
-pub(super) struct ImageInputClassification {
-    /// Pin index of the input named `inputImage` (ISF Modifier convention).
-    pub input_image_pin: Option<usize>,
-    /// Pin index of the input named `startImage` (ISF Transition convention).
-    pub start_image_pin: Option<usize>,
-    /// Pin index of the input named `endImage` (ISF Transition convention).
-    pub end_image_pin: Option<usize>,
-    /// Pin indices of all other image inputs (auxiliary, user-configurable).
-    pub auxiliary_image_pin_indices: Vec<usize>,
-}
-
-/// The returned module owns its own `IrnGraph` (local node and resource indices)
-/// and declares its signature plus auxiliary image inputs for the linker.
-///
-/// Image inputs become `signature_input_pins` fed by `GraphInput` source nodes;
-/// the linker wraps the module as a `Subgraph` and `connect`s producers to those
-/// pins (`crate::link::link_chain`, `wire_input_pin`). Auxiliary image pins the
-/// linker doesn't drive are plugged with the magenta debug fallback at wrap time.
+/// Returns a single blackbox `IrNode` (a graph node): the caller nests it via
+/// `add_node` and wires its named image input pins (`node.input_pin(NAME)`).
+/// Each ISF image input is a boundary port named after the input; composition
+/// roles (Modifier's `inputImage`, Transition's `startImage`/`endImage`) are a
+/// convention the linker derives from those port names.
 #[instrument]
 pub fn compile(
     path_to_folder_containing_node: &Path,
     node_content: &str,
     isf_name: &str,
     ctx: &mut IrConstructionCtx,
-) -> Result<CompiledModule> {
+) -> Result<IrNode> {
     let mut graph = IrnGraph::default();
     let isf = isf::parse_isf(node_content)?;
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
@@ -98,7 +82,6 @@ pub fn compile(
         shared_image_entries,
         has_ubo,
         var_name_in_code_to_var_id,
-        image_classification,
     } = build_shader_code(
         &isf,
         &combined_code,
@@ -136,51 +119,11 @@ pub fn compile(
     )?;
 
     graph.set_output(output_node);
+    graph.label = Some(base_name.to_owned());
 
     // TODO(ISF) debug option to print the graph and surface the output
 
-    let (signature, auxiliary_image_pin_indices) =
-        derive_module_signature(image_classification, isf_name)?;
-
-    Ok(CompiledModule {
-        graph,
-        signature,
-        auxiliary_image_pin_indices,
-        label: base_name.to_owned(),
-    })
-}
-
-fn derive_module_signature(
-    classification: ImageInputClassification,
-    isf_name: &str,
-) -> Result<(ModuleSignature, Vec<usize>)> {
-    let ImageInputClassification {
-        input_image_pin,
-        start_image_pin,
-        end_image_pin,
-        auxiliary_image_pin_indices,
-    } = classification;
-
-    if let Some(signature) =
-        ModuleSignature::from_pins(input_image_pin, start_image_pin, end_image_pin)
-    {
-        return Ok((signature, auxiliary_image_pin_indices));
-    }
-
-    // ModuleSignature::from_pins rejected this combination. Translate the
-    // generic "malformed" verdict into an ISF-flavoured error message.
-    let message = match (input_image_pin, start_image_pin, end_image_pin) {
-        (None, Some(_), None) => format!(
-            "ISF '{isf_name}': declares `startImage` without a matching `endImage` (ISF Transition convention requires both)"
-        ),
-        (None, None, Some(_)) => format!(
-            "ISF '{isf_name}': declares `endImage` without a matching `startImage` (ISF Transition convention requires both)"
-        ),
-        _ => format!(
-            "ISF '{isf_name}': declares both `inputImage` and `startImage`/`endImage` inputs; these conventions are mutually exclusive (Modifier vs Transition)"
-        ),
-    };
-    Err(message.into())
+    Ok(graph.into_node())
 }
 
 /// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
@@ -320,7 +263,6 @@ struct ShaderCodeBuildOutput {
     shared_image_entries: Vec<SharedImageEntry>,
     has_ubo: bool,
     var_name_in_code_to_var_id: HashMap<String, VariableId>,
-    image_classification: ImageInputClassification,
 }
 
 fn build_shader_code(
@@ -358,7 +300,7 @@ fn build_shader_code(
     let has_ubo = !uniforms.is_empty();
     let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
 
-    let image_classification = add_isf_image_inputs(
+    add_isf_image_inputs(
         isf,
         &mut code_builder,
         &mut shared_image_entries,
@@ -394,7 +336,6 @@ fn build_shader_code(
         shared_image_entries,
         has_ubo,
         var_name_in_code_to_var_id,
-        image_classification,
     })
 }
 

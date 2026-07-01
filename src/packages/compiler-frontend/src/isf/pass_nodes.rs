@@ -350,7 +350,7 @@ pub(super) fn create_pass_nodes(
     Ok(output_node)
 }
 
-fn transparent_fallback_graph() -> IrnGraph {
+fn transparent_fallback_graph() -> IrNode {
     let mut graph = IrnGraph::default();
     let mut flat_color = IrnFlatColor::new();
     flat_color
@@ -364,7 +364,7 @@ fn transparent_fallback_graph() -> IrnGraph {
     flat_color.size.connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
-    graph
+    graph.into_node()
 }
 
 /// A `MakeShader` node compiling WGSL for one stage, its pins fed by constants.

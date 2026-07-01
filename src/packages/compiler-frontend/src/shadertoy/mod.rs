@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrConstructionCtx, IrnGraph,
-    IrnConstant, IrnConvert, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize,
-    IrnTime, IrnUniformBuffer,
+    ErasedValuePin, InputPinView, IntoIrNode, IrBindGroup, IrBindGroupEntry, IrConstructionCtx,
+    IrNode, IrnConstant, IrnConvert, IrnGraph, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass,
+    IrnRenderSize, IrnTime, IrnUniformBuffer,
 };
 use runtime::operations::{
     prelude::{dtype, DataType, IrPinRef, OutputPin, ShaderLanguage, ShaderStage, TimeField},
@@ -22,7 +22,7 @@ use crate::glsl::{
     VaryingRewrite,
 };
 
-pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrnGraph> {
+pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
     let mut graph = IrnGraph::default();
 
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
@@ -51,17 +51,11 @@ pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrnGrap
     let output_node = create_render_pass_node(isf_name, &shader_code, &ubo_node, &mut graph)?;
 
     graph.set_output(output_node);
+    graph.label = Some("Shadertoy".to_owned());
 
     // TODO(ISF) debug option to print the graph and surface the output
 
-    Ok(graph)
-
-    // Ok(CompiledModule {
-    //     graph,
-    //     ModuleSignature::Generator,
-    //     &[],
-    //     label: base_name.to_owned(),
-    // })
+    Ok(graph.into_node())
 }
 
 fn parse_and_adapt_shadertoy_glsl(

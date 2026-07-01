@@ -21,9 +21,9 @@ struct Lowering {
     out: OpSequenceDesc,
 }
 
-/// Immutable view of the graph currently being flattened.
+/// Immutable view of the node list currently being flattened.
 struct GraphView<'a> {
-    graph: &'a IrnGraph,
+    nodes: &'a [IrNode],
     /// `OutputPinRef` feeding each `GraphInput` slot (the parent's producers).
     input_refs: &'a [OutputPinRef],
 }
@@ -36,30 +36,40 @@ struct Memo {
 }
 
 impl Lowering {
-    /// Flatten `graph` into the shared `out`, returning the `OutputPinRef` of its
-    /// output. `input_refs` supplies a producer per `GraphInput` slot.
+    /// Flatten `nodes` into the shared `out`, returning the `OutputPinRef` of the
+    /// requested `output` pin. `input_refs` supplies a producer per `GraphInput`
+    /// slot.
+    fn flatten(
+        &mut self,
+        nodes: &[IrNode],
+        output: IrPinRef,
+        input_refs: &[OutputPinRef],
+    ) -> Result<OutputPinRef> {
+        let view = GraphView { nodes, input_refs };
+        let mut memo = Memo::default();
+
+        // Force-resolve every operation node (preserves side-effecting / unreferenced
+        // ones), in node order; sources are added lazily when first referenced.
+        for (i, node) in nodes.iter().enumerate() {
+            if is_operation(node) {
+                self.resolve_node(&view, &mut memo, NodeIndex(i))?;
+            }
+        }
+        self.resolve_pin_ref(&view, &mut memo, output)
+    }
+
+    /// Flatten a whole graph, using its first named output as the primary. (The
+    /// runtime sequence has a single output today; multiple graph outputs are a
+    /// deferred consumer.)
     fn flatten_graph(
         &mut self,
         graph: &IrnGraph,
         input_refs: &[OutputPinRef],
     ) -> Result<OutputPinRef> {
-        let view = GraphView { graph, input_refs };
-        let mut memo = Memo::default();
-
-        // Force-resolve every operation node (preserves side-effecting / unreferenced
-        // ones), in node order; sources are added lazily when first referenced.
-        for i in 0..graph.nodes.len() {
-            if is_operation(&graph.nodes[i]) {
-                self.resolve_node(&view, &mut memo, NodeIndex(i))?;
-            }
-        }
-        // The runtime sequence has a single (primary) output today; a graph's
-        // first named output is that primary. (Multiple graph outputs are a
-        // deferred consumer.)
         let output = graph
             .output()
             .ok_or_else(|| "graph has no output".to_string())?;
-        self.resolve_pin_ref(&view, &mut memo, output)
+        self.flatten(&graph.nodes, output, input_refs)
     }
 
     /// Resolve an IR pin reference (node + output index) to its lowered producer.
@@ -95,7 +105,7 @@ impl Lowering {
         if let Some(reference) = memo.nodes.get(&index) {
             return Ok(*reference);
         }
-        let reference = match &view.graph.nodes[index.0] {
+        let reference = match &view.nodes[index.0] {
             // --- Operations: appended to the ordered execution list ---
             IrNode::RenderPass(render_pass) => {
                 let desc = self.lower_render_pass(view, memo, render_pass)?;
@@ -118,14 +128,12 @@ impl Lowering {
                 let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
                 // The fallback is a generator (no parent inputs), lowered as its own
                 // self-contained sequence - like a Switcher scene.
-                let mut sub = Lowering::default();
-                let output = sub.flatten_graph(&node.fallback, &[])?;
-                sub.out.output = Some(output);
+                let fallback = lower_subsequence(&node.fallback)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
                         history_id: node.history_id,
                         frames_ago: InputPin::new(frames_ago),
-                        fallback: sub.out,
+                        fallback,
                     },
                 )))
             }
@@ -243,16 +251,11 @@ impl Lowering {
                 )
             }
             IrNode::Switcher(switcher) => {
+                // Scenes are generators (no parent inputs); each is its own sequence.
                 let scenes = switcher
                     .subgraphs
                     .iter()
-                    .map(|scene| {
-                        // Scenes are generators (no parent inputs); each is its own sequence.
-                        let mut sub = Lowering::default();
-                        let output = sub.flatten_graph(scene, &[])?;
-                        sub.out.output = Some(output);
-                        Ok(sub.out)
-                    })
+                    .map(lower_subsequence)
                     .collect::<Result<Vec<_>>>()?;
                 op_ref(
                     self.out
@@ -437,6 +440,17 @@ fn op_ref(op: OpIndex) -> OutputPinRef {
     OutputPinRef::Operation { op, output: 0 }
 }
 
+/// Lower a self-contained generator node (a Switcher scene, a FrameHistoryRead
+/// fallback) into its own `OpSequenceDesc`. The node has no parent inputs; its
+/// primary output is the sequence output. A `Graph`-variant node inlines through
+/// the single-node path (`resolve_node` handles `IrNode::Graph`).
+fn lower_subsequence(node: &IrNode) -> Result<OpSequenceDesc> {
+    let mut sub = Lowering::default();
+    let output = sub.flatten(std::slice::from_ref(node), IrPinRef::new(NodeIndex(0)), &[])?;
+    sub.out.output = Some(output);
+    Ok(sub.out)
+}
+
 /// Whether a node lowers to an operation (vs. a source). Drives the pre-pass that
 /// force-adds every operation in node order; sources are added on reference.
 fn is_operation(node: &IrNode) -> bool {
@@ -504,7 +518,7 @@ mod tests {
     use super::*;
     use values::prelude::{ColorValue, IntValue, PathValue};
 
-    fn transparent_generator() -> IrnGraph {
+    fn transparent_generator() -> IrNode {
         let mut graph = IrnGraph::default();
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 0.,
@@ -517,7 +531,7 @@ mod tests {
         flat.size.connect(graph.add_node(IrnRenderSize));
         let out = graph.add_node(flat);
         graph.set_output(out);
-        graph
+        graph.into_node()
     }
 
     /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`

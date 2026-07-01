@@ -247,11 +247,13 @@ pub struct IrnGraph {
     /// node. `IrnGraphInput` nodes inside the body read them by index; each port's
     /// `from` (set by the parent) is the external producer.
     pub inputs: Vec<BoundaryPort>,
+    /// Shown as the node's label when this graph is used as a node.
+    pub label: Option<String>,
 }
 
 impl IrNodeView for IrnGraph {
     fn label(&self) -> Option<&str> {
-        None
+        self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         self.inputs.iter().map(|p| p as &dyn InputPinView).collect()
@@ -271,33 +273,77 @@ impl IrNodeView for IrnGraph {
     }
 }
 
-/// Handle to a graph added as a node (`IrNode::Graph`). Wire its inputs by name
-/// via `IrnGraph::connect`; use it as a producer (its first output) via
-/// `Into<IrPinRef>`.
+/// Handle to a node whose output type isn't known at compile time - a nested
+/// graph (`IrNode::Graph`) or a pre-erased `IrNode`. Use it as a producer (its
+/// first output) via `Into<IrPinRef>`; wire the node's own inputs by name on the
+/// value before nesting it (`IrNode::input_pin`).
 #[derive(Debug, Clone, Copy)]
-pub struct SubgraphHandle {
+pub struct NodeHandle {
     node: NodeIndex,
 }
 
-impl SubgraphHandle {
+impl NodeHandle {
     pub fn new(node: NodeIndex) -> Self {
         Self { node }
     }
 }
 
-impl From<SubgraphHandle> for IrPinRef {
-    fn from(handle: SubgraphHandle) -> Self {
+impl From<NodeHandle> for IrPinRef {
+    fn from(handle: NodeHandle) -> Self {
         IrPinRef::new(handle.node)
     }
 }
 
 impl IntoIrNode for IrnGraph {
-    type Outputs = SubgraphHandle;
+    type Outputs = NodeHandle;
     fn into_node(self) -> IrNode {
         IrNode::Graph(Box::new(self))
     }
     fn make_outputs(base: NodeIndex) -> Self::Outputs {
-        SubgraphHandle::new(base)
+        NodeHandle::new(base)
+    }
+}
+
+/// A pre-erased node nests via `add_node` like any other; its output type is not
+/// statically known, so the handle is the untyped `NodeHandle`.
+impl IntoIrNode for IrNode {
+    type Outputs = NodeHandle;
+    fn into_node(self) -> IrNode {
+        self
+    }
+    fn make_outputs(base: NodeIndex) -> Self::Outputs {
+        NodeHandle::new(base)
+    }
+}
+
+/// Fluent by-name connection to a node's input pin: `node.input_pin("x").connect(producer)`.
+/// The dynamic mirror of a fixed-arity node's typed pin field. Holds the located
+/// pin (if any); `connect` sets its `from` or, on a missing pin, `debug_assert!`s
+/// and no-ops (a programming error, not a runtime one). See
+/// `106-Compile Functions Return IrNode.md`.
+pub struct PinConnector<'a> {
+    pin: Option<&'a mut dyn InputPinView>,
+    name: &'a str,
+}
+
+impl PinConnector<'_> {
+    pub fn connect(self, producer: impl Into<IrPinRef>) {
+        match self.pin {
+            Some(pin) => pin.set_from(Some(producer.into())),
+            None => debug_assert!(false, "input_pin: no pin named '{}'", self.name), // TODO return a proper Result error
+        }
+    }
+}
+
+impl IrNode {
+    /// Wire an input pin by name (dynamic lookup); see `PinConnector`. For a graph
+    /// node this addresses a boundary port, for a fixed-arity node any named pin.
+    pub fn input_pin<'a>(&'a mut self, name: &'a str) -> PinConnector<'a> {
+        let pin = self
+            .input_pins_mut()
+            .into_iter()
+            .find(|pin| pin.name() == name);
+        PinConnector { pin, name }
     }
 }
 
@@ -356,61 +402,6 @@ impl IrnGraph {
     /// Add a named output producer (for a graph exposing several outputs).
     pub fn add_output(&mut self, name: impl Into<String>, output: impl Into<IrPinRef>) {
         self.outputs.push((name.into(), output.into()));
-    }
-
-    /// Connect `source` into the named input pin of `consumer` (a graph node's
-    /// boundary port, or any node with a named input pin). The graph-level, by-name
-    /// counterpart of `IrInputPin::connect` - the pin is found and its data type
-    /// checked at runtime (a graph node's ports are dynamic), unlike a fixed-arity
-    /// node's typed field. Prefer this in authoring code over positional `wire`.
-    pub fn connect(
-        &mut self,
-        consumer: impl Into<IrPinRef>,
-        pin_name: &str,
-        source: impl Into<IrPinRef>,
-    ) {
-        let consumer = consumer.into();
-        let Some(node) = self.nodes.get_mut(consumer.node.0) else {
-            debug_assert!(false, "connect: no node {:?}", consumer.node);
-            return;
-        };
-        let mut pins = node.input_pins_mut();
-        if let Some(pin) = pins.iter_mut().find(|pin| pin.name() == pin_name) {
-            pin.set_from(Some(source.into()));
-        } else {
-            debug_assert!(
-                false,
-                "connect: no pin named '{pin_name}' on node {:?}",
-                consumer.node
-            );
-        }
-    }
-
-    /// Plug `source` into `consumer`'s input pin `pin_index` (sets the pin's
-    /// `from`). For dynamic-arity pins addressed by index (a graph node's boundary
-    /// ports, `RenderPass` bind-group entries); prefer `connect` (by name) in
-    /// authoring code. Fixed-arity nodes are wired by their named field.
-    pub fn wire(
-        &mut self,
-        consumer: impl Into<IrPinRef>,
-        pin_index: usize,
-        source: impl Into<IrPinRef>,
-    ) {
-        let consumer = consumer.into();
-        let Some(node) = self.nodes.get_mut(consumer.node.0) else {
-            debug_assert!(false, "wire: no node {:?}", consumer.node);
-            return;
-        };
-        let mut pins = node.input_pins_mut();
-        if let Some(pin) = pins.get_mut(pin_index) {
-            pin.set_from(Some(source.into()));
-        } else {
-            debug_assert!(
-                false,
-                "wire: no pin {pin_index} on node {:?}",
-                consumer.node
-            );
-        }
     }
 }
 

@@ -1,4 +1,3 @@
-use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
 use compiler_backend::ir::*;
@@ -58,10 +57,10 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
     let mut subgraphs = Vec::new();
     let mut variables_per_subgraph = Vec::new();
     for scene in &source.scenes {
-        let (graph, variables) = compile_scene(scene, nodes_base)?;
+        let (scene_node, variables) = compile_scene(scene, nodes_base)?;
         variables_per_subgraph.push(variables.iter().map(|(id, _)| id.clone()).collect());
         all_variables.extend(variables);
-        subgraphs.push(graph);
+        subgraphs.push(scene_node);
     }
 
     let switcher = IrnSwitcher {
@@ -99,37 +98,35 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
 }
 
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
-/// `link_chain`'s contract). Returns the scene's (not-yet-lowered) `IrnGraph`
-/// for embedding as a `IrSwitcher` subgraph, plus its Blackboard variables.
+/// `link_chain`'s contract). Returns the scene as a single (not-yet-lowered)
+/// `IrNode` for embedding as an `IrnSwitcher` subgraph, plus its Blackboard
+/// variables.
 fn compile_scene(
     scene: &Scene,
     nodes_base: &Path,
-) -> Result<(IrnGraph, Vec<(VariableId, NamedVariable)>)> {
+) -> Result<(IrNode, Vec<(VariableId, NamedVariable)>)> {
     // A per-scene ctx isolates this scene's variables so the Switcher can record
     // them in `variables_per_subgraph` (for per-scene Time/FrameIndex reset).
     let mut ctx = IrConstructionCtx::default();
-    let modules = compile_layers(&scene.layers, nodes_base, &mut ctx)?;
-    let linked = link_chain(modules).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
+    let layers = compile_layers(&scene.layers, nodes_base, &mut ctx)?;
+    let scene_node =
+        link_chain(layers).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
     let variables = ctx.variables().to_vec();
-    Ok((linked.graph, variables))
+    Ok((scene_node, variables))
 }
 
 fn compile_layers(
     layers: &[Layer],
     nodes_base: &Path,
     ctx: &mut IrConstructionCtx,
-) -> Result<Vec<CompiledModule>> {
+) -> Result<Vec<IrNode>> {
     layers
         .iter()
         .map(|layer| compile_layer(layer, nodes_base, ctx))
         .collect()
 }
 
-fn compile_layer(
-    layer: &Layer,
-    nodes_base: &Path,
-    ctx: &mut IrConstructionCtx,
-) -> Result<CompiledModule> {
+fn compile_layer(layer: &Layer, nodes_base: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
     if let Some(video_path) = layer.node_path.strip_prefix("video:") {
         compile_video(std::path::Path::new(video_path), ctx)
     } else {
@@ -138,7 +135,7 @@ fn compile_layer(
     }
 }
 
-fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<CompiledModule> {
+fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
     let file_name = video_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -174,13 +171,9 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<Compi
     video.time.connect(time_source);
     let video_node = graph.add_node(video);
     graph.set_output(video_node);
+    graph.label = Some(file_name.to_owned());
 
-    Ok(CompiledModule {
-        graph,
-        signature: ModuleSignature::Generator,
-        auxiliary_image_pin_indices: Vec::new(),
-        label: file_name.to_owned(),
-    })
+    Ok(graph.into_node())
 }
 
 fn read_layer_source(layer: &Layer, nodes_base: &Path) -> Result<(std::path::PathBuf, String)> {

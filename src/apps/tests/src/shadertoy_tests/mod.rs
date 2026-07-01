@@ -1,8 +1,8 @@
+use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use crate::Result;
-use compiler_backend::ir::{Ir, IrConstructionCtx};
+use compiler_backend::ir::{Ir, IrConstructionCtx, IrnGraph};
 use compiler_frontend::shadertoy;
 use std::path::{Path, PathBuf};
 
@@ -65,21 +65,16 @@ fn test_spec(path: PathBuf) -> TestDef {
     }
 }
 
-/// Every ISF image input pin is wired to a single shared `IrnLoadImage`
-/// node feeding the same default test image
-/// (matches the official ISF preview website).
-///
-/// A module with no image inputs is returned as-is (a flat top-level graph). One
-/// with image inputs is wrapped as a `IrnSubgraph` whose pins are plugged by a
-/// shared test-image `IrnLoadImage`; the caller-plugs model leaves any extra pins
-/// unwired (they lower to magenta). The runtime `lower`s the returned `IrnGraph`.
 fn build_ir_graph(path: &Path) -> Result<Ir> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
     let mut ctx = IrConstructionCtx::default();
-    let graph =
-        shadertoy::compile(&isf_content, &mut ctx).map_err(|e| format!("Compilation failed: {e}"))?;
+    let node = shadertoy::compile(&isf_content, &mut ctx)
+        .map_err(|e| format!("Compilation failed: {e}"))?;
 
+    let mut graph = IrnGraph::default();
+    let output = graph.add_node(node);
+    graph.set_output(output);
     Ok(ctx.finish(graph))
 }

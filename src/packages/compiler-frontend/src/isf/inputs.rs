@@ -1,9 +1,7 @@
-﻿//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
+//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
 //! ShaderCodeBuilder declarations.
 
-use super::compile::{
-    ImageInputClassification, ShaderCodeBuilder, SharedImageEntry, SHARED_BIND_GROUP,
-};
+use super::compile::{ShaderCodeBuilder, SharedImageEntry, SHARED_BIND_GROUP};
 use super::parse as isf;
 use crate::glsl::{glsl_type, ubo_type_override};
 use compiler_backend::ir::*;
@@ -107,7 +105,14 @@ pub(super) fn add_builtin_isf_uniforms(
     if contains_keyword(combined_code, "DATE") {
         let producer =
             graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(code_builder, uniforms, "vec4", "DATE", DataType::Date, producer);
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "DATE",
+            DataType::Date,
+            producer,
+        );
     }
 }
 
@@ -147,22 +152,20 @@ pub(super) fn add_isf_variable_inputs(
     Ok(var_name_in_code_to_var_id)
 }
 
-/// Every ISF image input becomes a `signature_input_pins` entry fed by a
-/// `Source::GraphInput`; the render passes connect to that source, and the
-/// caller (linker / test harness) plugs the signature pin. Returns a
-/// classification of which pin (if any) matches the ISF naming conventions for
-/// Modifier / Transition primaries; everything else is an auxiliary image input.
+/// Every ISF image input becomes a boundary input port (named after the ISF
+/// input) fed to a `Source::GraphInput`; the render passes connect to that
+/// source, and the caller (linker / test harness) plugs the port. Composition
+/// roles (Modifier's `inputImage`, Transition's `startImage`/`endImage`) are
+/// derived later from these port names by the linker.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     shared_next_binding: &mut u32,
     graph: &mut IrnGraph,
-) -> ImageInputClassification {
-    let mut classification = ImageInputClassification::default();
+) {
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, isf::Metadata::Image {}) {
-            let slot = graph.inputs.len();
             let producer = graph.add_boundary_input::<dtype::Image>(input.NAME.clone());
             shared_image_entries.push(SharedImageEntry {
                 producer: producer.into(),
@@ -170,16 +173,8 @@ pub(super) fn add_isf_image_inputs(
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, *shared_next_binding);
             *shared_next_binding += 3;
-
-            match input.NAME.as_str() {
-                "inputImage" => classification.input_image_pin = Some(slot),
-                "startImage" => classification.start_image_pin = Some(slot),
-                "endImage" => classification.end_image_pin = Some(slot),
-                _ => classification.auxiliary_image_pin_indices.push(slot),
-            }
         }
     }
-    classification
 }
 
 /// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as

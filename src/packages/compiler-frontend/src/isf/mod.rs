@@ -1,9 +1,7 @@
 //! ISF (Interactive Shader Format) parsing and compilation. Entry point:
-//! [`compile`] returns a [`CompiledModule`] ready for
-//! [`crate::link::link_chain`]. See `71-Compiled Module and Linker.md` for the broader
-//! CompiledModule/Linker design.
-//!
-//! [`CompiledModule`]: crate::compiled_module::CompiledModule
+//! [`compile`] returns a single blackbox `IrNode`, nested by the caller or
+//! composed into a scene by [`crate::link::link_chain`]. See
+//! `105-Graph as Node and Ir Wrapper.md`.
 
 mod compile;
 mod glsl_transforms;

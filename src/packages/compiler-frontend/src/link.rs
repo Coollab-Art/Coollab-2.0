@@ -1,213 +1,177 @@
-//! Linker: combines `CompiledModule`s into a single parent `IrnGraph`. Each
-//! input module is instantiated as one `OperationKind::Subgraph` node, with its
-//! image pins wired by setting each consumed pin's `from`. Auxiliary image pins
-//! (the ones the linker doesn't drive) are plugged with the magenta debug
-//! fallback at wrap time; any other unwired pin is a lowering error. Background
-//! in `71-Compiled Module and Linker.md` and `85-IrGraph and OpList.md`.
+//! Linker: composes blackbox `IrNode` leaves (ISF shaders, videos) into a scene
+//! `IrnGraph`, returned as a single `IrNode`. Each leaf is nested as a node; a
+//! Modifier's primary image input (`inputImage`) is wired to the previous layer's
+//! output, and any image input no composition drives is plugged with the magenta
+//! debug fallback so the graph lowers. Layer roles (Generator / Modifier /
+//! Transition) are derived from the leaves' image-input pin names, by convention
+//! (replacing the retired `CompiledModule`/`ModuleSignature`). Background in
+//! `85-IrGraph and OpList.md`, `105-Graph as Node and Ir Wrapper.md`, and
+//! `106-Compile Functions Return IrNode.md`.
 
-use crate::compiled_module::{CompiledModule, ModuleSignature};
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use utils::Result;
 use values::prelude::ColorValue;
 
-/// Chain a sequence of modules into a single Generator module. The first
-/// module must be a `Generator`; subsequent modules must be `Modifier`s
-/// whose `input_image_pin` gets wired to the previous subgraph's output.
-/// `Transition` and `Generator` mid-chain are configuration mistakes and
-/// produce `Err`.
-///
-/// Auxiliary image pins on inner modules are plugged with the magenta debug
-/// fallback when the module is wrapped (until editor-UI-driven wiring exists).
-pub fn link_chain(modules: impl IntoIterator<Item = CompiledModule>) -> Result<CompiledModule> {
-    let mut modules = modules.into_iter();
-    let first = modules
-        .next()
-        .ok_or("link_chain: cannot chain an empty module list")?;
+/// A layer's composition role, derived from its image-input pin names.
+enum LayerRole {
+    /// No primary image input.
+    Generator,
+    /// Consumes one primary image input (`inputImage`).
+    Modifier,
+    /// Consumes two primary image inputs (`startImage` + `endImage`).
+    Transition,
+}
 
-    match &first.signature {
-        ModuleSignature::Generator => {}
-        ModuleSignature::Modifier { .. } => {
+/// Chain a sequence of layers into a single Generator scene. The first layer must
+/// be a `Generator`; subsequent layers must be `Modifier`s whose `inputImage` gets
+/// wired to the previous layer's output. `Transition` and mid-chain `Generator`
+/// are configuration mistakes and produce `Err`. Image inputs no layer drives are
+/// plugged with the magenta debug fallback (until editor-UI-driven wiring exists).
+pub fn link_chain(layers: impl IntoIterator<Item = IrNode>) -> Result<IrNode> {
+    let mut layers = layers.into_iter();
+    let first = layers
+        .next()
+        .ok_or("link_chain: cannot chain an empty layer list")?;
+
+    match classify(&first)? {
+        LayerRole::Generator => {}
+        LayerRole::Modifier => {
             return Err(format!(
-                "link_chain: first module '{label}' is a Modifier; a chain must start with a Generator (use `link_modifier_chain_onto` if you have an upstream source)",
-                label = first.label,
+                "link_chain: first layer '{}' is a Modifier; a chain must start with a Generator (use `link_modifier_chain_onto` if you have an upstream source)",
+                label(&first),
             )
             .into());
         }
-        ModuleSignature::Transition { .. } => {
+        LayerRole::Transition => {
             return Err(format!(
-                "link_chain: first module '{label}' is a Transition; transitions cannot be chained (a chain produces a single image; use `link_transition_onto` when it exists)",
-                label = first.label,
+                "link_chain: first layer '{}' is a Transition; transitions cannot be chained (a chain produces a single image; use `link_transition_onto` when it exists)",
+                label(&first),
             )
             .into());
         }
     }
 
     let mut parent = IrnGraph::default();
-    let chain_label = first.label.clone();
-    let mut previous_output = wrap_module_as_subgraph(&mut parent, first);
+    let chain_label = first.label().map(str::to_owned);
+    let mut previous_output = nest_layer(&mut parent, first, None);
 
-    for module in modules {
-        previous_output = match module.signature {
-            ModuleSignature::Modifier { input_image_pin } => append_modifier(
-                &mut parent,
-                previous_output,
-                module,
-                input_image_pin,
-                "link_chain",
-            )?,
-            ModuleSignature::Generator => {
-                return Err(format!(
-                    "link_chain: module '{label}' is a Generator in the middle of a chain; chaining would discard the previous output, which is almost certainly a configuration mistake",
-                    label = module.label,
-                )
-                .into());
-            }
-            ModuleSignature::Transition { .. } => {
-                return Err(format!(
-                    "link_chain: module '{label}' is a Transition; a chain provides only one upstream (transitions need two images plus progress, use `link_transition_onto` when it exists)",
-                    label = module.label,
-                )
-                .into());
-            }
-        };
+    for layer in layers {
+        previous_output = append_modifier(&mut parent, previous_output, layer)?;
     }
 
     parent.set_output(previous_output);
-
-    Ok(CompiledModule {
-        graph: parent,
-        signature: ModuleSignature::Generator,
-        auxiliary_image_pin_indices: Vec::new(),
-        label: chain_label,
-    })
+    parent.label = chain_label;
+    Ok(parent.into_node())
 }
 
-/// Append a chain of Modifier modules onto an existing parent-graph node.
-/// Like `link_chain`, but the upstream image source is an existing node in
-/// the parent graph (e.g. a Switcher node, a Video node). Returns the index
-/// of the last appended subgraph node so the caller can set it as the
-/// parent's output if desired.
-///
-/// Every module in `modifiers` must be a `Modifier`; `Generator` and
-/// `Transition` are errors. Each module's Blackboard variables are drained
-/// into `parent.variables`.
+/// Append a chain of Modifier layers onto an existing parent-graph node (an
+/// upstream image source already in `parent`, e.g. a Switcher node). Returns the
+/// output of the last appended layer. Every layer must be a `Modifier`;
+/// `Generator` and `Transition` are errors.
 pub fn link_modifier_chain_onto(
     parent: &mut IrnGraph,
     upstream: IrPinRef,
-    modifiers: impl IntoIterator<Item = CompiledModule>,
+    modifiers: impl IntoIterator<Item = IrNode>,
 ) -> Result<IrPinRef> {
     let mut previous_output = upstream;
-    for module in modifiers {
-        previous_output = match module.signature {
-            ModuleSignature::Modifier { input_image_pin } => append_modifier(
-                parent,
-                previous_output,
-                module,
-                input_image_pin,
-                "link_modifier_chain_onto",
-            )?,
-            ModuleSignature::Generator => {
-                return Err(format!(
-                    "link_modifier_chain_onto: module '{label}' is a Generator; only Modifiers can be chained onto an existing upstream",
-                    label = module.label,
-                )
-                .into());
-            }
-            ModuleSignature::Transition { .. } => {
-                return Err(format!(
-                    "link_modifier_chain_onto: module '{label}' is a Transition; transitions need two upstreams, not one",
-                    label = module.label,
-                )
-                .into());
-            }
-        };
+    for layer in modifiers {
+        previous_output = append_modifier(parent, previous_output, layer)?;
     }
     Ok(previous_output)
 }
 
-/// `context_label` is prepended to wiring errors so the caller's identity
-/// shows up in the message.
 fn append_modifier(
     parent: &mut IrnGraph,
     previous_output: IrPinRef,
-    module: CompiledModule,
-    input_image_pin: usize,
-    context_label: &str,
+    layer: IrNode,
 ) -> Result<IrPinRef> {
-    let module_label = module.label.clone();
-    let subgraph_node = wrap_module_as_subgraph(parent, module);
-    wire_input_pin(parent, subgraph_node, input_image_pin, previous_output)
-        .map_err(|error| format!("{context_label}: while wiring '{module_label}': {error}"))?;
-    Ok(subgraph_node)
-}
-
-/// Connect `source`'s output to an input pin of an existing `Subgraph` node.
-/// Errors if the named node isn't a Subgraph or if `pin_index` is out of range.
-/// The linker functions use this; UIs that wire auxiliary pins will also use it.
-pub fn wire_input_pin(
-    parent: &mut IrnGraph,
-    subgraph_node: IrPinRef,
-    pin_index: usize,
-    source: IrPinRef,
-) -> Result<()> {
-    let node_index = subgraph_node.node;
-    let node = parent
-        .nodes
-        .get(node_index.0)
-        .ok_or_else(|| format!("wire_input_pin: subgraph node {node_index:?} out of bounds"))?;
-    if !matches!(node, IrNode::Graph(_)) {
-        return Err(format!("wire_input_pin: node {node_index:?} is not a graph node").into());
-    }
-    let pin_count = node.input_pins().len();
-    if pin_index >= pin_count {
-        return Err(format!(
-            "wire_input_pin: pin {pin_index} out of bounds on subgraph {node_index:?} (has {pin_count} pins)",
+    match classify(&layer)? {
+        LayerRole::Modifier => Ok(nest_layer(parent, layer, Some(previous_output))),
+        LayerRole::Generator => Err(format!(
+            "link: layer '{}' is a Generator in the middle of a chain; chaining would discard the previous output, which is almost certainly a configuration mistake",
+            label(&layer),
         )
-        .into());
+        .into()),
+        LayerRole::Transition => Err(format!(
+            "link: layer '{}' is a Transition; a chain provides only one upstream (transitions need two images plus progress, use `link_transition_onto` when it exists)",
+            label(&layer),
+        )
+        .into()),
     }
-    parent.wire(subgraph_node, pin_index, source);
-    Ok(())
 }
 
-/// Adds a `Subgraph` operation with one image input pin per `signature_input_pins`
-/// (the module's Blackboard variables were already registered into the
-/// `IrConstructionCtx` at compile time).
-/// Auxiliary pins (`auxiliary_image_pin_indices`) are plugged with the magenta
-/// debug fallback; linker callers then `wire_input_pin` the primary/start/end
-/// pins they know about. Public so a standalone driver (test harness, single-ISF
-/// preview) can wrap one module and plug its pins directly.
-pub fn wrap_module_as_subgraph(parent: &mut IrnGraph, module: CompiledModule) -> IrPinRef {
-    let auxiliary_image_pin_indices = module.auxiliary_image_pin_indices;
-    let graph = module.graph;
+/// Nest `layer` as a node in `parent`: wire its `inputImage` to `primary` (for a
+/// Modifier), plug any remaining unwired image input with magenta, and add it.
+/// Returns its output.
+fn nest_layer(parent: &mut IrnGraph, mut layer: IrNode, primary: Option<IrPinRef>) -> IrPinRef {
+    if let Some(primary) = primary {
+        layer.input_pin("inputImage").connect(primary);
+    }
+    plug_unwired_image_inputs(parent, &mut layer);
+    parent.add_node(layer).into()
+}
 
-    debug_assert!(
-        graph.output().is_some(),
-        "wrap_module_as_subgraph: module's graph has no output set"
-    );
-
-    // Blackboard variables were registered into the `IrConstructionCtx` during
-    // `isf::compile`, not stored on the module's graph, so there is nothing to
-    // drain here - the runtime reads them from the finished `Ir`'s variable list.
-
-    // A graph is a node: add it directly. Its input pins are the inner graph's
-    // named boundary ports.
-    let subgraph_node = parent.add_node(graph);
-
-    // Auxiliary pins have no linker-supplied producer: plug them with magenta so
-    // the graph lowers (every pin must be plugged). One shared node feeds them all.
-    if !auxiliary_image_pin_indices.is_empty() {
-        let magenta = add_magenta_fallback(parent);
-        for pin_index in auxiliary_image_pin_indices {
-            parent.wire(subgraph_node, pin_index, magenta);
+/// Feed the magenta debug fallback into every image input pin of `layer` still
+/// unplugged (auxiliary inputs no composition drives), so the graph lowers. Adds
+/// the fallback node to `parent` only when at least one such pin exists.
+fn plug_unwired_image_inputs(parent: &mut IrnGraph, layer: &mut IrNode) {
+    let has_unwired_image = layer
+        .input_pins()
+        .iter()
+        .any(|pin| pin.data_type() == DataType::Image && pin.from().is_none());
+    if !has_unwired_image {
+        return;
+    }
+    let magenta = add_magenta_fallback(parent);
+    for pin in layer.input_pins_mut() {
+        if pin.data_type() == DataType::Image && pin.from().is_none() {
+            pin.set_from(Some(magenta));
         }
     }
-
-    subgraph_node.into()
 }
 
-/// The magenta debug fallback image: a `FlatColor` op the builder wires into a
-/// pin that has no real producer. Returns its output.
+/// Classify a layer by its image-input pin names (ISF conventions): `inputImage`
+/// -> Modifier, `startImage` + `endImage` -> Transition, none -> Generator.
+fn classify(layer: &IrNode) -> Result<LayerRole> {
+    let has_input = has_image_input(layer, "inputImage");
+    let has_start = has_image_input(layer, "startImage");
+    let has_end = has_image_input(layer, "endImage");
+    match (has_input, has_start, has_end) {
+        (false, false, false) => Ok(LayerRole::Generator),
+        (true, false, false) => Ok(LayerRole::Modifier),
+        (false, true, true) => Ok(LayerRole::Transition),
+        (false, true, false) => Err(format!(
+            "layer '{}' declares `startImage` without a matching `endImage` (the Transition convention requires both)",
+            label(layer),
+        )
+        .into()),
+        (false, false, true) => Err(format!(
+            "layer '{}' declares `endImage` without a matching `startImage` (the Transition convention requires both)",
+            label(layer),
+        )
+        .into()),
+        _ => Err(format!(
+            "layer '{}' declares both `inputImage` and `startImage`/`endImage`; these conventions are mutually exclusive (Modifier vs Transition)",
+            label(layer),
+        )
+        .into()),
+    }
+}
+
+fn has_image_input(layer: &IrNode, name: &str) -> bool {
+    layer
+        .input_pins()
+        .iter()
+        .any(|pin| pin.name() == name && pin.data_type() == DataType::Image)
+}
+
+fn label(layer: &IrNode) -> &str {
+    layer.label().unwrap_or("<unnamed>")
+}
+
+/// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
+/// that has no real producer. Returns its output.
 fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
     let color = parent.add_node(IrnConstant::new(ColorValue {
         r: 1.,
@@ -224,56 +188,56 @@ fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::BoundaryPort;
-    use runtime::operations::prelude::DataType;
     use values::prelude::PathValue;
 
-    fn empty_generator(label: &str) -> CompiledModule {
+    /// A generator leaf (a LoadImage graph, no image inputs), returned as a node.
+    fn generator(label: &str) -> IrNode {
         let mut graph = IrnGraph::default();
-        // The linker requires an output to be set; add a dummy node.
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some(label.to_owned());
         load_image.path.connect_raw(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
-        CompiledModule {
-            graph,
-            signature: ModuleSignature::Generator,
-            auxiliary_image_pin_indices: Vec::new(),
-            label: label.to_owned(),
+        graph.label = Some(label.to_owned());
+        graph.into_node()
+    }
+
+    /// A modifier leaf: a generator plus an `inputImage` boundary port.
+    fn modifier(label: &str) -> IrNode {
+        let mut graph = generator_graph(label);
+        graph.add_boundary_input::<dtype::Image>("inputImage");
+        graph.into_node()
+    }
+
+    /// A transition leaf: a generator plus `startImage` + `endImage` boundary ports.
+    fn transition(label: &str) -> IrNode {
+        let mut graph = generator_graph(label);
+        graph.add_boundary_input::<dtype::Image>("startImage");
+        graph.add_boundary_input::<dtype::Image>("endImage");
+        graph.into_node()
+    }
+
+    /// The generator body shared by the leaf builders (a LoadImage with an output).
+    fn generator_graph(label: &str) -> IrnGraph {
+        let mut graph = IrnGraph::default();
+        let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
+        let mut load_image = IrnLoadImage::new(false);
+        load_image.path.connect_raw(path);
+        let idx = graph.add_node(load_image);
+        graph.set_output(idx);
+        graph.label = Some(label.to_owned());
+        graph
+    }
+
+    fn expect_graph(node: IrNode) -> Box<IrnGraph> {
+        match node {
+            IrNode::Graph(graph) => graph,
+            other => panic!("expected a Graph node, got {other:?}"),
         }
     }
 
-    fn modifier(label: &str, pin: usize) -> CompiledModule {
-        let mut module = empty_generator(label);
-        module.signature = ModuleSignature::Modifier {
-            input_image_pin: pin,
-        };
-        // Declare the boundary input port so wrap_module_as_subgraph exposes it.
-        module
-            .graph
-            .inputs
-            .push(BoundaryPort::new("primary", DataType::Image));
-        module
-    }
-
-    fn transition(label: &str) -> CompiledModule {
-        let mut module = empty_generator(label);
-        module.signature = ModuleSignature::Transition {
-            from_image_pin: 0,
-            to_image_pin: 1,
-        };
-        module
-    }
-
-    #[test]
-    fn link_chain_rejects_empty_input() {
-        let result = link_chain(std::iter::empty());
-        assert!(result.is_err());
-    }
-
-    fn expect_err(result: Result<CompiledModule>) -> String {
+    fn expect_err<T>(result: Result<T>) -> String {
         match result {
             Ok(_) => panic!("expected Err"),
             Err(e) => e.to_string(),
@@ -281,8 +245,13 @@ mod tests {
     }
 
     #[test]
+    fn link_chain_rejects_empty_input() {
+        assert!(link_chain(std::iter::empty()).is_err());
+    }
+
+    #[test]
     fn link_chain_rejects_leading_modifier() {
-        let err = expect_err(link_chain(vec![modifier("mod", 0)]));
+        let err = expect_err(link_chain(vec![modifier("mod")]));
         assert!(err.contains("Modifier"));
     }
 
@@ -294,43 +263,40 @@ mod tests {
 
     #[test]
     fn link_chain_rejects_generator_after_first() {
-        let err = expect_err(link_chain(vec![empty_generator("a"), empty_generator("b")]));
+        let err = expect_err(link_chain(vec![generator("a"), generator("b")]));
         assert!(err.contains("Generator"));
     }
 
     #[test]
     fn link_chain_rejects_transition_in_middle() {
-        let err = expect_err(link_chain(vec![empty_generator("a"), transition("t")]));
+        let err = expect_err(link_chain(vec![generator("a"), transition("t")]));
         assert!(err.contains("Transition"));
     }
 
     #[test]
-    fn link_chain_single_generator_returns_generator_module() {
-        let module = link_chain(vec![empty_generator("solo")]).unwrap();
-        assert!(matches!(module.signature, ModuleSignature::Generator));
-        assert!(module.graph.output().is_some());
+    fn link_chain_single_generator_returns_a_graph_with_output() {
+        let graph = expect_graph(link_chain(vec![generator("solo")]).unwrap());
+        assert!(graph.output().is_some());
     }
 
     #[test]
     fn link_chain_generator_plus_modifier_links() {
-        let module = link_chain(vec![empty_generator("gen"), modifier("mod", 0)]).unwrap();
-        assert!(matches!(module.signature, ModuleSignature::Generator));
-        // Two subgraph nodes were created in the parent graph.
-        assert_eq!(module.graph.nodes.len(), 2);
-        // The output is the last appended subgraph (node 1).
+        let graph = expect_graph(link_chain(vec![generator("gen"), modifier("mod")]).unwrap());
+        // Two layer nodes, no magenta (the modifier's only image pin is wired).
+        assert_eq!(graph.nodes.len(), 2);
         assert_eq!(
-            module.graph.output(),
+            graph.output(),
             Some(IrPinRef {
                 node: NodeIndex(1),
-                output: 0
+                output: 0,
             })
         );
-        // The generator's output feeds the modifier's primary pin.
+        // The generator's output feeds the modifier's `inputImage` pin.
         assert_eq!(
-            module.graph.nodes[1].input_pins()[0].from(),
+            graph.nodes[1].input_pins()[0].from(),
             Some(IrPinRef {
                 node: NodeIndex(0),
-                output: 0
+                output: 0,
             })
         );
     }
@@ -343,73 +309,33 @@ mod tests {
         load_image.path.connect_raw(path);
         let upstream = parent.add_node(load_image);
         let result =
-            link_modifier_chain_onto(&mut parent, upstream.into(), vec![empty_generator("oops")]);
+            link_modifier_chain_onto(&mut parent, upstream.into(), vec![generator("oops")]);
         assert!(result.is_err());
     }
 
+    /// A modifier with an auxiliary image input (not driven by the chain) gets it
+    /// plugged with the magenta fallback, and the result lowers.
     #[test]
-    fn wire_input_pin_errors_on_out_of_bounds_node() {
-        let mut parent = IrnGraph::default();
-        let bogus_node = IrPinRef {
-            node: NodeIndex(999),
-            output: 0,
-        };
-        let source = IrPinRef::new(NodeIndex(0));
-        let result = wire_input_pin(&mut parent, bogus_node, 0, source);
-        assert!(result.is_err());
-    }
+    fn auxiliary_image_pins_get_magenta_and_lower() {
+        let mut graph = generator_graph("gen");
+        graph.add_boundary_input::<dtype::Image>("inputImage");
+        graph.add_boundary_input::<dtype::Image>("aux");
+        let modifier_with_aux = graph.into_node();
 
-    #[test]
-    fn wire_input_pin_errors_when_node_is_not_subgraph() {
-        let mut parent = IrnGraph::default();
-        let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
-        let mut load_image = IrnLoadImage::new(false);
-        load_image.path.connect_raw(path);
-        let idx = parent.add_node(load_image);
-        let source = IrPinRef::new(NodeIndex(0));
-        let result = wire_input_pin(&mut parent, idx.into(), 0, source);
-        assert!(result.is_err());
-    }
+        let scene = expect_graph(link_chain(vec![generator("base"), modifier_with_aux]).unwrap());
 
-    /// A generator declaring a primary pin (driven by the linker) plus an
-    /// auxiliary pin (index 1) the linker leaves alone.
-    fn generator_with_auxiliary_pin(label: &str) -> CompiledModule {
-        let mut module = empty_generator(label);
-        module
-            .graph
-            .inputs
-            .push(BoundaryPort::new("primary", DataType::Image));
-        module
-            .graph
-            .inputs
-            .push(BoundaryPort::new("aux", DataType::Image));
-        module.auxiliary_image_pin_indices = vec![1];
-        module
-    }
+        // The modifier node (whichever index; magenta nodes precede it) has its
+        // `aux` pin fed by a FlatColor (the magenta fallback).
+        let aux_from = scene
+            .nodes
+            .iter()
+            .flat_map(|node| node.input_pins())
+            .find(|pin| pin.name() == "aux")
+            .and_then(|pin| pin.from())
+            .expect("aux pin should be plugged with magenta");
+        assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColor(_)));
 
-    #[test]
-    fn wrap_plugs_auxiliary_pins_with_magenta_and_lowers() {
-        let mut parent = IrnGraph::default();
-        let subgraph = wrap_module_as_subgraph(&mut parent, generator_with_auxiliary_pin("gen"));
-        let subgraph_index = subgraph.node;
-
-        // The auxiliary pin (index 1) is fed by a FlatColor (the magenta fallback).
-        let aux_from = parent.nodes[subgraph_index.0].input_pins()[1]
-            .from()
-            .expect("auxiliary pin should be plugged with magenta");
-        assert!(matches!(
-            parent.nodes[aux_from.node.0],
-            IrNode::FlatColor(_)
-        ));
-
-        // The primary pin is still unplugged; lowering errors until it is wired.
-        parent.set_output(subgraph);
-        assert!(lower(&parent).is_err());
-        let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
-        let mut load_image = IrnLoadImage::new(false);
-        load_image.path.connect_raw(path);
-        let primary = parent.add_node(load_image);
-        parent.wire(subgraph, 0, primary);
-        assert!(lower(&parent).is_ok());
+        // The whole scene lowers (every pin is plugged).
+        assert!(lower(&scene).is_ok());
     }
 }
