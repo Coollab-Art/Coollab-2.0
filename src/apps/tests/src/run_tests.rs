@@ -9,7 +9,7 @@ use crate::compare_images::{ComparisonTolerance, compare_images};
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
-use compiler_backend::ir::IrGraph;
+use compiler_backend::ir::Ir;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
@@ -213,7 +213,7 @@ fn run_test(
 
 fn run_single_test_case(
     runtime: &mut Runtime,
-    graph_desc: &IrGraph,
+    ir: &Ir,
     test_case: &TestCase,
     calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
@@ -233,7 +233,7 @@ fn run_single_test_case(
 
     // Lower the IR graph to the executable desc, then set it (after reset, to
     // regenerate resources).
-    let desc = match compiler_backend::ir::lower(graph_desc) {
+    let desc = match compiler_backend::ir::lower(&ir.graph) {
         Ok(desc) => desc,
         Err(e) => {
             results.push(failed(None, format!("Failed to lower graph: {e}")));
@@ -242,7 +242,7 @@ fn run_single_test_case(
     };
     // Build the blackboard before setting the graph so preload can resolve
     // variable-driven inputs (e.g. a LoadImage path from a variable).
-    let mut blackboard = match build_test_blackboard(graph_desc, test_case) {
+    let mut blackboard = match build_test_blackboard(ir, test_case) {
         Ok(b) => b,
         Err(e) => {
             results.push(failed(None, e));
@@ -398,11 +398,11 @@ fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<Stri
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the test case's variable overrides.
-fn build_test_blackboard(graph_desc: &IrGraph, test_case: &TestCase) -> Result<Blackboard> {
+fn build_test_blackboard(ir: &Ir, test_case: &TestCase) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
     register_system_variables(&mut blackboard);
-    for (id, desc) in &graph_desc.variables {
+    for (id, desc) in ir.variables() {
         blackboard.register(id.clone(), desc.clone());
     }
     blackboard.for_each_mut(&mut |_, named_variable| {

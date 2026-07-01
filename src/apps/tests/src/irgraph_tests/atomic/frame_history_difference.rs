@@ -15,7 +15,8 @@ use compiler_frontend::shadertoy;
 use std::path::Path;
 use values::prelude::*;
 
-pub fn test() -> Result<IrGraph> {
+pub fn test() -> Result<Ir> {
+    let mut ctx = IrConstructionCtx::default();
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
     let mut graph = shadertoy::compile(
         r"void mainImage(out vec4 color, in vec2 fragCoord) {
@@ -24,15 +25,16 @@ pub fn test() -> Result<IrGraph> {
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
 }",
+        &mut ctx,
     )
     .map_err(|e| e.to_string())?;
-    let producer = graph.output.ok_or("shadertoy graph has no output")?;
+    let producer = graph.output().ok_or("shadertoy graph has no output")?;
 
     // Capture each frame; we only ever read 1 frame ago.
-    let history_id = graph.allocate_frame_history_id();
+    let history_id = ctx.allocate_frame_history_id();
     let mut write = IrnFrameHistoryWrite::new(history_id, 1);
     write.image.connect_raw(producer);
-    graph.add_sink_node(write);
+    graph.add_node(write);
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
@@ -44,18 +46,18 @@ pub fn test() -> Result<IrGraph> {
         Path::new(env!("CARGO_MANIFEST_DIR")),
         DIFFERENCE_ISF,
         "difference.fs",
+        &mut ctx,
     )
     .map_err(|e| e.to_string())?;
     let difference = wrap_module_as_subgraph(&mut graph, module);
-    // `abs` is symmetric, so which pin is `current` vs `previous` doesn't matter.
-    graph.wire(difference, 0, producer);
-    graph.wire(difference, 1, previous);
+    graph.connect(difference, "current", producer);
+    graph.connect(difference, "previous", previous);
     graph.set_output(difference);
-    Ok(graph)
+    Ok(ctx.finish(graph))
 }
 
-fn transparent_fallback() -> IrGraph {
-    let mut graph = IrGraph::default();
+fn transparent_fallback() -> IrnGraph {
+    let mut graph = IrnGraph::default();
     let color = graph.add_node(IrnConstant::new(ColorValue {
         r: 0.,
         g: 0.,

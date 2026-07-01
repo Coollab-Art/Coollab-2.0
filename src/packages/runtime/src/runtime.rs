@@ -197,7 +197,7 @@ impl Runtime {
         variables: &dyn VariableStore,
     ) -> Result<()> {
         // The runtime consumes the lowered `OpSequenceDesc`; a frontend builds
-        // the `IrGraph` that `compiler_backend::ir::lower` turns into this desc.
+        // the `IrnGraph` that `compiler_backend::ir::lower` turns into this desc.
         // See `85-IrGraph and OpList.md`.
         let mut graph = OpSequence::new(&self.wgpu, desc)?;
         // Preload resources before the first frame. Each op resolves its own

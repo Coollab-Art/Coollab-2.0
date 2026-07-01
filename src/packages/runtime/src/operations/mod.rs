@@ -1,6 +1,6 @@
 //! The wgpu-decoupled op descriptors the `compiler` builds and the `runtime`
 //! executes: the lowered flat `OpSequenceDesc`, typed pins, sources, and the
-//! `*Desc` types. The editable `IrGraph` and `lower` (which turns it into an
+//! `*Desc` types. The editable `IrnGraph` and `lower` (which turns it into an
 //! `OpSequenceDesc`) live in the `compiler` crate. These hold no live wgpu
 //! handles (the runtime materializes them), and are kept structurally separate
 //! from the wgpu execution code elsewhere in `runtime`. See "Desc Pattern" in

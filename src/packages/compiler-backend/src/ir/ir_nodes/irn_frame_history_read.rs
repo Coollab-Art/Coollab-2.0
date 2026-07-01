@@ -1,4 +1,4 @@
-use crate::ir::{image_output, ir_input_pins, IrGraph, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin, IrnGraph};
 use runtime::operations::prelude::*;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` frames back
@@ -9,11 +9,11 @@ use runtime::operations::prelude::*;
 pub struct IrnFrameHistoryRead {
     pub history_id: FrameHistoryId,
     pub frames_ago: IrInputPin<dtype::Int>,
-    pub fallback: Box<IrGraph>,
+    pub fallback: Box<IrnGraph>,
 }
 
 impl IrnFrameHistoryRead {
-    pub fn new(history_id: FrameHistoryId, fallback: IrGraph) -> Self {
+    pub fn new(history_id: FrameHistoryId, fallback: IrnGraph) -> Self {
         Self {
             history_id,
             frames_ago: IrInputPin::new("frames_ago"),

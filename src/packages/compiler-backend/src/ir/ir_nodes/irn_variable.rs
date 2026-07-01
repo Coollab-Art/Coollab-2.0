@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IrNode, IrNodeView, IrOutputPin, SingleOutputNode};
+use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use variables::prelude::VariableId;
@@ -38,12 +38,15 @@ impl<T> IrnVariable<T> {
     }
 }
 
-impl<T: WithDataType> SingleOutputNode for IrnVariable<T> {
-    type DataType = T;
+impl<T: WithDataType> IntoIrNode for IrnVariable<T> {
+    type Outputs = OutputPin<T>;
     fn into_node(self) -> IrNode {
         IrNode::Variable(VariableSource {
             id: self.id,
             data_type: T::DATA_TYPE,
         })
+    }
+    fn make_outputs(base: NodeIndex) -> Self::Outputs {
+        OutputPin::new(IrPinRef::new(base))
     }
 }

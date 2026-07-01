@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IrNode, IrNodeView, IrOutputPin, SingleOutputNode};
+use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -37,12 +37,15 @@ impl<T> IrnGraphInput<T> {
     }
 }
 
-impl<T: WithDataType> SingleOutputNode for IrnGraphInput<T> {
-    type DataType = T;
+impl<T: WithDataType> IntoIrNode for IrnGraphInput<T> {
+    type Outputs = OutputPin<T>;
     fn into_node(self) -> IrNode {
         IrNode::GraphInput(GraphInputSource {
             slot: self.slot,
             data_type: T::DATA_TYPE,
         })
+    }
+    fn make_outputs(base: NodeIndex) -> Self::Outputs {
+        OutputPin::new(IrPinRef::new(base))
     }
 }

@@ -16,7 +16,7 @@ pub(super) const UBO_NAME: &str = "_coollab_UniformBufferObject";
 pub(super) fn create_ubo_node(
     isf_name: &str,
     uniforms: &mut Vec<ErasedValuePin>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) -> IrPinRef {
     // The std140 byte layout (offsets + size) is computed by the backend at
     // lowering; this node just holds the value pins.
@@ -42,7 +42,8 @@ pub(super) fn create_render_size_ubo_nodes(
     isf_name: &str,
     passes: &[isf::Pass],
     var_name_in_code_to_var_id: &HashMap<String, VariableId>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
+    ctx: &IrConstructionCtx,
 ) -> HashMap<(Option<String>, Option<String>), RenderSizeNodes> {
     let mut render_size_ubo_nodes: HashMap<(Option<String>, Option<String>), RenderSizeNodes> =
         HashMap::new();
@@ -57,7 +58,7 @@ pub(super) fn create_render_size_ubo_nodes(
             (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
             _ => format!("RENDERSIZE ({isf_name})"),
         };
-        let render_size_expr = build_render_size(pass, var_name_in_code_to_var_id, graph);
+        let render_size_expr = build_render_size(pass, var_name_in_code_to_var_id, graph, ctx);
         let render_size_producer = graph.add_node(IrnRenderSizeExpression {
             label: Some(label.clone()),
             render_size: render_size_expr,
@@ -85,7 +86,8 @@ pub(super) fn create_render_size_ubo_nodes(
 fn build_render_size(
     pass: &isf::Pass,
     var_name_in_code_to_var_id: &HashMap<String, VariableId>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
+    ctx: &IrConstructionCtx,
 ) -> IrRenderSize {
     // None means "use render_size for that dimension" -> needs the render-size pin
     let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
@@ -107,7 +109,7 @@ fn build_render_size(
                 .get(&name_in_expression)
                 .cloned()
                 .unwrap(); // TODO(ISF) should return an error: the ISF author used a variable that was not declared in INPUT
-            let data_type = variable_data_type(graph, &variable_id);
+            let data_type = variable_data_type(ctx, &variable_id);
             let producer = graph.add_variable_node(variable_id, data_type);
             let mut pin = ErasedValuePin::new(name_in_expression.clone(), data_type);
             pin.set_from(Some(producer));
@@ -134,9 +136,8 @@ fn build_render_size(
 
 /// The data type of an already-registered blackboard variable, for typing the
 /// `IrnVariable` source feeding a render-size expression.
-fn variable_data_type(graph: &IrGraph, id: &VariableId) -> DataType {
-    graph
-        .variables
+fn variable_data_type(ctx: &IrConstructionCtx, id: &VariableId) -> DataType {
+    ctx.variables()
         .iter()
         .find(|(variable_id, _)| variable_id == id)
         .map(|(_, variable)| DataType::of_value(&variable.value.to_value()))
@@ -182,7 +183,7 @@ pub(super) fn create_pass_nodes(
     shared_image_entries: &[SharedImageEntry],
     ubo_node: Option<&IrPinRef>,
     render_size_ubo_nodes: &HashMap<(Option<String>, Option<String>), RenderSizeNodes>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) -> Result<IrPinRef> {
     // Seed the named-buffer read sources. A persistent buffer reads last frame
     // from its frame history (seeded here). A transient buffer is filled in as
@@ -326,7 +327,7 @@ pub(super) fn create_pass_nodes(
         }) {
             let mut write = IrnFrameHistoryWrite::new(history_id, 1); // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
             write.image.connect_raw(node);
-            graph.add_sink_node(write);
+            graph.add_node(write);
         }
 
         // Update named buffer sources for subsequent passes.
@@ -349,8 +350,8 @@ pub(super) fn create_pass_nodes(
     Ok(output_node)
 }
 
-fn transparent_fallback_graph() -> IrGraph {
-    let mut graph = IrGraph::default();
+fn transparent_fallback_graph() -> IrnGraph {
+    let mut graph = IrnGraph::default();
     let mut flat_color = IrnFlatColor::new();
     flat_color
         .color
@@ -370,7 +371,7 @@ fn transparent_fallback_graph() -> IrGraph {
 /// (The live-coding path would feed `code` from a `String` variable instead.)
 fn make_wgsl_shader_node(
     // TODO this function should move to a helper file, its generic
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
     wgsl: String, // TODO should be &str ?
     stage: ShaderStage,
 ) -> OutputPin<dtype::Shader> {

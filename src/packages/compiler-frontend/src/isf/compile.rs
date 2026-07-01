@@ -8,12 +8,12 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    UBO_NAME, create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node,
+    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
 };
 use crate::compiled_module::{CompiledModule, ModuleSignature};
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    has_varying_declarations,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
+    VaryingRewrite,
 };
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -43,7 +43,7 @@ pub(super) struct ImageInputClassification {
     pub auxiliary_image_pin_indices: Vec<usize>,
 }
 
-/// The returned module owns its own `IrGraph` (local node and resource indices)
+/// The returned module owns its own `IrnGraph` (local node and resource indices)
 /// and declares its signature plus auxiliary image inputs for the linker.
 ///
 /// Image inputs become `signature_input_pins` fed by `GraphInput` source nodes;
@@ -55,8 +55,9 @@ pub fn compile(
     path_to_folder_containing_node: &Path,
     node_content: &str,
     isf_name: &str,
+    ctx: &mut IrConstructionCtx,
 ) -> Result<CompiledModule> {
-    let mut graph = IrGraph::default();
+    let mut graph = IrnGraph::default();
     let isf = isf::parse_isf(node_content)?;
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
 
@@ -89,7 +90,7 @@ pub fn compile(
     };
 
     let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(&passes, &mut graph);
+    let named_buffers = collect_named_buffers(&passes, ctx);
 
     let ShaderCodeBuildOutput {
         code_builder,
@@ -104,6 +105,7 @@ pub fn compile(
         path_to_folder_containing_node,
         &named_buffers,
         &mut graph,
+        ctx,
         isf_name,
     )?;
 
@@ -113,8 +115,13 @@ pub fn compile(
 
     let compiled_passes = compile_passes(&shader_code, passes.len())?;
     let ubo_node = has_ubo.then(|| create_ubo_node(isf_name, &mut uniforms, &mut graph));
-    let render_size_ubo_nodes =
-        create_render_size_ubo_nodes(isf_name, &passes, &var_name_in_code_to_var_id, &mut graph);
+    let render_size_ubo_nodes = create_render_size_ubo_nodes(
+        isf_name,
+        &passes,
+        &var_name_in_code_to_var_id,
+        &mut graph,
+        ctx,
+    );
 
     let output_node = create_pass_nodes(
         isf_name,
@@ -289,13 +296,13 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass], graph_desc: &mut IrGraph) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass], ctx: &mut IrConstructionCtx) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
             let persistent_history_id =
-                (pass.PERSISTENT == Some(true)).then(|| graph_desc.allocate_frame_history_id());
+                (pass.PERSISTENT == Some(true)).then(|| ctx.allocate_frame_history_id());
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
@@ -321,7 +328,8 @@ fn build_shader_code(
     combined_code: &str,
     path_to_folder_containing_node: &Path,
     named_buffers: &[NamedBuffer],
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
@@ -334,11 +342,18 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
+        ctx,
     );
 
     // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
-    let var_name_in_code_to_var_id =
-        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc, isf_name)?;
+    let var_name_in_code_to_var_id = add_isf_variable_inputs(
+        isf,
+        &mut code_builder,
+        &mut uniforms,
+        graph_desc,
+        ctx,
+        isf_name,
+    )?;
 
     let has_ubo = !uniforms.is_empty();
     let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };

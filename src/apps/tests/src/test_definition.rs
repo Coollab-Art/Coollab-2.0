@@ -2,7 +2,7 @@
 
 use crate::Result;
 use crate::test_kind::Kind;
-use compiler_backend::ir::IrGraph;
+use compiler_backend::ir::Ir;
 use serde::Deserialize;
 use std::collections::HashMap;
 use variables::prelude::VariableId;
@@ -19,7 +19,7 @@ pub struct TestDef {
     /// variation is applied to the blackboard at render time, not by rebuilding
     /// the graph - so `build_irgraph` is called once and reused for every case.
     pub test_cases: Vec<TestCase>,
-    pub build_irgraph: Box<dyn Fn() -> Result<IrGraph>>,
+    pub build_irgraph: Box<dyn Fn() -> Result<Ir>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -115,10 +115,10 @@ mod tests {
 
     #[test]
     fn is_reference_for_test_recognises_every_filename_form() {
-        let load_image = test_def("load_image", Kind::IrGraph, "atomic");
+        let load_image = test_def("load_image", Kind::IrnGraph, "atomic");
         assert!(load_image.is_ref_file("load_image-irgraph-atomic.png"));
 
-        let resize = test_def("resize", Kind::IrGraph, "complex");
+        let resize = test_def("resize", Kind::IrnGraph, "complex");
         assert!(resize.is_ref_file("resize-fit_x-irgraph-complex.png"));
         assert!(resize.is_ref_file("resize-case1-irgraph-complex.png"));
         assert!(resize.is_ref_file("resize-case2-frame10-irgraph-complex.png"));
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn is_reference_for_test_does_not_claim_a_mismatched_test() {
-        let foo = test_def("foo", Kind::IrGraph, "atomic");
+        let foo = test_def("foo", Kind::IrnGraph, "atomic");
 
         // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
         // a sibling's name continues with snake_case chars, never our `-` separator.

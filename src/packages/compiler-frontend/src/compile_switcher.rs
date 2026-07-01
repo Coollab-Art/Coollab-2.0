@@ -43,15 +43,15 @@ pub struct SwitcherSource {
 }
 
 pub struct CompiledSwitcher {
-    /// The fully compiled top-level graph (the `IrGraph` IR), ready to lower
+    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to lower
     /// and hand to `Runtime::set_op_sequence`.
-    pub graph: IrGraph,
+    pub graph: IrnGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
-    let mut top_graph = IrGraph::default();
+    let mut top_graph = IrnGraph::default();
     let mut all_variables = Vec::new();
 
     // Compile each scene into its own subgraph.
@@ -81,15 +81,16 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
     } else {
         // The first post-layer is conventionally a Modifier consuming the
         // switcher's output (which contradicts link_chain's "leading
-        // Generator" rule), so use link_modifier_chain_onto instead. It
-        // drains each post-module's Blackboard variables into
-        // top_graph.variables, which we pick up below.
-        let post_modules = compile_layers(&source.post_layers, nodes_base)?;
+        // Generator" rule), so use link_modifier_chain_onto instead. The
+        // post-modules register their Blackboard variables into `post_ctx`,
+        // which we fold into `all_variables` below.
+        let mut post_ctx = IrConstructionCtx::default();
+        let post_modules = compile_layers(&source.post_layers, nodes_base, &mut post_ctx)?;
         let final_output =
             link_modifier_chain_onto(&mut top_graph, switcher_node_id.into(), post_modules)?;
         top_graph.set_output(final_output);
+        all_variables.extend(post_ctx.variables().iter().cloned());
     }
-    all_variables.extend(top_graph.variables.iter().cloned());
 
     Ok(CompiledSwitcher {
         graph: top_graph,
@@ -98,35 +99,46 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
 }
 
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
-/// `link_chain`'s contract). Returns the scene's (not-yet-lowered) `IrGraph`
+/// `link_chain`'s contract). Returns the scene's (not-yet-lowered) `IrnGraph`
 /// for embedding as a `IrSwitcher` subgraph, plus its Blackboard variables.
 fn compile_scene(
     scene: &Scene,
     nodes_base: &Path,
-) -> Result<(IrGraph, Vec<(VariableId, NamedVariable)>)> {
-    let modules = compile_layers(&scene.layers, nodes_base)?;
+) -> Result<(IrnGraph, Vec<(VariableId, NamedVariable)>)> {
+    // A per-scene ctx isolates this scene's variables so the Switcher can record
+    // them in `variables_per_subgraph` (for per-scene Time/FrameIndex reset).
+    let mut ctx = IrConstructionCtx::default();
+    let modules = compile_layers(&scene.layers, nodes_base, &mut ctx)?;
     let linked = link_chain(modules).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
-    let variables = linked.graph.variables.clone();
+    let variables = ctx.variables().to_vec();
     Ok((linked.graph, variables))
 }
 
-fn compile_layers(layers: &[Layer], nodes_base: &Path) -> Result<Vec<CompiledModule>> {
+fn compile_layers(
+    layers: &[Layer],
+    nodes_base: &Path,
+    ctx: &mut IrConstructionCtx,
+) -> Result<Vec<CompiledModule>> {
     layers
         .iter()
-        .map(|layer| compile_layer(layer, nodes_base))
+        .map(|layer| compile_layer(layer, nodes_base, ctx))
         .collect()
 }
 
-fn compile_layer(layer: &Layer, nodes_base: &Path) -> Result<CompiledModule> {
+fn compile_layer(
+    layer: &Layer,
+    nodes_base: &Path,
+    ctx: &mut IrConstructionCtx,
+) -> Result<CompiledModule> {
     if let Some(video_path) = layer.node_path.strip_prefix("video:") {
-        compile_video(std::path::Path::new(video_path))
+        compile_video(std::path::Path::new(video_path), ctx)
     } else {
         let (folder, content) = read_layer_source(layer, nodes_base)?;
-        isf::compile(&folder, &content, &layer.name)
+        isf::compile(&folder, &content, &layer.name, ctx)
     }
 }
 
-fn compile_video(video_path: &Path) -> Result<CompiledModule> {
+fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<CompiledModule> {
     let file_name = video_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -140,8 +152,8 @@ fn compile_video(video_path: &Path) -> Result<CompiledModule> {
         ))
     ));
 
-    let mut graph = IrGraph::default();
-    graph.add_variable(
+    let mut graph = IrnGraph::default();
+    ctx.register_variable(
         time_variable_id.clone(),
         NamedVariable {
             name: "Time".to_owned(),

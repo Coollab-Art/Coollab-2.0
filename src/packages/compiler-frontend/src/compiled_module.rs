@@ -2,7 +2,7 @@ use compiler_backend::ir::*;
 
 /// A self-contained compilation unit (one ISF, one Scene, ...).
 ///
-/// Analogous to an object file: holds its own `IrGraph` with local node and
+/// Analogous to an object file: holds its own `IrnGraph` with local node and
 /// resource indices, declares a typed [`ModuleSignature`], and declares the
 /// auxiliary inputs the linker needs to wire. Modules are combined into a
 /// final graph by the linker (see `crate::link`), which `lower`s once at the
@@ -22,7 +22,7 @@ pub struct CompiledModule {
     /// `graph.variables` is the authoritative list of Blackboard variables this
     /// module registers; the linker drains them into the parent graph when
     /// wrapping the module as a subgraph.
-    pub graph: IrGraph,
+    pub graph: IrnGraph,
 
     pub signature: ModuleSignature,
 

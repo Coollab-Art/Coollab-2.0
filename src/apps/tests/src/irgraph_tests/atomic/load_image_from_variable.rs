@@ -7,11 +7,12 @@ use variables::prelude::*;
 
 // Drives the LoadImage path pin from a variable (rather than a constant), so the
 // path is resolved through the blackboard at preload + execute time.
-pub fn test() -> Result<IrGraph> {
-    let mut graph = IrGraph::default();
+pub fn test() -> Result<Ir> {
+    let mut graph = IrnGraph::default();
+    let mut ctx = IrConstructionCtx::default();
 
     let path_id = VariableId("image_path".to_owned());
-    graph.add_variable(
+    ctx.register_variable(
         path_id.clone(),
         NamedVariable {
             name: "image path".to_owned(),
@@ -27,5 +28,5 @@ pub fn test() -> Result<IrGraph> {
     load.path.connect_raw(path);
     let load_image = graph.add_node(load);
     graph.set_output(load_image);
-    Ok(graph)
+    Ok(ctx.finish(graph))
 }

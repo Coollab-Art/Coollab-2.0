@@ -9,7 +9,7 @@
 
 use std::marker::PhantomData;
 
-/// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
+/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `lower`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);

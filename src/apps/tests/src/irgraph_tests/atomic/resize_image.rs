@@ -6,11 +6,12 @@ use variables::prelude::*;
 
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
-pub fn test() -> Result<IrGraph> {
-    let mut graph = IrGraph::default();
+pub fn test() -> Result<Ir> {
+    let mut graph = IrnGraph::default();
+    let mut ctx = IrConstructionCtx::default();
 
     let source_id = VariableId("source".to_owned());
-    graph.add_variable(
+    ctx.register_variable(
         source_id.clone(),
         NamedVariable {
             name: "source".to_owned(),
@@ -22,7 +23,7 @@ pub fn test() -> Result<IrGraph> {
     );
 
     let placement_id = VariableId("placement".to_owned());
-    graph.add_variable(
+    ctx.register_variable(
         placement_id.clone(),
         NamedVariable {
             name: "placement".to_owned(),
@@ -31,7 +32,7 @@ pub fn test() -> Result<IrGraph> {
     );
 
     let filter_id = VariableId("filter".to_owned());
-    graph.add_variable(
+    ctx.register_variable(
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
@@ -55,5 +56,5 @@ pub fn test() -> Result<IrGraph> {
     resize.target_size.connect(render_size);
     let resize = graph.add_node(resize);
     graph.set_output(resize);
-    Ok(graph)
+    Ok(ctx.finish(graph))
 }

@@ -2,7 +2,7 @@ use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
 use crate::Result;
-use compiler_backend::ir::{IrGraph, IrnConstant, IrnLoadImage};
+use compiler_backend::ir::{Ir, IrConstructionCtx, IrnGraph, IrnConstant, IrnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::link::wrap_module_as_subgraph;
 use std::path::{Path, PathBuf};
@@ -97,8 +97,9 @@ fn isf_test_spec(path: PathBuf) -> TestDef {
 /// A module with no image inputs is returned as-is (a flat top-level graph). One
 /// with image inputs is wrapped as a `IrnSubgraph` whose pins are plugged by a
 /// shared test-image `IrnLoadImage`; the caller-plugs model leaves any extra pins
-/// unwired (they lower to magenta). The runtime `lower`s the returned `IrGraph`.
-fn build_isf_graph(path: &Path) -> Result<IrGraph> {
+/// unwired (they lower to magenta). The runtime `lower`s the returned `IrnGraph`.
+fn build_isf_graph(path: &Path) -> Result<Ir> {
+    let mut ctx = IrConstructionCtx::default();
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -108,14 +109,14 @@ fn build_isf_graph(path: &Path) -> Result<IrGraph> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let module = isf::compile(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+    let module = isf::compile(isf_folder, &isf_content, &format!("{isf_stem}.fs"), &mut ctx)
         .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    let pin_count = module.graph.signature_input_pins.len();
+    let pin_count = module.graph.inputs.len();
     let graph = if pin_count == 0 {
         module.graph
     } else {
-        let mut parent = IrGraph::default();
+        let mut parent = IrnGraph::default();
         let subgraph = wrap_module_as_subgraph(&mut parent, module);
 
         // One shared LoadImage feeding every pin: avoids loading and caching the
@@ -134,5 +135,5 @@ fn build_isf_graph(path: &Path) -> Result<IrGraph> {
         parent
     };
 
-    Ok(graph)
+    Ok(ctx.finish(graph))
 }

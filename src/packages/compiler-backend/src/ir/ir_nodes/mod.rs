@@ -1,5 +1,5 @@
 //! One file per `IrNode` variant - the editable IR struct plus its `impl IrNodeView`
-//! (pin shape). The enum, dispatch, `SingleOutputNode`/`SinkNode` wiring, and `IrGraph` live in
+//! (pin shape). The enum, dispatch, `IntoIrNode` wiring, and `IrnGraph` live in
 //! the parent `ir` module; each operation's lowered `Op*Desc` + `Operation`
 //! executor stay in the `runtime` crate. See `92-IR Layer in Compiler.md`.
 
@@ -21,7 +21,6 @@ mod irn_render_pass;
 mod irn_render_size;
 mod irn_render_size_expression;
 mod irn_resize_image;
-mod irn_subgraph;
 mod irn_switcher;
 mod irn_time;
 mod irn_uniform_buffer;
@@ -46,7 +45,6 @@ pub use irn_render_pass::*;
 pub use irn_render_size::*;
 pub use irn_render_size_expression::*;
 pub use irn_resize_image::*;
-pub use irn_subgraph::*;
 pub use irn_switcher::*;
 pub use irn_time::*;
 pub use irn_uniform_buffer::*;

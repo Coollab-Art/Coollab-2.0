@@ -2,30 +2,33 @@
 
 ### Tests
 
+- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
+- rename --resolution to --preview_res (and --preview_scale) (or unify --preview, with then either res or scale: `--preview 1920x1080` or `--preview *2` (or just `--preview` for tests that output text, or if you are fine with rendering at normal test size, just want to output in tmp folder for checking, without updating refs yet)) (make enum Preview(Resolution, Scale, Unspecified))
+- when we have the preview image open on a side panel in vscode, running the preview makes it close the image because it deletes the file before recreating. Would be nice to not delete the file so it doesn't close
+
 - test json should allow to override default SSIM (eg for audio_fft for now which is slightly non-deterministic) (though this is bad practice to allow non-1 SSIM, tests should always be deterministic)
 - setup tests for all the new features
-- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 - Multithread: each test is a task, run on a thread pool
 
 ## IrGraph
 
-- Make a graph.add_constant helper that simplifies the  graph.add_node(IrnConstant::new
 
-- Shouldn't the IrGraph be just a true graph, and keep the list of variables somewhere else ? And then the unit we cary around is not the runtime graph but a type wrapping the graph and list of var ?
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+- rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
+- maybe RenderSize just become one normal input of the graph, in case you want your graph to produce images. This makes non-image graphs (eg one that just outputs a string) not having to be coupled with that RenderSize concept
+- Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
+  - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
+- Replace BoundaryPort with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
 
 - Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
-
 - IrDesc / OpDesc should also specify the outputs : how many, which types
 - on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
 - nodes with dyamic number of pins (renderpass)
-- Make it easier to know which pin is which when they are dynamic. Eg in the frame_history_difference test we currently do
-graph.wire(difference, 0, current);
-graph.wire(difference, 1, previous);
 - The IrnUBO should type check, make sure the pins plugged in match what the actualy shader uses (otherwise bug when we try to pass ImageSize (ivec2) as a vec2 in the shader)
 - subgraph/wrapper node (per-channel) are akward. Need to cleanup the GraphInput concept. Also the distinction between Module and Subgraph is probably unnecessary ?
 - Subgraph Signature model — nominal kinds (Filter / Transition / Generator / Modifier / BlendMode) + composition/matching rules. Needed to build the node library and link modifiers properly.
+
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
 - would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
 pub placement: IrInputPin<dtype::Enum>,

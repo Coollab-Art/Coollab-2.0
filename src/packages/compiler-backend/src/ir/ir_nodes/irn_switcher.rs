@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{image_output, ir_input_pins, IrGraph, IrNodeView, IrOutputPin};
+use crate::ir::{image_output, ir_input_pins, IrNodeView, IrOutputPin, IrnGraph};
 use variables::prelude::VariableId;
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence; only the
@@ -8,7 +8,7 @@ use variables::prelude::VariableId;
 #[derive(Debug, Clone)]
 pub struct IrnSwitcher {
     pub label: Option<String>,
-    pub subgraphs: Vec<IrGraph>,
+    pub subgraphs: Vec<IrnGraph>,
     pub active_subgraph_variable_id: VariableId,
     pub variables_per_subgraph: Vec<Vec<VariableId>>,
     pub reset_time_on_scene_change_variable_id: VariableId,

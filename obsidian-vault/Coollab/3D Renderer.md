@@ -20,3 +20,9 @@
 - What does LoadModel output ? Several pins with Vertex Buffer, Index Buffer etc ? Or just one Mesh struct ? What about files that have several meshes, each with a different material ? What about materials in general ?
 - Maybe a Model File is like ISF : we generate an IrGraph from it, because the structure of the file will dictate the structure of the irgraph : how many render passes, etc. (And if we ever want hot loading of models at runtime, either we do a special node that does that and then inserts it into the irgraph for the 3D scene, or we just tell people to preload all their models and then enable/disable them, or something else, anyways that use case is not very important i don't think)
 - When loading two models, how do we join them together into one scene ? Both renderings need to share a color buffer and a depth buffer. What about transparents? How to order them across different models ? Maybe the function that generates the IrGraph needs to be given all the models at once ?
+
+### Tests
+- Use the official gltf models in the test suite
+
+### TODOs
+- How do we handle coordinate conventions ? Some meshes will be Z-up, other Y-up, and left vs right handed

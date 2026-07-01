@@ -1,6 +1,7 @@
 use compiler_backend::ir::{
-    ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrGraph, IrnConstant, IrnConvert,
-    IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize, IrnTime, IrnUniformBuffer,
+    ErasedValuePin, InputPinView, IrBindGroup, IrBindGroupEntry, IrConstructionCtx, IrnGraph,
+    IrnConstant, IrnConvert, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass, IrnRenderSize,
+    IrnTime, IrnUniformBuffer,
 };
 use runtime::operations::{
     prelude::{dtype, DataType, IrPinRef, OutputPin, ShaderLanguage, ShaderStage, TimeField},
@@ -21,8 +22,8 @@ use crate::glsl::{
     VaryingRewrite,
 };
 
-pub fn compile(shader_code: &str) -> Result<IrGraph> {
-    let mut graph = IrGraph::default();
+pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrnGraph> {
+    let mut graph = IrnGraph::default();
 
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
@@ -39,6 +40,7 @@ pub fn compile(shader_code: &str) -> Result<IrGraph> {
     } = build_shader_code(
         &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
         &mut graph,
+        ctx,
         isf_name,
     )?;
 
@@ -90,7 +92,8 @@ struct ShaderCodeBuildOutput {
 
 fn build_shader_code(
     combined_code: &str,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
@@ -102,6 +105,7 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
+        ctx,
     );
 
     Ok(ShaderCodeBuildOutput {
@@ -115,7 +119,8 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut Vec<ErasedValuePin>,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
@@ -138,7 +143,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             "Time@{}",
             format_base36(stable_hash_two_strings(isf_name, "TIME"))
         ));
-        graph_desc.add_variable(
+        ctx.register_variable(
             time_var_id.clone(),
             NamedVariable {
                 name: "Time".to_owned(),
@@ -191,7 +196,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             "FrameIndex@{}",
             format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
         ));
-        graph_desc.add_variable(
+        ctx.register_variable(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),
@@ -327,7 +332,7 @@ void main()
 fn create_ubo_node(
     isf_name: &str,
     uniforms: &mut Vec<ErasedValuePin>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) -> IrPinRef {
     graph
         .add_node(IrnUniformBuffer {
@@ -341,7 +346,7 @@ pub(super) fn create_render_pass_node(
     isf_name: &str,
     fragment_code: &str,
     ubo_node: &IrPinRef,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) -> Result<IrPinRef> {
     // Create the shader node
     let label = format!("'{isf_name}'");
@@ -387,7 +392,7 @@ pub(super) fn create_render_pass_node(
 fn make_wgsl_shader_node(
     // TODO this function should move to a helper file, its generic
     // TODO this function is duplicated with ISF
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
     wgsl: String,
     stage: ShaderStage,
 ) -> OutputPin<dtype::Shader> {

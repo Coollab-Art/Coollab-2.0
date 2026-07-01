@@ -1,4 +1,4 @@
-//! Lowers an `IrGraph` (IR) to the flat, executable `OpSequenceDesc`. Each IR
+//! Lowers an `IrnGraph` (IR) to the flat, executable `OpSequenceDesc`. Each IR
 //! node resolves to an `OutputPinRef` - operations append to the ordered
 //! execution list, sources to the resolved-on-reference pool - and **subgraphs
 //! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
@@ -9,7 +9,7 @@ use super::*;
 use std::collections::HashMap;
 use utils::Result;
 
-pub fn lower(graph: &IrGraph) -> Result<OpSequenceDesc> {
+pub fn lower(graph: &IrnGraph) -> Result<OpSequenceDesc> {
     let mut lowering = Lowering::default();
     let output = lowering.flatten_graph(graph, &[])?;
     lowering.out.output = Some(output);
@@ -19,22 +19,13 @@ pub fn lower(graph: &IrGraph) -> Result<OpSequenceDesc> {
 #[derive(Default)]
 struct Lowering {
     out: OpSequenceDesc,
-    /// How many `FrameHistoryId`s the sequence built so far has consumed. Each
-    /// inlined graph's local ids are offset by this so they stay unique within
-    /// the one `OpSequence` (one ring store). A nested sub-sequence (Switcher
-    /// scene, FrameHistoryRead fallback) gets its own fresh `Lowering`, so its
-    /// ids are independent.
-    frame_history_count: u64,
 }
 
 /// Immutable view of the graph currently being flattened.
 struct GraphView<'a> {
-    graph: &'a IrGraph,
+    graph: &'a IrnGraph,
     /// `OutputPinRef` feeding each `GraphInput` slot (the parent's producers).
     input_refs: &'a [OutputPinRef],
-    /// Added to this graph's local `FrameHistoryId`s so they're unique within the
-    /// shared sequence (the analogue of the old `resource_offset`).
-    frame_history_offset: u64,
 }
 
 /// IR `NodeIndex` -> lowered base `OutputPinRef` (operation output 0, source
@@ -49,17 +40,10 @@ impl Lowering {
     /// output. `input_refs` supplies a producer per `GraphInput` slot.
     fn flatten_graph(
         &mut self,
-        graph: &IrGraph,
+        graph: &IrnGraph,
         input_refs: &[OutputPinRef],
     ) -> Result<OutputPinRef> {
-        let frame_history_offset = self.frame_history_count;
-        self.frame_history_count += graph.frame_history_count();
-
-        let view = GraphView {
-            graph,
-            input_refs,
-            frame_history_offset,
-        };
+        let view = GraphView { graph, input_refs };
         let mut memo = Memo::default();
 
         // Force-resolve every operation node (preserves side-effecting / unreferenced
@@ -69,8 +53,11 @@ impl Lowering {
                 self.resolve_node(&view, &mut memo, NodeIndex(i))?;
             }
         }
+        // The runtime sequence has a single (primary) output today; a graph's
+        // first named output is that primary. (Multiple graph outputs are a
+        // deferred consumer.)
         let output = graph
-            .output
+            .output()
             .ok_or_else(|| "graph has no output".to_string())?;
         self.resolve_pin_ref(&view, &mut memo, output)
     }
@@ -121,7 +108,7 @@ impl Lowering {
                 let image = self.resolve_pin(view, memo, &node.image)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
                     OpFrameHistoryWriteDesc {
-                        history_id: FrameHistoryId(node.history_id.0 + view.frame_history_offset),
+                        history_id: node.history_id,
                         max_frames_ago: node.max_frames_ago,
                         image: InputPin::new(image),
                     },
@@ -136,7 +123,7 @@ impl Lowering {
                 sub.out.output = Some(output);
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
-                        history_id: FrameHistoryId(node.history_id.0 + view.frame_history_offset),
+                        history_id: node.history_id,
                         frames_ago: InputPin::new(frames_ago),
                         fallback: sub.out,
                     },
@@ -282,14 +269,15 @@ impl Lowering {
                         })),
                 )
             }
-            IrNode::Subgraph(sub) => {
-                // Inline: resolve the producers feeding this subgraph's pins, then
-                // splice the inner graph in with its GraphInputs redirected to them.
-                let mut inner_input_refs = Vec::with_capacity(sub.image_inputs.len());
-                for pin in &sub.image_inputs {
-                    inner_input_refs.push(self.resolve_pin(view, memo, pin)?);
+            IrNode::Graph(inner) => {
+                // Inline: resolve the producers the parent wired to this graph
+                // node's boundary ports, then splice the inner graph in with its
+                // GraphInputs redirected to them.
+                let mut inner_input_refs = Vec::with_capacity(inner.inputs.len());
+                for port in &inner.inputs {
+                    inner_input_refs.push(self.resolve_pin(view, memo, port)?);
                 }
-                self.flatten_graph(&sub.inner, &inner_input_refs)?
+                self.flatten_graph(inner, &inner_input_refs)?
             }
             IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
                 OpAudioInputDesc {
@@ -466,7 +454,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::ResizeImage(_)
         | IrNode::Convert(_)
         | IrNode::Switcher(_)
-        | IrNode::Subgraph(_)
+        | IrNode::Graph(_)
         | IrNode::AudioInput(_)
         | IrNode::Fft(_)
         | IrNode::AudioVolume(_)
@@ -516,8 +504,8 @@ mod tests {
     use super::*;
     use values::prelude::{ColorValue, IntValue, PathValue};
 
-    fn transparent_generator() -> IrGraph {
-        let mut graph = IrGraph::default();
+    fn transparent_generator() -> IrnGraph {
+        let mut graph = IrnGraph::default();
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 0.,
             g: 0.,
@@ -537,8 +525,8 @@ mod tests {
     /// fallback lowers to its own nested sub-sequence.
     #[test]
     fn lowers_frame_history_read_and_write() {
-        let mut graph = IrGraph::default();
-        let history_id = graph.allocate_frame_history_id();
+        let mut graph = IrnGraph::default();
+        let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
         let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
         read.frames_ago
@@ -558,7 +546,7 @@ mod tests {
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);
         write.image.connect_raw(produced);
-        graph.add_sink_node(write); // a sink; force-resolved as an operation
+        graph.add_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read_node);
 
@@ -593,14 +581,17 @@ mod tests {
             .any(|op| matches!(op, OperationDesc::FlatColor(_))));
     }
 
-    /// A frame-history id allocated inside an inlined subgraph is offset so it stays
-    /// distinct from the parent's, since both share one `OpSequence` (one ring store).
+    /// Frame-history ids allocated from one construction ctx stay distinct after a
+    /// subgraph is inlined into its parent (both share one `OpSequence` / ring
+    /// store); program-global allocation makes them unique by construction, with no
+    /// per-inline offset.
     #[test]
-    fn frame_history_ids_are_offset_across_inlined_subgraph() {
-        // Inner generator: allocates a buffer id (0 locally) and writes to it.
-        let mut inner = IrGraph::default();
-        let inner_id = inner.allocate_frame_history_id();
-        assert_eq!(inner_id, FrameHistoryId(0));
+    fn frame_history_ids_stay_distinct_across_inlined_subgraph() {
+        let mut ctx = IrConstructionCtx::default();
+
+        // Inner generator: allocates a buffer id and writes to it.
+        let inner_id = ctx.allocate_frame_history_id();
+        let mut inner = IrnGraph::default();
         let mut inner_read = IrnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
             .frames_ago
@@ -608,13 +599,13 @@ mod tests {
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
         inner_write.image.connect_raw(inner_read);
-        inner.add_sink_node(inner_write);
+        inner.add_node(inner_write);
         inner.set_output(inner_read);
 
-        // Parent: also allocates a buffer id (0 locally), writes to it, and inlines `inner`.
-        let mut parent = IrGraph::default();
-        let parent_id = parent.allocate_frame_history_id();
-        assert_eq!(parent_id, FrameHistoryId(0));
+        // Parent: allocates a distinct id from the same ctx, writes to it, and inlines `inner`.
+        let parent_id = ctx.allocate_frame_history_id();
+        assert_ne!(inner_id, parent_id);
+        let mut parent = IrnGraph::default();
         let mut parent_read = IrnFrameHistoryRead::new(parent_id, transparent_generator());
         parent_read
             .frames_ago
@@ -622,12 +613,8 @@ mod tests {
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
         parent_write.image.connect_raw(parent_read);
-        parent.add_sink_node(parent_write);
-        let subgraph = parent.add_node(IrnSubgraph {
-            label: None,
-            inner: Box::new(inner),
-            image_inputs: vec![],
-        });
+        parent.add_node(parent_write);
+        let subgraph = parent.add_node(inner);
         parent.set_output(subgraph);
 
         let seq = lower(&parent).unwrap();
@@ -643,7 +630,7 @@ mod tests {
         assert_eq!(history_ids.len(), 2, "both writes should be present");
         assert_ne!(
             history_ids[0], history_ids[1],
-            "the inlined subgraph's id must be offset from the parent's"
+            "ids from one ctx stay distinct through inlining"
         );
     }
 
@@ -651,7 +638,7 @@ mod tests {
     /// the LoadImage operation is the sequence output.
     #[test]
     fn lowers_a_constant_fed_load_image() {
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
         let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some("load".to_owned());
@@ -678,7 +665,7 @@ mod tests {
 
     #[test]
     fn unplugged_pin_is_an_error() {
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
         let load = graph.add_node(IrnLoadImage::new(false));
         graph.set_output(load);
         assert!(lower(&graph).is_err());
@@ -693,7 +680,7 @@ mod tests {
         use runtime::operations::wgpu;
         use values::prelude::{EnumValue, EnumValueBridge, StringValue};
 
-        fn make_shader_node(graph: &mut IrGraph, stage: ShaderStage) -> OutputPin<dtype::Shader> {
+        fn make_shader_node(graph: &mut IrnGraph, stage: ShaderStage) -> OutputPin<dtype::Shader> {
             let code = graph.add_node(IrnConstant::new(StringValue("// wgsl".to_owned())));
             let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
                 ShaderLanguage::Wgsl.label(),
@@ -708,7 +695,7 @@ mod tests {
             graph.add_node(shader)
         }
 
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
         let vertex = make_shader_node(&mut graph, ShaderStage::Vertex);
         let fragment = make_shader_node(&mut graph, ShaderStage::Fragment);
 
@@ -764,7 +751,7 @@ mod tests {
     fn lowers_uniform_buffer_with_computed_layout() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
 
@@ -805,7 +792,7 @@ mod tests {
     fn lowers_render_size_expression_to_source_fed_pins() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
 
         let render_size_source = graph.add_node(IrnRenderSize);
         let mut render_size_pin = IrInputPin::new("render_size");

@@ -111,6 +111,49 @@ impl InputPinView for ErasedValuePin {
     }
 }
 
+/// A graph's named, typed boundary input. Declared on the inner `IrnGraph`
+/// (`name` + `data_type`); `from` is the external producer the parent wires when
+/// the graph is used as a node (parent-index-space, resolved by `lower` in the
+/// parent's context). This is the Input/Output unification: a boundary input is
+/// an input pin from outside and (via `IrnGraphInput`) a producer from inside.
+#[derive(Debug, Clone)]
+pub struct BoundaryPort {
+    pub name: String,
+    pub data_type: DataType,
+    pub from: Option<IrPinRef>,
+}
+
+impl BoundaryPort {
+    pub fn new(name: impl Into<String>, data_type: DataType) -> Self {
+        Self {
+            name: name.into(),
+            data_type,
+            from: None,
+        }
+    }
+}
+
+impl InputPinView for BoundaryPort {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn description(&self) -> Option<&str> {
+        None
+    }
+    fn data_type(&self) -> DataType {
+        self.data_type
+    }
+    fn metadata(&self) -> Option<&ValueMetadata> {
+        None
+    }
+    fn from(&self) -> Option<IrPinRef> {
+        self.from
+    }
+    fn set_from(&mut self, from: Option<IrPinRef>) {
+        self.from = from;
+    }
+}
+
 /// Object-safe view of an IR input pin, so the editor can iterate a node's pins
 /// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
 pub trait InputPinView {

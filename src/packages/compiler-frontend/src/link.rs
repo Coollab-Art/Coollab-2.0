@@ -1,4 +1,4 @@
-//! Linker: combines `CompiledModule`s into a single parent `IrGraph`. Each
+//! Linker: combines `CompiledModule`s into a single parent `IrnGraph`. Each
 //! input module is instantiated as one `OperationKind::Subgraph` node, with its
 //! image pins wired by setting each consumed pin's `from`. Auxiliary image pins
 //! (the ones the linker doesn't drive) are plugged with the magenta debug
@@ -43,7 +43,7 @@ pub fn link_chain(modules: impl IntoIterator<Item = CompiledModule>) -> Result<C
         }
     }
 
-    let mut parent = IrGraph::default();
+    let mut parent = IrnGraph::default();
     let chain_label = first.label.clone();
     let mut previous_output = wrap_module_as_subgraph(&mut parent, first);
 
@@ -93,7 +93,7 @@ pub fn link_chain(modules: impl IntoIterator<Item = CompiledModule>) -> Result<C
 /// `Transition` are errors. Each module's Blackboard variables are drained
 /// into `parent.variables`.
 pub fn link_modifier_chain_onto(
-    parent: &mut IrGraph,
+    parent: &mut IrnGraph,
     upstream: IrPinRef,
     modifiers: impl IntoIterator<Item = CompiledModule>,
 ) -> Result<IrPinRef> {
@@ -129,7 +129,7 @@ pub fn link_modifier_chain_onto(
 /// `context_label` is prepended to wiring errors so the caller's identity
 /// shows up in the message.
 fn append_modifier(
-    parent: &mut IrGraph,
+    parent: &mut IrnGraph,
     previous_output: IrPinRef,
     module: CompiledModule,
     input_image_pin: usize,
@@ -146,7 +146,7 @@ fn append_modifier(
 /// Errors if the named node isn't a Subgraph or if `pin_index` is out of range.
 /// The linker functions use this; UIs that wire auxiliary pins will also use it.
 pub fn wire_input_pin(
-    parent: &mut IrGraph,
+    parent: &mut IrnGraph,
     subgraph_node: IrPinRef,
     pin_index: usize,
     source: IrPinRef,
@@ -156,8 +156,8 @@ pub fn wire_input_pin(
         .nodes
         .get(node_index.0)
         .ok_or_else(|| format!("wire_input_pin: subgraph node {node_index:?} out of bounds"))?;
-    if !matches!(node, IrNode::Subgraph(_)) {
-        return Err(format!("wire_input_pin: node {node_index:?} is not a Subgraph node").into());
+    if !matches!(node, IrNode::Graph(_)) {
+        return Err(format!("wire_input_pin: node {node_index:?} is not a graph node").into());
     }
     let pin_count = node.input_pins().len();
     if pin_index >= pin_count {
@@ -170,38 +170,29 @@ pub fn wire_input_pin(
     Ok(())
 }
 
-/// Drains the module's Blackboard variables into `parent.variables` and adds a
-/// `Subgraph` operation with one image input pin per `signature_input_pins`.
+/// Adds a `Subgraph` operation with one image input pin per `signature_input_pins`
+/// (the module's Blackboard variables were already registered into the
+/// `IrConstructionCtx` at compile time).
 /// Auxiliary pins (`auxiliary_image_pin_indices`) are plugged with the magenta
 /// debug fallback; linker callers then `wire_input_pin` the primary/start/end
 /// pins they know about. Public so a standalone driver (test harness, single-ISF
 /// preview) can wrap one module and plug its pins directly.
-pub fn wrap_module_as_subgraph(parent: &mut IrGraph, module: CompiledModule) -> IrPinRef {
-    let label = Some(module.label);
+pub fn wrap_module_as_subgraph(parent: &mut IrnGraph, module: CompiledModule) -> IrPinRef {
     let auxiliary_image_pin_indices = module.auxiliary_image_pin_indices;
-    let mut graph = module.graph;
+    let graph = module.graph;
 
     debug_assert!(
-        graph.output.is_some(),
+        graph.output().is_some(),
         "wrap_module_as_subgraph: module's graph has no output set"
     );
 
-    // Blackboard variables live at the top-level Blackboard, not inside the
-    // subgraph's own graph (the runtime reads them via shared.variables, not
-    // from the subgraph's variables list). Drain to avoid double-registration.
-    parent.variables.append(&mut graph.variables);
+    // Blackboard variables were registered into the `IrConstructionCtx` during
+    // `isf::compile`, not stored on the module's graph, so there is nothing to
+    // drain here - the runtime reads them from the finished `Ir`'s variable list.
 
-    let image_inputs = graph
-        .signature_input_pins
-        .iter()
-        .map(|_| IrInputPin::new("input"))
-        .collect();
-
-    let subgraph_node = parent.add_node(IrnSubgraph {
-        label,
-        inner: Box::new(graph),
-        image_inputs,
-    });
+    // A graph is a node: add it directly. Its input pins are the inner graph's
+    // named boundary ports.
+    let subgraph_node = parent.add_node(graph);
 
     // Auxiliary pins have no linker-supplied producer: plug them with magenta so
     // the graph lowers (every pin must be plugged). One shared node feeds them all.
@@ -217,7 +208,7 @@ pub fn wrap_module_as_subgraph(parent: &mut IrGraph, module: CompiledModule) -> 
 
 /// The magenta debug fallback image: a `FlatColor` op the builder wires into a
 /// pin that has no real producer. Returns its output.
-fn add_magenta_fallback(parent: &mut IrGraph) -> IrPinRef {
+fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
     let color = parent.add_node(IrnConstant::new(ColorValue {
         r: 1.,
         g: 0.,
@@ -233,11 +224,12 @@ fn add_magenta_fallback(parent: &mut IrGraph) -> IrPinRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::InputPinDesc;
+    use compiler_backend::ir::BoundaryPort;
+    use runtime::operations::prelude::DataType;
     use values::prelude::PathValue;
 
     fn empty_generator(label: &str) -> CompiledModule {
-        let mut graph = IrGraph::default();
+        let mut graph = IrnGraph::default();
         // The linker requires an output to be set; add a dummy node.
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
@@ -258,10 +250,11 @@ mod tests {
         module.signature = ModuleSignature::Modifier {
             input_image_pin: pin,
         };
-        // Declare the input pin so wrap_module_as_subgraph allocates a slot for it.
-        module.graph.signature_input_pins.push(InputPinDesc {
-            label: "primary".to_owned(),
-        });
+        // Declare the boundary input port so wrap_module_as_subgraph exposes it.
+        module
+            .graph
+            .inputs
+            .push(BoundaryPort::new("primary", DataType::Image));
         module
     }
 
@@ -315,7 +308,7 @@ mod tests {
     fn link_chain_single_generator_returns_generator_module() {
         let module = link_chain(vec![empty_generator("solo")]).unwrap();
         assert!(matches!(module.signature, ModuleSignature::Generator));
-        assert!(module.graph.output.is_some());
+        assert!(module.graph.output().is_some());
     }
 
     #[test]
@@ -326,7 +319,7 @@ mod tests {
         assert_eq!(module.graph.nodes.len(), 2);
         // The output is the last appended subgraph (node 1).
         assert_eq!(
-            module.graph.output,
+            module.graph.output(),
             Some(IrPinRef {
                 node: NodeIndex(1),
                 output: 0
@@ -344,7 +337,7 @@ mod tests {
 
     #[test]
     fn link_modifier_chain_onto_rejects_generator() {
-        let mut parent = IrGraph::default();
+        let mut parent = IrnGraph::default();
         let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.path.connect_raw(path);
@@ -356,7 +349,7 @@ mod tests {
 
     #[test]
     fn wire_input_pin_errors_on_out_of_bounds_node() {
-        let mut parent = IrGraph::default();
+        let mut parent = IrnGraph::default();
         let bogus_node = IrPinRef {
             node: NodeIndex(999),
             output: 0,
@@ -368,7 +361,7 @@ mod tests {
 
     #[test]
     fn wire_input_pin_errors_when_node_is_not_subgraph() {
-        let mut parent = IrGraph::default();
+        let mut parent = IrnGraph::default();
         let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.path.connect_raw(path);
@@ -382,19 +375,21 @@ mod tests {
     /// auxiliary pin (index 1) the linker leaves alone.
     fn generator_with_auxiliary_pin(label: &str) -> CompiledModule {
         let mut module = empty_generator(label);
-        module.graph.signature_input_pins.push(InputPinDesc {
-            label: "primary".to_owned(),
-        });
-        module.graph.signature_input_pins.push(InputPinDesc {
-            label: "aux".to_owned(),
-        });
+        module
+            .graph
+            .inputs
+            .push(BoundaryPort::new("primary", DataType::Image));
+        module
+            .graph
+            .inputs
+            .push(BoundaryPort::new("aux", DataType::Image));
         module.auxiliary_image_pin_indices = vec![1];
         module
     }
 
     #[test]
     fn wrap_plugs_auxiliary_pins_with_magenta_and_lowers() {
-        let mut parent = IrGraph::default();
+        let mut parent = IrnGraph::default();
         let subgraph = wrap_module_as_subgraph(&mut parent, generator_with_auxiliary_pin("gen"));
         let subgraph_index = subgraph.node;
 

@@ -28,7 +28,8 @@ pub(super) fn add_builtin_isf_uniforms(
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut Vec<ErasedValuePin>,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
@@ -42,7 +43,7 @@ pub(super) fn add_builtin_isf_uniforms(
             "Time@{}",
             format_base36(stable_hash_two_strings(isf_name, "TIME"))
         ));
-        graph_desc.add_variable(
+        ctx.register_variable(
             time_var_id.clone(),
             NamedVariable {
                 name: "Time".to_owned(),
@@ -82,7 +83,7 @@ pub(super) fn add_builtin_isf_uniforms(
             "FrameIndex@{}",
             format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
         ));
-        graph_desc.add_variable(
+        ctx.register_variable(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),
@@ -128,7 +129,8 @@ pub(super) fn add_isf_variable_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut Vec<ErasedValuePin>,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<HashMap<String, VariableId>> {
     let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
@@ -138,7 +140,7 @@ pub(super) fn add_isf_variable_inputs(
             isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
         ) {
             let (name_in_code, variable_id) =
-                add_blackboard_variable(code_builder, input, uniforms, graph_desc, isf_name)?;
+                add_blackboard_variable(code_builder, input, uniforms, graph_desc, ctx, isf_name)?;
             var_name_in_code_to_var_id.insert(name_in_code, variable_id);
         }
     }
@@ -155,16 +157,13 @@ pub(super) fn add_isf_image_inputs(
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     shared_next_binding: &mut u32,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) -> ImageInputClassification {
     let mut classification = ImageInputClassification::default();
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, isf::Metadata::Image {}) {
-            let slot = graph.signature_input_pins.len();
-            graph.signature_input_pins.push(InputPinDesc {
-                label: input.NAME.clone(),
-            });
-            let producer = graph.add_node(IrnGraphInput::<dtype::Image>::new(slot));
+            let slot = graph.inputs.len();
+            let producer = graph.add_boundary_input::<dtype::Image>(input.NAME.clone());
             shared_image_entries.push(SharedImageEntry {
                 producer: producer.into(),
                 filter: wgpu::FilterMode::Linear,
@@ -190,7 +189,7 @@ pub(super) fn add_isf_audio_inputs(
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     shared_next_binding: &mut u32,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
 ) {
     for input in isf.meta.INPUTS.iter() {
         let (kind, max) = match &input.metadata {
@@ -225,7 +224,7 @@ pub(super) fn add_imported_images(
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     shared_next_binding: &mut u32,
-    graph_desc: &mut IrGraph,
+    graph_desc: &mut IrnGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.meta.IMPORTED else {
         return Ok(());
@@ -264,7 +263,7 @@ fn add_image_node(
     path: std::path::PathBuf,
     next_binding: &mut u32,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) {
     let path_source = graph.add_node(IrnConstant::new(PathValue::new(path)));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
@@ -295,7 +294,7 @@ fn add_audio_node(
     kind: AudioNodeKind,
     next_binding: &mut u32,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
 ) {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
@@ -350,7 +349,7 @@ fn add_audio_node(
 }
 
 fn add_audio_input(
-    graph: &mut IrGraph,
+    graph: &mut IrnGraph,
     name: &str,
     input_duration: Duration,
     output_sample_count: Option<u32>,
@@ -367,7 +366,7 @@ fn add_audio_input(
 /// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
 /// `capture`. The inner operation's audio pin is left unplugged - `lower`
 /// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
-fn add_per_channel(graph: &mut IrGraph, capture: IrPinRef, inner: IrNode) -> IrPinRef {
+fn add_per_channel(graph: &mut IrnGraph, capture: IrPinRef, inner: IrNode) -> IrPinRef {
     let label = inner.label().map(str::to_owned);
     let mut per_channel = IrnPerChannel::new(inner);
     per_channel.label = label;
@@ -383,7 +382,8 @@ fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut Vec<ErasedValuePin>,
-    ir_graph: &mut IrGraph,
+    ir_graph: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<(String, VariableId)> {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
@@ -416,7 +416,7 @@ fn add_blackboard_variable(
     pin.set_from(Some(producer));
     uniforms.push(pin);
 
-    ir_graph.add_variable(
+    ctx.register_variable(
         variable_id.clone(),
         NamedVariable {
             name: display_name,
