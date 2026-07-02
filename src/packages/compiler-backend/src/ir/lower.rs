@@ -120,7 +120,7 @@ impl Lowering {
                 )
             }
             IrNode::FrameHistoryWrite(node) => {
-                let image = self.resolve_pin(view, memo, &node.image)?;
+                let image = self.resolve_pin(view, memo, &node.input_pins.image)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
                     OpFrameHistoryWriteDesc {
                         history_id: node.history_id,
@@ -130,7 +130,7 @@ impl Lowering {
                 )))
             }
             IrNode::FrameHistoryRead(node) => {
-                let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
+                let frames_ago = self.resolve_pin(view, memo, &node.input_pins.frames_ago)?;
                 // The fallback is a generator (no parent inputs), lowered as its own
                 // self-contained sequence - like a Switcher scene.
                 let fallback = lower(&node.fallback)?;
@@ -143,10 +143,10 @@ impl Lowering {
                 )))
             }
             IrNode::MakeShader(node) => {
-                let code = self.resolve_pin(view, memo, &node.code)?;
-                let language = self.resolve_pin(view, memo, &node.language)?;
-                let stage = self.resolve_pin(view, memo, &node.stage)?;
-                let entry_point = self.resolve_pin(view, memo, &node.entry_point)?;
+                let code = self.resolve_pin(view, memo, &node.input_pins.code)?;
+                let language = self.resolve_pin(view, memo, &node.input_pins.language)?;
+                let stage = self.resolve_pin(view, memo, &node.input_pins.stage)?;
+                let entry_point = self.resolve_pin(view, memo, &node.input_pins.entry_point)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::MakeShader(OpMakeShaderDesc {
@@ -159,8 +159,8 @@ impl Lowering {
                 )
             }
             IrNode::MakeRenderPipeline(node) => {
-                let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
-                let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
+                let vertex_shader = self.resolve_pin(view, memo, &node.input_pins.vertex_shader)?;
+                let fragment_shader = self.resolve_pin(view, memo, &node.input_pins.fragment_shader)?;
                 op_ref(self.out.add_operation(OperationDesc::MakeRenderPipeline(
                     OpMakeRenderPipelineDesc {
                         label: node.label.clone(),
@@ -172,8 +172,8 @@ impl Lowering {
                 )))
             }
             IrNode::FlatColor(op) => {
-                let color = self.resolve_pin(view, memo, &op.color)?;
-                let size = self.resolve_pin(view, memo, &op.size)?;
+                let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::FlatColor(OpFlatColorDesc {
@@ -184,7 +184,7 @@ impl Lowering {
                 )
             }
             IrNode::LoadImage(op) => {
-                let path = self.resolve_pin(view, memo, &op.path)?;
+                let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::LoadImage(OpLoadImageDesc {
@@ -223,10 +223,10 @@ impl Lowering {
                 )
             }
             IrNode::ResizeImage(op) => {
-                let image = self.resolve_pin(view, memo, &op.image)?;
-                let placement = self.resolve_pin(view, memo, &op.placement)?;
-                let filter = self.resolve_pin(view, memo, &op.filter)?;
-                let target_size = self.resolve_pin(view, memo, &op.target_size)?;
+                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                let placement = self.resolve_pin(view, memo, &op.input_pins.placement)?;
+                let filter = self.resolve_pin(view, memo, &op.input_pins.filter)?;
+                let target_size = self.resolve_pin(view, memo, &op.input_pins.target_size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::ResizeImage(OpResizeImageDesc {
@@ -245,7 +245,7 @@ impl Lowering {
                 if !is_convertible(from, op.to) {
                     return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
                 }
-                let input = self.resolve_pin(view, memo, &op.input)?;
+                let input = self.resolve_pin(view, memo, &op.input)?; // ConvertNode keeps a bare erased pin
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::Convert(OpConvertDesc {
@@ -295,7 +295,7 @@ impl Lowering {
                 },
             ))),
             IrNode::Fft(op) => {
-                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
                 op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
                     label: op.label.clone(),
                     audio: InputPin::new(audio),
@@ -303,7 +303,7 @@ impl Lowering {
                 })))
             }
             IrNode::AudioVolume(op) => {
-                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
@@ -313,7 +313,7 @@ impl Lowering {
                 )
             }
             IrNode::PerChannel(op) => {
-                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
                 let inner_seq = build_per_channel_inner(&op.inner)?;
                 op_ref(
                     self.out
@@ -324,7 +324,7 @@ impl Lowering {
                 )
             }
             IrNode::VideoPlayer(op) => {
-                let time = self.resolve_pin(view, memo, &op.time)?;
+                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::VideoPlayer(OpVideoPlayerDesc {
@@ -520,9 +520,9 @@ mod tests {
             b: 0.,
             a: 0.,
         }));
-        let mut flat = IrnFlatColor::new();
-        flat.color.connect_raw(color);
-        flat.size.connect(graph.add_node(IrnRenderSize));
+        let mut flat = IrnFlatColor::default();
+        flat.input_pins.color.connect_raw(color);
+        flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
         let out = graph.add_node(flat);
         graph.set_output(out);
         graph.into_node()
@@ -537,7 +537,8 @@ mod tests {
         let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
         let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
-        read.frames_ago
+        read.input_pins
+            .frames_ago
             .connect(graph.add_node(IrnConstant::new(IntValue(1))));
         let read_node = graph.add_node(read);
 
@@ -547,13 +548,13 @@ mod tests {
             b: 0.,
             a: 1.,
         }));
-        let mut produced = IrnFlatColor::new();
-        produced.color.connect_raw(color);
-        produced.size.connect(graph.add_node(IrnRenderSize));
+        let mut produced = IrnFlatColor::default();
+        produced.input_pins.color.connect_raw(color);
+        produced.input_pins.size.connect(graph.add_node(IrnRenderSize));
         let produced = graph.add_node(produced);
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);
-        write.image.connect_raw(produced);
+        write.input_pins.image.connect_raw(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read_node);
@@ -602,11 +603,12 @@ mod tests {
         let mut inner = IrnGraph::default();
         let mut inner_read = IrnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
+            .input_pins
             .frames_ago
             .connect(inner.add_node(IrnConstant::new(IntValue(1))));
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.image.connect_raw(inner_read);
+        inner_write.input_pins.image.connect_raw(inner_read);
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
@@ -616,11 +618,12 @@ mod tests {
         let mut parent = IrnGraph::default();
         let mut parent_read = IrnFrameHistoryRead::new(parent_id, transparent_generator());
         parent_read
+            .input_pins
             .frames_ago
             .connect(parent.add_node(IrnConstant::new(IntValue(1))));
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
-        parent_write.image.connect_raw(parent_read);
+        parent_write.input_pins.image.connect_raw(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner);
         parent.set_output(subgraph);
@@ -650,7 +653,7 @@ mod tests {
         let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some("load".to_owned());
-        load_image.path.connect_raw(path);
+        load_image.input_pins.path.connect_raw(path);
         let load = graph.add_node(load_image);
         graph.set_output(load);
 
@@ -695,12 +698,12 @@ mod tests {
             )));
             let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label())));
             let entry = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-            let mut shader = IrnMakeShader::new();
-            shader.code.connect(code);
-            shader.language.connect(language);
-            shader.stage.connect(stage);
-            shader.entry_point.connect(entry);
-            graph.add_node(shader)
+            let mut shader = IrnMakeShader::default();
+            shader.input_pins.code.connect(code);
+            shader.input_pins.language.connect(language);
+            shader.input_pins.stage.connect(stage);
+            shader.input_pins.entry_point.connect(entry);
+            graph.add_node(shader).output_pin()
         }
 
         let mut graph = IrnGraph::default();
@@ -708,8 +711,8 @@ mod tests {
         let fragment = make_shader_node(&mut graph, ShaderStage::Fragment);
 
         let mut pipeline = IrnMakeRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
+        pipeline.input_pins.vertex_shader.connect(vertex);
+        pipeline.input_pins.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);
 
         let render_size = graph.add_node(IrnRenderSize);

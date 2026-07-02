@@ -120,7 +120,8 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
         let mut load = IrnLoadImage::new(false);
         load.label = Some("ISF test image)".to_owned());
-        load.path
+        load.input_pins
+            .path
             .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
         let shared_load: IrPinRef = parent.add_node(load).into();
         for pin in node.input_pins_mut() {

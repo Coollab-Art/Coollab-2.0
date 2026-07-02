@@ -74,7 +74,7 @@ pub(super) fn create_render_size_ubo_nodes(
             label: Some(label),
             uniforms: vec![pin],
         });
-        render_size_ubo_nodes.insert(key, (render_size_producer, ubo.into()));
+        render_size_ubo_nodes.insert(key, (render_size_producer.output_pin(), ubo.into()));
     }
 
     render_size_ubo_nodes
@@ -198,7 +198,8 @@ pub(super) fn create_pass_nodes(
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
             let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback_graph());
-            read.frames_ago
+            read.input_pins
+                .frames_ago
                 .connect(graph.add_node(IrnConstant::new(IntValue(1))));
             let source = graph.add_node(read);
             named_buffer_sources.insert(buffer.name.clone(), source.into());
@@ -242,9 +243,12 @@ pub(super) fn create_pass_nodes(
                         b: 1.,
                         a: 1.,
                     }));
-                    let mut flat_color = IrnFlatColor::new();
-                    flat_color.color.connect_raw(color);
-                    flat_color.size.connect(graph.add_node(IrnRenderSize));
+                    let mut flat_color = IrnFlatColor::default();
+                    flat_color.input_pins.color.connect_raw(color);
+                    flat_color
+                        .input_pins
+                        .size
+                        .connect(graph.add_node(IrnRenderSize));
                     graph.add_node(flat_color).into()
                 }),
             };
@@ -306,8 +310,8 @@ pub(super) fn create_pass_nodes(
         let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
         let mut pipeline = IrnMakeRenderPipeline::new(output_format, bind_group_layouts);
         pipeline.label = Some(format!("{label} pipeline"));
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
+        pipeline.input_pins.vertex_shader.connect(vertex_shader);
+        pipeline.input_pins.fragment_shader.connect(fragment_shader);
         let pipeline_node = graph.add_node(pipeline);
 
         let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);
@@ -326,7 +330,7 @@ pub(super) fn create_pass_nodes(
                 .and_then(|b| b.persistent_history_id)
         }) {
             let mut write = IrnFrameHistoryWrite::new(history_id, 1); // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
-            write.image.connect_raw(node);
+            write.input_pins.image.connect_raw(node);
             graph.add_node(write);
         }
 
@@ -352,8 +356,9 @@ pub(super) fn create_pass_nodes(
 
 fn transparent_fallback_graph() -> IrNode {
     let mut graph = IrnGraph::default();
-    let mut flat_color = IrnFlatColor::new();
+    let mut flat_color = IrnFlatColor::default();
     flat_color
+        .input_pins
         .color
         .connect_raw(graph.add_node(IrnConstant::new(ColorValue {
             r: 0.,
@@ -361,7 +366,10 @@ fn transparent_fallback_graph() -> IrNode {
             b: 0.,
             a: 0.,
         })));
-    flat_color.size.connect(graph.add_node(IrnRenderSize));
+    flat_color
+        .input_pins
+        .size
+        .connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()
@@ -381,12 +389,12 @@ fn make_wgsl_shader_node(
     )));
     let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label()))); // TODO use the auto bridge for enums
     let entry_point = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-    let mut shader = IrnMakeShader::new();
-    shader.code.connect(code);
-    shader.language.connect(language);
-    shader.stage.connect(stage);
-    shader.entry_point.connect(entry_point);
-    graph.add_node(shader)
+    let mut shader = IrnMakeShader::default();
+    shader.input_pins.code.connect(code);
+    shader.input_pins.language.connect(language);
+    shader.input_pins.stage.connect(stage);
+    shader.input_pins.entry_point.connect(entry_point);
+    graph.add_node(shader).output_pin()
 }
 
 #[cfg(test)]

@@ -39,8 +39,10 @@ impl<T> IrInputPin<T> {
     }
 
     /// Plug this pin into a producer of the same data type (compile-time checked).
-    pub fn connect(&mut self, producer: OutputPin<T>) {
-        self.from = Some(producer.from);
+    /// Accepts an `OutputPin<T>` or a single-output `NodeRef<T>` (which coerces to
+    /// `OutputPin<T>`), so `pin.connect(graph.add_node(node))` needs no `.output_pin()`.
+    pub fn connect(&mut self, producer: impl Into<OutputPin<T>>) {
+        self.from = Some(producer.into().from);
     }
 
     /// Plug this pin into a producer by raw reference, bypassing the data-type

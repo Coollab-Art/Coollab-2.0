@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, ErasedValuePin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, ErasedValuePin, InputPinView, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// A single uniform buffer, which may be shared between several render passes.
@@ -9,6 +9,8 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnUniformBuffer {
     pub label: Option<String>,
+    /// Dynamic-arity: each field is a value pin, so the pins are a `Vec`, not a
+    /// `#[derive(IrInputPins)]` sub-struct.
     pub uniforms: Vec<ErasedValuePin>,
 }
 
@@ -16,8 +18,20 @@ impl IrNodeView for IrnUniformBuffer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(spread uniforms);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.uniforms
+            .iter()
+            .map(|pin| pin as &dyn InputPinView)
+            .collect()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.uniforms
+            .iter_mut()
+            .map(|pin| pin as &mut dyn InputPinView)
+            .collect()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("uniforms", DataType::UniformBuffer)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);

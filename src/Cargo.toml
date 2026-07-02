@@ -7,6 +7,7 @@ members = [
   "packages/compiler-backend",
   "packages/compiler-frontend",
   "packages/ffmpeg-prebuilt",
+  "packages/ir_derive",
   "packages/runtime",
   "packages/utils",
   "packages/values",

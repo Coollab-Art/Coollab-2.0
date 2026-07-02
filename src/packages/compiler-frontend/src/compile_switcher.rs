@@ -168,7 +168,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // no resize node is needed here.
     let mut video = IrnVideoPlayer::new(video_path.to_path_buf());
     video.label = Some(file_name.to_owned());
-    video.time.connect(time_source);
+    video.input_pins.time.connect(time_source);
     let video_node = graph.add_node(video);
     graph.set_output(video_node);
     graph.label = Some(file_name.to_owned());

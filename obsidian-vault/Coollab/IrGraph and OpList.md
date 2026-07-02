@@ -40,3 +40,9 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 
 - Typed `.output::<T>("name")` accessor on the graph-node handle (single-output graphs use `SubgraphHandle -> IrPinRef`); only matters once multi-output graph *consumption* exists.
 - Cut by the adversarial pass: leaf-op multi-output (one op, two textures - graph multi-output covers the real case for free; prefer a "3D image" `Data` type), and the render-pass fluent builder (no consumer; write a throwaway 3D pass-chain first). `wgsl_shader`/`uniform_buffer().field()` authoring helpers wait on the planned API rework.
+
+## Pin-model overhaul follow-ups (see `108-Pin-Model Overhaul.md`)
+
+- Shorten the `input_pins` field name and rename the dynamic `input_pin("name")` accessor to match. Kept `input_pins` for now, decide later. Floated `inpin`/`outpin`. `in` is a Rust keyword => NO. `pins` doesn't read as *input* pins => leaning NO.
+- Add per-field attributes to `#[derive(IrInputPins)]` to override a pin's generated name and set its description: `#[pin(name = "...")]` (default = field ident) and `#[pin(description = "...")]`, feeding the existing `IrInputPin::new` / `.described(...)` builders. Descriptions are the editor metadata `89-Operation Pin Constructors.md` left as `None` until the editor lands.
+- Add `#[pins(spread)]` / `#[pins(optional)]` / `#[pins(manual_default)]` attributes to the derive when a node first needs them - today all derive-users have pure `IrInputPin<T>` fields, so they were not built. `IrnUniformBuffer` (`Vec<ErasedValuePin>` spread), `IrnRenderSizeExpression` (nested `IrRenderSize`), `IrnRenderPass` (bracketed dynamic pins), and `ConvertNode` (erased pin) stay hand-written until then.

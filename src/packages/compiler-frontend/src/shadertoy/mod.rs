@@ -369,8 +369,8 @@ pub(super) fn create_render_pass_node(
     let mut pipeline =
         IrnMakeRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, bind_group_layouts);
     pipeline.label = Some(format!("{label} pipeline"));
-    pipeline.vertex_shader.connect(vertex_shader);
-    pipeline.fragment_shader.connect(fragment_shader);
+    pipeline.input_pins.vertex_shader.connect(vertex_shader);
+    pipeline.input_pins.fragment_shader.connect(fragment_shader);
     let pipeline_node = graph.add_node(pipeline);
 
     let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, 3);
@@ -396,10 +396,10 @@ fn make_wgsl_shader_node(
     )));
     let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label()))); // TODO use the auto bridge for enums
     let entry_point = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-    let mut shader = IrnMakeShader::new();
-    shader.code.connect(code);
-    shader.language.connect(language);
-    shader.stage.connect(stage);
-    shader.entry_point.connect(entry_point);
-    graph.add_node(shader)
+    let mut shader = IrnMakeShader::default();
+    shader.input_pins.code.connect(code);
+    shader.input_pins.language.connect(language);
+    shader.input_pins.stage.connect(stage);
+    shader.input_pins.entry_point.connect(entry_point);
+    graph.add_node(shader).output_pin()
 }

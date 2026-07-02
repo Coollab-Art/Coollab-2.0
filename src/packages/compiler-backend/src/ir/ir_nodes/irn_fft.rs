@@ -1,21 +1,27 @@
-﻿use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Computes FFT on each channel of its audio buffer input. See `56-ISF Audio.md`.
 #[derive(Debug, Clone)]
 pub struct IrnFft {
     pub label: Option<String>,
-    pub audio: IrInputPin<dtype::Buffer>,
     /// How many frequency bins to output.
     pub output_sample_count: u32,
+    pub input_pins: FftPins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct FftPins {
+    pub audio: IrInputPin<dtype::Buffer>,
 }
 
 impl IrnFft {
     pub fn new(output_sample_count: u32) -> Self {
         Self {
             label: None,
-            audio: IrInputPin::new("audio"),
             output_sample_count,
+            input_pins: FftPins::default(),
         }
     }
 
@@ -29,8 +35,14 @@ impl IrNodeView for IrnFft {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(audio);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::Buffer)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnFft => Buffer, Fft);

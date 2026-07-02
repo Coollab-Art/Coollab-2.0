@@ -669,6 +669,7 @@ dependencies = [
 name = "compiler-backend"
 version = "0.0.0"
 dependencies = [
+ "ir_derive",
  "naga 28.0.0",
  "runtime",
  "utils",
@@ -2059,6 +2060,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c34819042dc3d3971c46c2190835914dfbe0c3c13f61449b2997f4e9722dfa60"
 dependencies = [
  "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
+name = "ir_derive"
+version = "0.0.0"
+dependencies = [
  "quote",
  "syn 2.0.117",
 ]

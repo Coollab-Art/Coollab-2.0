@@ -1,4 +1,4 @@
-use crate::ir::{image_output, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
@@ -114,6 +114,7 @@ impl IrNodeView for IrnRenderPass {
         pins
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        image_output()
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(boxed IrnRenderPass => Image, RenderPass);

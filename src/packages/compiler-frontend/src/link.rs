@@ -179,9 +179,12 @@ fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
         b: 1.,
         a: 1.,
     }));
-    let mut flat_color = IrnFlatColor::new();
-    flat_color.color.connect_raw(color);
-    flat_color.size.connect(parent.add_node(IrnRenderSize));
+    let mut flat_color = IrnFlatColor::default();
+    flat_color.input_pins.color.connect_raw(color);
+    flat_color
+        .input_pins
+        .size
+        .connect(parent.add_node(IrnRenderSize));
     parent.add_node(flat_color).into()
 }
 
@@ -196,7 +199,7 @@ mod tests {
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some(label.to_owned());
-        load_image.path.connect_raw(path);
+        load_image.input_pins.path.connect_raw(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -223,7 +226,7 @@ mod tests {
         let mut graph = IrnGraph::default();
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
-        load_image.path.connect_raw(path);
+        load_image.input_pins.path.connect_raw(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -306,7 +309,7 @@ mod tests {
         let mut parent = IrnGraph::default();
         let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
-        load_image.path.connect_raw(path);
+        load_image.input_pins.path.connect_raw(path);
         let upstream = parent.add_node(load_image);
         let result =
             link_modifier_chain_onto(&mut parent, upstream.into(), vec![generator("oops")]);

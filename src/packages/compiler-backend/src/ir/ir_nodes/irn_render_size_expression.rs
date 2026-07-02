@@ -1,4 +1,4 @@
-﻿use crate::ir::{ErasedValuePin, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+﻿use crate::ir::{impl_ir_node, ErasedValuePin, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// IR form of an ISF render-size expression: the raw `WIDTH`/`HEIGHT` strings plus
@@ -71,6 +71,7 @@ impl IrNodeView for IrnRenderSizeExpression {
         self.render_size.input_pins_mut()
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::ImageSize)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnRenderSizeExpression => ImageSize, RenderSizeExpression);

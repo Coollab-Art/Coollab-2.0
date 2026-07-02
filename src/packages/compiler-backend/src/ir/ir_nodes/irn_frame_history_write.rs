@@ -1,4 +1,5 @@
-use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// An output-less side-effecting sink: captures its input image into the
@@ -11,6 +12,11 @@ use runtime::operations::prelude::*;
 pub struct IrnFrameHistoryWrite {
     pub history_id: FrameHistoryId,
     pub max_frames_ago: usize,
+    pub input_pins: FrameHistoryWritePins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct FrameHistoryWritePins {
     pub image: IrInputPin<dtype::Image>,
 }
 
@@ -19,7 +25,7 @@ impl IrnFrameHistoryWrite {
         Self {
             history_id,
             max_frames_ago,
-            image: IrInputPin::new("image"),
+            input_pins: FrameHistoryWritePins::default(),
         }
     }
 }
@@ -28,8 +34,22 @@ impl IrNodeView for IrnFrameHistoryWrite {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!(image);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         vec![]
     }
+}
+
+// An output-less sink: `add_node` returns `()`.
+impl IntoIrNode for IrnFrameHistoryWrite {
+    type Outputs = ();
+    fn into_node(self) -> IrNode {
+        IrNode::FrameHistoryWrite(self)
+    }
+    fn make_outputs(_base: NodeIndex) -> Self::Outputs {}
 }

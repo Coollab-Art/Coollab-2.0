@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{IntoIrNode, InputPinView, IrNode, IrNodeView, IrOutputPin, NodeRef};
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
@@ -15,7 +15,12 @@ impl IrNodeView for ConstantSource {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!();
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         vec![IrOutputPin::new("output", DataType::of_value(&self.value))]
     }
@@ -35,13 +40,13 @@ impl<V: TypedValue> IrnConstant<V> {
 }
 
 impl<V: TypedValue> IntoIrNode for IrnConstant<V> {
-    type Outputs = OutputPin<V::DataType>;
+    type Outputs = NodeRef<V::DataType>;
     fn into_node(self) -> IrNode {
         IrNode::Constant(ConstantSource {
             value: self.value.into_value(),
         })
     }
     fn make_outputs(base: NodeIndex) -> Self::Outputs {
-        OutputPin::new(IrPinRef::new(base))
+        NodeRef::new(base)
     }
 }

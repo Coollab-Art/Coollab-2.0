@@ -47,7 +47,7 @@ pub fn test() -> Result<Ir> {
     let source = graph.add_node(IrnVariable::<dtype::Path>::new(source_id));
     let mut load = IrnLoadImage::new(false);
     load.label = Some("test pattern".to_owned());
-    load.path.connect_raw(source);
+    load.input_pins.path.connect_raw(source);
     let load_image = graph.add_node(load);
 
     let placement = graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id));
@@ -56,11 +56,11 @@ pub fn test() -> Result<Ir> {
         width: 32,
         height: 24,
     })));
-    let mut resize = IrnResizeImage::new();
-    resize.image.connect_raw(load_image);
-    resize.placement.connect_raw(placement);
-    resize.filter.connect_raw(filter);
-    resize.target_size.connect(target_size);
+    let mut resize = IrnResizeImage::default();
+    resize.input_pins.image.connect_raw(load_image);
+    resize.input_pins.placement.connect_raw(placement);
+    resize.input_pins.filter.connect_raw(filter);
+    resize.input_pins.target_size.connect(target_size);
     let resize = graph.add_node(resize);
     graph.set_output(resize);
     Ok(ctx.finish(graph))

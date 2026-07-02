@@ -1,4 +1,5 @@
-use crate::ir::{IrInputPin, IrNode, IrNodeView, IrOutputPin, image_output, ir_input_pins};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` frames back
@@ -8,16 +9,21 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnFrameHistoryRead {
     pub history_id: FrameHistoryId,
-    pub frames_ago: IrInputPin<dtype::Int>,
     pub fallback: Box<IrNode>,
+    pub input_pins: FrameHistoryReadPins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct FrameHistoryReadPins {
+    pub frames_ago: IrInputPin<dtype::Int>,
 }
 
 impl IrnFrameHistoryRead {
     pub fn new(history_id: FrameHistoryId, fallback: IrNode) -> Self {
         Self {
             history_id,
-            frames_ago: IrInputPin::new("frames_ago"),
             fallback: Box::new(fallback),
+            input_pins: FrameHistoryReadPins::default(),
         }
     }
 }
@@ -26,8 +32,14 @@ impl IrNodeView for IrnFrameHistoryRead {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!(frames_ago);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        image_output()
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnFrameHistoryRead => Image, FrameHistoryRead);

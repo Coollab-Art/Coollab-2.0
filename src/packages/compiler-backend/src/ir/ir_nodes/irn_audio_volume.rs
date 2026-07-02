@@ -1,31 +1,24 @@
-﻿use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Computes the RMS volume of its audio buffer input.
 /// See `61-Volume Node and FloatNumber.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct IrnAudioVolume {
     pub label: Option<String>,
+    pub input_pins: AudioVolumePins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct AudioVolumePins {
     pub audio: IrInputPin<dtype::Buffer>,
 }
 
 impl IrnAudioVolume {
-    pub fn new() -> Self {
-        Self {
-            label: None,
-            audio: IrInputPin::new("audio"),
-        }
-    }
-
     pub fn labeled(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
-    }
-}
-
-impl Default for IrnAudioVolume {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -33,8 +26,14 @@ impl IrNodeView for IrnAudioVolume {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(audio);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::Buffer)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnAudioVolume => Buffer, AudioVolume);

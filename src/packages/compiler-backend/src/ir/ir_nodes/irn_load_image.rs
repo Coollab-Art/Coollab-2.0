@@ -1,6 +1,7 @@
-﻿// See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
+// See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
-use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Loads an image from disk into a GPU texture. Hot-reloads on disk changes
@@ -9,16 +10,21 @@ use runtime::operations::prelude::*;
 pub struct IrnLoadImage {
     pub label: Option<String>,
     // TODO(IrnLoadImage) option to choose if we hot reload or not; default "Only in Preview".
-    pub path: IrInputPin<dtype::Path>,
     pub is_hot_reloaded: bool,
+    pub input_pins: LoadImagePins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct LoadImagePins {
+    pub path: IrInputPin<dtype::Path>,
 }
 
 impl IrnLoadImage {
     pub fn new(is_hot_reloaded: bool) -> Self {
         Self {
             label: None,
-            path: IrInputPin::new("path"),
             is_hot_reloaded,
+            input_pins: LoadImagePins::default(),
         }
     }
 }
@@ -27,8 +33,14 @@ impl IrNodeView for IrnLoadImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(path);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        image_output()
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnLoadImage => Image, LoadImage);

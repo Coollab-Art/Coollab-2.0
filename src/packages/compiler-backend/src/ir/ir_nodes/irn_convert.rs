@@ -1,6 +1,5 @@
 use crate::ir::{
-    ir_input_pins, ErasedValuePin, InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView,
-    IrOutputPin,
+    ErasedValuePin, InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView, IrOutputPin, NodeRef,
 };
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
@@ -18,7 +17,12 @@ impl IrNodeView for ConvertNode {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!(input);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![&self.input]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![&mut self.input]
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         vec![IrOutputPin::new("output", self.to)]
     }
@@ -49,7 +53,7 @@ impl<From, To> Default for IrnConvert<From, To> {
 }
 
 impl<From: WithDataType, To: WithDataType> IntoIrNode for IrnConvert<From, To> {
-    type Outputs = OutputPin<To>;
+    type Outputs = NodeRef<To>;
     fn into_node(self) -> IrNode {
         let mut input = ErasedValuePin::new("input", From::DATA_TYPE);
         input.set_from(self.input.from);
@@ -59,6 +63,6 @@ impl<From: WithDataType, To: WithDataType> IntoIrNode for IrnConvert<From, To> {
         })
     }
     fn make_outputs(base: NodeIndex) -> Self::Outputs {
-        OutputPin::new(IrPinRef::new(base))
+        NodeRef::new(base)
     }
 }

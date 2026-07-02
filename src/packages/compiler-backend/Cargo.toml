@@ -4,6 +4,7 @@ name = "compiler-backend"
 
 [dependencies]
 # Internal
+ir_derive = {path = "../ir_derive"}
 runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 values = {path = "../values"}

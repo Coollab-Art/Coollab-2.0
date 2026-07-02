@@ -1,14 +1,16 @@
 ﻿//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `lower`'s job). Each node is a concrete
-//! type implementing `IrNodeView`, holding its input pins as named, typed fields
-//! (fixed-arity ops) or a typed `Vec` (the dynamic-arity `RenderPass`); a nested
-//! graph is itself a node (`IrNode::Graph`, its pins the inner graph's boundary
-//! ports); sources have no inputs and one typed output. Producers are
-//! addressed by `IrPinRef` (a `NodeIndex`); `lower` turns a root node into a
-//! runnable `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
-//! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`), and
-//! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model).
+//! type implementing `IrNodeView`, holding its compile-time-known input pins in a
+//! `#[derive(IrInputPins)]` `input_pins` sub-struct (fixed-arity ops) or a typed
+//! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
+//! a node (`IrNode::Graph`, its pins the inner graph's boundary ports); sources
+//! have no inputs and one typed output. `add_node` returns a `NodeRef` to the added
+//! node; producers are addressed by `IrPinRef` (a `NodeIndex`); `lower` turns a root
+//! node into a runnable `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
+//! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
+//! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model),
+//! and `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`).
 
 mod ir_nodes;
 mod lower;
@@ -19,6 +21,7 @@ pub use lower::lower;
 pub use pin::{BoundaryPort, ErasedValuePin, InputPinView, IrInputPin};
 
 use runtime::operations::prelude::*;
+use std::marker::PhantomData;
 use variables::prelude::{NamedVariable, VariableId};
 
 /// A producer's output, for the editor to enumerate. Operations are
@@ -48,36 +51,6 @@ pub trait IrNodeView {
     fn output_pins(&self) -> Vec<IrOutputPin>;
 }
 
-/// A single-output image node (the common case): no-arg helper for the impls in
-/// the `ir_nodes` files.
-pub(crate) fn image_output() -> Vec<IrOutputPin> {
-    vec![IrOutputPin::new("output", DataType::Image)]
-}
-
-/// Generates `input_pins` + `input_pins_mut` for an `IrNodeView` impl from a
-/// single pin declaration, so the shared/mut pair isn't written twice. Forms:
-/// a list of named pin fields (zero or more), or `spread <field>` for a `Vec`
-/// of pins (dynamic-arity nodes). `RenderPass` and `RenderSizeExpression` write
-/// both by hand - their pins come from nested structures.
-macro_rules! ir_input_pins {
-    ($($field:ident),* $(,)?) => {
-        fn input_pins(&self) -> Vec<&dyn $crate::ir::InputPinView> {
-            vec![$(&self.$field as &dyn $crate::ir::InputPinView),*]
-        }
-        fn input_pins_mut(&mut self) -> Vec<&mut dyn $crate::ir::InputPinView> {
-            vec![$(&mut self.$field as &mut dyn $crate::ir::InputPinView),*]
-        }
-    };
-    (spread $field:ident) => {
-        fn input_pins(&self) -> Vec<&dyn $crate::ir::InputPinView> {
-            self.$field.iter().map(|pin| pin as &dyn $crate::ir::InputPinView).collect()
-        }
-        fn input_pins_mut(&mut self) -> Vec<&mut dyn $crate::ir::InputPinView> {
-            self.$field.iter_mut().map(|pin| pin as &mut dyn $crate::ir::InputPinView).collect()
-        }
-    };
-}
-pub(crate) use ir_input_pins;
 
 /// Every node in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `lower`'s job: operations become ordered
@@ -166,73 +139,54 @@ impl IrNodeView for IrNode {
 }
 
 /// A node that can be added to an `IrnGraph` via `graph.add_node`, producing the
-/// typed handle to its output(s): `OutputPin<DataType>` for a single-output node,
-/// `()` for an output-less sink (e.g. `IrnFrameHistoryWrite`), or (later) a
-/// node-defined struct of typed handles for a multi-output node. Implemented by
-/// every node whose output shape is statically known: single-output operations,
-/// the fixed-data-type sources (`RenderSize`/`CurrentDate`), the typed source
-/// builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`), and the
-/// output-less `IrnFrameHistoryWrite`. See `94-Typed Node Creation.md` and
-/// `104-Zero-Output IrNodes.md`.
+/// handle to the added *node* (not its pin): `NodeRef<DataType>` for a
+/// single-output node, `()` for an output-less sink (e.g. `IrnFrameHistoryWrite`),
+/// or (later) a node-defined struct for a multi-output node. Read a single output
+/// via `NodeRef::output_pin` or the implicit `OutputPin<T>` coercion at a `connect`
+/// site. Implemented by every node whose output shape is statically known:
+/// single-output operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`),
+/// the typed source builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`),
+/// and the output-less `IrnFrameHistoryWrite`. See `94-Typed Node Creation.md`,
+/// `104-Zero-Output IrNodes.md`, and `108-Pin-Model Overhaul.md`.
 pub trait IntoIrNode {
     type Outputs;
     fn into_node(self) -> IrNode;
-    /// Build the typed output handle(s) for a node placed at `base`.
+    /// Build the handle to a node placed at `base` (its `NodeRef`, `()`, ...).
     fn make_outputs(base: NodeIndex) -> Self::Outputs;
 }
 
-macro_rules! impl_into_ir_node {
+/// For a single-output node: implements `IntoIrNode` (the typed `add_node` handle,
+/// the `IrNode` enum variant, `make_outputs`) *and* the node's `output_pins`
+/// descriptor, both from one output-type token - so the data type is declared once,
+/// in the node's own file. `boxed` wraps the enum payload in a `Box`. Invoke it
+/// next to the struct; a node with a runtime/dynamic output type (`ConvertNode`,
+/// `IrnGraph`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+macro_rules! impl_ir_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
-        impl IntoIrNode for $ty {
-            type Outputs = OutputPin<dtype::$data_type>;
-            fn into_node(self) -> IrNode {
-                IrNode::$variant(self)
-            }
-            fn make_outputs(base: NodeIndex) -> Self::Outputs {
-                OutputPin::new(IrPinRef::new(base))
-            }
-        }
+        impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
     };
     (boxed $ty:ident => $data_type:ident, $variant:ident) => {
-        impl IntoIrNode for $ty {
-            type Outputs = OutputPin<dtype::$data_type>;
-            fn into_node(self) -> IrNode {
-                IrNode::$variant(Box::new(self))
+        impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
+    };
+    (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
+        impl $crate::ir::IntoIrNode for $ty {
+            type Outputs = $crate::ir::NodeRef<dtype::$data_type>;
+            fn into_node($self) -> $crate::ir::IrNode {
+                $into
             }
             fn make_outputs(base: NodeIndex) -> Self::Outputs {
-                OutputPin::new(IrPinRef::new(base))
+                $crate::ir::NodeRef::new(base)
+            }
+        }
+        impl $ty {
+            /// The node's single output pin descriptor (feeds `IrNodeView::output_pins`).
+            pub(crate) fn output_pins_impl() -> Vec<$crate::ir::IrOutputPin> {
+                vec![$crate::ir::IrOutputPin::new("output", DataType::$data_type)]
             }
         }
     };
 }
-impl_into_ir_node!(boxed IrnRenderPass => Image, RenderPass);
-impl_into_ir_node!(IrnFrameHistoryRead => Image, FrameHistoryRead);
-impl_into_ir_node!(boxed IrnMakeShader => Shader, MakeShader);
-impl_into_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
-impl_into_ir_node!(IrnFlatColor => Image, FlatColor);
-impl_into_ir_node!(IrnLoadImage => Image, LoadImage);
-impl_into_ir_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);
-impl_into_ir_node!(IrnRenderSizeExpression => ImageSize, RenderSizeExpression);
-impl_into_ir_node!(boxed IrnResizeImage => Image, ResizeImage);
-impl_into_ir_node!(IrnSwitcher => Image, Switcher);
-impl_into_ir_node!(IrnAudioInput => MultiChannelBuffer, AudioInput);
-impl_into_ir_node!(IrnFft => Buffer, Fft);
-impl_into_ir_node!(IrnAudioVolume => Buffer, AudioVolume);
-impl_into_ir_node!(IrnPerChannel => MultiChannelBuffer, PerChannel);
-impl_into_ir_node!(IrnVideoPlayer => Image, VideoPlayer);
-// Fixed-data-type sources: their output data type is intrinsic, so they need no builder.
-impl_into_ir_node!(IrnTime => Float, Time);
-impl_into_ir_node!(IrnRenderSize => ImageSize, RenderSize);
-impl_into_ir_node!(IrnCurrentDate => Date, CurrentDate);
-
-// An output-less sink: `add_node` returns `()`.
-impl IntoIrNode for IrnFrameHistoryWrite {
-    type Outputs = ();
-    fn into_node(self) -> IrNode {
-        IrNode::FrameHistoryWrite(self)
-    }
-    fn make_outputs(_base: NodeIndex) -> Self::Outputs {}
-}
+pub(crate) use impl_ir_node;
 
 #[derive(Debug, Clone, Default)]
 pub struct IrnGraph {
@@ -270,6 +224,44 @@ impl IrNodeView for IrnGraph {
             .iter()
             .map(|(name, _)| IrOutputPin::new(name.clone(), DataType::Image))
             .collect()
+    }
+}
+
+/// Typed handle to a just-added single-output node - the value `add_node` returns.
+/// `add_node` hands back the *node*, not a pin: get its output pin with
+/// `.output_pin()`, or rely on the implicit coercion to `OutputPin<T>` at a
+/// `connect` site (offered only for single-output nodes, where it's unambiguous).
+/// Also coerces to `IrPinRef` for the dynamic/erased wiring paths. A future
+/// multi-output node returns a node-defined struct instead. See
+/// `108-Pin-Model Overhaul.md`.
+#[derive(Debug, Clone, Copy)]
+pub struct NodeRef<T> {
+    node: NodeIndex,
+    data_type: PhantomData<T>,
+}
+
+impl<T> NodeRef<T> {
+    pub fn new(node: NodeIndex) -> Self {
+        Self {
+            node,
+            data_type: PhantomData,
+        }
+    }
+    /// This node's output pin (the explicit form of the `OutputPin<T>` coercion).
+    pub fn output_pin(self) -> OutputPin<T> {
+        OutputPin::new(IrPinRef::new(self.node))
+    }
+}
+
+impl<T> From<NodeRef<T>> for OutputPin<T> {
+    fn from(handle: NodeRef<T>) -> Self {
+        handle.output_pin()
+    }
+}
+
+impl<T> From<NodeRef<T>> for IrPinRef {
+    fn from(handle: NodeRef<T>) -> Self {
+        IrPinRef::new(handle.node)
     }
 }
 
@@ -348,20 +340,22 @@ impl IrNode {
 }
 
 impl IrnGraph {
-    /// Add a node, returning the typed handle to its output(s): an
-    /// `OutputPin<DataType>` for a single-output node, `()` for an output-less
-    /// sink (e.g. `IrnFrameHistoryWrite`). A single-output handle plugs into a
-    /// same-data-type pin via `IrInputPin::connect`. Sources whose data type is
+    /// Add a node, returning the handle to the added *node*: a `NodeRef<DataType>`
+    /// for a single-output node, `()` for an output-less sink (e.g.
+    /// `IrnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a
+    /// same-data-type pin (`IrInputPin::connect` accepts it), or yields its
+    /// `OutputPin<T>` via `.output_pin()`. Sources whose data type is
     /// value-dependent are built with `IrnVariable::<T>::new` / `IrnConstant::new`
-    /// / `IrnGraphInput::<T>::new`. See `94-Typed Node Creation.md`.
+    /// / `IrnGraphInput::<T>::new`. See `94-Typed Node Creation.md` and
+    /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> N::Outputs {
         let pin = self.push_node(node.into_node());
         N::make_outputs(pin.node)
     }
 
-    /// Add a constant-value source, returning its typed output handle. Sugar for
+    /// Add a constant-value source, returning its typed node handle. Sugar for
     /// `add_node(IrnConstant::new(value))` so `IrnConstant` is rarely spelled out.
-    pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> OutputPin<V::DataType> {
+    pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> NodeRef<V::DataType> {
         self.add_node(IrnConstant::new(value))
     }
 
@@ -382,7 +376,7 @@ impl IrnGraph {
     /// Register a named, typed boundary input and add the `IrnGraphInput` source
     /// node that reads it, returning the producer handle for use inside the body.
     /// From outside, the parent wires this port (by name via `connect`).
-    pub fn add_boundary_input<T: WithDataType>(&mut self, name: impl Into<String>) -> OutputPin<T> {
+    pub fn add_boundary_input<T: WithDataType>(&mut self, name: impl Into<String>) -> NodeRef<T> {
         let slot = self.inputs.len();
         self.inputs.push(BoundaryPort::new(name, T::DATA_TYPE));
         self.add_node(IrnGraphInput::<T>::new(slot))

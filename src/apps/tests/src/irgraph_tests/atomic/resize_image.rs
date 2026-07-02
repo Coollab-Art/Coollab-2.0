@@ -40,21 +40,33 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let source = graph.add_node(IrnVariable::<dtype::Path>::new(source_id));
-    let mut load = IrnLoadImage::new(false);
-    load.label = Some("test pattern".to_owned());
-    load.path.connect_raw(source);
-    let load_image = graph.add_node(load);
+    let load_image = {
+        let mut load = IrnLoadImage::new(false);
+        load.label = Some("test pattern".to_owned());
+        load.input_pins
+            .path
+            .connect(graph.add_node(IrnVariable::<dtype::Path>::new(source_id)));
+        graph.add_node(load)
+    };
 
-    let placement = graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id));
-    let filter = graph.add_node(IrnVariable::<dtype::Enum>::new(filter_id));
-    let render_size = graph.add_node(IrnRenderSize);
-    let mut resize = IrnResizeImage::new();
-    resize.image.connect_raw(load_image);
-    resize.placement.connect_raw(placement);
-    resize.filter.connect_raw(filter);
-    resize.target_size.connect(render_size);
-    let resize = graph.add_node(resize);
+    let resize = {
+        let mut resize = IrnResizeImage::default();
+        resize.input_pins.image.connect(load_image);
+        resize
+            .input_pins
+            .placement
+            .connect(graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id)));
+        resize
+            .input_pins
+            .filter
+            .connect(graph.add_node(IrnVariable::<dtype::Enum>::new(filter_id)));
+        resize
+            .input_pins
+            .target_size
+            .connect(graph.add_node(IrnRenderSize));
+        graph.add_node(resize)
+    };
+
     graph.set_output(resize);
     Ok(ctx.finish(graph))
 }

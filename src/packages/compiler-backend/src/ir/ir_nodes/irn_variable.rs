@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IntoIrNode, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{IntoIrNode, InputPinView, IrNode, IrNodeView, IrOutputPin, NodeRef};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use variables::prelude::VariableId;
@@ -16,7 +16,12 @@ impl IrNodeView for VariableSource {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!();
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         vec![IrOutputPin::new("output", self.data_type)]
     }
@@ -39,7 +44,7 @@ impl<T> IrnVariable<T> {
 }
 
 impl<T: WithDataType> IntoIrNode for IrnVariable<T> {
-    type Outputs = OutputPin<T>;
+    type Outputs = NodeRef<T>;
     fn into_node(self) -> IrNode {
         IrNode::Variable(VariableSource {
             id: self.id,
@@ -47,6 +52,6 @@ impl<T: WithDataType> IntoIrNode for IrnVariable<T> {
         })
     }
     fn make_outputs(base: NodeIndex) -> Self::Outputs {
-        OutputPin::new(IrPinRef::new(base))
+        NodeRef::new(base)
     }
 }

@@ -1,6 +1,7 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{image_output, ir_input_pins, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrNode, IrNodeView, IrOutputPin};
+use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -18,8 +19,14 @@ impl IrNodeView for IrnSwitcher {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!();
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        image_output()
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnSwitcher => Image, Switcher);

@@ -19,7 +19,7 @@ pub fn test() -> Result<Ir> {
     let mut main = IrnGraph::default();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let producer = main.add_node(
+    let moving_disk = main.add_node(
         shadertoy::compile(
             r"void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
@@ -34,26 +34,34 @@ pub fn test() -> Result<Ir> {
 
     // Capture each frame; we only ever read 1 frame ago.
     let history_id = ctx.allocate_frame_history_id();
-    let mut write = IrnFrameHistoryWrite::new(history_id, 1);
-    write.image.connect_raw(producer);
-    main.add_node(write);
+    {
+        let mut write_frame = IrnFrameHistoryWrite::new(history_id, 1);
+        write_frame.input_pins.image.connect_raw(moving_disk);
+        main.add_node(write_frame);
+    }
 
     // Read last frame; transparent before the ring has anything (frame 0).
-    let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
-    read.frames_ago
-        .connect(main.add_node(IrnConstant::new(IntValue(1))));
-    let previous = main.add_node(read);
+    let previous = {
+        let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
+        read.input_pins
+            .frames_ago
+            .connect(main.add_node(IrnConstant::new(IntValue(1))));
+        main.add_node(read)
+    };
 
-    let mut difference = isf::compile(
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-        DIFFERENCE_ISF,
-        "difference.fs",
-        &mut ctx,
-    )
-    .map_err(|e| e.to_string())?;
-    difference.input_pin("current").connect(producer);
-    difference.input_pin("previous").connect(previous);
-    let difference = main.add_node(difference);
+    let difference = {
+        let mut node = isf::compile(
+            Path::new(env!("CARGO_MANIFEST_DIR")),
+            DIFFERENCE_ISF,
+            "difference.fs",
+            &mut ctx,
+        )
+        .map_err(|e| e.to_string())?;
+        node.input_pin("current").connect(moving_disk);
+        node.input_pin("previous").connect(previous);
+        main.add_node(node)
+    };
+
     main.set_output(difference);
     Ok(ctx.finish(main))
 }
@@ -66,9 +74,12 @@ fn transparent_fallback() -> IrNode {
         b: 0.,
         a: 0.,
     }));
-    let mut flat_color = IrnFlatColor::new();
-    flat_color.color.connect_raw(color);
-    flat_color.size.connect(graph.add_node(IrnRenderSize));
+    let mut flat_color = IrnFlatColor::default();
+    flat_color.input_pins.color.connect_raw(color);
+    flat_color
+        .input_pins
+        .size
+        .connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()

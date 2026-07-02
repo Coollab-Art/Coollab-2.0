@@ -1,4 +1,4 @@
-use crate::ir::{ir_input_pins, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrNodeView, IrOutputPin};
 use runtime::operations::prelude::*;
 
 /// The ambient wall-clock date.
@@ -9,8 +9,14 @@ impl IrNodeView for IrnCurrentDate {
     fn label(&self) -> Option<&str> {
         None
     }
-    ir_input_pins!();
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::Date)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnCurrentDate => Date, CurrentDate);

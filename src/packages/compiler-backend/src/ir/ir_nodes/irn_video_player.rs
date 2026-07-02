@@ -1,6 +1,7 @@
-﻿// See `66-Video Playback Node.md`
+// See `66-Video Playback Node.md`
 
-use crate::ir::{image_output, ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Plays back a video file, decoding frames sequentially with looping. The
@@ -10,6 +11,11 @@ use runtime::operations::prelude::*;
 pub struct IrnVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
+    pub input_pins: VideoPlayerPins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct VideoPlayerPins {
     pub time: IrInputPin<dtype::Float>,
 }
 
@@ -18,7 +24,7 @@ impl IrnVideoPlayer {
         Self {
             label: None,
             path,
-            time: IrInputPin::new("time"),
+            input_pins: VideoPlayerPins::default(),
         }
     }
 }
@@ -27,8 +33,14 @@ impl IrNodeView for IrnVideoPlayer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(time);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        image_output()
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(IrnVideoPlayer => Image, VideoPlayer);

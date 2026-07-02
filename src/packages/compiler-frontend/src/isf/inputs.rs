@@ -264,7 +264,7 @@ fn add_image_node(
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = IrnLoadImage::new(false);
     load_image.label = Some(label);
-    load_image.path.connect_raw(path_source);
+    load_image.input_pins.path.connect_raw(path_source);
     let node = graph.add_node(load_image);
     entries.push(SharedImageEntry {
         producer: node.into(),
@@ -314,7 +314,7 @@ fn add_audio_node(
                 graph,
                 capture,
                 IrNode::AudioVolume(
-                    IrnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
+                    IrnAudioVolume::default().labeled(format!("Audio Volume for '{name}'")),
                 ),
             )
         }
@@ -365,7 +365,7 @@ fn add_per_channel(graph: &mut IrnGraph, capture: IrPinRef, inner: IrNode) -> Ir
     let label = inner.label().map(str::to_owned);
     let mut per_channel = IrnPerChannel::new(inner);
     per_channel.label = label;
-    per_channel.audio.connect_raw(capture);
+    per_channel.input_pins.audio.connect_raw(capture);
     graph.add_node(per_channel).into()
 }
 

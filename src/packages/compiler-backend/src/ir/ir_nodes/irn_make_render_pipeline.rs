@@ -1,4 +1,5 @@
-use crate::ir::{ir_input_pins, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
@@ -10,24 +11,27 @@ use runtime::operations::wgpu;
 #[derive(Debug, Clone)]
 pub struct IrnMakeRenderPipeline {
     pub label: Option<String>,
-    pub vertex_shader: IrInputPin<dtype::Shader>,
-    pub fragment_shader: IrInputPin<dtype::Shader>,
     pub output_format: wgpu::TextureFormat,
     pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
+    pub input_pins: MakeRenderPipelinePins,
+}
+
+#[derive(Debug, Clone, IrInputPins)]
+pub struct MakeRenderPipelinePins {
+    pub vertex_shader: IrInputPin<dtype::Shader>,
+    pub fragment_shader: IrInputPin<dtype::Shader>,
 }
 
 impl IrnMakeRenderPipeline {
-    /// Builds the two shader pins (owning their names); the caller connects them.
     pub fn new(
         output_format: wgpu::TextureFormat,
         bind_group_layouts: Vec<BindGroupLayoutDesc>,
     ) -> Self {
         Self {
             label: None,
-            vertex_shader: IrInputPin::new("vertex_shader"),
-            fragment_shader: IrInputPin::new("fragment_shader"),
             output_format,
             bind_group_layouts,
+            input_pins: MakeRenderPipelinePins::default(),
         }
     }
 }
@@ -36,8 +40,14 @@ impl IrNodeView for IrnMakeRenderPipeline {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    ir_input_pins!(vertex_shader, fragment_shader);
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins.views()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins.views_mut()
+    }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::RenderPipeline)]
+        Self::output_pins_impl()
     }
 }
+impl_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
