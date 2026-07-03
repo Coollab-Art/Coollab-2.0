@@ -10,6 +10,7 @@ pub mod gpu;
 mod graph;
 mod image_data;
 mod image_library;
+mod mesh_data;
 pub mod midi;
 pub mod ndi;
 pub mod operations;

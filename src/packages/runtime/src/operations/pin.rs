@@ -60,6 +60,7 @@ macro_rules! define_pin_data_types {
             #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
             #[derive(Debug, Clone, Copy)] pub struct Shader;
             #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
+            #[derive(Debug, Clone, Copy)] pub struct Mesh;
             // One marker per `Value` kind.
             $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
         }
@@ -74,6 +75,7 @@ macro_rules! define_pin_data_types {
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
+            Mesh,
             $( $variant, )*
         }
 
@@ -87,6 +89,7 @@ macro_rules! define_pin_data_types {
         impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
         impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
         impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
+        impl WithDataType for dtype::Mesh { const DATA_TYPE: DataType = DataType::Mesh; }
         $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
 
         impl DataType {

@@ -1,5 +1,6 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
+use crate::mesh_data::MeshData;
 use std::sync::Arc;
 use values::prelude::Value;
 
@@ -27,6 +28,7 @@ pub enum Data {
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
+    Mesh(MeshData),
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
