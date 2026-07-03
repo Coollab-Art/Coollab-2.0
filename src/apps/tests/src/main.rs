@@ -47,12 +47,11 @@ pub enum RunMode {
     Preview(PreviewSize),
 }
 
-/// Requested preview render size. `Scale` multiplies each case's own resolution
-/// (keeps aspect ratio); `Resolution` overrides every case to an exact size.
 #[derive(Clone, Copy, PartialEq)]
 pub enum PreviewSize {
-    Scale(f32),
     Resolution(ImageSize),
+    Scale(f32),
+    Unspecified, // Render at normal resolution, or not at all for String tests
 }
 
 fn main() {
@@ -195,19 +194,20 @@ fn main() {
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
 
+    let tmp_dir_link = utils::file_link_in_terminal(&tmp_dir);
     let tmp_message = match args.run_mode {
         RunMode::Compare => utils::dir_has_entries(&tmp_dir).then(|| {
-            format!("Check differences in {}", tmp_dir.display())
+            format!("Check differences in {tmp_dir_link}")
                 .yellow()
                 .bold()
                 .to_string()
         }),
-        RunMode::Preview(_) => Some(
-            format!("Previews saved in {}", tmp_dir.display())
+        RunMode::Preview(_) => Some({
+            format!("Previews saved in {tmp_dir_link}")
                 .cyan()
                 .bold()
-                .to_string(),
-        ),
+                .to_string()
+        }),
         RunMode::UpdateAll | RunMode::CreateMissing => None,
     };
     if let Some(message) = tmp_message {

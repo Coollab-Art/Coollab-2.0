@@ -256,12 +256,15 @@ fn run_single_test_case(
     }
 
     let render_size = match config.run_mode {
+        RunMode::Preview(PreviewSize::Resolution(size)) => size,
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
             width: ((test_case.width as f32 * scale).round() as u32).max(1),
             height: ((test_case.height as f32 * scale).round() as u32).max(1),
         },
-        RunMode::Preview(PreviewSize::Resolution(size)) => size,
-        RunMode::Compare | RunMode::UpdateAll | RunMode::CreateMissing => ImageSize {
+        RunMode::Preview(PreviewSize::Unspecified)
+        | RunMode::Compare
+        | RunMode::UpdateAll
+        | RunMode::CreateMissing => ImageSize {
             width: test_case.width,
             height: test_case.height,
         },
@@ -476,7 +479,8 @@ fn save_reference(
         )
     });
     if verbose {
-        println!("  Updated reference: '{}'", reference_path.display());
+        let link = utils::file_link_in_terminal(reference_path);
+        println!("  Updated reference: {link}");
     }
 }
 

@@ -7,4 +7,5 @@ bytemuck = {workspace = true, features = ["derive"]}
 notify = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 num-traits = {workspace = true}
+url = {workspace = true}
 walkdir = {workspace = true}

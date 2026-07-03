@@ -29,8 +29,8 @@ Whatever the kind, a test can sit next to a `.json5` sidecar listing cases - eac
 
 1. Create the smallest test that exercises the feature (the README's "Adding an IrGraph Test" walks through it).
 2. Iterate and look at the output. To see it bigger without editing any committed file:
-   - `cargo run -p tests -- --file <name> --resolution 1920x1080` renders at an exact size - the usual one.
-   - `cargo run -p tests -- --file <name> --scale 2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ration matters
+   - `cargo run -p tests -- --file <name> --preview 1920x1080` renders at an exact size - the usual one.
+   - `cargo run -p tests -- --file <name> --preview *2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ration matters
    - Either way the render lands in `tmp/` and nothing gets compared or written to refs. Drop the flag and you're back to normal - nothing to undo.
 3. Once it looks right, run with `--create-refs` to lock in the reference image at the default (low) resolution.
 4. Commit the test and its reference PNG.
@@ -42,6 +42,6 @@ The snapshot proves the whole thing renders right, but it won't tell you which h
 
 ## See also
 
-- [src/apps/tests/README.md](src/apps/tests/README.md) - the mechanics: adding tests, running the suite, the `--scale` / `--resolution` flags, reference naming, the `failing/` folder.
+- [src/apps/tests/README.md](src/apps/tests/README.md) - the mechanics: adding tests, running the suite, the `--preview` flag, reference naming, the `failing/` folder.
 - AGENTS.md `### Testing` - the testing rules (debug not release, treat failures as judgment calls, ISF refs are reference-matched, ...).
 - `post-mortems/29-Snapshot Test Infrastructure.md` and `post-mortems/80-Runtime Graph Snapshot Tests.md` - the design of the runner and the IrGraph extension.

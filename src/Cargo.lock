@@ -4785,6 +4785,7 @@ dependencies = [
  "notify",
  "num-traits",
  "serde",
+ "url",
  "walkdir",
 ]
 
