@@ -9,20 +9,20 @@ use runtime::operations::wgpu;
 /// reuses the same layout objects. Outputs a `RenderPipeline`. See
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone)]
-pub struct IrnMakeRenderPipeline {
+pub struct IrnRenderPipeline {
     pub label: Option<String>,
     pub output_format: wgpu::TextureFormat,
     pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
-    pub input_pins: MakeRenderPipelinePins,
+    pub input_pins: RenderPipelinePins,
 }
 
 #[derive(Debug, Clone, IrInputPins)]
-pub struct MakeRenderPipelinePins {
+pub struct RenderPipelinePins {
     pub vertex_shader: IrInputPin<dtype::Shader>,
     pub fragment_shader: IrInputPin<dtype::Shader>,
 }
 
-impl IrnMakeRenderPipeline {
+impl IrnRenderPipeline {
     pub fn new(
         output_format: wgpu::TextureFormat,
         bind_group_layouts: Vec<BindGroupLayoutDesc>,
@@ -31,12 +31,12 @@ impl IrnMakeRenderPipeline {
             label: None,
             output_format,
             bind_group_layouts,
-            input_pins: MakeRenderPipelinePins::default(),
+            input_pins: RenderPipelinePins::default(),
         }
     }
 }
 
-impl IrNodeView for IrnMakeRenderPipeline {
+impl IrNodeView for IrnRenderPipeline {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -50,4 +50,4 @@ impl IrNodeView for IrnMakeRenderPipeline {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(boxed IrnMakeRenderPipeline => RenderPipeline, MakeRenderPipeline);
+impl_ir_node!(boxed IrnRenderPipeline => RenderPipeline, RenderPipeline);

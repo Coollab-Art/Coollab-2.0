@@ -7,3 +7,4 @@
 	- Add a background behind the text (surligner, eg to make a slightly transparent background behind the text like in Bonzomatic)
 	- The frontend will generate all of those IrNodes from one UI thing "Live Coding Setup", with a few options like Shader Source which can be inline string or a file
 	- How / When do we trigger recompilation of the shader ? Whenever the file is saved it hot-reloads and updates the shader ? What about the inline string mode ? Recompiling on each character we type is bad. Maybe we need an Event pin to trigger recompiling the shader ? Or rather a control flow node that buffers internally the changes to the string, and actually only outputs the new value when it receives an event. Better a [[Snapshot node]] that when the event triggers capture whatever it has as input, and then always outputs that, until the next snapshot even.
+- [[Text to Curve]] ? Nice for some curve effects (like wiggle all the control points), or extrude to 3D mesh)

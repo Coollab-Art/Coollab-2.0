@@ -2,7 +2,7 @@ use crate::gpu::bind_group_layout::*;
 use crate::prelude::*;
 
 /// Compile a shader module from its source, capturing wgpu's async validation
-/// errors (see `27-Wgpu Error Handling.md`). Used by `OpMakeShader`.
+/// errors (see `27-Wgpu Error Handling.md`). Used by `OpShaderModule`.
 pub fn make_shader_module(
     ctx: &WgpuContext,
     source: wgpu::ShaderSource,
@@ -21,7 +21,7 @@ pub fn make_shader_module(
 }
 
 /// Build the bind-group layouts a pipeline binds against, derived from the
-/// descriptors. Used by `OpMakeRenderPipeline`; the layouts are then reused by
+/// descriptors. Used by `OpRenderPipeline`; the layouts are then reused by
 /// `OpRenderPass` to create its bind groups (one source of truth, no drift).
 pub fn make_bind_group_layouts(
     ctx: &WgpuContext,
@@ -43,7 +43,7 @@ pub fn make_bind_group_layouts(
 /// Link a render pipeline from already-compiled shader modules, the
 /// already-built bind-group layouts, and the target format. Captures wgpu's
 /// async validation errors (see `27-Wgpu Error Handling.md`). Used by
-/// `OpMakeRenderPipeline`.
+/// `OpRenderPipeline`.
 pub fn link_render_pipeline(
     ctx: &WgpuContext,
     texture_format: &wgpu::TextureFormat,

@@ -62,9 +62,10 @@ pub enum IrNode {
     RenderPass(Box<IrnRenderPass>),
     FrameHistoryRead(IrnFrameHistoryRead),
     FrameHistoryWrite(IrnFrameHistoryWrite),
-    // Boxed: their fat IR pins make them much larger than the other variants.
-    MakeShader(Box<IrnMakeShader>),
-    MakeRenderPipeline(Box<IrnMakeRenderPipeline>),
+    // Boxed: the inline shader source / fat IR pins make them much larger than
+    // the other variants.
+    ShaderModule(Box<IrnShaderModule>),
+    RenderPipeline(Box<IrnRenderPipeline>),
     FlatColor(IrnFlatColor),
     LoadImage(IrnLoadImage),
     UniformBuffer(IrnUniformBuffer),
@@ -98,8 +99,8 @@ macro_rules! with_node {
             IrNode::RenderPass($node) => $body,
             IrNode::FrameHistoryRead($node) => $body,
             IrNode::FrameHistoryWrite($node) => $body,
-            IrNode::MakeShader($node) => $body,
-            IrNode::MakeRenderPipeline($node) => $body,
+            IrNode::ShaderModule($node) => $body,
+            IrNode::RenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
             IrNode::LoadImage($node) => $body,
             IrNode::UniformBuffer($node) => $body,

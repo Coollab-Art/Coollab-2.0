@@ -142,27 +142,21 @@ impl Lowering {
                     },
                 )))
             }
-            IrNode::MakeShader(node) => {
-                let code = self.resolve_pin(view, memo, &node.input_pins.code)?;
-                let language = self.resolve_pin(view, memo, &node.input_pins.language)?;
-                let stage = self.resolve_pin(view, memo, &node.input_pins.stage)?;
-                let entry_point = self.resolve_pin(view, memo, &node.input_pins.entry_point)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::MakeShader(OpMakeShaderDesc {
-                            label: node.label.clone(),
-                            code: InputPin::new(code),
-                            language: InputPin::new(language),
-                            stage: InputPin::new(stage),
-                            entry_point: InputPin::new(entry_point),
-                        })),
-                )
-            }
-            IrNode::MakeRenderPipeline(node) => {
+            IrNode::ShaderModule(node) => op_ref(self.out.add_operation(
+                OperationDesc::ShaderModule(OpShaderModuleDesc {
+                    label: node.label.clone(),
+                    code: node.code.clone(),
+                    language: node.language,
+                    stage: node.stage,
+                    entry_point: node.entry_point.clone(),
+                }),
+            )),
+            IrNode::RenderPipeline(node) => {
                 let vertex_shader = self.resolve_pin(view, memo, &node.input_pins.vertex_shader)?;
-                let fragment_shader = self.resolve_pin(view, memo, &node.input_pins.fragment_shader)?;
-                op_ref(self.out.add_operation(OperationDesc::MakeRenderPipeline(
-                    OpMakeRenderPipelineDesc {
+                let fragment_shader =
+                    self.resolve_pin(view, memo, &node.input_pins.fragment_shader)?;
+                op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
+                    OpRenderPipelineDesc {
                         label: node.label.clone(),
                         vertex_shader: InputPin::new(vertex_shader),
                         fragment_shader: InputPin::new(fragment_shader),
@@ -453,8 +447,8 @@ fn is_operation(node: &IrNode) -> bool {
         IrNode::RenderPass(_)
         | IrNode::FrameHistoryRead(_)
         | IrNode::FrameHistoryWrite(_)
-        | IrNode::MakeShader(_)
-        | IrNode::MakeRenderPipeline(_)
+        | IrNode::ShaderModule(_)
+        | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::LoadImage(_)
         | IrNode::UniformBuffer(_)
@@ -550,7 +544,10 @@ mod tests {
         }));
         let mut produced = IrnFlatColor::default();
         produced.input_pins.color.connect_raw(color);
-        produced.input_pins.size.connect(graph.add_node(IrnRenderSize));
+        produced
+            .input_pins
+            .size
+            .connect(graph.add_node(IrnRenderSize));
         let produced = graph.add_node(produced);
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);
@@ -683,34 +680,18 @@ mod tests {
     }
 
     /// The shader -> pipeline -> render-pass chain lowers so the render pass's
-    /// `pipeline` pin references a `MakeRenderPipeline` op, whose two shader pins
-    /// reference `MakeShader` ops.
+    /// `pipeline` pin references a `RenderPipeline` op, whose two shader pins
+    /// reference `ShaderModule` ops.
     #[test]
     fn lowers_shader_pipeline_render_pass_chain() {
-        use runtime::operations::prelude::{ShaderLanguage, ShaderStage};
+        use runtime::operations::prelude::ShaderStage;
         use runtime::operations::wgpu;
-        use values::prelude::{EnumValue, EnumValueBridge, StringValue};
-
-        fn make_shader_node(graph: &mut IrnGraph, stage: ShaderStage) -> OutputPin<dtype::Shader> {
-            let code = graph.add_node(IrnConstant::new(StringValue("// wgsl".to_owned())));
-            let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
-                ShaderLanguage::Wgsl.label(),
-            )));
-            let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label())));
-            let entry = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-            let mut shader = IrnMakeShader::default();
-            shader.input_pins.code.connect(code);
-            shader.input_pins.language.connect(language);
-            shader.input_pins.stage.connect(stage);
-            shader.input_pins.entry_point.connect(entry);
-            graph.add_node(shader).output_pin()
-        }
 
         let mut graph = IrnGraph::default();
-        let vertex = make_shader_node(&mut graph, ShaderStage::Vertex);
-        let fragment = make_shader_node(&mut graph, ShaderStage::Fragment);
+        let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
-        let mut pipeline = IrnMakeRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
+        let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
         pipeline.input_pins.vertex_shader.connect(vertex);
         pipeline.input_pins.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);
@@ -724,7 +705,7 @@ mod tests {
 
         let seq = lower(&graph.into_node()).unwrap();
 
-        // The render pass's pipeline pin -> a MakeRenderPipeline op.
+        // The render pass's pipeline pin -> a RenderPipeline op.
         let render_pass_desc = seq
             .operations
             .iter()
@@ -739,12 +720,11 @@ mod tests {
         else {
             panic!("pipeline pin should be fed by an operation");
         };
-        let OperationDesc::MakeRenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0]
-        else {
-            panic!("pipeline pin should reference a MakeRenderPipeline op");
+        let OperationDesc::RenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+            panic!("pipeline pin should reference a RenderPipeline op");
         };
 
-        // The pipeline's two shader pins -> MakeShader ops.
+        // The pipeline's two shader pins -> ShaderModule ops.
         for shader_pin in [
             pipeline_desc.vertex_shader.from,
             pipeline_desc.fragment_shader.from,
@@ -752,7 +732,10 @@ mod tests {
             let OutputPinRef::Operation { op, .. } = shader_pin else {
                 panic!("shader pin should be fed by an operation");
             };
-            assert!(matches!(seq.operations[op.0], OperationDesc::MakeShader(_)));
+            assert!(matches!(
+                seq.operations[op.0],
+                OperationDesc::ShaderModule(_)
+            ));
         }
     }
 

@@ -1,19 +1,15 @@
 use compiler_backend::ir::{
     ErasedValuePin, InputPinView, IntoIrNode, IrBindGroup, IrBindGroupEntry, IrConstructionCtx,
-    IrNode, IrnConstant, IrnConvert, IrnGraph, IrnMakeRenderPipeline, IrnMakeShader, IrnRenderPass,
-    IrnRenderSize, IrnTime, IrnUniformBuffer,
+    IrNode, IrnConstant, IrnConvert, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
+    IrnShaderModule, IrnTime, IrnUniformBuffer,
 };
 use runtime::operations::{
-    prelude::{dtype, DataType, IrPinRef, OutputPin, ShaderLanguage, ShaderStage, TimeField},
+    prelude::{dtype, DataType, IrPinRef, ShaderStage, TimeField},
     wgpu,
 };
 use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
-use values::{
-    prelude::{
-        EnumValue, FrameIndexMetadata, FrameIndexValue, StringValue, TimeMetadata, TimeValue,
-        ValueWithMetadata, Vec4Value,
-    },
-    EnumValueBridge,
+use values::prelude::{
+    FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata, Vec4Value,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
@@ -351,23 +347,20 @@ pub(super) fn create_render_pass_node(
     // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
     // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
     // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-    let vertex_shader = make_wgsl_shader_node(
-        graph,
-        include_str!("./vertex.wgsl").into(),
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
+        include_str!("./vertex.wgsl"),
         ShaderStage::Vertex,
-    );
-    let fragment_shader = make_wgsl_shader_node(
-        graph,
+    ));
+    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
         naga_module_to_wgsl(&glsl_to_naga_module(
             fragment_code,
             naga::ShaderStage::Fragment,
             Default::default(),
         )?)?,
         ShaderStage::Fragment,
-    );
+    ));
     let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
-    let mut pipeline =
-        IrnMakeRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, bind_group_layouts);
+    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, bind_group_layouts);
     pipeline.label = Some(format!("{label} pipeline"));
     pipeline.input_pins.vertex_shader.connect(vertex_shader);
     pipeline.input_pins.fragment_shader.connect(fragment_shader);
@@ -381,25 +374,4 @@ pub(super) fn create_render_pass_node(
     let output_node: IrPinRef = graph.add_node(render_pass).into();
 
     Ok(output_node)
-}
-
-fn make_wgsl_shader_node(
-    // TODO this function should move to a helper file, its generic
-    // TODO this function is duplicated with ISF
-    graph: &mut IrnGraph,
-    wgsl: String,
-    stage: ShaderStage,
-) -> OutputPin<dtype::Shader> {
-    let code = graph.add_node(IrnConstant::new(StringValue(wgsl)));
-    let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
-        ShaderLanguage::Wgsl.label(),
-    )));
-    let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label()))); // TODO use the auto bridge for enums
-    let entry_point = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-    let mut shader = IrnMakeShader::default();
-    shader.input_pins.code.connect(code);
-    shader.input_pins.language.connect(language);
-    shader.input_pins.stage.connect(stage);
-    shader.input_pins.entry_point.connect(entry_point);
-    graph.add_node(shader).output_pin()
 }

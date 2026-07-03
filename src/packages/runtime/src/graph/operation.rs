@@ -12,7 +12,6 @@ pub enum OpKind {
 }
 
 /// Describes whether a node's output has changed.
-#[allow(dead_code)] // TODO(Runtime) some variants are not currently produced by any node - see TODOs below
 pub enum OpVersion {
     /// The node's output never changes after the first execution (e.g. transparent pixel, constant value).
     NeverChanges,
