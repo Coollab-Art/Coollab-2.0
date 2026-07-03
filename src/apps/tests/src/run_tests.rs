@@ -479,7 +479,8 @@ fn save_reference(
         )
     });
     if verbose {
-        println!("  Updated reference: '{}'", reference_path.display());
+        let link = utils::file_link_in_terminal(reference_path);
+        println!("  Updated reference: {link}");
     }
 }
 
