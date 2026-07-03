@@ -194,6 +194,11 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::CubeMesh(op) => op_ref(self.out.add_operation(OperationDesc::CubeMesh(
+                OpCubeMeshDesc {
+                    label: op.label.clone(),
+                },
+            ))),
             IrNode::UniformBuffer(op) => {
                 let field_types: Vec<DataType> =
                     op.uniforms.iter().map(|pin| pin.data_type()).collect();
@@ -457,6 +462,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::MakeRenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::LoadImage(_)
+        | IrNode::CubeMesh(_)
         | IrNode::UniformBuffer(_)
         | IrNode::RenderSizeExpression(_)
         | IrNode::ResizeImage(_)

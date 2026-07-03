@@ -67,6 +67,7 @@ pub enum IrNode {
     MakeRenderPipeline(Box<IrnMakeRenderPipeline>),
     FlatColor(IrnFlatColor),
     LoadImage(IrnLoadImage),
+    CubeMesh(IrnCubeMesh),
     UniformBuffer(IrnUniformBuffer),
     RenderSizeExpression(IrnRenderSizeExpression),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
@@ -102,6 +103,7 @@ macro_rules! with_node {
             IrNode::MakeRenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
             IrNode::LoadImage($node) => $body,
+            IrNode::CubeMesh($node) => $body,
             IrNode::UniformBuffer($node) => $body,
             IrNode::RenderSizeExpression($node) => $body,
             IrNode::ResizeImage($node) => $body,
