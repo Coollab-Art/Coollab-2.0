@@ -2,6 +2,7 @@ use crate::{
     PreviewSize, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
     test_kind::Kind,
 };
+use colored::Colorize;
 use std::path::PathBuf;
 use utils::ImageSize;
 
@@ -155,34 +156,35 @@ pub fn parse_cli_args() -> Args {
 }
 
 fn print_help() {
+    struct HelpOption {
+        arg: &'static str,
+        description: &'static str,
+    }
+    let options = [
+        HelpOption { arg: "--kind <KIND>", description: "Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)" },
+        HelpOption { arg: "--folder <PATTERN>", description: "Run tests in a specific folder (repeatable, supports * wildcards)" },
+        HelpOption { arg: "--file <PATTERN>", description: "Run a specific test by name, without extension (repeatable, supports * wildcards)" },
+        HelpOption { arg: "--ignore-kind <PATTERN>", description: "Exclude a kind from the run (repeatable)" },
+        HelpOption { arg: "--ignore-folder <PATTERN>", description: "Exclude a folder from the run (repeatable, supports * wildcards)" },
+        HelpOption { arg: "--ignore-file <PATTERN>", description: "Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine" },
+        HelpOption { arg: "--refs <DIR>", description: "Reference image folder (default: apps/tests/refs/)" },
+        HelpOption { arg: "--refs-override <DIR>", description: "Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe" },
+        HelpOption { arg: "--update-refs", description: "Overwrite all reference images with current output" },
+        HelpOption { arg: "--create-refs", description: "Generate references only for tests that don't have one yet" },
+        HelpOption { arg: "--preview <WxH>|<*N>|<nothing>", description: "Preview: render every test into tmp/, no compare, no refs update" },
+        HelpOption { arg: "--benchmark", description: "Measure render time for each test" },
+        HelpOption { arg: "--verbose, -v", description: "Print each test name as it runs" },
+        HelpOption { arg: "--min-ssim <F>", description: "Minimum mean-SSIM score to accept as a pass, F in [0, 1]" },
+        HelpOption { arg: "--help, -h", description: "Show this help" },
+    ];
+
+    let arg_width = options.iter().map(|option| option.arg.len()).max().unwrap_or(0);
+
     println!("Options:");
-    #[rustfmt::skip]
-    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)");
-    #[rustfmt::skip]
-    println!("  --folder <PATTERN>             Run tests in a specific folder (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --ignore-kind <PATTERN>        Exclude a kind from the run (repeatable)");
-    #[rustfmt::skip]
-    println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine");
-    #[rustfmt::skip]
-    println!("  --refs <DIR>                   Reference image folder (default: apps/tests/refs/)");
-    #[rustfmt::skip]
-    println!("  --refs-override <DIR>          Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe");
-    #[rustfmt::skip]
-    println!("  --update-refs                  Overwrite all reference images with current output");
-    #[rustfmt::skip]
-    println!("  --create-refs                  Generate references only for tests that don't have one yet");
-    #[rustfmt::skip]
-    println!("  --preview <WxH>|<*N>|<nothing> Preview: render every test into tmp/, no compare, no refs update");
-    println!("  --benchmark                    Measure render time for each test");
-    println!("  --verbose, -v                  Print each test name as it runs");
-    #[rustfmt::skip]
-    println!("  --min-ssim <F>                 Minimum mean-SSIM score to accept as a pass, F in [0, 1]");
-    println!("  --help, -h                     Show this help");
+    for option in &options {
+        // Pad the plain arg to the column width *before* bolding, so the bold ANSI escape codes don't count toward the width.
+        println!("  {}  {}", format!("{:<arg_width$}", option.arg).bold(), option.description);
+    }
 }
 
 fn validate_args(args: &Args) {
