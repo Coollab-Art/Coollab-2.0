@@ -1,6 +1,6 @@
 use crate::{
-    all_tests_to_run::Filters, compare_images::ComparisonTolerance, test_kind::Kind, PreviewSize,
-    RunMode,
+    PreviewSize, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
+    test_kind::Kind,
 };
 use std::path::PathBuf;
 use utils::ImageSize;
@@ -28,7 +28,7 @@ pub fn parse_cli_args() -> Args {
 
     let mut run_mode: Option<(RunMode, &'static str)> = None; // The run mode is set by at most one of --update-refs / --create-refs / --scale / --resolution. Track which flag set it so a second one errors naming both.
 
-    let mut iter = std::env::args().skip(1);
+    let mut iter = std::env::args().skip(1).peekable();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--kind" => {
@@ -114,39 +114,25 @@ pub fn parse_cli_args() -> Args {
             }
             "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateAll, "--update-refs"),
             "--create-refs" => set_run_mode(&mut run_mode, RunMode::CreateMissing, "--create-refs"),
-            "--resolution" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--resolution requires a value like 1920x1080");
-                    std::process::exit(1);
-                });
-                let size = parse_resolution(&value).unwrap_or_else(|e| {
-                    eprintln!("--resolution: {e}");
-                    std::process::exit(1);
-                });
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Resolution(size)),
-                    "--resolution",
-                );
-            }
-            "--scale" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--scale requires a positive number (e.g. 2 or 1.5)");
-                    std::process::exit(1);
-                });
-                let scale: f32 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--scale: invalid number ({value:?}): {e}");
-                    std::process::exit(1);
-                });
-                if !scale.is_finite() || scale <= 0.0 {
-                    eprintln!("--scale must be a finite positive number, got {scale}");
-                    std::process::exit(1);
-                }
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Scale(scale)),
-                    "--scale",
-                );
+            "--preview" => {
+                // Optional value: only consume the next token if it isn't another flag.
+                let preview_size = match iter.peek() {
+                    Some(value) if !value.starts_with("--") => {
+                        let value = iter.next().unwrap(); // unwrap() is safe: just peeked Some
+                        if let Some(resolution) = parse_resolution(&value) {
+                            PreviewSize::Resolution(resolution)
+                        } else if let Some(scale) = parse_scale(&value) {
+                            PreviewSize::Scale(scale)
+                        } else {
+                            eprintln!(
+                                "--preview can either have no argument, or something of the form `1920x1080` or `*2`"
+                            );
+                            std::process::exit(1);
+                        }
+                    }
+                    _ => PreviewSize::Unspecified, // no arg, or the next token is another flag
+                };
+                set_run_mode(&mut run_mode, RunMode::Preview(preview_size), "--preview");
             }
             "--benchmark" => args.benchmark = true,
             "--verbose" | "-v" => args.verbose = true,
@@ -166,21 +152,6 @@ pub fn parse_cli_args() -> Args {
     validate_args(&args);
 
     args
-}
-
-fn validate_args(args: &Args) {
-    // --refs-override only makes sense in Compare mode. In write modes the override
-    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
-    // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        eprintln!(
-            "--refs-override cannot be combined with --update-refs or --create-refs. \
-             The override folder is curated manually; drop --refs-override to refresh \
-             the primary refs instead."
-        );
-        std::process::exit(1);
-    }
 }
 
 fn print_help() {
@@ -206,14 +177,27 @@ fn print_help() {
     #[rustfmt::skip]
     println!("  --create-refs                  Generate references only for tests that don't have one yet");
     #[rustfmt::skip]
-    println!("  --resolution <WxH>             Preview: render every test at this exact size into tmp/, no compare, no refs (e.g. 1920x1080)");
-    #[rustfmt::skip]
-    println!("  --scale <N>                    Preview: render every test at N times its own size (keeps aspect) into tmp/, no compare, no refs (N > 0, e.g. 2 or 1.5)");
+    println!("  --preview <WxH>|<*N>|<nothing> Preview: render every test into tmp/, no compare, no refs update");
     println!("  --benchmark                    Measure render time for each test");
     println!("  --verbose, -v                  Print each test name as it runs");
     #[rustfmt::skip]
     println!("  --min-ssim <F>                 Minimum mean-SSIM score to accept as a pass, F in [0, 1]");
     println!("  --help, -h                     Show this help");
+}
+
+fn validate_args(args: &Args) {
+    // --refs-override only makes sense in Compare mode. In write modes the override
+    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
+    // would silently break that convention. Fail loudly instead of silently
+    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
+    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
+        eprintln!(
+            "--refs-override cannot be combined with --update-refs or --create-refs. \
+             The override folder is curated manually; drop --refs-override to refresh \
+             the primary refs instead."
+        );
+        std::process::exit(1);
+    }
 }
 
 /// Set the run mode, exiting with a conflict message that names both flags if
@@ -227,18 +211,22 @@ fn set_run_mode(slot: &mut Option<(RunMode, &'static str)>, mode: RunMode, flag:
     *slot = Some((mode, flag));
 }
 
-fn parse_resolution(value: &str) -> std::result::Result<ImageSize, String> {
-    let (width, height) = value
-        .split_once('x')
-        .ok_or_else(|| format!("expected WxH like 1920x1080, got {value:?}"))?;
-    let width: u32 = width
-        .parse()
-        .map_err(|e| format!("invalid width in {value:?}: {e}"))?;
-    let height: u32 = height
-        .parse()
-        .map_err(|e| format!("invalid height in {value:?}: {e}"))?;
-    if width == 0 || height == 0 {
-        return Err(format!("width and height must be > 0, got {value:?}"));
+fn parse_resolution(value: &str) -> Option<ImageSize> {
+    let (width, height) = value.split_once('x')?;
+    let width: u32 = width.parse().ok()?;
+    let height: u32 = height.parse().ok()?;
+    Some(ImageSize { width, height })
+}
+
+fn parse_scale(value: &str) -> Option<f32> {
+    let (nothing, scale) = value.split_once('*')?;
+    if !nothing.is_empty() {
+        return None;
     }
-    Ok(ImageSize { width, height })
+    let scale: f32 = scale.parse().ok()?;
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+
+    Some(scale)
 }

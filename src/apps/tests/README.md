@@ -22,8 +22,8 @@ cargo run -p tests -- --update-refs
 cargo run -p tests -- --create-refs
 
 # Preview while developing: render bigger into tmp/ for eyeballing.
-cargo run -p tests -- --resolution 1920x1080   # exact size
-cargo run -p tests -- --scale 4                # N times its own size (keeps aspect ratio)
+cargo run -p tests -- --preview 1920x1080   # exact size
+cargo run -p tests -- --preview *2.5          # N times its own size (keeps aspect ratio)
 
 # Benchmark render times
 cargo run -p tests -- --benchmark

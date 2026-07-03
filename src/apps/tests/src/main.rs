@@ -47,12 +47,11 @@ pub enum RunMode {
     Preview(PreviewSize),
 }
 
-/// Requested preview render size. `Scale` multiplies each case's own resolution
-/// (keeps aspect ratio); `Resolution` overrides every case to an exact size.
 #[derive(Clone, Copy, PartialEq)]
 pub enum PreviewSize {
-    Scale(f32),
     Resolution(ImageSize),
+    Scale(f32),
+    Unspecified, // Render at normal resolution, or not at all for String tests
 }
 
 fn main() {
