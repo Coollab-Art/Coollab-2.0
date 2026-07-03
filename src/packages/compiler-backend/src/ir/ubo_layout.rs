@@ -90,6 +90,7 @@ fn glsl_ubo_type(data_type: DataType) -> Result<&'static str> {
         DataType::ImageSize => Ok("ivec2"),
         DataType::Vec4 | DataType::Color | DataType::Date => Ok("vec4"),
         DataType::Image
+        | DataType::Mesh
         | DataType::UniformBuffer
         | DataType::Buffer
         | DataType::MultiChannelBuffer

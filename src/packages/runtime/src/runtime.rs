@@ -468,6 +468,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::MakeRenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::LoadImage(_)
+        | OperationDesc::CubeMesh(_)
         | OperationDesc::UniformBuffer(_)
         | OperationDesc::RenderSize(_)
         | OperationDesc::ResizeImage(_)

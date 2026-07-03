@@ -5,6 +5,7 @@ pub use crate::operations::frame_history_id::FrameHistoryId;
 pub use crate::operations::op_audio_input::OpAudioInputDesc;
 pub use crate::operations::op_audio_volume::OpAudioVolumeDesc;
 pub use crate::operations::op_convert::{convert_value, is_convertible, OpConvertDesc};
+pub use crate::operations::op_cube_mesh::OpCubeMeshDesc;
 pub use crate::operations::op_fft::OpFftDesc;
 pub use crate::operations::op_flat_color::OpFlatColorDesc;
 pub use crate::operations::op_frame_history_read::OpFrameHistoryReadDesc;

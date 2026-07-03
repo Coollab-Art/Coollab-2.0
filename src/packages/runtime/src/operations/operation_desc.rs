@@ -44,6 +44,7 @@ pub enum OperationDesc {
     AudioVolume(OpAudioVolumeDesc),
     PerChannel(OpPerChannelDesc),
     VideoPlayer(OpVideoPlayerDesc),
+    CubeMesh(OpCubeMeshDesc),
 }
 
 impl OperationDesc {
@@ -66,6 +67,7 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
             OperationDesc::PerChannel(desc) => desc.inner.output_label(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+            OperationDesc::CubeMesh(desc) => desc.label.as_deref(),
         }
     }
 
@@ -93,6 +95,7 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.inputs(),
             OperationDesc::PerChannel(desc) => desc.inputs(),
             OperationDesc::VideoPlayer(desc) => desc.inputs(),
+            OperationDesc::CubeMesh(desc) => desc.inputs(),
         }
     }
 
