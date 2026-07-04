@@ -3,7 +3,6 @@
 ### Tests
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
-- rename --resolution to --preview_res (and --preview_scale) (or unify --preview, with then either res or scale: `--preview 1920x1080` or `--preview *2` (or just `--preview` for tests that output text, or if you are fine with rendering at normal test size, just want to output in tmp folder for checking, without updating refs yet)) (make enum Preview(Resolution, Scale, Unspecified))
 - when we have the preview image open on a side panel in vscode, running the preview makes it close the image because it deletes the file before recreating. Would be nice to not delete the file so it doesn't close
 
 - test json should allow to override default SSIM (eg for audio_fft for now which is slightly non-deterministic) (though this is bad practice to allow non-1 SSIM, tests should always be deterministic)
@@ -11,8 +10,18 @@
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 - Multithread: each test is a task, run on a thread pool
 
+## Comm
+
+- Mettre le trailer de Lou plus haut dans le site
+
 ## IrGraph
 
+- Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
+- The IrnUBO should type check, make sure the pins plugged in match what the actualy shader uses (otherwise bug when we try to pass ImageSize (ivec2) as a vec2 in the shader)
+
+- can't BoundaryPort be replaced by a normal IrInputPin ?
+- the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
+- When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json)
 - rename input_pins as inpin ? and outpin ?
 - rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
 - maybe IrTests actually return the Function rather than the IR ? (but how about the declaration of variables that need to be added to the blackboard? Maybe a type that holds the function + list of variables ?)
@@ -31,11 +40,9 @@
 
 - ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
 
-- Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
 - on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
 
 - nodes with dyamic number of pins (renderpass)
-- The IrnUBO should type check, make sure the pins plugged in match what the actualy shader uses (otherwise bug when we try to pass ImageSize (ivec2) as a vec2 in the shader)
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 

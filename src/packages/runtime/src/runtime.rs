@@ -464,8 +464,8 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         OperationDesc::FrameHistoryRead(read) => max_audio_input_duration(&read.fallback),
         OperationDesc::FrameHistoryWrite(_)
         | OperationDesc::RenderPass(_)
-        | OperationDesc::MakeShader(_)
-        | OperationDesc::MakeRenderPipeline(_)
+        | OperationDesc::ShaderModule(_)
+        | OperationDesc::RenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::LoadImage(_)
         | OperationDesc::CubeMesh(_)

@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpCubeMesh, OpFFT, OpFrameHistoryRead, OpLoadImage, OpMakeRenderPipeline, OpMakeShader,
-    OpPerChannel, OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpLoadImage, OpPerChannel, OpRenderPipeline, OpRenderSize,
+    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -214,8 +214,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
-        OperationDesc::MakeShader(desc) => Box::new(OpMakeShader::new(desc)),
-        OperationDesc::MakeRenderPipeline(desc) => Box::new(OpMakeRenderPipeline::new(wgpu, desc)?),
+        OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
+        OperationDesc::RenderPipeline(desc) => Box::new(OpRenderPipeline::new(wgpu, desc)?),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),
         OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
         OperationDesc::CubeMesh(desc) => Box::new(OpCubeMesh::new(desc)),

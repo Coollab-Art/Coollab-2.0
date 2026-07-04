@@ -4,6 +4,8 @@
 - [[Reflections (3D)]]
 - [[Animated 3D models]]
 
+- [[Wireframe]] : requires to modify the index buffer to convert from listing triangles to listing edges, so we either need to manipulate mesh data on the CPU, or write a ComputeShader (which writes into a new buffer, preallocated at the right size (3* the number of triangles ? But this would duplicate some edges, so the CPU would have to compute the actual number. But then might as well do everything on the CPU. Or maybe we allocate the max size, and then the compute shader tells us how many was actually used ? But how to do edges de-duplication in parallel on the GPU?))
+
 - [[Shadow Map]]
 
 - [[Glow]]
@@ -11,6 +13,7 @@
 - [[Decimate]] (turn a mesh into less polygons): either as an optim when the user loads too big of a mesh, or as a creative runtime effect, to gradually turn a mesh low-poly, and back. If it's a runtime effect we need to ensure it can run at 60 fps ([[Compute Shader]] ?)
 - [[Nanite]]
 - Creative effects :
+	- [[Lua]] scripts that generates meshes ? Instead of having many IrNodes that generate a cube, sphere, cone, etc Or a [[Compute Shader]] ?
 	- [[Procedural Mesh Generation]]
 	- [[Spawn particles on mesh]]
 
@@ -24,5 +27,8 @@
 ### Tests
 - Use the official gltf models in the test suite
 
+### Use cases
+
+- I'd like to take some [[Text]], [[Extrude]] it into a 3d object, and then radius the corners so the face of the letter is rounded into the sides, kinda like a bubble effect.
 ### TODOs
 - How do we handle coordinate conventions ? Some meshes will be Z-up, other Y-up, and left vs right handed

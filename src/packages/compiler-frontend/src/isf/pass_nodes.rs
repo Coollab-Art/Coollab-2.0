@@ -297,18 +297,16 @@ pub(super) fn create_pass_nodes(
         // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
         // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
         // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-        let vertex_shader = make_wgsl_shader_node(
-            graph,
+        let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
             naga_module_to_wgsl(&vertex_module)?,
             ShaderStage::Vertex,
-        );
-        let fragment_shader = make_wgsl_shader_node(
-            graph,
+        ));
+        let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
             naga_module_to_wgsl(&fragment_module)?,
             ShaderStage::Fragment,
-        );
+        ));
         let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
-        let mut pipeline = IrnMakeRenderPipeline::new(output_format, bind_group_layouts);
+        let mut pipeline = IrnRenderPipeline::new(output_format, bind_group_layouts);
         pipeline.label = Some(format!("{label} pipeline"));
         pipeline.input_pins.vertex_shader.connect(vertex_shader);
         pipeline.input_pins.fragment_shader.connect(fragment_shader);
@@ -373,28 +371,6 @@ fn transparent_fallback_graph() -> IrNode {
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()
-}
-
-/// A `MakeShader` node compiling WGSL for one stage, its pins fed by constants.
-/// (The live-coding path would feed `code` from a `String` variable instead.)
-fn make_wgsl_shader_node(
-    // TODO this function should move to a helper file, its generic
-    graph: &mut IrnGraph,
-    wgsl: String, // TODO should be &str ?
-    stage: ShaderStage,
-) -> OutputPin<dtype::Shader> {
-    let code = graph.add_node(IrnConstant::new(StringValue(wgsl)));
-    let language = graph.add_node(IrnConstant::new(EnumValue::label_only(
-        ShaderLanguage::Wgsl.label(),
-    )));
-    let stage = graph.add_node(IrnConstant::new(EnumValue::label_only(stage.label()))); // TODO use the auto bridge for enums
-    let entry_point = graph.add_node(IrnConstant::new(StringValue("main".to_owned())));
-    let mut shader = IrnMakeShader::default();
-    shader.input_pins.code.connect(code);
-    shader.input_pins.language.connect(language);
-    shader.input_pins.stage.connect(stage);
-    shader.input_pins.entry_point.connect(entry_point);
-    graph.add_node(shader).output_pin()
 }
 
 #[cfg(test)]

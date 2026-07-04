@@ -6,6 +6,10 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
+## IMPORTANT GUIDELINE
+
+This codebase is still being designed, it's the time were we allow ourselves to change everything all the time, in order to converge to the best design possible. DON'T TAKE ANYTHING FOR GRANTED, question everything, don't accept something just because it is how the codebase currently does it. Always try to find the BEST design, NOT the one that takes the least effort and changes the less things. Don't be afraid of big refactors.
+
 ## Getting Started
 
 The instructions for first-time setup of the dev environment are in `GETTING_STARTED.md`.

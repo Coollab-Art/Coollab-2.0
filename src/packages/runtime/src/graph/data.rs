@@ -39,15 +39,15 @@ pub struct UniformBufferData {
     pub buffer: wgpu::Buffer,
 }
 
-/// One compiled shader stage produced by `OpMakeShader`. `entry_point` is the
-/// name the pipeline links against (resolved from the node's pin).
+/// One compiled shader stage produced by `OpShaderModule`. `entry_point` is the
+/// name the pipeline links against.
 #[derive(Clone, Debug)]
 pub struct CompiledShader {
     pub module: wgpu::ShaderModule,
     pub entry_point: String,
 }
 
-/// A linked render pipeline produced by `OpMakeRenderPipeline`. Owns the
+/// A linked render pipeline produced by `OpRenderPipeline`. Owns the
 /// bind-group layouts the pipeline was built with so `OpRenderPass` reuses the
 /// same objects to create its bind groups - one source of truth, no drift.
 #[derive(Clone, Debug)]

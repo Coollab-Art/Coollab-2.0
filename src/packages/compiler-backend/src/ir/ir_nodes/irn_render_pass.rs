@@ -32,7 +32,7 @@ pub struct IrBindGroup {
 
 impl IrBindGroup {
     /// The layout shape (binding kinds, in order) this bind group fits into,
-    /// for the `IrnMakeRenderPipeline` that builds the matching pipeline. Mirrors
+    /// for the `IrnRenderPipeline` that builds the matching pipeline. Mirrors
     /// the runtime's `BindGroupDesc::layout` so the two never drift.
     pub fn layout(&self) -> BindGroupLayoutDesc {
         BindGroupLayoutDesc {
