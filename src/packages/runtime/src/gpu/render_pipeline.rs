@@ -50,6 +50,7 @@ pub fn link_render_pipeline(
     vertex: &CompiledShader,
     fragment: &CompiledShader,
     bind_group_layouts: &[wgpu::BindGroupLayout],
+    vertex_buffer_layouts: &[wgpu::VertexBufferLayout],
 ) -> Result<wgpu::RenderPipeline> {
     let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
@@ -74,7 +75,7 @@ pub fn link_render_pipeline(
             vertex: wgpu::VertexState {
                 module: &vertex.module,
                 entry_point: Some(&vertex.entry_point),
-                buffers: &[],
+                buffers: vertex_buffer_layouts,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {

@@ -1,6 +1,23 @@
 use crate::gpu::render_pipeline::{link_render_pipeline, make_bind_group_layouts};
 use crate::prelude::*;
 
+#[derive(Debug, Clone)]
+pub struct VertexBufferLayoutDesc {
+    pub array_stride: wgpu::BufferAddress,
+    pub step_mode: wgpu::VertexStepMode,
+    pub attributes: Vec<wgpu::VertexAttribute>,
+}
+
+impl VertexBufferLayoutDesc {
+    pub fn to_wgpu(&self) -> wgpu::VertexBufferLayout<'_> {
+        wgpu::VertexBufferLayout {
+            array_stride: self.array_stride,
+            step_mode: self.step_mode,
+            attributes: &self.attributes,
+        }
+    }
+}
+
 /// Links a vertex + fragment shader module into a `wgpu::RenderPipeline`. Owns
 /// the bind-group layouts the pipeline binds against (built once from the
 /// descriptors); they flow out in `Data::RenderPipeline` so `OpRenderPass`
@@ -13,6 +30,7 @@ pub struct OpRenderPipelineDesc {
     pub fragment_shader: InputPin<dtype::Shader>,
     pub output_format: wgpu::TextureFormat,
     pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
+    pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
 impl OpRenderPipelineDesc {
@@ -45,12 +63,21 @@ impl Operation for OpRenderPipeline {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         let vertex = ctx.resolve_shader(self.desc.vertex_shader.from)?;
         let fragment = ctx.resolve_shader(self.desc.fragment_shader.from)?;
+
+        let vbls: Vec<_> = self
+            .desc
+            .vertex_buffer_layouts
+            .iter()
+            .map(|l| l.to_wgpu())
+            .collect();
+
         let pipeline = link_render_pipeline(
             ctx.wgpu,
             &self.desc.output_format,
             &vertex,
             &fragment,
             &self.bind_group_layouts,
+            &vbls,
         )?;
         Ok(Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,

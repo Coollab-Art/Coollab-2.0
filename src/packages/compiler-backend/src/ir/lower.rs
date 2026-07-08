@@ -155,6 +155,22 @@ impl Lowering {
                 let vertex_shader = self.resolve_pin(view, memo, &node.input_pins.vertex_shader)?;
                 let fragment_shader =
                     self.resolve_pin(view, memo, &node.input_pins.fragment_shader)?;
+                
+                let mut vertex_buffer_layouts = Vec::with_capacity(node.vertex_buffer_layouts.len());
+                for pin in &node.vertex_buffer_layouts {
+                    let from = pin.from.ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
+                    let layout_node = &view.nodes[from.node.0];
+                    if let IrNode::VertexBufferLayout(vbl) = layout_node {
+                        vertex_buffer_layouts.push(VertexBufferLayoutDesc {
+                            array_stride: vbl.array_stride,
+                            step_mode: vbl.step_mode,
+                            attributes: vbl.attributes.clone(),
+                        });
+                    } else {
+                        return Err("expected VertexBufferLayout node".into());
+                    }
+                }
+
                 op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
                     OpRenderPipelineDesc {
                         label: node.label.clone(),
@@ -162,6 +178,7 @@ impl Lowering {
                         fragment_shader: InputPin::new(fragment_shader),
                         output_format: node.output_format,
                         bind_group_layouts: node.bind_group_layouts.clone(),
+                        vertex_buffer_layouts,
                     },
                 )))
             }
@@ -353,6 +370,9 @@ impl Lowering {
             })),
             IrNode::RenderSize(_) => OutputPinRef::Source(self.out.add_source(Source::RenderSize)),
             IrNode::CurrentDate(_) => OutputPinRef::Source(self.out.add_source(Source::Date)),
+            IrNode::VertexBufferLayout(_) => {
+                return Err("VertexBufferLayout node should only be evaluated via RenderPipeline".into());
+            }
             // GraphInput is fed by the enclosing context (the parent's producer).
             IrNode::GraphInput(source) => *view
                 .input_refs
@@ -491,6 +511,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Time(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
+        | IrNode::VertexBufferLayout(_)
         | IrNode::GraphInput(_) => false,
     }
 }
