@@ -7,6 +7,7 @@ pub use crate::operations::op_audio_volume::OpAudioVolumeDesc;
 pub use crate::operations::op_convert::{OpConvertDesc, convert_value, is_convertible};
 pub use crate::operations::op_fft::OpFftDesc;
 pub use crate::operations::op_flat_color::OpFlatColorDesc;
+pub use crate::operations::op_init_depth::{OpInitDepth, OpInitDepthDesc};
 pub use crate::operations::op_frame_history_read::OpFrameHistoryReadDesc;
 pub use crate::operations::op_frame_history_write::OpFrameHistoryWriteDesc;
 pub use crate::operations::op_load_image::OpLoadImageDesc;

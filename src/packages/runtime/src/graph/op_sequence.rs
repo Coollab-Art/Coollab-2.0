@@ -224,6 +224,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::RenderSize(desc) => Box::new(OpRenderSize::new(desc)?),
         OperationDesc::ResizeImage(desc) => Box::new(OpResizeImage::new(desc)),
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
+        OperationDesc::InitDepth(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),

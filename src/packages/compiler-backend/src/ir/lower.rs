@@ -194,6 +194,16 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::InitDepth(op) => {
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::InitDepth(OpInitDepthDesc {
+                            label: op.label.clone(),
+                            size: InputPin::new(size),
+                        })),
+                )
+            }
             IrNode::LoadImage(op) => {
                 let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
                 op_ref(
@@ -492,6 +502,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::ShaderModule(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
+        | IrNode::InitDepth(_)
         | IrNode::LoadImage(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)

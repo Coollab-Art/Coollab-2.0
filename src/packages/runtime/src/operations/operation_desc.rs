@@ -16,6 +16,7 @@ pub struct UniformDesc {
 }
 
 pub use super::op_index_buffer::OpIndexBufferDesc;
+pub use super::op_init_depth::OpInitDepthDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
 pub use super::op_render_size::OpRenderSizeDesc;
@@ -35,6 +36,7 @@ pub enum OperationDesc {
     ShaderModule(OpShaderModuleDesc),
     RenderPipeline(OpRenderPipelineDesc),
     FlatColor(OpFlatColorDesc),
+    InitDepth(OpInitDepthDesc),
     LoadImage(OpLoadImageDesc),
     VertexBuffer(OpVertexBufferDesc),
     IndexBuffer(OpIndexBufferDesc),
@@ -59,6 +61,7 @@ impl OperationDesc {
             OperationDesc::ShaderModule(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColor(desc) => desc.label.as_deref(),
+            OperationDesc::InitDepth(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
             OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
@@ -88,6 +91,7 @@ impl OperationDesc {
             OperationDesc::ShaderModule(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
             OperationDesc::FlatColor(desc) => desc.inputs(),
+            OperationDesc::InitDepth(desc) => desc.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),
             OperationDesc::VertexBuffer(desc) => desc.inputs(),
             OperationDesc::IndexBuffer(desc) => desc.inputs(),
