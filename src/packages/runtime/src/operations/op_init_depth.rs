@@ -1,10 +1,11 @@
-use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
+use crate::gpu::texture_pool::TextureSpec;
 use crate::prelude::*;
 use values::prelude::Value;
 
 #[derive(Debug, Clone)]
 pub struct OpInitDepthDesc {
     pub label: Option<String>,
+    pub format: wgpu::TextureFormat,
     pub size: InputPin<dtype::ImageSize>,
 }
 
@@ -37,9 +38,9 @@ impl Operation for OpInitDepthDesc {
             &ctx.wgpu.device,
             &TextureSpec {
                 size,
-                format: wgpu::TextureFormat::Depth32Float,
+                format: self.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                mip_level_count: max_mip_levels(size),
+                mip_level_count: 1,
             },
         );
 

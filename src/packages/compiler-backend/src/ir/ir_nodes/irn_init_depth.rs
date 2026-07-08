@@ -1,12 +1,24 @@
 use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
+use runtime::operations::wgpu;
 
 /// Produces a depth texture initialized to a specific size.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct IrnInitDepth {
     pub label: Option<String>,
+    pub format: wgpu::TextureFormat,
     pub input_pins: InitDepthPins,
+}
+
+impl IrnInitDepth {
+    pub fn new(format: wgpu::TextureFormat) -> Self {
+        Self {
+            label: None,
+            format,
+            input_pins: InitDepthPins::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, IrInputPins)]

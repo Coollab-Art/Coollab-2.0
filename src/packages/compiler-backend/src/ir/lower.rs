@@ -200,6 +200,7 @@ impl Lowering {
                     self.out
                         .add_operation(OperationDesc::InitDepth(OpInitDepthDesc {
                             label: op.label.clone(),
+                            format: op.format,
                             size: InputPin::new(size),
                         })),
                 )
