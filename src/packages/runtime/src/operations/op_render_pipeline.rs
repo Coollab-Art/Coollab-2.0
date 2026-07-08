@@ -29,6 +29,7 @@ pub struct OpRenderPipelineDesc {
     pub vertex_shader: InputPin<dtype::Shader>,
     pub fragment_shader: InputPin<dtype::Shader>,
     pub output_format: wgpu::TextureFormat,
+    pub depth_format: Option<wgpu::TextureFormat>,
     pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
@@ -74,6 +75,7 @@ impl Operation for OpRenderPipeline {
         let pipeline = link_render_pipeline(
             ctx.wgpu,
             &self.desc.output_format,
+            self.desc.depth_format,
             &vertex,
             &fragment,
             &self.bind_group_layouts,

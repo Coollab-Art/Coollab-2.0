@@ -8,6 +8,7 @@ pub struct IrnRenderPass {
     pub pipeline: IrInputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<IrBindGroup>,
     pub render_size: IrInputPin<dtype::ImageSize>,
+    pub depth_texture: Option<IrInputPin<dtype::Image>>,
     pub vertex_buffers: Vec<IrInputPin<dtype::VertexBuffer>>,
     pub index_buffer: IrInputPin<dtype::IndexBuffer>,
 }
@@ -21,6 +22,7 @@ impl IrnRenderPass {
             pipeline: IrInputPin::new("pipeline"),
             bind_groups,
             render_size: IrInputPin::new("render_size"),
+            depth_texture: None,
             vertex_buffers: Vec::new(),
             index_buffer: IrInputPin::new("index_buffer"),
         }
@@ -103,6 +105,9 @@ impl IrNodeView for IrnRenderPass {
                 .flat_map(|group| group.entries.iter().map(|entry| entry.pin())),
         );
         pins.push(&self.render_size);
+        if let Some(pin) = &self.depth_texture {
+            pins.push(pin as &dyn InputPinView);
+        }
         pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
@@ -113,6 +118,9 @@ impl IrNodeView for IrnRenderPass {
                 .flat_map(|group| group.entries.iter_mut().map(|entry| entry.pin_mut())),
         );
         pins.push(&mut self.render_size);
+        if let Some(pin) = &mut self.depth_texture {
+            pins.push(pin as &mut dyn InputPinView);
+        }
         pins
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {

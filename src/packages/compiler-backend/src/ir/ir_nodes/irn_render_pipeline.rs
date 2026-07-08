@@ -12,6 +12,7 @@ use runtime::operations::wgpu;
 pub struct IrnRenderPipeline {
     pub label: Option<String>,
     pub output_format: wgpu::TextureFormat,
+    pub depth_format: Option<wgpu::TextureFormat>,
     pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
     pub vertex_buffer_layouts: Vec<IrInputPin<dtype::VertexBufferLayout>>,
     pub input_pins: RenderPipelinePins,
@@ -26,11 +27,13 @@ pub struct RenderPipelinePins {
 impl IrnRenderPipeline {
     pub fn new(
         output_format: wgpu::TextureFormat,
+        depth_format: Option<wgpu::TextureFormat>,
         bind_group_layouts: Vec<BindGroupLayoutDesc>,
     ) -> Self {
         Self {
             label: None,
             output_format,
+            depth_format,
             bind_group_layouts,
             vertex_buffer_layouts: Vec::new(),
             input_pins: RenderPipelinePins::default(),

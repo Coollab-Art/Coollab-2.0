@@ -47,6 +47,7 @@ pub fn make_bind_group_layouts(
 pub fn link_render_pipeline(
     ctx: &WgpuContext,
     texture_format: &wgpu::TextureFormat,
+    depth_format: Option<wgpu::TextureFormat>,
     vertex: &CompiledShader,
     fragment: &CompiledShader,
     bind_group_layouts: &[wgpu::BindGroupLayout],
@@ -85,7 +86,13 @@ pub fn link_render_pipeline(
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
+            depth_stencil: depth_format.map(|format| wgpu::DepthStencilState {
+                format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,

@@ -360,7 +360,7 @@ pub(super) fn create_render_pass_node(
         ShaderStage::Fragment,
     ));
     let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
-    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, bind_group_layouts);
+    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, bind_group_layouts);
     pipeline.label = Some(format!("{label} pipeline"));
     pipeline.input_pins.vertex_shader.connect(vertex_shader);
     pipeline.input_pins.fragment_shader.connect(fragment_shader);

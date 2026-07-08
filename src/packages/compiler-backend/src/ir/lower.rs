@@ -177,6 +177,7 @@ impl Lowering {
                         vertex_shader: InputPin::new(vertex_shader),
                         fragment_shader: InputPin::new(fragment_shader),
                         output_format: node.output_format,
+                        depth_format: node.depth_format,
                         bind_group_layouts: node.bind_group_layouts.clone(),
                         vertex_buffer_layouts,
                     },
@@ -471,6 +472,11 @@ impl Lowering {
         for vb in &render_pass.vertex_buffers {
             vertex_buffers.push(InputPin::new(self.resolve_pin(view, memo, vb)?));
         }
+        let depth_texture = if let Some(dt) = &render_pass.depth_texture {
+            Some(InputPin::new(self.resolve_pin(view, memo, dt)?))
+        } else {
+            None
+        };
         let index_buffer = if render_pass.index_buffer.from().is_some() {
             Some(InputPin::new(self.resolve_pin(view, memo, &render_pass.index_buffer)?))
         } else {
@@ -481,6 +487,7 @@ impl Lowering {
             pipeline,
             bind_groups,
             render_size,
+            depth_texture,
             vertex_buffers,
             index_buffer,
         })
@@ -748,7 +755,7 @@ mod tests {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
-        let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
+        let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
         pipeline.input_pins.vertex_shader.connect(vertex);
         pipeline.input_pins.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);

@@ -12,6 +12,7 @@ pub struct OpRenderPassDesc {
     pub pipeline: InputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<BindGroupDesc>,
     pub render_size: InputPin<dtype::ImageSize>,
+    pub depth_texture: Option<InputPin<dtype::Image>>,
     pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
     pub index_buffer: Option<InputPin<dtype::IndexBuffer>>,
 }
@@ -24,6 +25,9 @@ impl OpRenderPassDesc {
             bind_group.collect_inputs(&mut |from| inputs.push(from));
         }
         inputs.push(self.render_size.from);
+        if let Some(dt) = &self.depth_texture {
+            inputs.push(dt.from);
+        }
         for vb in &self.vertex_buffers {
             inputs.push(vb.from);
         }
@@ -103,6 +107,22 @@ impl OpRenderPassDesc {
             },
         );
 
+        let depth_texture_view = if let Some(dt) = &self.depth_texture {
+            match ctx.resolve_data(dt.from)? {
+                Data::Image(image_data) => {
+                    let texture = image_data.as_gpu_texture(&mut ctx.texture_context())?;
+                    Some(texture.create_view(&wgpu::TextureViewDescriptor {
+                        base_mip_level: 0,
+                        mip_level_count: Some(1),
+                        ..Default::default()
+                    }))
+                }
+                other => return Err(format!("depth_texture pin fed by {other:?} (compiler bug)").into()),
+            }
+        } else {
+            None
+        };
+
         // 3. Render pass + mipmap generation
         {
             let encoder = ctx.encoder.as_mut().expect(
@@ -130,7 +150,14 @@ impl OpRenderPassDesc {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: depth_texture_view.as_ref().map(|view| wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
