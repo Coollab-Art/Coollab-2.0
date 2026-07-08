@@ -1,4 +1,4 @@
-﻿//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
+//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `lower`'s job). Each node is a concrete
 //! type implementing `IrNodeView`, holding its compile-time-known input pins in a
@@ -51,7 +51,6 @@ pub trait IrNodeView {
     fn output_pins(&self) -> Vec<IrOutputPin>;
 }
 
-
 /// Every node in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `lower`'s job: operations become ordered
 /// `OperationDesc`s, sources become the resolved-on-reference pool, a nested
@@ -68,7 +67,9 @@ pub enum IrNode {
     RenderPipeline(Box<IrnRenderPipeline>),
     FlatColor(IrnFlatColor),
     LoadImage(IrnLoadImage),
-    CubeMesh(IrnCubeMesh),
+    VertexBuffer(IrnVertexBuffer),
+    VertexBufferLayout(IrnVertexBufferLayout),
+    IndexBuffer(IrnIndexBuffer),
     UniformBuffer(IrnUniformBuffer),
     RenderSizeExpression(IrnRenderSizeExpression),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
@@ -104,7 +105,9 @@ macro_rules! with_node {
             IrNode::RenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
             IrNode::LoadImage($node) => $body,
-            IrNode::CubeMesh($node) => $body,
+            IrNode::VertexBuffer($node) => $body,
+            IrNode::VertexBufferLayout($node) => $body,
+            IrNode::IndexBuffer($node) => $body,
             IrNode::UniformBuffer($node) => $body,
             IrNode::RenderSizeExpression($node) => $body,
             IrNode::ResizeImage($node) => $body,

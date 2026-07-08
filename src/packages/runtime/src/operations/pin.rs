@@ -1,4 +1,4 @@
-﻿//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
+//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
 //! references one `OutputPin<T>` (same data type `T`), so mis-wiring - e.g.
 //! plugging an image into a value pin - is a Rust compile error. Fine-grained
 //! `Value` kinds (Float vs Path) are still checked at resolution time, not here.
@@ -60,7 +60,9 @@ macro_rules! define_pin_data_types {
             #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
             #[derive(Debug, Clone, Copy)] pub struct Shader;
             #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
-            #[derive(Debug, Clone, Copy)] pub struct Mesh;
+            #[derive(Debug, Clone, Copy)] pub struct IndexBuffer;
+            #[derive(Debug, Clone, Copy)] pub struct VertexBuffer;
+            #[derive(Debug, Clone, Copy)] pub struct VertexBufferLayout;
             // One marker per `Value` kind.
             $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
         }
@@ -75,7 +77,9 @@ macro_rules! define_pin_data_types {
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
-            Mesh,
+            IndexBuffer,
+            VertexBuffer,
+            VertexBufferLayout,
             $( $variant, )*
         }
 
@@ -89,7 +93,9 @@ macro_rules! define_pin_data_types {
         impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
         impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
         impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
-        impl WithDataType for dtype::Mesh { const DATA_TYPE: DataType = DataType::Mesh; }
+        impl WithDataType for dtype::IndexBuffer { const DATA_TYPE: DataType = DataType::IndexBuffer; }
+        impl WithDataType for dtype::VertexBuffer { const DATA_TYPE: DataType = DataType::VertexBuffer; }
+        impl WithDataType for dtype::VertexBufferLayout { const DATA_TYPE: DataType = DataType::VertexBufferLayout; }
         $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
 
         impl DataType {

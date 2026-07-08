@@ -15,11 +15,13 @@ pub struct UniformDesc {
     pub from: OutputPinRef,
 }
 
+pub use super::op_index_buffer::OpIndexBufferDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
 pub use super::op_render_size::OpRenderSizeDesc;
 pub use super::op_resize_image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
+pub use super::op_vertex_buffer::OpVertexBufferDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `lower` (no variant). Each variant
@@ -34,6 +36,8 @@ pub enum OperationDesc {
     RenderPipeline(OpRenderPipelineDesc),
     FlatColor(OpFlatColorDesc),
     LoadImage(OpLoadImageDesc),
+    VertexBuffer(OpVertexBufferDesc),
+    IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
     RenderSize(OpRenderSizeDesc),
     ResizeImage(OpResizeImageDesc),
@@ -44,7 +48,6 @@ pub enum OperationDesc {
     AudioVolume(OpAudioVolumeDesc),
     PerChannel(OpPerChannelDesc),
     VideoPlayer(OpVideoPlayerDesc),
-    CubeMesh(OpCubeMeshDesc),
 }
 
 impl OperationDesc {
@@ -57,6 +60,8 @@ impl OperationDesc {
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColor(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
+            OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
+            OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
             OperationDesc::RenderSize(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
@@ -67,7 +72,6 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
             OperationDesc::PerChannel(desc) => desc.inner.output_label(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
-            OperationDesc::CubeMesh(desc) => desc.label.as_deref(),
         }
     }
 
@@ -85,6 +89,8 @@ impl OperationDesc {
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
             OperationDesc::FlatColor(desc) => desc.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),
+            OperationDesc::VertexBuffer(desc) => desc.inputs(),
+            OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
             OperationDesc::RenderSize(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
@@ -95,7 +101,6 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.inputs(),
             OperationDesc::PerChannel(desc) => desc.inputs(),
             OperationDesc::VideoPlayer(desc) => desc.inputs(),
-            OperationDesc::CubeMesh(desc) => desc.inputs(),
         }
     }
 

@@ -1,6 +1,7 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
-use crate::mesh_data::MeshData;
+use crate::index_buffer_data::IndexBufferData;
+use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::Arc;
 use values::prelude::Value;
 
@@ -24,11 +25,12 @@ pub enum Data {
     Value(Value),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    Buffer(Arc<Vec<f32>>),
+    Buffer(Arc<Vec<f32>>), // TODO rename as AudioBuffer ?
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
-    Mesh(MeshData),
+    VertexBuffer(VertexBufferData),
+    IndexBuffer(IndexBufferData),
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is

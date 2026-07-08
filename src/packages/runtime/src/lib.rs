@@ -10,7 +10,7 @@ pub mod gpu;
 mod graph;
 mod image_data;
 mod image_library;
-mod mesh_data;
+mod index_buffer_data;
 pub mod midi;
 pub mod ndi;
 pub mod operations;
@@ -19,6 +19,7 @@ mod prelude;
 pub mod render_loop;
 mod runtime;
 mod system_variables;
+mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
