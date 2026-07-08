@@ -44,6 +44,13 @@ pub enum OperationDesc {
     AudioVolume(OpAudioVolumeDesc),
     PerChannel(OpPerChannelDesc),
     VideoPlayer(OpVideoPlayerDesc),
+
+    // Text pipeline
+    LoadFont(OpLoadFontDesc),
+    ShapeText(OpShapeTextDesc),
+    GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
+    ExtractGlyphAtlasImage(OpExtractGlyphAtlasImageDesc),
+    RenderText(OpRenderTextDesc),
 }
 
 impl OperationDesc {
@@ -66,6 +73,11 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
             OperationDesc::PerChannel(desc) => desc.inner.output_label(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFont(desc) => desc.label.as_deref(),
+            OperationDesc::ShapeText(desc) => desc.label.as_deref(),
+            OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
+            OperationDesc::ExtractGlyphAtlasImage(desc) => desc.label.as_deref(),
+            OperationDesc::RenderText(desc) => desc.label.as_deref(),
         }
     }
 
@@ -93,6 +105,11 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.inputs(),
             OperationDesc::PerChannel(desc) => desc.inputs(),
             OperationDesc::VideoPlayer(desc) => desc.inputs(),
+            OperationDesc::LoadFont(desc) => desc.inputs(),
+            OperationDesc::ShapeText(desc) => desc.inputs(),
+            OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),
+            OperationDesc::ExtractGlyphAtlasImage(desc) => desc.inputs(),
+            OperationDesc::RenderText(desc) => desc.inputs(),
         }
     }
 

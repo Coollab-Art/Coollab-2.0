@@ -1,6 +1,6 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use values::prelude::Value;
 
 /// Whether this data might be modified in the future.
@@ -27,6 +27,44 @@ pub enum Data {
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
+    
+    // --- Text Pipeline Types ---
+    FontSystem(Arc<Mutex<cosmic_text::FontSystem>>),
+    TextLayout(Arc<TextLayoutData>),
+    GlyphAtlas(Arc<GlyphAtlasData>),
+}
+
+#[derive(Clone, Debug)]
+pub struct TextLayoutData {
+    pub glyphs: Vec<TextGlyph>,
+    pub size: [f32; 2],
+}
+
+#[derive(Clone, Debug)]
+pub struct TextGlyph {
+    pub physical_x: f32,
+    pub physical_y: f32,
+    /// The Y position of the top of this glyph's line (from `LayoutRun::line_y`).
+    /// Stored separately from `physical_y` to avoid changing the `cache_key`
+    /// (which encodes sub-pixel offsets derived from the y passed to `physical()`).
+    pub line_y: f32,
+    pub cache_key: cosmic_text::CacheKey,
+    pub color_opt: Option<cosmic_text::Color>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GlyphAtlasData {
+    pub image: ImageData,
+    pub glyph_infos: std::collections::HashMap<cosmic_text::CacheKey, GlyphInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GlyphInfo {
+    pub uv: [f32; 4],
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is

@@ -1,4 +1,4 @@
-﻿//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
+//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
 //! references one `OutputPin<T>` (same data type `T`), so mis-wiring - e.g.
 //! plugging an image into a value pin - is a Rust compile error. Fine-grained
 //! `Value` kinds (Float vs Path) are still checked at resolution time, not here.
@@ -60,6 +60,9 @@ macro_rules! define_pin_data_types {
             #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
             #[derive(Debug, Clone, Copy)] pub struct Shader;
             #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
+            #[derive(Debug, Clone, Copy)] pub struct FontSystem;
+            #[derive(Debug, Clone, Copy)] pub struct TextLayout;
+            #[derive(Debug, Clone, Copy)] pub struct GlyphAtlas;
             // One marker per `Value` kind.
             $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
         }
@@ -74,6 +77,9 @@ macro_rules! define_pin_data_types {
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
+            FontSystem,
+            TextLayout,
+            GlyphAtlas,
             $( $variant, )*
         }
 
@@ -87,6 +93,9 @@ macro_rules! define_pin_data_types {
         impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
         impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
         impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
+        impl WithDataType for dtype::FontSystem { const DATA_TYPE: DataType = DataType::FontSystem; }
+        impl WithDataType for dtype::TextLayout { const DATA_TYPE: DataType = DataType::TextLayout; }
+        impl WithDataType for dtype::GlyphAtlas { const DATA_TYPE: DataType = DataType::GlyphAtlas; }
         $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
 
         impl DataType {

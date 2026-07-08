@@ -1,7 +1,8 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpLoadImage, OpMakeRenderPipeline, OpMakeShader, OpPerChannel,
-    OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpLoadImage, OpMakeRenderPipeline, OpMakeShader,
+    OpPerChannel, OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer,
+    OpVideoPlayer, OpLoadFont, OpShapeText, OpGenerateGlyphAtlas, OpExtractGlyphAtlasImage, OpRenderText,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -228,5 +229,10 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
         OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(wgpu, desc)?),
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
+        OperationDesc::LoadFont(desc) => Box::new(OpLoadFont::new(desc)),
+        OperationDesc::ShapeText(desc) => Box::new(OpShapeText::new(desc)),
+        OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
+        OperationDesc::ExtractGlyphAtlasImage(desc) => Box::new(OpExtractGlyphAtlasImage::new(desc)),
+        OperationDesc::RenderText(desc) => Box::new(OpRenderText::new(desc)),
     })
 }

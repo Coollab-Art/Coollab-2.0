@@ -171,6 +171,62 @@ impl Lowering {
                     },
                 )))
             }
+            IrNode::LoadFont(op) => {
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::LoadFont(OpLoadFontDesc {
+                            label: op.label.clone(),
+                        })),
+                )
+            }
+            IrNode::ShapeText(op) => {
+                let font_system = self.resolve_pin(view, memo, &op.input_pins.font_system)?;
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ShapeText(OpShapeTextDesc {
+                            label: op.label.clone(),
+                            font_system: InputPin::new(font_system),
+                            text: InputPin::new(text),
+                            size: InputPin::new(size),
+                        })),
+                )
+            }
+            IrNode::GenerateGlyphAtlas(op) => {
+                let font_system = self.resolve_pin(view, memo, &op.input_pins.font_system)?;
+                let layout = self.resolve_pin(view, memo, &op.input_pins.layout)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc {
+                            label: op.label.clone(),
+                            font_system: InputPin::new(font_system),
+                            layout: InputPin::new(layout),
+                        })),
+                )
+            }
+            IrNode::ExtractGlyphAtlasImage(op) => {
+                let atlas = self.resolve_pin(view, memo, &op.input_pins.atlas)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ExtractGlyphAtlasImage(OpExtractGlyphAtlasImageDesc {
+                            label: op.label.clone(),
+                            atlas: InputPin::new(atlas),
+                        })),
+                )
+            }
+            IrNode::RenderText(op) => {
+                let layout = self.resolve_pin(view, memo, &op.input_pins.layout)?;
+                let atlas = self.resolve_pin(view, memo, &op.input_pins.atlas)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::RenderText(OpRenderTextDesc {
+                            label: op.label.clone(),
+                            layout: InputPin::new(layout),
+                            atlas: InputPin::new(atlas),
+                        })),
+                )
+            }
             IrNode::FlatColor(op) => {
                 let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
@@ -467,7 +523,12 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Fft(_)
         | IrNode::AudioVolume(_)
         | IrNode::PerChannel(_)
-        | IrNode::VideoPlayer(_) => true,
+        | IrNode::VideoPlayer(_)
+        | IrNode::LoadFont(_)
+        | IrNode::ShapeText(_)
+        | IrNode::GenerateGlyphAtlas(_)
+        | IrNode::ExtractGlyphAtlasImage(_)
+        | IrNode::RenderText(_) => true,
         IrNode::Constant(_)
         | IrNode::Variable(_)
         | IrNode::Time(_)

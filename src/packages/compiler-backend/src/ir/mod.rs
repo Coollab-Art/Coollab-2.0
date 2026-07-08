@@ -1,4 +1,4 @@
-﻿//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
+//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `lower`'s job). Each node is a concrete
 //! type implementing `IrNodeView`, holding its compile-time-known input pins in a
@@ -81,6 +81,11 @@ pub enum IrNode {
     AudioVolume(IrnAudioVolume),
     PerChannel(IrnPerChannel),
     VideoPlayer(IrnVideoPlayer),
+    LoadFont(IrnLoadFont),
+    ShapeText(IrnShapeText),
+    GenerateGlyphAtlas(IrnGenerateGlyphAtlas),
+    ExtractGlyphAtlasImage(IrnExtractGlyphAtlasImage),
+    RenderText(IrnRenderText),
     // Sources. The varying-data-type ones (Constant/Variable/GraphInput) store an
     // erased `*Source` payload; their typed `Irn*<T>` builders feed `add_node`.
     Constant(ConstantSource),
@@ -113,6 +118,11 @@ macro_rules! with_node {
             IrNode::AudioVolume($node) => $body,
             IrNode::PerChannel($node) => $body,
             IrNode::VideoPlayer($node) => $body,
+            IrNode::LoadFont($node) => $body,
+            IrNode::ShapeText($node) => $body,
+            IrNode::GenerateGlyphAtlas($node) => $body,
+            IrNode::ExtractGlyphAtlasImage($node) => $body,
+            IrNode::RenderText($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,
             IrNode::Time($node) => $body,

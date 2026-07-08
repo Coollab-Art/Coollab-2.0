@@ -11,5 +11,7 @@ irgraph_tests!(
     resize_image,
     resize_image_fixed,
     frame_history_delay,
-    frame_history_difference
+    frame_history_difference,
+    text,
+    text_atlas,
 );

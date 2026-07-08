@@ -474,6 +474,11 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::Convert(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
-        | OperationDesc::VideoPlayer(_) => None,
+        | OperationDesc::VideoPlayer(_)
+        | OperationDesc::LoadFont(_)
+        | OperationDesc::ShapeText(_)
+        | OperationDesc::GenerateGlyphAtlas(_)
+        | OperationDesc::ExtractGlyphAtlasImage(_)
+        | OperationDesc::RenderText(_) => None,
     }
 }
