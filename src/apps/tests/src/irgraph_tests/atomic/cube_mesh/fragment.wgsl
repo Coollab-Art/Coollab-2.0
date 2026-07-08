@@ -9,7 +9,7 @@ fn main(in: VertexOutput) -> @location(0) vec4f {
     // BASIC BLINN PHONG
 
     // Hardcoded Material & Light Properties
-    let object_color = vec3f(1.0, 1.0, 0.2); // Light yellow
+    let object_color = vec3f(1.0, 1.0, 0.0); // White
     let light_pos    = vec3f(2.0, 4.0, -3.0);  // Light source position
     let view_pos     = vec3f(0.0, 0.0, 5.0);  // Camera/Eye position
     

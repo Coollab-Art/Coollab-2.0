@@ -71,15 +71,15 @@ pub fn test() -> Result<Ir> {
     let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./cube_mesh/vertex.wgsl"),
+        include_str!("./vertex.wgsl"),
         ShaderStage::Vertex,
     ));
     let fragment = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./cube_mesh/fragment.wgsl"),
+        include_str!("./fragment.wgsl"),
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
+    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
     pipeline.input_pins.vertex_shader.connect(vertex);
     pipeline.input_pins.fragment_shader.connect(fragment);
 
