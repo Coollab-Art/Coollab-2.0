@@ -312,7 +312,7 @@ pub(super) fn create_pass_nodes(
         pipeline.input_pins.fragment_shader.connect(fragment_shader);
         let pipeline_node = graph.add_node(pipeline);
 
-        let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);
+        let mut render_pass = IrnRenderPass::new(Some(label), bind_groups); // TODO pass mesh
         render_pass.pipeline.connect(pipeline_node);
         // The render size is fed by the same `IrnRenderSizeExpression` that feeds
         // this pass's RENDERSIZE UBO, so the expression is evaluated once.

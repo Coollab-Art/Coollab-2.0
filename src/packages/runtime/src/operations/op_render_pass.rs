@@ -12,7 +12,8 @@ pub struct OpRenderPassDesc {
     pub pipeline: InputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<BindGroupDesc>,
     pub render_size: InputPin<dtype::ImageSize>,
-    pub vertex_count: u32,
+    pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
+    pub index_buffer: Option<InputPin<dtype::IndexBuffer>>,
 }
 
 impl OpRenderPassDesc {
@@ -23,6 +24,12 @@ impl OpRenderPassDesc {
             bind_group.collect_inputs(&mut |from| inputs.push(from));
         }
         inputs.push(self.render_size.from);
+        for vb in &self.vertex_buffers {
+            inputs.push(vb.from);
+        }
+        if let Some(ib) = &self.index_buffer {
+            inputs.push(ib.from);
+        }
         inputs
     }
 }
@@ -36,6 +43,26 @@ impl OpRenderPassDesc {
         // The pipeline carries the bind-group layouts we create bind groups
         // against and the output format we allocate the target with.
         let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
+
+        let mut vertex_buffers_data = Vec::with_capacity(self.vertex_buffers.len());
+        for vb in &self.vertex_buffers {
+            match ctx.resolve_data(vb.from)? {
+                Data::VertexBuffer(data) => vertex_buffers_data.push(data),
+                other => {
+                    return Err(format!("vertex_buffer pin fed by {other:?} (compiler bug)").into());
+                }
+            }
+        }
+
+        let index_buffer_data = match &self.index_buffer {
+            Some(ib) => match ctx.resolve_data(ib.from)? {
+                Data::IndexBuffer(data) => Some(data),
+                other => {
+                    return Err(format!("index_buffer pin fed by {other:?} (compiler bug)").into());
+                }
+            },
+            None => None,
+        };
 
         let bind_groups: Vec<wgpu::BindGroup> = self
             .bind_groups
@@ -113,7 +140,20 @@ impl OpRenderPassDesc {
             for (index, bind_group) in bind_groups.iter().enumerate() {
                 render_pass.set_bind_group(index as u32, bind_group, &[]);
             }
-            render_pass.draw(0..self.vertex_count, 0..1);
+            for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
+                render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
+            }
+            if let Some(index_buffer) = index_buffer_data {
+                render_pass
+                    .set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
+                render_pass.draw_indexed(0..index_buffer.index_count, 0, 0..1);
+            } else {
+                let vertex_count = vertex_buffers_data
+                    .first()
+                    .map(|vb| vb.vertex_count)
+                    .unwrap_or(3); // Default to 3 for screen-filling triangle if no vertex buffer
+                render_pass.draw(0..vertex_count, 0..1);
+            }
         }
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
         ctx.generate_mipmaps(&texture)?;

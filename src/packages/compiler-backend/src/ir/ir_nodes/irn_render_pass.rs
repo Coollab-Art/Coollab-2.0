@@ -7,20 +7,22 @@ pub struct IrnRenderPass {
     pub label: Option<String>,
     pub pipeline: IrInputPin<dtype::RenderPipeline>,
     pub bind_groups: Vec<IrBindGroup>,
-    pub vertex_count: u32,
     pub render_size: IrInputPin<dtype::ImageSize>,
+    pub vertex_buffers: Vec<IrInputPin<dtype::VertexBuffer>>,
+    pub index_buffer: IrInputPin<dtype::IndexBuffer>,
 }
 
 impl IrnRenderPass {
     /// The dynamic-arity bind-group pins are passed in
     /// already wired (see `89-Operation Pin Constructors.md`).
-    pub fn new(label: Option<String>, bind_groups: Vec<IrBindGroup>, vertex_count: u32) -> Self {
+    pub fn new(label: Option<String>, bind_groups: Vec<IrBindGroup>) -> Self {
         Self {
             label,
             pipeline: IrInputPin::new("pipeline"),
             bind_groups,
-            vertex_count,
             render_size: IrInputPin::new("render_size"),
+            vertex_buffers: Vec::new(),
+            index_buffer: IrInputPin::new("index_buffer"),
         }
     }
 }

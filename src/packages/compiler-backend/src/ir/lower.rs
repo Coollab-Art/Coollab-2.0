@@ -188,9 +188,16 @@ impl Lowering {
                         })),
                 )
             }
-            IrNode::CubeMesh(op) => op_ref(self.out.add_operation(OperationDesc::CubeMesh(
-                OpCubeMeshDesc {
+            IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
+                OperationDesc::VertexBuffer(OpVertexBufferDesc {
                     label: op.label.clone(),
+                    data: op.data.clone(),
+                }),
+            )),
+            IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
+                OpIndexBufferDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
                 },
             ))),
             IrNode::UniformBuffer(op) => {
@@ -429,12 +436,22 @@ impl Lowering {
         }
         let pipeline = InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
         let render_size = InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
+        let mut vertex_buffers = Vec::with_capacity(render_pass.vertex_buffers.len());
+        for vb in &render_pass.vertex_buffers {
+            vertex_buffers.push(InputPin::new(self.resolve_pin(view, memo, vb)?));
+        }
+        let index_buffer = if render_pass.index_buffer.from().is_some() {
+            Some(InputPin::new(self.resolve_pin(view, memo, &render_pass.index_buffer)?))
+        } else {
+            None
+        };
         Ok(OpRenderPassDesc {
             label: render_pass.label.clone(),
             pipeline,
             bind_groups,
             render_size,
-            vertex_count: render_pass.vertex_count,
+            vertex_buffers,
+            index_buffer,
         })
     }
 }
@@ -456,7 +473,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::LoadImage(_)
-        | IrNode::CubeMesh(_)
+        | IrNode::VertexBuffer(_)
+        | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)
         | IrNode::RenderSizeExpression(_)
         | IrNode::ResizeImage(_)
@@ -703,7 +721,7 @@ mod tests {
         let pipeline_node = graph.add_node(pipeline);
 
         let render_size = graph.add_node(IrnRenderSize);
-        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
+        let mut render_pass = IrnRenderPass::new(None, vec![]);
         render_pass.pipeline.connect(pipeline_node);
         render_pass.render_size.connect(render_size);
         let output = graph.add_node(render_pass);

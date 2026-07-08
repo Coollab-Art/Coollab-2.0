@@ -366,7 +366,7 @@ pub(super) fn create_render_pass_node(
     pipeline.input_pins.fragment_shader.connect(fragment_shader);
     let pipeline_node = graph.add_node(pipeline);
 
-    let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, 3);
+    let mut render_pass = IrnRenderPass::new(Some(label), bind_groups); // TODO add mesh
     render_pass.pipeline.connect(pipeline_node);
     render_pass
         .render_size
