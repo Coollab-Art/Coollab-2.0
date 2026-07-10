@@ -105,17 +105,80 @@ float time;
 // math functions
 //
 
-float hash(const float n) { return fract(sin(n) * 43758.54554213); }
-vec2 hash2(const float n) {
-  return fract(sin(vec2(n, n + 1.)) * vec2(43758.5453123));
+
+
+uint uint_hash_1D_to_1D(uint seed)
+{
+    // A single iteration of Bob Jenkins' One-At-A-Time hashing algorithm.
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
 }
-vec2 hash2(const vec2 n) {
-  return fract(sin(vec2(n.x * n.y, n.x + n.y)) * vec2(25.1459123, 312.3490423));
+uint uint_hash_2D_to_1D(uvec2 seed)
+{
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
 }
-vec3 hash3(const vec2 n) {
-  return fract(sin(vec3(n.x, n.y, n + 2.0)) *
-               vec3(36.5453123, 43.1459123, 11234.3490423));
+uvec2 uint_hash_1D_to_2D(uint seed)
+{
+    uint rand1 = uint_hash_1D_to_1D(seed);
+    uint rand2 = uint_hash_1D_to_1D(rand1);
+    return uvec2(rand1, rand2);
 }
+uvec2 uint_hash_2D_to_2D(uvec2 seed)
+{
+    return uint_hash_1D_to_2D(uint_hash_2D_to_1D(seed));
+}
+uvec3 uint_hash_1D_to_3D(uint seed)
+{
+    uint rand1 = uint_hash_1D_to_1D(seed);
+    uint rand2 = uint_hash_1D_to_1D(rand1);
+    uint rand3 = uint_hash_1D_to_1D(rand2);
+    return uvec3(rand1, rand2, rand3);
+}
+uvec3 uint_hash_2D_to_3D(uvec2 seed)
+{
+    return uint_hash_1D_to_3D(uint_hash_2D_to_1D(seed));
+}
+float float_0_to_1_from_uint(uint x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+vec2 vec2_0_to_1_from_uint(uvec2 x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return vec2(x) / UINT_MAX_AS_FLOAT;
+}
+vec3 vec3_0_to_1_from_uint(uvec3 x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return vec3(x) / UINT_MAX_AS_FLOAT;
+}
+
+float hash_0_to_1_1D_to_1D(float seed)
+{
+    return float_0_to_1_from_uint(uint_hash_1D_to_1D(floatBitsToUint(seed)));
+}
+vec2 hash_0_to_1_1D_to_2D(float seed)
+{
+    return vec2_0_to_1_from_uint(uint_hash_1D_to_2D(floatBitsToUint(seed)));
+}
+vec2 hash_0_to_1_2D_to_2D(vec2 seed)
+{
+    return vec2_0_to_1_from_uint(uint_hash_2D_to_2D(floatBitsToUint(seed)));
+}
+vec3 hash_0_to_1_2D_to_3D(vec2 seed)
+{
+    return vec3_0_to_1_from_uint(uint_hash_2D_to_3D(floatBitsToUint(seed)));
+}
+
+float hash(const float n) { return hash_0_to_1_1D_to_1D(n); }
+vec2 hash2(const float n) { return hash_0_to_1_1D_to_2D(n); }
+vec2 hash2(const vec2 n) { return hash_0_to_1_2D_to_2D(n); }
+vec3 hash3(const vec2 n) { return hash_0_to_1_2D_to_3D(n); }
 //
 // intersection functions
 //
