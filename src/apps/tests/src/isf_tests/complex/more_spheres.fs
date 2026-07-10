@@ -158,27 +158,11 @@ vec3 vec3_0_to_1_from_uint(uvec3 x)
     return vec3(x) / UINT_MAX_AS_FLOAT;
 }
 
-float hash_0_to_1_1D_to_1D(float seed)
-{
-    return float_0_to_1_from_uint(uint_hash_1D_to_1D(floatBitsToUint(seed)));
+uint global_seed;
+vec2 next_rand2() {
+    global_seed = uint_hash_1D_to_1D(global_seed);
+    return vec2_0_to_1_from_uint(uint_hash_1D_to_2D(global_seed));
 }
-vec2 hash_0_to_1_1D_to_2D(float seed)
-{
-    return vec2_0_to_1_from_uint(uint_hash_1D_to_2D(floatBitsToUint(seed)));
-}
-vec2 hash_0_to_1_2D_to_2D(vec2 seed)
-{
-    return vec2_0_to_1_from_uint(uint_hash_2D_to_2D(floatBitsToUint(seed)));
-}
-vec3 hash_0_to_1_2D_to_3D(vec2 seed)
-{
-    return vec3_0_to_1_from_uint(uint_hash_2D_to_3D(floatBitsToUint(seed)));
-}
-
-float hash(const float n) { return hash_0_to_1_1D_to_1D(n); }
-vec2 hash2(const float n) { return hash_0_to_1_1D_to_2D(n); }
-vec2 hash2(const vec2 n) { return hash_0_to_1_2D_to_2D(n); }
-vec3 hash3(const vec2 n) { return hash_0_to_1_2D_to_3D(n); }
 //
 // intersection functions
 //
@@ -213,12 +197,13 @@ float intersectUnitSphere(const vec3 ro, const vec3 rd, const vec3 sph) {
 //
 
 void getSphereOffset(const vec2 grid, out vec2 center) {
-  center = (hash2(grid + vec2(43.12, 1.23)) - vec2(0.5)) * (GRIDSIZESMALL);
+  uvec2 grid_u = uvec2(ivec2(grid));
+  center = (vec2_0_to_1_from_uint(uint_hash_2D_to_2D(grid_u + uvec2(4312, 123))) - vec2(0.5)) * (GRIDSIZESMALL);
 }
 void getMovingSpherePosition(const vec2 grid, const vec2 sphereOffset,
                              out vec3 center) {
-  // falling?
-  float s = 0.1 + hash(grid.x * 1.23114 + 5.342 + 74.324231 * grid.y);
+  uvec2 grid_u = uvec2(ivec2(grid));
+  float s = 0.1 + float_0_to_1_from_uint(uint_hash_2D_to_1D(grid_u + uvec2(5342, 7432)));
   float t = 14. * s + time / s;
 
   float y = s * MAXHEIGHT * abs(cos(t));
@@ -232,7 +217,8 @@ void getSpherePosition(const vec2 grid, const vec2 sphereOffset,
   center = vec3(offset.x, 0., offset.y) + 0.5 * vec3(GRIDSIZE, 2., GRIDSIZE);
 }
 vec3 getSphereColor(const vec2 grid) {
-  return 0.8 * normalize(hash3(grid + vec2(43.12 * grid.y, 12.23 * grid.x)));
+  uvec2 grid_u = uvec2(ivec2(grid));
+  return 0.8 * normalize(vec3_0_to_1_from_uint(uint_hash_2D_to_3D(grid_u + uvec2(1223, 4312))));
 }
 
 vec3 sundir = normalize(vec3(-1.0, 0.8, 0.2));
@@ -289,7 +275,8 @@ vec3 traceRec(const vec3 ro, const vec3 rd, out vec3 intersection,
         material = 2;
       }
 
-      mm = step(dis.xyz, dis.zyx);
+      mm = vec3(0.0, 1.0, 0.0);
+      if (dis.x < dis.z) { mm.x = 1.0; } else { mm.z = 1.0; }
       dis += mm * rs * ri;
       pos += mm * rs;
     }
@@ -360,7 +347,8 @@ vec3 trace(const vec3 ro, const vec3 rd, out vec3 intersection, out vec3 normal,
 vec2 rv2;
 
 vec3 cosWeightedRandomHemisphereDirection2(const vec3 n) {
-  vec3 uu = normalize(cross(n, vec3(0.0, 1.0, 1.0)));
+  vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 uu = normalize(cross(n, up));
   vec3 vv = cross(uu, n);
 
   float ra = sqrt(rv2.y);
@@ -384,7 +372,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   int material;
   vec3 normal, intersection;
   float dist;
-  float seed = time + (p.x + iResolution.x * p.y) * 1.51269341231;
+
+  global_seed = uint_hash_2D_to_1D(uvec2(ivec2(fragCoord)));
+  global_seed = uint_hash_2D_to_1D(uvec2(global_seed, floatBitsToUint(iTime)));
 
   for (int j = 0; j < SAMPLES; j++) {
     float fj = float(j);
@@ -393,7 +383,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     time = iTime + fj / (float(SAMPLES) * TARGETFPS);
 #endif
 
-    rv2 = hash2(24.4316544311 * fj + time + seed);
+    global_seed = uint_hash_2D_to_1D(uvec2(global_seed, uint(j)));
+    rv2 = next_rand2();
 
     vec2 pt = p + rv2 / (0.5 * iResolution.xy);
 
@@ -430,7 +421,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 colsample = vec3(1.);
 
     // first hit
-    rv2 = hash2((rv2.x * 2.4543263 + rv2.y) * (time + 1.));
+    rv2 = next_rand2();
     colsample *= trace(ro, rd, intersection, normal, dist, material);
 
     // bounces
@@ -439,8 +430,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         rd = cosWeightedRandomHemisphereDirection2(normal);
         ro = intersection + EPSILON * rd;
 
-        rv2 = hash2((rv2.x * 2.4543263 + rv2.y) * (time + 1.) +
-                    (float(i + 1) * .23));
+        rv2 = next_rand2();
 
         colsample *= traceRec(ro, rd, intersection, normal, dist, material);
       }
