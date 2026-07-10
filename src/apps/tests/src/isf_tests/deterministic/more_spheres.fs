@@ -1,0 +1,455 @@
+/*{
+    "DESCRIPTION": "MOTIONBLUR is both an input variable and a #ifdef, causing problems with our code that replaces bool variables // Converted by Alexander Shvets from https://www.shadertoy.com/view/lsX3DH",
+    "CATEGORIES": [
+        "Shadertoy",
+        "Generator"
+    ],
+    "INPUTS": [
+        {
+            "NAME": "MOTIONBLUR",
+            "TYPE": "bool",
+            "DEFAULT": true
+        },
+        {
+            "NAME": "DEPTHOFFIELD",
+            "TYPE": "bool",
+            "DEFAULT": true
+        },
+        {
+            "NAME": "TARGETFPS",
+            "MIN": 0,
+            "MAX": 60,
+            "TYPE": "float",
+            "DEFAULT": 60
+        },
+        {
+            "NAME": "SPEED",
+            "TYPE": "float",
+            "DEFAULT": 0.5
+        },
+        {
+            "NAME": "MAXHEIGHT",
+            "TYPE": "float",
+            "DEFAULT": 10
+        },
+        {
+            "NAME": "GRIDSIZESMALL",
+            "TYPE": "float",
+            "DEFAULT": 5.9
+        },
+        {
+            "NAME": "GRIDSIZE",
+            "TYPE": "float",
+            "DEFAULT": 8
+        },
+        {
+            "NAME": "MAXDISTANCE",
+            "TYPE": "float",
+            "DEFAULT": 180
+        },
+        {
+            "NAME": "EPSILON",
+            "TYPE": "float",
+            "DEFAULT": 0.001
+        },
+        {
+            "NAME": "FOCUSBLUR",
+            "TYPE": "float",
+            "DEFAULT": 0.25
+        },
+        {
+            "NAME": "FOCUSDISTANCE",
+            "TYPE": "float",
+            "DEFAULT": 17
+        }
+    ]
+}*/
+
+float iTime = TIME;
+vec3 iResolution = vec3(RENDERSIZE, 1.);
+
+// More spheres. Created by Reinder Nijhoff 2013
+// @reindernijhoff
+//
+// https://www.shadertoy.com/view/lsX3DH
+//
+// based on:
+// http://www.iquilezles.org/www/articles/simplepathtracing/simplepathtracing.htm
+//
+
+// #define MOTIONBLUR
+// #define DEPTHOFFIELD
+
+#define CUBEMAPSIZE 256
+
+#define SAMPLES 8
+#define PATHDEPTH 4
+// #define TARGETFPS 60.
+
+// #define FOCUSDISTANCE 17.
+// #define FOCUSBLUR 0.25
+
+#define RAYCASTSTEPS 20
+#define RAYCASTSTEPSRECURSIVE 2
+
+// #define EPSILON 0.001
+// #define MAXDISTANCE 180.
+// #define GRIDSIZE 8.
+// #define GRIDSIZESMALL 5.9
+// #define MAXHEIGHT 10.
+// #define SPEED 0.5
+
+float time;
+
+//
+// math functions
+//
+
+
+
+uint uint_hash_1D_to_1D(uint seed)
+{
+    // A single iteration of Bob Jenkins' One-At-A-Time hashing algorithm.
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed)
+{
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+uvec2 uint_hash_1D_to_2D(uint seed)
+{
+    uint rand1 = uint_hash_1D_to_1D(seed);
+    uint rand2 = uint_hash_1D_to_1D(rand1);
+    return uvec2(rand1, rand2);
+}
+uvec2 uint_hash_2D_to_2D(uvec2 seed)
+{
+    return uint_hash_1D_to_2D(uint_hash_2D_to_1D(seed));
+}
+uvec3 uint_hash_1D_to_3D(uint seed)
+{
+    uint rand1 = uint_hash_1D_to_1D(seed);
+    uint rand2 = uint_hash_1D_to_1D(rand1);
+    uint rand3 = uint_hash_1D_to_1D(rand2);
+    return uvec3(rand1, rand2, rand3);
+}
+uvec3 uint_hash_2D_to_3D(uvec2 seed)
+{
+    return uint_hash_1D_to_3D(uint_hash_2D_to_1D(seed));
+}
+float float_0_to_1_from_uint(uint x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+vec2 vec2_0_to_1_from_uint(uvec2 x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return vec2(x) / UINT_MAX_AS_FLOAT;
+}
+vec3 vec3_0_to_1_from_uint(uvec3 x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return vec3(x) / UINT_MAX_AS_FLOAT;
+}
+
+uint global_seed;
+vec2 next_rand2() {
+    global_seed = uint_hash_1D_to_1D(global_seed);
+    return vec2_0_to_1_from_uint(uint_hash_1D_to_2D(global_seed));
+}
+//
+// intersection functions
+//
+
+float intersectPlane(const vec3 ro, const vec3 rd, const float height) {
+  if (rd.y == 0.0)
+    return 500.;
+  float d = -(ro.y - height) / rd.y;
+  if (d > 0.) {
+    return d;
+  }
+  return 500.;
+}
+
+float intersectUnitSphere(const vec3 ro, const vec3 rd, const vec3 sph) {
+  vec3 ds = ro - sph;
+  float bs = dot(rd, ds);
+  float cs = dot(ds, ds) - 1.0;
+  float ts = bs * bs - cs;
+
+  if (ts > 0.0) {
+    ts = -bs - sqrt(ts);
+    if (ts > 0.) {
+      return ts;
+    }
+  }
+  return 500.;
+}
+
+//
+// Scene
+//
+
+void getSphereOffset(const vec2 grid, out vec2 center) {
+  uvec2 grid_u = uvec2(ivec2(grid));
+  center = (vec2_0_to_1_from_uint(uint_hash_2D_to_2D(grid_u + uvec2(4312, 123))) - vec2(0.5)) * (GRIDSIZESMALL);
+}
+void getMovingSpherePosition(const vec2 grid, const vec2 sphereOffset,
+                             out vec3 center) {
+  uvec2 grid_u = uvec2(ivec2(grid));
+  float s = 0.1 + float_0_to_1_from_uint(uint_hash_2D_to_1D(grid_u + uvec2(5342, 7432)));
+  float t = 14. * s + time / s;
+
+  float y = s * MAXHEIGHT * abs(cos(t));
+  vec2 offset = grid + sphereOffset;
+
+  center = vec3(offset.x, y, offset.y) + 0.5 * vec3(GRIDSIZE, 2., GRIDSIZE);
+}
+void getSpherePosition(const vec2 grid, const vec2 sphereOffset,
+                       out vec3 center) {
+  vec2 offset = grid + sphereOffset;
+  center = vec3(offset.x, 0., offset.y) + 0.5 * vec3(GRIDSIZE, 2., GRIDSIZE);
+}
+vec3 getSphereColor(const vec2 grid) {
+  uvec2 grid_u = uvec2(ivec2(grid));
+  return 0.8 * normalize(vec3_0_to_1_from_uint(uint_hash_2D_to_3D(grid_u + uvec2(1223, 4312))));
+}
+
+vec3 sundir = normalize(vec3(-1.0, 0.8, 0.2));
+
+vec3 getBackgroundColor(const vec3 ro, const vec3 rd) {
+  return vec3(0.8, 0.9, 1.0) * (1.8 * (rd.y + 0.5));
+}
+
+// code duplication because the for-loop requires a const
+vec3 traceRec(const vec3 ro, const vec3 rd, out vec3 intersection,
+              out vec3 normal, out float dist, out int material) {
+  dist = MAXDISTANCE;
+  float distcheck;
+
+  vec3 sphereCenter, col;
+
+  material = 0;
+  col = getBackgroundColor(ro, rd);
+
+  if ((distcheck = intersectPlane(ro, rd, 0.)) < MAXDISTANCE) {
+    dist = distcheck;
+    material = 1;
+    normal = vec3(0., 1., 0.);
+    col = vec3(0.5);
+  }
+
+  // trace grid
+  vec3 pos = floor(ro / GRIDSIZE) * GRIDSIZE;
+  vec3 ri = 1.0 / rd;
+  vec3 rs = sign(rd) * GRIDSIZE;
+  vec3 dis = (pos - ro + 0.5 * GRIDSIZE + rs * 0.5) * ri;
+  vec3 mm = vec3(0.0);
+  vec2 offset;
+
+  for (int i = 0; i < RAYCASTSTEPSRECURSIVE; i++) {
+    if (material == 2)
+      break;
+    {
+      getSphereOffset(pos.xz, offset);
+
+      getMovingSpherePosition(pos.xz, -offset, sphereCenter);
+      if ((distcheck = intersectUnitSphere(ro, rd, sphereCenter)) < dist) {
+        dist = distcheck;
+        normal = normalize((ro + rd * dist) - sphereCenter);
+        col = getSphereColor(pos.xz);
+        material = 2;
+      }
+
+      getSpherePosition(pos.xz, offset, sphereCenter);
+      if ((distcheck = intersectUnitSphere(ro, rd, sphereCenter)) < dist) {
+        dist = distcheck;
+        normal = normalize((ro + rd * dist) - sphereCenter);
+        col = getSphereColor(pos.xz + vec2(1., 2.));
+        material = 2;
+      }
+
+      mm = vec3(0.0, 1.0, 0.0);
+      if (dis.x < dis.z) { mm.x = 1.0; } else { mm.z = 1.0; }
+      dis += mm * rs * ri;
+      pos += mm * rs;
+    }
+  }
+
+  intersection = ro + rd * dist;
+
+  return col;
+}
+
+vec3 trace(const vec3 ro, const vec3 rd, out vec3 intersection, out vec3 normal,
+           out float dist, out int material) {
+  dist = MAXDISTANCE;
+  float distcheck;
+
+  vec3 sphereCenter, col, normalcheck;
+
+  material = 0;
+  col = getBackgroundColor(ro, rd);
+
+  if ((distcheck = intersectPlane(ro, rd, 0.)) < MAXDISTANCE) {
+    dist = distcheck;
+    material = 1;
+    normal = vec3(0., 1., 0.);
+    col = vec3(0.5);
+  }
+
+  // trace grid
+  vec3 pos = floor(ro / GRIDSIZE) * GRIDSIZE;
+  vec3 ri = 1.0 / rd;
+  vec3 rs = sign(rd) * GRIDSIZE;
+  vec3 dis = (pos - ro + 0.5 * GRIDSIZE + rs * 0.5) * ri;
+  vec3 mm = vec3(0.0);
+  vec2 offset;
+
+  for (int i = 0; i < RAYCASTSTEPS; i++) {
+    if (material == 2 || distance(ro.xz, pos.xz) > dist + GRIDSIZE)
+      break;
+    {
+      getSphereOffset(pos.xz, offset);
+
+      getMovingSpherePosition(pos.xz, -offset, sphereCenter);
+      if ((distcheck = intersectUnitSphere(ro, rd, sphereCenter)) < dist) {
+        dist = distcheck;
+        normal = normalize((ro + rd * dist) - sphereCenter);
+        col = getSphereColor(pos.xz);
+        material = 2;
+      }
+
+      getSpherePosition(pos.xz, offset, sphereCenter);
+      if ((distcheck = intersectUnitSphere(ro, rd, sphereCenter)) < dist) {
+        dist = distcheck;
+        normal = normalize((ro + rd * dist) - sphereCenter);
+        col = getSphereColor(pos.xz + vec2(1., 2.));
+        material = 2;
+      }
+      mm = step(dis.xyz, dis.zyx);
+      dis += mm * rs * ri;
+      pos += mm * rs;
+    }
+  }
+
+  intersection = ro + rd * dist;
+
+  return col;
+}
+
+vec2 rv2;
+
+vec3 cosWeightedRandomHemisphereDirection2(const vec3 n) {
+  vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 uu = normalize(cross(n, up));
+  vec3 vv = cross(uu, n);
+
+  float ra = sqrt(rv2.y);
+  float rx = ra * cos(6.2831 * rv2.x);
+  float ry = ra * sin(6.2831 * rv2.x);
+  float rz = sqrt(1.0 - rv2.y);
+  vec3 rr = vec3(rx * uu + ry * vv + rz * n);
+
+  return normalize(rr);
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  time = iTime;
+  vec2 q = fragCoord.xy / iResolution.xy;
+  vec2 p = -1.0 + 2.0 * q;
+  p.x *= iResolution.x / iResolution.y;
+
+  vec3 col = vec3(0.);
+
+  // raytrace
+  int material;
+  vec3 normal, intersection;
+  float dist;
+
+  global_seed = uint_hash_2D_to_1D(uvec2(ivec2(fragCoord)));
+  global_seed = uint_hash_2D_to_1D(uvec2(global_seed, floatBitsToUint(iTime)));
+
+  for (int j = 0; j < SAMPLES; j++) {
+    float fj = float(j);
+
+#ifdef MOTIONBLUR
+    time = iTime + fj / (float(SAMPLES) * TARGETFPS);
+#endif
+
+    global_seed = uint_hash_2D_to_1D(uvec2(global_seed, uint(j)));
+    rv2 = next_rand2();
+
+    vec2 pt = p + rv2 / (0.5 * iResolution.xy);
+
+    // camera
+    vec3 ro = vec3(cos(0.232 * time) * 10., 6. + 3. * cos(0.3 * time),
+                   GRIDSIZE * (time / SPEED));
+    vec3 ta =
+        ro + vec3(-sin(0.232 * time) * 10., -2.0 + cos(0.23 * time), 10.0);
+
+    float roll = -0.15 * sin(0.5 * time);
+
+    // camera tx
+    vec3 cw = normalize(ta - ro);
+    vec3 cp = vec3(sin(roll), cos(roll), 0.0);
+    vec3 cu = normalize(cross(cw, cp));
+    vec3 cv = normalize(cross(cu, cw));
+
+#ifdef DEPTHOFFIELD
+    // create ray with depth of field
+    const float fov = 3.0;
+
+    vec3 er = normalize(vec3(pt.xy, fov));
+    vec3 rd = er.x * cu + er.y * cv + er.z * cw;
+
+    vec3 go = FOCUSBLUR * vec3((rv2 - vec2(0.5)) * 2., 0.0);
+    vec3 gd = normalize(er * FOCUSDISTANCE - go);
+
+    ro += go.x * cu + go.y * cv;
+    rd += gd.x * cu + gd.y * cv;
+    rd = normalize(rd);
+#else
+    vec3 rd = normalize(pt.x * cu + pt.y * cv + 1.5 * cw);
+#endif
+    vec3 colsample = vec3(1.);
+
+    // first hit
+    rv2 = next_rand2();
+    colsample *= trace(ro, rd, intersection, normal, dist, material);
+
+    // bounces
+    for (int i = 0; i < (PATHDEPTH - 1); i++) {
+      if (material != 0) {
+        rd = cosWeightedRandomHemisphereDirection2(normal);
+        ro = intersection + EPSILON * rd;
+
+        rv2 = next_rand2();
+
+        colsample *= traceRec(ro, rd, intersection, normal, dist, material);
+      }
+    }
+    if (material == 0) {
+      col += colsample;
+    }
+  }
+  col /= float(SAMPLES);
+
+  col = pow(col, vec3(0.7));
+  col = clamp(col, 0.0, 1.0);
+  // contrast
+  //   col = clamp( col*0.7 + 0.3*col*col*(3.0-2.0*col), 0., 1.);
+
+  // vigneting
+  col *= 0.25 + 0.75 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.15);
+
+  fragColor = vec4(col, 1.0);
+}
+
+void main(void) { mainImage(gl_FragColor, gl_FragCoord.xy); }

@@ -43,31 +43,9 @@ float sigmoid(float x, float a) {
   }
   return b;
 }
-// --- DETERMINISTIC HASH FUNCTIONS ---
-uint uint_hash_1D_to_1D(uint seed) {
-    seed += (seed << 10u); seed ^= (seed >> 6u);
-    seed += (seed << 3u);  seed ^= (seed >> 11u);
-    seed += (seed << 15u); return seed;
-}
-uint uint_hash_2D_to_1D(uvec2 seed) {
-    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
-}
-uint uint_hash_3D_to_1D(uvec3 seed) {
-    return uint_hash_1D_to_1D(seed.x ^ uint_hash_2D_to_1D(seed.yz));
-}
-float float_0_to_1_from_uint(uint x) {
-    const float UINT_MAX_AS_FLOAT = 4294967295.;
-    return float(x) / UINT_MAX_AS_FLOAT;
-}
-// ------------------------------------
-
-// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
-float rand(float co) { 
-    return float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(uint(co), floatBitsToUint(Seed)))); 
-}
+float rand(float co) { return fract(sin((co * 24.9898) + Seed) * 43758.5453); }
 float rand(vec2 co) {
-  uvec2 u = uvec2(floatBitsToUint(co.x), floatBitsToUint(co.y));
-  return float_0_to_1_from_uint(uint_hash_2D_to_1D(u));
+  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
 }
 float apow(float a, float b) { return pow(abs(a), b) * sign(b); }
 vec3 pow3(vec3 a, vec3 b) {
@@ -77,13 +55,14 @@ float smooth_mix(float a, float b, float c) {
   return mix(a, b, sigmoid(c, 2.));
 }
 float random(vec2 co, float shft) {
-  uvec2 c = uvec2(ivec2(co + 10.0));
-  uint s0 = uint(floor(shft));
-  uint s1 = s0 + 1u;
-  uint seed_uint = floatBitsToUint(Seed);
-  float h0 = float_0_to_1_from_uint(uint_hash_3D_to_1D(uvec3(c, s0 ^ seed_uint)));
-  float h1 = float_0_to_1_from_uint(uint_hash_3D_to_1D(uvec3(c, s1 ^ seed_uint)));
-  return smooth_mix(h0, h1, fract(shft));
+  co += 10.;
+  return smooth_mix(
+      fract(sin(dot(co.xy, vec2(12.9898 + (floor(shft) * .5), 78.233 + Seed))) *
+            43758.5453),
+      fract(sin(dot(co.xy,
+                    vec2(12.9898 + (floor(shft + 1.) * .5), 78.233 + Seed))) *
+            43758.5453),
+      fract(shft));
 }
 float smooth_random(vec2 co, float shft) {
   return smooth_mix(

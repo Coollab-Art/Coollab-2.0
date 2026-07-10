@@ -71,26 +71,11 @@
 #define time TIME
 #define R RENDERSIZE
 
-// --- DETERMINISTIC HASH FUNCTIONS ---
-uint uint_hash_1D_to_1D(uint seed) {
-    seed += (seed << 10u); seed ^= (seed >> 6u);
-    seed += (seed << 3u);  seed ^= (seed >> 11u);
-    seed += (seed << 15u); return seed;
-}
-uint uint_hash_2D_to_1D(uvec2 seed) {
-    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
-}
-float float_0_to_1_from_uint(uint x) {
-    const float UINT_MAX_AS_FLOAT = 4294967295.;
-    return float(x) / UINT_MAX_AS_FLOAT;
-}
-// ------------------------------------
-
-// Replaced original pseudo-random polynomial hash with deterministic bitwise hashing for cross-GPU consistency.
+// Gradient noise by iq - https://www.shadertoy.com/view/XdXGW8
 vec2 hash(vec2 x) {
-  uvec2 u = uvec2(ivec2(x));
-  float angle = float_0_to_1_from_uint(uint_hash_2D_to_1D(u)) * 6.28318530718;
-  return vec2(cos(angle), sin(angle));
+  const vec2 k = vec2(0.3183099, 0.3678794);
+  x = x * k + k.yx;
+  return -1.0 + 2.0 * fract(64.0 * k * fract(x.x * x.y * (x.x + x.y)));
 }
 
 float noise(in vec2 p) {
