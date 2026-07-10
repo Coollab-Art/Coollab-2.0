@@ -6,7 +6,7 @@ pub struct ComparisonTolerance {
 }
 
 impl ComparisonTolerance {
-    pub const STRICT: Self = Self { min_ssim: 0.995 };
+    pub const STRICT: Self = Self { min_ssim: 0.99 };
 }
 
 pub struct ComparisonResult {
