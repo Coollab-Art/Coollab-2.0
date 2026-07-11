@@ -1,60 +1,209 @@
-﻿//! The editable IR input pin and the object-safe `InputPinView` trait the editor
+//! The editable IR input pin and the object-safe `InputPinView` trait the editor
 //! iterates over. Unlike the lowered, thin `InputPin<T>` (just a concrete
 //! `from`), the IR pin is "fat": it also carries the display name, description,
 //! and the value-editing metadata the editor needs. `lower` validates that the
-//! pin is plugged and erases this to the thin pin. The trait is named
-//! `InputPinView` (not `InputPin`) to avoid clashing with the lowered thin
-//! `InputPin<T>`. See `87-Typed Operation Pins.md`.
+//! pin is plugged and erases this to the thin pin. One generic pin covers both
+//! typings via `PinKind`: `InputPin<dtype::Float>` is statically typed,
+//! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
+//! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
+//! statically-typed producer into a same-typed pin (a mismatch is a compile
+//! error), `Result<()>` when a runtime-typed end forces a connect-time check.
+//! No unchecked connect exists. Referenced as `ir::InputPin` where the lowered
+//! `InputPin<T>` is also in scope. See `87-Typed Operation Pins.md`,
+//! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
+//! `119-Unified Pin Connect.md`.
 
-use runtime::operations::prelude::{DataType, IrPinRef, OutputPin, WithDataType};
-use std::marker::PhantomData;
+use runtime::operations::prelude::{DataType, PinKind};
+use utils::Result;
 use values::prelude::ValueMetadata;
 
+/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
+/// are not distinguished here - that is `lower`'s job).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeIndex(pub usize);
+
+/// Where an IR input pin gets its value: node `node`, output `output`. The
+/// internal edge address stored in a connected pin's `from` - never a producer
+/// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
+/// lowered counterpart is `runtime`'s `OutputPinRef`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutputPinAddress {
+    pub node: NodeIndex,
+    pub output: usize,
+}
+
+impl OutputPinAddress {
+    /// The address of a node's first (today: only) output.
+    pub fn new(node: NodeIndex) -> Self {
+        Self { node, output: 0 }
+    }
+}
+
+/// `PinKind` marker for a pin/producer whose data type is fixed at construction
+/// and carried at runtime (`InputPin<TypedAtConstruction>` /
+/// `OutputPin<TypedAtConstruction>`). Deliberately a standalone marker, not a
+/// `dtype` variant: it asserts "no single static data type", the opposite of a
+/// `dtype` marker. See `119-Unified Pin Connect.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypedAtConstruction;
+
+impl PinKind for TypedAtConstruction {
+    type Stored = DataType;
+    fn data_type_of(stored: &DataType) -> DataType {
+        *stored
+    }
+}
+
+/// A pin kind whose data type is known at Rust compile time - i.e. any
+/// `dtype::*` marker, and not `TypedAtConstruction`. Spells out what
+/// `PinKind<Stored = ()>` means at a bound site; use it wherever a bound
+/// requires "statically typed".
+pub trait StaticPinKind: PinKind<Stored = ()> {}
+impl<K: PinKind<Stored = ()>> StaticPinKind for K {}
+
+/// A producer's typed output handle in the editable IR - what `connect` accepts,
+/// so every producer carries its data type: statically via a `dtype` marker
+/// (`OutputPin<dtype::Float>`, nothing stored) or at runtime via
+/// `TypedAtConstruction` (the `DataType` is stored). Erases to
+/// `OutputPin<TypedAtConstruction>` via `IntoOutputPin` (always safe: it keeps
+/// its data type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutputPin<K: PinKind> {
+    pub address: OutputPinAddress,
+    stored: K::Stored,
+}
+
+impl<K: PinKind> OutputPin<K> {
+    pub fn data_type(&self) -> DataType {
+        K::data_type_of(&self.stored)
+    }
+}
+
+impl<K: StaticPinKind> OutputPin<K> {
+    pub fn new(address: OutputPinAddress) -> Self {
+        Self {
+            address,
+            stored: (),
+        }
+    }
+}
+
+impl OutputPin<TypedAtConstruction> {
+    pub fn new_typed(address: OutputPinAddress, data_type: DataType) -> Self {
+        Self {
+            address,
+            stored: data_type,
+        }
+    }
+}
+
+/// Anything convertible into a runtime-typed `OutputPin<TypedAtConstruction>` -
+/// the erased handle the *pin-less* APIs need (they have no pin to connect
+/// into): `set_output` stores its address, `new_connected` builds a
+/// producer-mirroring pin *from* it, and `PinConnector` / `dyn InputPinView`
+/// feed the object-safe connect path. A dedicated trait rather than
+/// `Into<OutputPin<TypedAtConstruction>>` because the erasing blanket `From`
+/// impls would overlap (coherence) with the same-type ones. Implemented by both
+/// `OutputPin` flavors, `NodeRef`, and `NodeHandle`. See `117-Typed Producers.md`.
+pub trait IntoOutputPin {
+    fn into_output_pin(self) -> OutputPin<TypedAtConstruction>;
+}
+
+impl<K: PinKind> IntoOutputPin for OutputPin<K> {
+    fn into_output_pin(self) -> OutputPin<TypedAtConstruction> {
+        OutputPin::new_typed(self.address, self.data_type())
+    }
+}
+
+/// A producer that can be wired into an `InputPin<K>` - powers the single
+/// `InputPin::connect`, the way `Into` powers `.into()`. `Output` reflects *how*
+/// the connection is checked: `()` for a statically-typed producer into a pin of
+/// the same static kind (a wrong type is a compile error, nothing to return),
+/// `Result<()>` when a runtime-typed end forces a connect-time `DataType` check.
+/// The three `OutputPin` impls are disjoint by pin kind (`StaticPinKind`
+/// markers vs `TypedAtConstruction`), which is exactly why a *single*
+/// `connect` can keep the static path infallible - see `119-Unified Pin Connect.md`.
+pub trait ConnectInto<K: PinKind> {
+    type Output;
+    fn connect_into(self, pin: &mut InputPin<K>) -> Self::Output;
+}
+
+/// Statically-typed producer into a pin of the *same* static kind: infallible.
+impl<K: StaticPinKind> ConnectInto<K> for OutputPin<K> {
+    type Output = ();
+    fn connect_into(self, pin: &mut InputPin<K>) {
+        pin.from = Some(self.address);
+    }
+}
+
+/// Any producer into a runtime-typed pin: checked at connect time.
+impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
+    type Output = Result<()>;
+    fn connect_into(self, pin: &mut InputPin<TypedAtConstruction>) -> Result<()> {
+        connect_checked(pin, self.address, self.data_type())
+    }
+}
+
+/// Runtime-typed producer into a static pin: checked at connect time.
+impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
+    type Output = Result<()>;
+    fn connect_into(self, pin: &mut InputPin<K>) -> Result<()> {
+        connect_checked(pin, self.address, self.data_type())
+    }
+}
+
+/// The shared connect-time `DataType` check behind every fallible `ConnectInto`
+/// impl and the object-safe `InputPinView::connect`.
+fn connect_checked<K: PinKind>(
+    pin: &mut InputPin<K>,
+    address: OutputPinAddress,
+    producer_data_type: DataType,
+) -> Result<()> {
+    if producer_data_type != pin.data_type() {
+        return Err(format!(
+            "cannot connect a {:?} producer to the '{}' pin, which expects {:?}",
+            producer_data_type,
+            pin.name,
+            pin.data_type()
+        )
+        .into());
+    }
+    pin.from = Some(address);
+    Ok(())
+}
+
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
-/// turns a plugged pin into a thin `InputPin<T>` and errors on an unplugged pin.
-/// The data type `T` is one of the `dtype::*` markers and gives compile-time
-/// wiring safety at construction.
+/// turns a plugged pin into a thin lowered `InputPin<T>` and errors on an
+/// unplugged pin. `K` is a `dtype::*` marker (compile-time wiring safety) or
+/// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
 #[derive(Debug, Clone)]
-pub struct IrInputPin<T> {
-    pub from: Option<IrPinRef>,
+pub struct InputPin<K: PinKind> {
+    pub from: Option<OutputPinAddress>,
     pub name: String,
     pub description: Option<String>,
     pub metadata: Option<ValueMetadata>,
-    data_type: PhantomData<T>,
+    stored: K::Stored,
 }
 
-impl<T> IrInputPin<T> {
-    /// A fresh unplugged pin (no description/metadata); call `.connect*()` to
-    /// wire it. Lowering errors if it is left unplugged. Operations build their
-    /// pins (and own their names) in a `new()` constructor; see
-    /// `89-Operation Pin Constructors.md`.
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            from: None,
-            name: name.into(),
-            description: None,
-            metadata: None,
-            data_type: PhantomData,
-        }
+impl<K: PinKind> InputPin<K> {
+    pub fn data_type(&self) -> DataType {
+        K::data_type_of(&self.stored)
     }
 
-    /// Plug this pin into a producer of the same data type (compile-time checked).
-    /// Accepts an `OutputPin<T>` or a single-output `NodeRef<T>` (which coerces to
-    /// `OutputPin<T>`), so `pin.connect(graph.add_node(node))` needs no `.output_pin()`.
-    pub fn connect(&mut self, producer: impl Into<OutputPin<T>>) {
-        self.from = Some(producer.into().from);
+    /// Wire a producer into this pin. The return type reflects how the check
+    /// happens: `()` for a statically-typed producer into a pin of the same
+    /// static kind (a mismatch is a compile error), `Result<()>` when a
+    /// runtime-typed end forces a connect-time `DataType` check. Accepts an
+    /// `OutputPin<K>` or a single-output `NodeRef<K>`, so
+    /// `pin.connect(graph.add_node(node))` needs no `.output_pin()`. A
+    /// multi-output-capable `NodeHandle` (nested graph / erased node) does not
+    /// coerce - select its output with `.output_pin()`/`.output_pin_named()`
+    /// first. See `ConnectInto` and `119-Unified Pin Connect.md`.
+    pub fn connect<P: ConnectInto<K>>(&mut self, producer: P) -> P::Output {
+        producer.connect_into(self)
     }
 
-    /// Plug this pin into a producer by raw reference, bypassing the data-type
-    /// check. For the compiler paths that juggle `IrPinRef`s dynamically
-    /// (ISF bind groups, the linker); prefer `connect` where the data type is
-    /// known statically. Accepts an `OutputPin<T>` too (any data type), so a typed
-    /// producer flows in without an explicit `.into()`.
-    pub fn connect_raw(&mut self, producer: impl Into<IrPinRef>) {
-        self.from = Some(producer.into());
-    }
-
-    pub fn described(mut self, description: impl Into<String>) -> Self {
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
@@ -65,109 +214,88 @@ impl<T> IrInputPin<T> {
     }
 }
 
-/// A type-erased value input pin: like `IrInputPin<T>` but carrying its data type
-/// at runtime, for a variable-arity list of heterogeneously-typed value pins (a
-/// uniform buffer's fields, whose types are only known dynamically). Wire it via
-/// `InputPinView::set_from`. Chosen over `Box<dyn InputPinView>` (which trips an
-/// object-lifetime variance error in `input_pins_mut`); see
-/// `95-Uniform Buffer Pins and Backend Layout.md`.
-#[derive(Debug, Clone)]
-pub struct ErasedValuePin {
-    pub from: Option<IrPinRef>,
-    pub name: String,
-    pub description: Option<String>,
-    pub metadata: Option<ValueMetadata>,
-    pub data_type: DataType,
-}
-
-impl ErasedValuePin {
-    pub fn new(name: impl Into<String>, data_type: DataType) -> Self {
+impl<K: StaticPinKind> InputPin<K> {
+    /// A fresh unplugged statically-typed pin (no description/metadata); call
+    /// `.connect()` to wire it. Lowering errors if it is left unplugged.
+    /// Operations build their pins (and own their names) in a `new()`
+    /// constructor; see `89-Operation Pin Constructors.md`.
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             from: None,
             name: name.into(),
             description: None,
             metadata: None,
-            data_type,
+            stored: (),
         }
     }
 }
 
-impl InputPinView for ErasedValuePin {
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn description(&self) -> Option<&str> {
-        self.description.as_deref()
-    }
-    fn data_type(&self) -> DataType {
-        self.data_type
-    }
-    fn metadata(&self) -> Option<&ValueMetadata> {
-        self.metadata.as_ref()
-    }
-    fn from(&self) -> Option<IrPinRef> {
-        self.from
-    }
-    fn set_from(&mut self, from: Option<IrPinRef>) {
-        self.from = from;
-    }
-}
-
-/// A graph's named, typed boundary input. Declared on the inner `IrnGraph`
-/// (`name` + `data_type`); `from` is the external producer the parent wires when
-/// the graph is used as a node (parent-index-space, resolved by `lower` in the
-/// parent's context). This is the Input/Output unification: a boundary input is
-/// an input pin from outside and (via `IrnGraphInput`) a producer from inside.
-#[derive(Debug, Clone)]
-pub struct BoundaryPort {
-    pub name: String,
-    pub data_type: DataType,
-    pub from: Option<IrPinRef>,
-}
-
-impl BoundaryPort {
-    pub fn new(name: impl Into<String>, data_type: DataType) -> Self {
+impl InputPin<TypedAtConstruction> {
+    /// A fresh unplugged pin whose data type is fixed here, at creation; wire it
+    /// with `connect` (checked at connect time).
+    pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
         Self {
-            name: name.into(),
-            data_type,
             from: None,
+            name: name.into(),
+            description: None,
+            metadata: None,
+            stored: data_type,
         }
+    }
+
+    /// A pin typed by (and connected to) its producer - for pin lists that
+    /// mirror whatever producers they are given (bind-group entries), where the
+    /// pin has no independent expected type to check against.
+    pub fn new_connected(name: impl Into<String>, producer: impl IntoOutputPin) -> Self {
+        let producer = producer.into_output_pin();
+        let mut pin = Self::new_typed(name, producer.data_type());
+        pin.from = Some(producer.address);
+        pin
     }
 }
 
-impl InputPinView for BoundaryPort {
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn description(&self) -> Option<&str> {
-        None
-    }
-    fn data_type(&self) -> DataType {
-        self.data_type
-    }
-    fn metadata(&self) -> Option<&ValueMetadata> {
-        None
-    }
-    fn from(&self) -> Option<IrPinRef> {
-        self.from
-    }
-    fn set_from(&mut self, from: Option<IrPinRef>) {
-        self.from = from;
-    }
+/// A connected pin named `{prefix}_{index}` - the dynamic-arity naming
+/// convention for group-indexed pins (a render pass's bind groups / a
+/// pipeline's layouts).
+pub(crate) fn connected_indexed_pin<K: StaticPinKind>(
+    prefix: &str,
+    index: u32,
+    producer: OutputPin<K>,
+) -> InputPin<K> {
+    let mut pin = InputPin::new(format!("{prefix}_{index}"));
+    pin.connect(producer);
+    pin
 }
 
 /// Object-safe view of an IR input pin, so the editor can iterate a node's pins
 /// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
+/// Wire through the view with `connect` (the generic method on `dyn
+/// InputPinView` below), checked like everywhere else - there is no unchecked setter.
 pub trait InputPinView {
     fn name(&self) -> &str;
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
-    fn from(&self) -> Option<IrPinRef>;
-    fn set_from(&mut self, from: Option<IrPinRef>);
+    fn from(&self) -> Option<OutputPinAddress>;
+    /// The object-safe connect primitive: a type-erased pin can only be checked
+    /// at connect time. It takes the already-erased producer because object-safe
+    /// methods can't be generic - prefer the generic `connect` below, which
+    /// erases any producer for you and calls this.
+    fn connect_dyn(&mut self, producer: OutputPin<TypedAtConstruction>) -> Result<()>;
 }
 
-impl<T: WithDataType> InputPinView for IrInputPin<T> {
+impl dyn InputPinView + '_ {
+    /// Wire any producer into a type-erased pin - erases it via `IntoOutputPin`
+    /// (a statically-typed `OutputPin<dtype::_>` keeps its data type) and
+    /// connect-checks. The `dyn` counterpart of `InputPin::connect`, so callers
+    /// iterating `input_pins_mut()` write `pin.connect(producer)` with no manual
+    /// `.into_output_pin()`.
+    pub fn connect(&mut self, producer: impl IntoOutputPin) -> Result<()> {
+        self.connect_dyn(producer.into_output_pin())
+    }
+}
+
+impl<K: PinKind> InputPinView for InputPin<K> {
     fn name(&self) -> &str {
         &self.name
     }
@@ -175,15 +303,45 @@ impl<T: WithDataType> InputPinView for IrInputPin<T> {
         self.description.as_deref()
     }
     fn data_type(&self) -> DataType {
-        T::DATA_TYPE
+        self.data_type()
     }
     fn metadata(&self) -> Option<&ValueMetadata> {
         self.metadata.as_ref()
     }
-    fn from(&self) -> Option<IrPinRef> {
+    fn from(&self) -> Option<OutputPinAddress> {
         self.from
     }
-    fn set_from(&mut self, from: Option<IrPinRef>) {
-        self.from = from;
+    fn connect_dyn(&mut self, producer: OutputPin<TypedAtConstruction>) -> Result<()> {
+        // Direct check (not the inherent `connect`, whose `ConnectInto<K>` bound
+        // isn't provable for a fully generic `K`); same check either way.
+        connect_checked(self, producer.address, producer.data_type())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
+    #[test]
+    fn connect_checks_the_data_type() {
+        let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Float);
+
+        let mut matching = InputPin::new_typed("a", DataType::Float);
+        assert!(matching.connect(producer).is_ok());
+        assert_eq!(matching.from, Some(OutputPinAddress::new(NodeIndex(0))));
+
+        let mut mismatching = InputPin::new_typed("b", DataType::Image);
+        assert!(mismatching.connect(producer).is_err());
+    }
+
+    /// A static producer erases into a dynamic connect, keeping its data type.
+    #[test]
+    fn static_producer_erases_and_is_checked() {
+        use runtime::operations::prelude::dtype;
+        let producer = OutputPin::<dtype::Float>::new(OutputPinAddress::new(NodeIndex(3)));
+        let mut pin = InputPin::new_typed("a", DataType::Float);
+        assert!(pin.connect(producer).is_ok());
+        assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));
     }
 }

@@ -1,10 +1,10 @@
 use compiler_backend::ir::{
-    ErasedValuePin, InputPinView, IntoIrNode, IrBindGroup, IrBindGroupEntry, IrConstructionCtx,
-    IrNode, IrnConstant, IrnConvert, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
-    IrnShaderModule, IrnTime, IrnUniformBuffer,
+    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant,
+    IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
+    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin,
 };
 use runtime::operations::{
-    prelude::{dtype, DataType, IrPinRef, ShaderStage, TimeField},
+    prelude::{dtype, DataType, ShaderStage, TimeComponent, TimeUnit},
     wgpu,
 };
 use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
@@ -13,10 +13,17 @@ use values::prelude::{
 };
 use variables::prelude::{NamedVariable, VariableId};
 
+use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl, ForeignGlslFixes,
-    VaryingRewrite,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl,
+    reflect_bind_group_layouts, reflect_ubo_layout, ForeignGlslFixes, VaryingRewrite,
 };
+use crate::uniforms::{connect_uniforms, UniformProducers};
+
+/// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
+/// reflected back by that name (`reflect_ubo_layout`).
+const UBO_NAME: &str = "_coollab_UniformBufferObject";
+const BIND_GROUP_INDEX: u32 = 0;
 
 pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
     let mut graph = IrnGraph::default();
@@ -32,7 +39,7 @@ pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode>
 
     let ShaderCodeBuildOutput {
         code_builder,
-        mut uniforms,
+        uniforms,
     } = build_shader_code(
         &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
         &mut graph,
@@ -42,9 +49,14 @@ pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode>
 
     let shader_code = code_builder.build(&fragment_code)?;
 
-    let ubo_node = create_ubo_node(isf_name, &mut uniforms, &mut graph);
+    let fragment_module = glsl_to_naga_module(
+        &shader_code,
+        naga::ShaderStage::Fragment,
+        Default::default(),
+    )?;
+    let ubo_node = create_ubo_node(isf_name, uniforms, &fragment_module, &mut graph)?;
 
-    let output_node = create_render_pass_node(isf_name, &shader_code, &ubo_node, &mut graph)?;
+    let output_node = create_render_pass_node(isf_name, &fragment_module, ubo_node, &mut graph)?;
 
     graph.set_output(output_node);
     graph.label = Some("Shadertoy".to_owned());
@@ -77,7 +89,7 @@ fn parse_and_adapt_shadertoy_glsl(
 
 struct ShaderCodeBuildOutput {
     code_builder: ShaderCodeBuilder,
-    uniforms: Vec<ErasedValuePin>,
+    uniforms: UniformProducers,
 }
 
 fn build_shader_code(
@@ -87,7 +99,7 @@ fn build_shader_code(
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
-    let mut uniforms = Vec::<ErasedValuePin>::new();
+    let mut uniforms = UniformProducers::new();
 
     add_builtin_shadertoy_uniforms(
         combined_code,
@@ -108,7 +120,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     shader_code: &str,
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     graph_desc: &mut IrnGraph,
     ctx: &mut IrConstructionCtx,
 ) {
@@ -140,44 +152,28 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
+        let time = graph_desc.add_node(IrnVariable::<dtype::Time>::new(time_var_id));
         if uses_time {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id.clone(), TimeField::Time))
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "iTime",
-                DataType::Float,
-                producer,
-            );
+            let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+            convert.input_pins.time.connect(time);
+            let producer = graph_desc.add_node(convert);
+            add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer);
         }
         if uses_timedelta {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id.clone(), TimeField::DeltaTime)) // TODO should have two nodes IrnTime and IrnDeltaTime, not a single one with a TimeField
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "iTimeDelta",
-                DataType::Float,
-                producer,
-            );
+            let mut convert =
+                IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
+            convert.input_pins.time.connect(time);
+            let producer = graph_desc.add_node(convert);
+            add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer);
         }
         if uses_framerate {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id, TimeField::FrameRate)) // TODO should have two nodes IrnTime and IrnDeltaTime, not a single one with a TimeField
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "iFrameRate",
-                DataType::Float,
-                producer,
-            );
+            // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
+            // focused Time pass should give it its own derived-value node.
+            let mut convert =
+                IrnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
+            convert.input_pins.time.connect(time);
+            let producer = graph_desc.add_node(convert);
+            add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer);
         }
     }
 
@@ -197,72 +193,49 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             },
         );
         let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            "int",
-            "iFrame",
-            DataType::FrameIndex,
-            producer,
-        );
+        add_builtin_uniform(code_builder, uniforms, "int", "iFrame", producer);
     }
 
     if contains_keyword(shader_code, "iDate") {
         let producer =
             graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            "vec4",
-            "iDate",
-            DataType::Date,
-            producer,
-        );
+        add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer);
     }
     if contains_keyword(shader_code, "iMouse") {
         let producer = graph_desc.add_node(IrnConstant {
             value: Vec4Value::new(0., 0., 0., 0.),
         });
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            "vec4",
-            "iMouse",
-            DataType::Vec4,
-            producer.into(),
-        );
+        add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer);
     }
 
     // if contains_keyword(shader_code, "iResolution")
     {
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
+        // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
         let render_size = graph_desc.add_node(IrnRenderSize);
-        let mut render_size_as_vec2 = IrnConvert::<dtype::ImageSize, dtype::Vec2>::new();
-        render_size_as_vec2.input.connect(render_size);
-        let render_size_as_vec2 = graph_desc.add_node(render_size_as_vec2);
         add_builtin_uniform(
             code_builder,
             uniforms,
             "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
-            DataType::ImageSize,
-            render_size_as_vec2.into(),
+            render_size,
         );
     }
 }
 
+/// Declares the UBO field (in the shader source) and records the producer that
+/// feeds it. `glsl_type` is the field's declared representation type; the pin's
+/// type is derived from the reflected block later, and `connect_uniforms` inserts
+/// a `Convert` if the producer's type differs (e.g. a `FrameIndex` feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     glsl_type: &str,
     isf_name: &str,
-    data_type: DataType,
-    producer: IrPinRef,
+    producer: impl IntoOutputPin,
 ) {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let mut pin = ErasedValuePin::new(isf_name, data_type);
-    pin.set_from(Some(producer));
-    uniforms.push(pin);
+    uniforms.push((isf_name.to_owned(), producer.into_output_pin()));
 }
 
 #[derive(Default)]
@@ -287,7 +260,7 @@ impl ShaderCodeBuilder {
         } else {
             format!(
                 r"
-layout (set = 0, binding = 0) uniform _coollab_UniformBufferObject {{
+layout (set = {BIND_GROUP_INDEX}, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
 }};"
             )
@@ -321,57 +294,58 @@ void main()
 
 fn create_ubo_node(
     isf_name: &str,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: UniformProducers,
+    fragment_module: &naga::Module,
     graph: &mut IrnGraph,
-) -> IrPinRef {
-    graph
-        .add_node(IrnUniformBuffer {
-            label: Some(format!("Uniforms ({isf_name})")),
-            uniforms: std::mem::take(uniforms),
-        })
-        .into()
+) -> Result<OutputPin<dtype::UniformBuffer>> {
+    let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
+    let mut ubo = IrnUniformBuffer::new(Some(format!("Uniforms ({isf_name})")), layout);
+    connect_uniforms(graph, &mut ubo, uniforms)?;
+    Ok(graph.add_node(ubo).output_pin())
 }
 
 pub(super) fn create_render_pass_node(
     isf_name: &str,
-    fragment_code: &str,
-    ubo_node: &IrPinRef,
+    fragment_module: &naga::Module,
+    ubo_node: OutputPin<dtype::UniformBuffer>,
     graph: &mut IrnGraph,
-) -> Result<IrPinRef> {
+) -> Result<OutputPin<dtype::Image>> {
     // Create the shader node
     let label = format!("'{isf_name}'");
-    let bind_groups = vec![IrBindGroup {
-        entries: vec![IrBindGroupEntry::uniform_buffer(*ubo_node)],
-    }];
 
     // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
     // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
     // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./vertex.wgsl"),
-        ShaderStage::Vertex,
-    ));
+    const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
     let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
-        naga_module_to_wgsl(&glsl_to_naga_module(
-            fragment_code,
-            naga::ShaderStage::Fragment,
-            Default::default(),
-        )?)?,
+        naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,
     ));
-    let bind_group_layouts = bind_groups.iter().map(IrBindGroup::layout).collect();
-    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, bind_group_layouts);
+    let vertex_module = naga::front::wgsl::parse_str(VERTEX_WGSL)
+        .map_err(|error| format!("failed to parse the Shadertoy vertex shader: {error}"))?;
+    let reflected_layouts = reflect_bind_group_layouts(&[
+        (&vertex_module, wgpu::ShaderStages::VERTEX),
+        (fragment_module, wgpu::ShaderStages::FRAGMENT),
+    ])?;
+    let mut layouts = BindGroupLayouts::add_to_graph(graph, reflected_layouts, &label);
+    let bind_group = layouts.build_bind_group(
+        graph,
+        BIND_GROUP_INDEX,
+        Some(format!("{label} bind group")),
+        vec![InputPin::new_connected(UBO_NAME, ubo_node)],
+    )?;
+    layouts.verify_all_bind_groups_created()?;
+    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, layouts.pins());
     pipeline.label = Some(format!("{label} pipeline"));
-    pipeline.input_pins.vertex_shader.connect(vertex_shader);
-    pipeline.input_pins.fragment_shader.connect(fragment_shader);
+    pipeline.vertex_shader.connect(vertex_shader);
+    pipeline.fragment_shader.connect(fragment_shader);
     let pipeline_node = graph.add_node(pipeline);
 
-    let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, 3);
+    let mut render_pass = IrnRenderPass::new(Some(label), vec![bind_group], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass
         .render_size
         .connect(graph.add_node(IrnRenderSize)); // TODO(Shadertoy) reuse the other IrnRenderSize
-    let output_node: IrPinRef = graph.add_node(render_pass).into();
-
-    Ok(output_node)
+    Ok(graph.add_node(render_pass).output_pin())
 }

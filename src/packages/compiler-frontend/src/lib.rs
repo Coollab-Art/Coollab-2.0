@@ -8,10 +8,12 @@
 //! (multi-scene + post-layers). See `85-IrGraph and OpList.md` and
 //! `93-Compiler Frontend Backend Split.md`.
 
+mod bind_group_layouts;
 mod color_spaces;
 mod convgraph;
 mod glsl;
 mod parsing;
+mod uniforms;
 
 pub mod compile_switcher;
 pub mod isf;

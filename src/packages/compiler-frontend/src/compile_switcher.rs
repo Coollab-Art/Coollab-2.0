@@ -1,7 +1,7 @@
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
 use compiler_backend::ir::*;
-use runtime::operations::prelude::TimeField;
+use runtime::operations::prelude::{dtype, TimeComponent, TimeUnit};
 use std::path::Path;
 use utils::Result;
 use utils::{format_base36, stable_hash_two_strings};
@@ -86,7 +86,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         let mut post_ctx = IrConstructionCtx::default();
         let post_modules = compile_layers(&source.post_layers, nodes_base, &mut post_ctx)?;
         let final_output =
-            link_modifier_chain_onto(&mut top_graph, switcher_node_id.into(), post_modules)?;
+            link_modifier_chain_onto(&mut top_graph, switcher_node_id, post_modules)?;
         top_graph.set_output(final_output);
         all_variables.extend(post_ctx.variables().iter().cloned());
     }
@@ -158,9 +158,13 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
         },
     );
 
-    // The video reads its playback time through a pin, fed by a Time source on the
-    // variable registered above (so a Switcher can still reset that variable).
-    let time_source = graph.add_node(IrnTime::new(time_variable_id, TimeField::Time));
+    // The video reads its playback time through a pin, fed by the Time variable
+    // registered above (so a Switcher can still reset that variable), converted
+    // to float seconds.
+    let time = graph.add_node(IrnVariable::<dtype::Time>::new(time_variable_id));
+    let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+    convert.input_pins.time.connect(time);
+    let time_source = graph.add_node(convert);
 
     // The video node produces frames at the video's native resolution. The runtime
     // fits the graph output to the requested render_size at the output boundary

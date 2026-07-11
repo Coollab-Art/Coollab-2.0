@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -17,7 +17,7 @@ pub struct IrnFrameHistoryWrite {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FrameHistoryWritePins {
-    pub image: IrInputPin<dtype::Image>,
+    pub image: InputPin<dtype::Image>,
 }
 
 impl IrnFrameHistoryWrite {
@@ -51,5 +51,5 @@ impl IntoIrNode for IrnFrameHistoryWrite {
     fn into_node(self) -> IrNode {
         IrNode::FrameHistoryWrite(self)
     }
-    fn make_outputs(_base: NodeIndex) -> Self::Outputs {}
+    fn make_outputs(_base: NodeIndex, _node: &IrNode) -> Self::Outputs {}
 }

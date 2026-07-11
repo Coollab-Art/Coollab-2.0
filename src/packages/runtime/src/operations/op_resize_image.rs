@@ -2,7 +2,7 @@
 // and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;
-use values::prelude::{EnumValueBridge, Value};
+use values::prelude::Value;
 
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
 /// output is fit to the requested render size - the runtime does that at the
@@ -41,11 +41,6 @@ impl OpResizeImage {
     }
 }
 
-fn resolve_enum<T: EnumValueBridge>(ctx: &GpuContext, pin: InputPin<dtype::Enum>) -> Result<T> {
-    let value = ctx.resolve_value(pin.from)?;
-    T::from_value(&value).map_err(|e| format!("ResizeImage: {e}").into())
-}
-
 impl Operation for OpResizeImage {
     fn label(&self) -> &str {
         self.desc.label.as_deref().unwrap_or("ResizeImage")
@@ -54,8 +49,12 @@ impl Operation for OpResizeImage {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
-            placement: resolve_enum(ctx, self.desc.behaviour.placement)?,
-            filter: resolve_enum(ctx, self.desc.behaviour.filter)?,
+            placement: ctx.resolve_enum(self.desc.behaviour.placement.from, || {
+                "ResizeImage placement".to_owned()
+            })?,
+            filter: ctx.resolve_enum(self.desc.behaviour.filter.from, || {
+                "ResizeImage filter".to_owned()
+            })?,
         };
         let target_size = {
             let value = ctx.resolve_value(self.desc.target_size.from)?;

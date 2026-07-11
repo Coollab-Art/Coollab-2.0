@@ -17,19 +17,18 @@ pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
     let mut main = IrnGraph::default();
 
-    // Producer: each frame is a distinct colour (red channel steps with iFrame).
-    let producer = main.add_node(
-        shadertoy::compile(
+    // Each frame is a distinct colour (red channel steps with iFrame).
+    let image = main
+        .add_node(shadertoy::compile(
             "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
             &mut ctx,
-        )
-        .map_err(|e| e.to_string())?,
-    );
+        )?)
+        .output_pin()?;
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
     let history_id = ctx.allocate_frame_history_id();
     let mut write = IrnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-    write.input_pins.image.connect_raw(producer);
+    write.input_pins.image.connect(image)?;
     main.add_node(write);
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
@@ -52,8 +51,11 @@ fn magenta_fallback() -> IrNode {
         a: 1.,
     }));
     let mut flat_color = IrnFlatColor::default();
-    flat_color.input_pins.color.connect_raw(color);
-    flat_color.input_pins.size.connect(graph.add_node(IrnRenderSize));
+    flat_color.input_pins.color.connect(color);
+    flat_color
+        .input_pins
+        .size
+        .connect(graph.add_node(IrnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()

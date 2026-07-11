@@ -140,7 +140,7 @@ impl ImageData {
         &self,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
-        filter: ResizeFilter,
+        filter: InterpolationFilter,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let source = self
@@ -163,13 +163,9 @@ impl ImageData {
             },
         );
 
-        let filter_mode = match filter {
-            ResizeFilter::Nearest => wgpu::FilterMode::Nearest,
-            ResizeFilter::Linear => wgpu::FilterMode::Linear,
-        };
         let blitter =
             ctx.blitter_cache
-                .get_or_create(&ctx.wgpu.device, source.format(), filter_mode);
+                .get_or_create(&ctx.wgpu.device, source.format(), filter.to_wgpu());
 
         let mut encoder = ctx
             .wgpu
@@ -232,7 +228,7 @@ impl ImageData {
         &self,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
-        filter: ResizeFilter,
+        filter: InterpolationFilter,
     ) -> Result<ImageData> {
         let cpu = self
             .cpu
@@ -240,8 +236,8 @@ impl ImageData {
             .ok_or("resized_cpu called but no CPU image available")?;
 
         let filter_type = match filter {
-            ResizeFilter::Nearest => image::imageops::FilterType::Nearest,
-            ResizeFilter::Linear => image::imageops::FilterType::Triangle,
+            InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
+            InterpolationFilter::Linear => image::imageops::FilterType::Triangle,
             // TODO(Image) we could expose the nice filters that the image crate has
             // But they wouldn't be available on the GPU path, so we would have to go through CPU always which is costly, but some users might accept that tradeoff.
         };
