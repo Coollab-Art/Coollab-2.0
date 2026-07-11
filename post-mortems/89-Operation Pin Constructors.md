@@ -2,6 +2,8 @@
 
 *2026 June 14*
 
+*Superseded by [108-Pin-Model Overhaul.md](108-Pin-Model%20Overhaul.md) - the hand-written per-op pin constructors described here were replaced by `#[derive(IrInputPins)]` + `Default`.*
+
 `87-Typed Operation Pins.md` made IR pins "fat": each `IrInputPin<C>` carries its display name, description, and value metadata for the upcoming editor. But that data is intrinsic to the *operation type*, yet every caller was re-specifying it - the literal `IrInputPin::new("color").connected_raw(src)` was restated at every construction site, with the pin name duplicated across tests, the linker, and the ISF pass builder. This session moved pin-name ownership into each operation's own constructor, so callers do `let mut op = FlatColor::new(); op.color.connect_raw(src);`.
 
 ## Alternatives considered

@@ -2,6 +2,8 @@
 
 *2026 April 2*
 
+*Superseded by [105-Graph as Node and Ir Wrapper.md](105-Graph%20as%20Node%20and%20Ir%20Wrapper.md) - describes the Switcher as a RuntimeNode holding RuntimeGraphDesc subgraphs, an architecture replaced by the IrGraph -> OpSequence pipeline.*
+
 The Switcher is a RuntimeNode for VJing that holds multiple subgraphs (scenes) and renders the active one, selected via a Blackboard variable (controllable from UI, OSC, HTTP).
 
 ## Alternatives Considered

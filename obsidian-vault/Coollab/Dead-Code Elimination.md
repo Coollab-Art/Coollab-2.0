@@ -1,0 +1,5 @@
+Node-level dead-code elimination in the [[Compiler]]: prune unreferenced *pure* operations at lowering so work isn't done for inputs nothing consumes (e.g. an ISF input image the shader never samples still loads/executes today).
+
+- Today `lower` force-resolves every operation node ("preserves side-effecting / unreferenced ones") and the [[Runtime]] executes the whole toposorted set - no reachability walk from the output.
+- Requires classifying ops pure vs side-effecting (Switcher mutates variables, FrameHistoryWrite, AudioInput advance state - must be kept; FlatColor, LoadImage-feeding-nothing, etc. could be pruned).
+- Binding-level DCE (naga `compact(KeepUnused::No)` before reflection) was considered during the bind-group reflection work and deferred - it yields no runtime saving without this node-level pass, and it weakens the build-time validation (a typo'd resource name becomes indistinguishable from a legitimately-pruned binding). See `110-Bind Groups from Shader Reflection.md`. If node-DCE lands, revisit binding DCE on top of it.

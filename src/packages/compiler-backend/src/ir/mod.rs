@@ -322,6 +322,7 @@ where
 /// for a sole-output node, `output_pin_named(name)` when there are several - so
 /// a multi-output node can never silently connect through its first port. Wire
 /// the node's own inputs by name before nesting it (`IrNode::input_pin`).
+/// See `122-NodeHandle No Implicit Coercion.md`.
 #[derive(Debug, Clone)]
 pub struct NodeHandle {
     node: NodeIndex,

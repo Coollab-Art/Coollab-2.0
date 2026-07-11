@@ -6,6 +6,13 @@ A post-mortem records a **settled** hard decision - what we chose, what alternat
 
 When a post-mortem records a decision that is **not yet implemented**, mark it design-time at the top (e.g. `*Status: decided, not yet implemented*`) and reconcile it if the implementation later forces a change - the record must never drift from what shipped. Also leave a TODO in the Obsidian vault (run `/obsidian-note`) so the pending work isn't forgotten: the post-mortem holds the rationale + rejected alternatives, the vault TODO (pointing back at it) tracks the thing still to build.
 
+## Worth writing? The bar
+
+A post-mortem exists so a future agent doesn't re-propose a rejected alternative or "fix" a deliberate choice. Before writing anything, apply this test:
+
+- **At least one rejected alternative must be one a competent future agent would plausibly propose.** If every alternative was obviously worse - no genuine contest - skip the post-mortem entirely. A decision without a contest doesn't need a record.
+- If the session's only durable output is a gotcha or coding rule, route it via `/learnings`; if it's an explanation of how the code works, `/dev-doc`. If nothing survives the bar, write nothing.
+
 IMPORTANT: First check if the conversation was compacted (look for a summary message mentioning compaction or a transcript file path). If so, read the full transcript JSONL file (path is in the summary message) using Read and Grep tools (NOT Python/Bash - the file is plain text, one JSON object per line). Use Grep to search for key discussion topics, alternatives, and our quotes (`"role":"user"` and `"role":"assistant"` lines). Read with offset/limit for context around matches. Compaction loses details that are critical for accurate post-mortems.
 
 ## Location and naming
@@ -38,32 +45,34 @@ That's it. If a section isn't a decision record, it doesn't belong here.
 
 For every section you're tempted to write, ask: *"Is this a decision record?"* If no, it doesn't belong. The destinations for non-decision content:
 
-| Type of content                                                        | Where it actually belongs                                                         |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| TODO or HACK tied to a specific line or block of code                  | Add a `// TODO` or `// HACK` comment in the source file itself                  |
-| TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
-| Research / investigation findings (even when no choice is yet made)    | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                           |
-| Coding rule we want to follow, OR gotcha / surprising library behavior | `CODING_GUIDELINES.md` (right subsection, or `## Gotchas`) - run `/learnings` to add |
-| Architecture / code-structure explanation                              | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
-| Feature inventory ("here's everything that was added")                 | Drop entirely - the code is the inventory                                         |
-| Operational/how-to ("how to run X", "how to update Y")                 | Edit (or create) a `README.md` colocated with the tool or script                  |
-| Restatement of what the code does                                      | Drop entirely - read the code                                                     |
+| Type of content                                                                                   | Where it actually belongs                                                                                        |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| TODO or HACK tied to a specific line or block of code                                             | Add a `// TODO` or `// HACK` comment in the source file itself                                                   |
+| TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                                                          |
+| Research / investigation findings (even when no choice is yet made)                               | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                                                          |
+| Coding rule we want to follow, OR gotcha / surprising library behavior                            | the `guidelines/` folder (right file/subsection, or a `## Gotchas`) - run `/learnings` to add                    |
+| Architecture / code-structure explanation                                                         | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
+| Feature inventory ("here's everything that was added")                                            | Drop entirely - the code is the inventory                                                                        |
+| Operational/how-to ("how to run X", "how to update Y")                                            | Edit (or create) a `README.md` colocated with the tool or script                                                 |
+| Restatement of what the code does                                                                 | Drop entirely - read the code                                                                                    |
 
 ## Editing an existing post-mortem
 
-When a later decision invalidates something an existing post-mortem said, **never delete the old text**. Wrap the now-wrong sentences (or paragraphs, or bullets) in `~~strikethrough~~` and add the new text immediately after. A post-mortem is a record of what was decided at a point in time; deleting old conclusions erases the history that makes the record useful.
+When a later decision invalidates a **decision record** in an existing post-mortem, don't delete the old text. Wrap the now-wrong sentences (or paragraphs, or bullets) in `~~strikethrough~~` and add the new text immediately after, citing the post-mortem that supersedes it, so a reader can chase the chain forward. A post-mortem is a record of what was decided at a point in time; deleting old conclusions erases the history that makes the record useful.
 
-When you add the replacement text, cite the post-mortem that supersedes the old decision, so a reader can chase the chain forward.
+When a new decision replaces the architecture or design an **entire** old post-mortem describes, don't strikethrough the whole file - add one italic banner line directly under the old file's date: `*Superseded by [N-Topic.md](N-Topic.md) - describes the old X architecture.*` The old text stays intact below.
 
 ## Self-check before saving
 
 Run through every section and ask:
-1. Is every section a decision record (alternatives, trade-offs, what we chose, why)? If not, drop it or send it to the right destination via the table above.
-2. Does the structure mirror the most recent post-mortems (intro + decision-framed paragraphs), not a new ad-hoc shape?
-3. Is the H1 title concrete (not generic, no filler words)?
-4. Is the date present as an italic line directly under the H1?
-5. Is the filename `N-Topic.md` with the next sequential N?
-6. If the decision isn't implemented yet, is it marked design-time at the top (to be reconciled when the code lands)?
+1. Does the file pass the bar - at least one rejected alternative a competent future agent would plausibly propose? If not, don't save it.
+2. Is every section a decision record (alternatives, trade-offs, what we chose, why)? If not, drop it or send it to the right destination via the table above.
+3. Does this decision obsolete an earlier post-mortem? Grep `post-mortems/` for the key types/terms being replaced, and add the superseded banner to the files it kills.
+4. Does the structure mirror the most recent post-mortems (intro + decision-framed paragraphs), not a new ad-hoc shape?
+5. Is the H1 title concrete (not generic, no filler words)?
+6. Is the date present as an italic line directly under the H1?
+7. Is the filename `N-Topic.md` with the next sequential N?
+8. If the decision isn't implemented yet, is it marked design-time at the top (to be reconciled when the code lands)?
 
 If any answer fails the test, fix before saving.
 

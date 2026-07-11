@@ -2,6 +2,8 @@
 
 *2026 March 19*
 
+*Note: the chosen option (Dioxus/Blitz) was later abandoned in favor of egui (the current `editor` app). The rejection rationale for the other frameworks below remains the enduring value of this file.*
+
 ## Context
 
 Coollab 2.0 uses Tauri 2 + Svelte 5 + Rust backend. The main pain points are: excessive IPC serialization between frontend and backend (NodesLibrary, Blackboard, variables), TypeScript/Rust type duplication, and inability to display wgpu textures in arbitrary UI locations (only the main preview uses the zero-copy surface blit trick).

@@ -2,27 +2,13 @@
 
 *2026 February 27*
 
-## What is an Output?
-
-An Output is the final destination for a rendered image. It takes a texture produced by the runtime graph and presents it somewhere.
-
-**Output types:**
-- **Window** - the most common. Two sub-cases:
-  - **Preview**: a small rect inside the editor window, used for previewing
-  - **Full window**: a dedicated window entirely for outputting an image (projector, second screen during a show)
-- **Spout / Syphon** - video sharing protocols (platform-specific)
-- **NDI** - network video output
-- **LED strip** (future) - output a 1D buffer (e.g., one row of pixels) via OSC/HTTP
-
-Each output has its own resolution, aspect ratio, framerate, and color space.
-
 ## Multiple Outputs
 
 Multiple outputs can be active simultaneously. They are **independent by default**:
 
 - Each output references a scene to render and renders it at its own resolution
 - Two outputs showing the same scene render independently - this is correct because different aspect ratios produce different compositions, and resolution-dependent shader effects would differ
-- **No automatic sharing of runtime graph subgraphs between outputs.** The complexity is not worth it for such a rare use case. It's the user's responsibility to use suboutputs when they want to share work
+- **No automatic sharing of runtime graph subgraphs between outputs.** The complexity is not worth it for such a rare use case (and different framerates across independent outputs would make sharing even more complicated). It's the user's responsibility to use suboutputs when they want to share work
 
 ## Suboutputs (a.k.a. "Mimic")
 

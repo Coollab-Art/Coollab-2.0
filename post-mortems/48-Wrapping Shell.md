@@ -2,9 +2,11 @@
 
 *2026 March 22*
 
+*Superseded - the Dioxus/Blitz editor described here was abandoned in favor of the egui `editor` app (see [46-UI Framework Evaluation.md](46-UI%20Framework%20Evaluation.md) for the framework evaluation).*
+
 ## Context
 
-The editor app needs a UI window (Blitz/Vello) plus raw wgpu output windows (preview, projectors). Neither `dioxus_native::launch()` nor `dioxus_native::launch_cfg()` expose the winit event loop for creating additional windows. The multi-window architecture designed in `47-Multi-Window.md` planned the approach; this doc covers what was actually implemented and the gotchas discovered.
+The editor app needs a UI window (Blitz/Vello) plus raw wgpu output windows (preview, projectors). Neither `dioxus_native::launch()` nor `dioxus_native::launch_cfg()` expose the winit event loop for creating additional windows - and macOS requires the event loop on the main thread, ruling out spawning winit on another thread. This doc covers what was implemented and the gotchas discovered.
 
 ## Decision: `CoollabApp` wrapping `DioxusNativeApplication`
 

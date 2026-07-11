@@ -18,11 +18,3 @@ Output logic is split between `runtime`/`runtime_desc` (app-agnostic) and the ed
 
 **Why this split:** The runtime needs to be reusable across apps (Coollab, MapGyver, Chataigne). Windowing and UI are app-specific, but the render loop (lock runtime, render, blit to surface, present) is universal.
 
-## Time Management
-
-Only one render thread calls `update_variables()` per frame. The first output is the "time driver" (`is_time_driver: true`). Others just call `render()` without advancing time. When no outputs exist, the preview drives time. This is marked as a hack in `render_loop.rs`; followup tracked in `Obsidian-Vault/Coollab/Render Output.md`.
-
-## Monitor Identification
-
-tao has no stable monitor ID. `MonitorId` stores `name: Option<String>` + `position: (i32, i32)`. Matching uses fallbacks: name+position first, then name only, then position only, then primary monitor. The available monitors list is refreshed in the reconciliation pass and exposed via `AVAILABLE_MONITORS` for the UI.
-

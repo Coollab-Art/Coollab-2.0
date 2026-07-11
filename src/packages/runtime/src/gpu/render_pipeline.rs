@@ -24,7 +24,8 @@ pub fn make_shader_module(
 /// an empty `@group(N)` slot: it keeps the array index-aligned (slot N is
 /// `@group(N)`, a wgpu requirement) without demanding a bind group be set at
 /// draw. Captures wgpu's async validation errors (see `27-Wgpu Error
-/// Handling.md`). Used by `OpRenderPipeline`.
+/// Handling.md`). Used by `OpRenderPipeline`. See
+/// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
 pub fn link_render_pipeline(
     ctx: &WgpuContext,
     texture_format: &wgpu::TextureFormat,

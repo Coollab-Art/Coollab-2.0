@@ -2,6 +2,8 @@
 
 *2026 February 27*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes caching on the old RuntimeNode model, replaced by the IrGraph -> OpSequence pipeline (see also [98-Pure Operations and Derived Versioning.md](98-Pure%20Operations%20and%20Derived%20Versioning.md)).*
+
 ## Problem
 
 Every node re-executes every frame, even when its inputs haven't changed. For static scenes or when only one variable changes, this is wasteful.

@@ -17,9 +17,3 @@ Would convert `#ifdef MOTIONBLUR` into `if (MOTIONBLUR) {` before the bool repla
 - Pro: the bool INPUT would actually control the `#ifdef` block
 - Con: more complex (nesting stack, `#else`/`#endif` tracking, edge cases with global-scope `#ifdef`)
 - Con: `#ifdef` for bool inputs is not part of the official ISF spec, so we shouldn't have to support it
-
-### 2. Skip bool replacement on preprocessor lines (previously chosen, now obsolete)
-
-`apply_bool_replacements()` processed code line-by-line and skipped lines starting with `#`.
-
-- Pro: minimal change, trivial to understand
