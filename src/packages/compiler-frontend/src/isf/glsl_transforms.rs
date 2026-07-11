@@ -1,5 +1,6 @@
 //! ISF-specific AST transforms (generic glsl compat lives in `glsl::foreign_glsl_fixes`).
 
+use super::compile::{sampler_binding_name, size_field_name, texture_binding_name};
 use crate::glsl::ast::{
     self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast,
 };
@@ -87,7 +88,7 @@ fn expand_one_image_call(
                 vec![ast::variable("isf_FragNormCoord")],
             ))
         }
-        "IMG_SIZE" => Some(ast::variable(&format!("{image}CoollabSize"))),
+        "IMG_SIZE" => Some(ast::variable(&size_field_name(&image))),
         "IMG_NORM_PIXEL" => Some(ast::function_call(
             &format!("_coollab_img_norm_pixel_{image}"),
             vec![args.get(1)?.clone()],
@@ -115,7 +116,7 @@ fn expand_img_rect(name: &str, image_names: &[String]) -> Option<glsl_ast::Expr>
         vec![
             glsl_ast::ExprData::FloatConst(0.0).into(),
             glsl_ast::ExprData::FloatConst(0.0).into(),
-            ast::variable(&format!("{image}CoollabSize")),
+            ast::variable(&size_field_name(image)),
         ],
     ))
 }
@@ -149,8 +150,8 @@ fn sampler_alias(translation_unit: &mut ast::TranslationUnit, image_names: &[Str
                 *expr = ast::function_call(
                     "sampler2D",
                     vec![
-                        ast::variable(&format!("{image}CoollabTexture")),
-                        ast::variable(&format!("{image}CoollabSampler")),
+                        ast::variable(&texture_binding_name(&image)),
+                        ast::variable(&sampler_binding_name(&image)),
                     ],
                 );
             }

@@ -1,12 +1,12 @@
 // See `66-Video Playback Node.md`
 
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
 /// Plays back a video file, decoding frames sequentially with looping. The
 /// playback time (seconds) flows in through the `time` pin - wire a `Time`
-/// source (`IrnTime`). See `66-Video Playback Node.md`.
+/// variable through an `IrnConvertTimeToFloat`. See `66-Video Playback Node.md`.
 #[derive(Debug, Clone)]
 pub struct IrnVideoPlayer {
     pub label: Option<String>,
@@ -16,7 +16,7 @@ pub struct IrnVideoPlayer {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct VideoPlayerPins {
-    pub time: IrInputPin<dtype::Float>,
+    pub time: InputPin<dtype::Float>,
 }
 
 impl IrnVideoPlayer {

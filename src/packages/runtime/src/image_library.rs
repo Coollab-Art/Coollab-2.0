@@ -1,8 +1,6 @@
 use crate::prelude::*;
 use tracing::debug;
 
-// TODO(Image) Also we can store the whole BindGroup, not just the texture, since the BindGroup will also have a uniform buffer with the width and height, which everyone will need (But they might use different samplers, we probably should create one BindGroup per sampler)
-
 struct ImageEntry {
     image_data: ImageData,
     version: u64,

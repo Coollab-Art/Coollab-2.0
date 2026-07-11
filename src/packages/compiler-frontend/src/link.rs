@@ -54,7 +54,7 @@ pub fn link_chain(layers: impl IntoIterator<Item = IrNode>) -> Result<IrNode> {
 
     let mut parent = IrnGraph::default();
     let chain_label = first.label().map(str::to_owned);
-    let mut previous_output = nest_layer(&mut parent, first, None);
+    let mut previous_output = nest_layer(&mut parent, first, None)?;
 
     for layer in layers {
         previous_output = append_modifier(&mut parent, previous_output, layer)?;
@@ -71,10 +71,10 @@ pub fn link_chain(layers: impl IntoIterator<Item = IrNode>) -> Result<IrNode> {
 /// `Generator` and `Transition` are errors.
 pub fn link_modifier_chain_onto(
     parent: &mut IrnGraph,
-    upstream: IrPinRef,
+    upstream: impl IntoOutputPin,
     modifiers: impl IntoIterator<Item = IrNode>,
-) -> Result<IrPinRef> {
-    let mut previous_output = upstream;
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut previous_output = upstream.into_output_pin();
     for layer in modifiers {
         previous_output = append_modifier(parent, previous_output, layer)?;
     }
@@ -83,11 +83,11 @@ pub fn link_modifier_chain_onto(
 
 fn append_modifier(
     parent: &mut IrnGraph,
-    previous_output: IrPinRef,
+    previous_output: OutputPin<TypedAtConstruction>,
     layer: IrNode,
-) -> Result<IrPinRef> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     match classify(&layer)? {
-        LayerRole::Modifier => Ok(nest_layer(parent, layer, Some(previous_output))),
+        LayerRole::Modifier => nest_layer(parent, layer, Some(previous_output)),
         LayerRole::Generator => Err(format!(
             "link: layer '{}' is a Generator in the middle of a chain; chaining would discard the previous output, which is almost certainly a configuration mistake",
             label(&layer),
@@ -104,31 +104,36 @@ fn append_modifier(
 /// Nest `layer` as a node in `parent`: wire its `inputImage` to `primary` (for a
 /// Modifier), plug any remaining unwired image input with magenta, and add it.
 /// Returns its output.
-fn nest_layer(parent: &mut IrnGraph, mut layer: IrNode, primary: Option<IrPinRef>) -> IrPinRef {
+fn nest_layer(
+    parent: &mut IrnGraph,
+    mut layer: IrNode,
+    primary: Option<OutputPin<TypedAtConstruction>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
     if let Some(primary) = primary {
-        layer.input_pin("inputImage").connect(primary);
+        layer.input_pin("inputImage")?.connect(primary)?;
     }
-    plug_unwired_image_inputs(parent, &mut layer);
-    parent.add_node(layer).into()
+    plug_unwired_image_inputs(parent, &mut layer)?;
+    parent.add_node(layer).output_pin()
 }
 
 /// Feed the magenta debug fallback into every image input pin of `layer` still
 /// unplugged (auxiliary inputs no composition drives), so the graph lowers. Adds
 /// the fallback node to `parent` only when at least one such pin exists.
-fn plug_unwired_image_inputs(parent: &mut IrnGraph, layer: &mut IrNode) {
+fn plug_unwired_image_inputs(parent: &mut IrnGraph, layer: &mut IrNode) -> Result<()> {
     let has_unwired_image = layer
         .input_pins()
         .iter()
         .any(|pin| pin.data_type() == DataType::Image && pin.from().is_none());
     if !has_unwired_image {
-        return;
+        return Ok(());
     }
     let magenta = add_magenta_fallback(parent);
     for pin in layer.input_pins_mut() {
         if pin.data_type() == DataType::Image && pin.from().is_none() {
-            pin.set_from(Some(magenta));
+            pin.connect(magenta)?;
         }
     }
+    Ok(())
 }
 
 /// Classify a layer by its image-input pin names (ISF conventions): `inputImage`
@@ -172,7 +177,7 @@ fn label(layer: &IrNode) -> &str {
 
 /// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
 /// that has no real producer. Returns its output.
-fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
+fn add_magenta_fallback(parent: &mut IrnGraph) -> OutputPin<dtype::Image> {
     let color = parent.add_node(IrnConstant::new(ColorValue {
         r: 1.,
         g: 0.,
@@ -180,12 +185,12 @@ fn add_magenta_fallback(parent: &mut IrnGraph) -> IrPinRef {
         a: 1.,
     }));
     let mut flat_color = IrnFlatColor::default();
-    flat_color.input_pins.color.connect_raw(color);
+    flat_color.input_pins.color.connect(color);
     flat_color
         .input_pins
         .size
         .connect(parent.add_node(IrnRenderSize));
-    parent.add_node(flat_color).into()
+    parent.add_node(flat_color).output_pin()
 }
 
 #[cfg(test)]
@@ -199,7 +204,7 @@ mod tests {
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some(label.to_owned());
-        load_image.input_pins.path.connect_raw(path);
+        load_image.input_pins.path.connect(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -226,7 +231,7 @@ mod tests {
         let mut graph = IrnGraph::default();
         let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
-        load_image.input_pins.path.connect_raw(path);
+        load_image.input_pins.path.connect(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -289,7 +294,7 @@ mod tests {
         assert_eq!(graph.nodes.len(), 2);
         assert_eq!(
             graph.output(),
-            Some(IrPinRef {
+            Some(OutputPinAddress {
                 node: NodeIndex(1),
                 output: 0,
             })
@@ -297,7 +302,7 @@ mod tests {
         // The generator's output feeds the modifier's `inputImage` pin.
         assert_eq!(
             graph.nodes[1].input_pins()[0].from(),
-            Some(IrPinRef {
+            Some(OutputPinAddress {
                 node: NodeIndex(0),
                 output: 0,
             })
@@ -309,10 +314,9 @@ mod tests {
         let mut parent = IrnGraph::default();
         let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = IrnLoadImage::new(false);
-        load_image.input_pins.path.connect_raw(path);
+        load_image.input_pins.path.connect(path);
         let upstream = parent.add_node(load_image);
-        let result =
-            link_modifier_chain_onto(&mut parent, upstream.into(), vec![generator("oops")]);
+        let result = link_modifier_chain_onto(&mut parent, upstream, vec![generator("oops")]);
         assert!(result.is_err());
     }
 

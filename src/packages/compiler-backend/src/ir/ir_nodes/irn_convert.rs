@@ -1,15 +1,16 @@
 use crate::ir::{
-    ErasedValuePin, InputPinView, IntoIrNode, IrInputPin, IrNode, IrNodeView, IrOutputPin, NodeRef,
+    InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex, NodeRef,
+    TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
-/// `to`. Built via the typed `IrnConvert<From, To>`. The conversion itself lives
+/// `to`. Built via the typed `IrnConvertTo<To>`. The conversion itself lives
 /// in `convert_value` (runtime); `lower` rejects an unsupported `from -> to`.
 #[derive(Debug, Clone)]
 pub struct ConvertNode {
-    pub input: ErasedValuePin,
+    pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
 }
 
@@ -28,41 +29,40 @@ impl IrNodeView for ConvertNode {
     }
 }
 
-/// Converts a value pin from `From` to `To`. Build, wire its `input` pin, then
-/// `add_node`. Pin typing is compile-time checked; whether the `From -> To`
-/// conversion is supported is validated at lower time. See `94-Typed Node Creation.md`
-/// and `97-ImageSize Value and Conversions.md`.
-pub struct IrnConvert<From, To> {
-    pub input: IrInputPin<From>,
+/// Converts a value to `To`. Build like any node - `new_from` takes the input's
+/// data type (a convert has no fixed `From`; it accepts whatever it's given),
+/// then wire the `input` pin:
+/// ```ignore
+/// let mut convert = IrnConvertTo::<dtype::Vec2>::new_from(producer.data_type());
+/// convert.input.connect(producer)?;
+/// let converted = graph.add_node(convert);
+/// ```
+/// Whether the `from -> to` conversion is supported is validated at lower time
+/// (`is_convertible`). When the target type is only known at runtime, reify it
+/// with `convert_to` (compiler-frontend). See `120-Convert Redesign.md`.
+pub struct IrnConvertTo<To: WithDataType> {
+    pub input: InputPin<TypedAtConstruction>,
     to: PhantomData<To>,
 }
 
-impl<From, To> IrnConvert<From, To> {
-    pub fn new() -> Self {
+impl<To: WithDataType> IrnConvertTo<To> {
+    pub fn new_from(from: DataType) -> Self {
         Self {
-            input: IrInputPin::new("input"),
+            input: InputPin::new_typed("input", from),
             to: PhantomData,
         }
     }
 }
 
-impl<From, To> Default for IrnConvert<From, To> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<From: WithDataType, To: WithDataType> IntoIrNode for IrnConvert<From, To> {
+impl<To: WithDataType> IntoIrNode for IrnConvertTo<To> {
     type Outputs = NodeRef<To>;
     fn into_node(self) -> IrNode {
-        let mut input = ErasedValuePin::new("input", From::DATA_TYPE);
-        input.set_from(self.input.from);
         IrNode::Convert(ConvertNode {
-            input,
+            input: self.input,
             to: To::DATA_TYPE,
         })
     }
-    fn make_outputs(base: NodeIndex) -> Self::Outputs {
+    fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
         NodeRef::new(base)
     }
 }

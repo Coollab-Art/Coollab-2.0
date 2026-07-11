@@ -1,15 +1,15 @@
 //! Derive macro for the IR node pin sub-structs in `compiler-backend`. Split out
 //! because proc-macro code must live in its own `proc-macro = true` crate; the
-//! `IrInputPin`/`InputPinView` types it references live in `compiler-backend::ir`.
+//! `ir::InputPin`/`InputPinView` types it references live in `compiler-backend::ir`.
 
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{parse_macro_input, Data, DeriveInput, Fields};
+use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derives the pin enumeration for a node's `input_pins` sub-struct - every field
-/// is an `IrInputPin<T>`. Generates `views()`/`views_mut()` (the `Vec<&dyn
-/// InputPinView>` pair a node's `IrNodeView` impl delegates to) plus a `Default`
-/// that names each pin from its field identifier (`color: IrInputPin::new("color")`),
+/// is an `ir::InputPin<T>` with a `dtype` marker. Generates `views()`/`views_mut()`
+/// (the `Vec<&dyn InputPinView>` pair a node's `IrNodeView` impl delegates to) plus
+/// a `Default` that names each pin from its field identifier (`color: InputPin::new("color")`),
 /// so the pin names can't drift from the fields. See `108-Pin-Model Overhaul.md`.
 /// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.
 #[proc_macro_derive(IrInputPins, attributes(pins))]
@@ -36,7 +36,7 @@ pub fn derive_ir_input_pins(input: TokenStream) -> TokenStream {
             impl ::core::default::Default for #name {
                 fn default() -> Self {
                     Self {
-                        #( #field_names: crate::ir::IrInputPin::new(stringify!(#field_names)), )*
+                        #( #field_names: crate::ir::InputPin::new(stringify!(#field_names)), )*
                     }
                 }
             }

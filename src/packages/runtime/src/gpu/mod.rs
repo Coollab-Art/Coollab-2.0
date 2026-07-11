@@ -1,5 +1,3 @@
-pub(crate) mod bind_group;
-mod bind_group_layout;
 pub mod blitter_cache;
 pub mod evaluate_size_expression;
 pub mod mipmap_generator;

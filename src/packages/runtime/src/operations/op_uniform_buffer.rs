@@ -131,8 +131,7 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
         let value = ctx.resolve_value(self.from)?;
-        write_ubo_bytes((&value).into(), out);
-        Ok(())
+        write_ubo_bytes((&value).into(), out)
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<u64> {
@@ -142,46 +141,53 @@ impl Uniform {
     }
 }
 
-fn write_ubo_bytes(value: ValueRef, buffer: &mut Vec<u8>) {
+/// Serializes a value into its std140 bytes. Only the GLSL-representation types
+/// reach here: the UBO speaks the shader's declared types, and a logical value
+/// (a `Bool`, `Color`, `Time`, ...) is bridged to its representation by an
+/// inserted `Convert` node during graph build. A logical value reaching here
+/// means a conversion was skipped - a compiler bug, surfaced as an error. See
+/// `118-UBO Field Type Checking.md`.
+fn write_ubo_bytes(value: ValueRef, buffer: &mut Vec<u8>) -> Result<()> {
     match value {
         ValueRef::Float(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
         ValueRef::Int(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Enum(value) => {
-            // The shader needs an int; an enum value normally has one. `None`
-            // only for the off-list-label edge (already advised at set time) -
-            // fall back to a sentinel driving the shader's `else` branch.
-            // Chosen to miss common valid enum ints (0, -1), so it's unlikely to be confused for an actual valid value
-            let as_int = value.as_int().unwrap_or(87435468);
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_int));
-        }
-        ValueRef::Bool(value) => {
-            let as_uint: u32 = if value.0 { 1 } else { 0 };
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_uint));
-        }
-        ValueRef::Event(value) => {
-            let as_uint: u32 = if value.triggered() { 1 } else { 0 };
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_uint));
-        }
+        ValueRef::Uint(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
         ValueRef::Vec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::ImageSize(value) => {
-            let as_ivec2 = [value.0.width as i32, value.0.height as i32];
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_ivec2));
-        }
+        ValueRef::Vec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
         ValueRef::Vec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Color(value) => buffer.extend_from_slice(bytemuck::bytes_of(value)),
-        ValueRef::Date(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Time(value) => {
-            let time = value.time_in_seconds_f64() as f32;
-            buffer.extend_from_slice(bytemuck::bytes_of(&time));
+        ValueRef::IVec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::IVec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::IVec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        ValueRef::Mat3(value) => {
+            // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
+            // (glam packs a Mat3 as 3 tight vec3s, which is *not* the std140
+            // layout, so pad each column explicitly.)
+            for column in value.0.to_cols_array_2d() {
+                buffer.extend_from_slice(bytemuck::bytes_of(&column));
+                buffer.extend_from_slice(&[0u8; 4]);
+            }
         }
-        ValueRef::FrameIndex(value) => {
-            buffer.extend_from_slice(bytemuck::bytes_of(&value.frame_index()))
-        }
-        // String/Path are CPU-only (text, a file path); binding one to a shader
-        // uniform is a compiler bug. Writing nothing keeps the buffer sane; the
-        // debug_assert catches the misuse in tests.
-        ValueRef::String(_) | ValueRef::Path(_) => {
-            debug_assert!(false, "String/Path variables cannot be written to a UBO");
+        ValueRef::Mat4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
+        // Logical types never reach a UBO directly (see the doc comment): a
+        // Convert node bridges them to a representation type at graph build.
+        ValueRef::Enum(_)
+        | ValueRef::Bool(_)
+        | ValueRef::Event(_)
+        | ValueRef::Color(_)
+        | ValueRef::Date(_)
+        | ValueRef::Time(_)
+        | ValueRef::FrameIndex(_)
+        | ValueRef::ImageSize(_)
+        | ValueRef::String(_)
+        | ValueRef::Path(_) => {
+            let message =
+                "a logical value reached a uniform buffer without being converted to its GLSL representation";
+            debug_assert!(false, "{message}");
+            return Err(message.into());
         }
     }
+    Ok(())
 }

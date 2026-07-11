@@ -1,32 +1,4 @@
-﻿//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
-//! references one `OutputPin<T>` (same data type `T`), so mis-wiring - e.g.
-//! plugging an image into a value pin - is a Rust compile error. Fine-grained
-//! `Value` kinds (Float vs Path) are still checked at resolution time, not here.
-//! The IR addresses producers by `IrPinRef` (a `NodeIndex`, no op/source
-//! distinction); `lower` classifies each node into the `OpSequenceDesc`'s
-//! operation/source `OutputPinRef`. See `85-IrGraph and OpList.md` and
-//! `91-IrNode Unification.md`.
-
 use std::marker::PhantomData;
-
-/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
-/// are not distinguished here - that is `lower`'s job).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NodeIndex(pub usize);
-
-/// Where an IR input pin gets its value: node `node`, output `output`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IrPinRef {
-    pub node: NodeIndex,
-    pub output: usize,
-}
-
-impl IrPinRef {
-    /// A reference to a node's first (today: only) output.
-    pub fn new(node: NodeIndex) -> Self {
-        Self { node, output: 0 }
-    }
-}
 
 /// Index of an operation in `OpSequenceDesc::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,35 +10,62 @@ pub struct SourceIndex(pub usize);
 
 /// Where a lowered input pin gets its value: a cached operation output (which
 /// creates a toposort edge + is gathered), or a source resolved on reference (no
-/// edge). The lowered counterpart of `IrPinRef`.
+/// edge). The lowered counterpart of compiler-backend's `OutputPinAddress`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutputPinRef {
     Operation { op: OpIndex, output: usize },
     Source(SourceIndex),
 }
 
+/// The kind of typing an IR pin/producer carries: a `dtype::*` marker (data type
+/// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
+/// type fixed when the pin is created, stored as a `DataType`). `Stored` is the
+/// per-pin payload that yields the data type: `()` for a `dtype` marker (it
+/// comes from `WithDataType::DATA_TYPE`), `DataType` for `TypedAtConstruction`.
+pub trait PinKind {
+    type Stored: Copy + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
+    fn data_type_of(stored: &Self::Stored) -> DataType;
+}
+
+/// `WithDataType` + `PinKind` for one static `dtype` marker. Per marker, not a
+/// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
+/// with the `TypedAtConstruction` impl.
+macro_rules! impl_static_pin_kind {
+    ($($marker:ident),* $(,)?) => { $(
+        impl WithDataType for dtype::$marker { const DATA_TYPE: DataType = DataType::$marker; }
+        impl PinKind for dtype::$marker {
+            type Stored = ();
+            fn data_type_of(_: &()) -> DataType { DataType::$marker }
+        }
+    )* };
+}
+
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
 /// on `InputPin`/`OutputPin` gives compile-time wiring safety; the value-kind
 /// markers (`Float`, `Path`, `Enum`, ...) are generated from
 /// `for_each_value_variant!` so they stay in sync with `Value`. The non-value
-/// data types (`Image`, `UniformBuffer`, ...) are spelled out.
+/// data types (`Image`, `UniformBuffer`, ...) are spelled out. Each marker
+/// implements `PinKind` here (per marker, not blanket over `WithDataType`, which
+/// would coherence-conflict with the `TypedAtConstruction` impl).
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
         pub mod dtype {
             // Data types that are not CPU `Value`s.
-            #[derive(Debug, Clone, Copy)] pub struct Image;
-            #[derive(Debug, Clone, Copy)] pub struct UniformBuffer;
-            #[derive(Debug, Clone, Copy)] pub struct Buffer;
-            #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
-            #[derive(Debug, Clone, Copy)] pub struct Shader;
-            #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Image;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct UniformBuffer;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Buffer;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct MultiChannelBuffer;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Shader;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct RenderPipeline;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct BindGroupLayout;
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct BindGroup;
             // One marker per `Value` kind.
-            $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
+            $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct $variant; )*
         }
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum DataType {
             Image,
             UniformBuffer,
@@ -74,6 +73,8 @@ macro_rules! define_pin_data_types {
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
+            BindGroupLayout,
+            BindGroup,
             $( $variant, )*
         }
 
@@ -81,13 +82,9 @@ macro_rules! define_pin_data_types {
         pub trait WithDataType {
             const DATA_TYPE: DataType;
         }
-        impl WithDataType for dtype::Image { const DATA_TYPE: DataType = DataType::Image; }
-        impl WithDataType for dtype::UniformBuffer { const DATA_TYPE: DataType = DataType::UniformBuffer; }
-        impl WithDataType for dtype::Buffer { const DATA_TYPE: DataType = DataType::Buffer; }
-        impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
-        impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
-        impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
-        $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
+
+        impl_static_pin_kind!(Image, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup);
+        $( impl_static_pin_kind!($variant); )*
 
         impl DataType {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.
@@ -115,28 +112,5 @@ impl<T> InputPin<T> {
             from,
             data_type: PhantomData,
         }
-    }
-}
-
-/// A producer's typed output handle in the editable IR, used by the typed
-/// connect API to enforce that an `OutputPin<T>` only feeds an `IrInputPin<T>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OutputPin<T> {
-    pub from: IrPinRef,
-    data_type: PhantomData<T>,
-}
-
-impl<T> OutputPin<T> {
-    pub fn new(from: IrPinRef) -> Self {
-        Self {
-            from,
-            data_type: PhantomData,
-        }
-    }
-}
-
-impl<T> From<OutputPin<T>> for IrPinRef {
-    fn from(pin: OutputPin<T>) -> Self {
-        pin.from
     }
 }

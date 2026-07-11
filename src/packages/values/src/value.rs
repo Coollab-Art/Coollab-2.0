@@ -8,10 +8,20 @@ use crate::val_float::*;
 use crate::val_frame_index::*;
 use crate::val_image_size::*;
 use crate::val_int::*;
+use crate::val_ivec2::*;
+use crate::val_ivec3::*;
+use crate::val_ivec4::*;
+use crate::val_mat3::*;
+use crate::val_mat4::*;
 use crate::val_path::*;
 use crate::val_string::*;
 use crate::val_time::*;
+use crate::val_uint::*;
+use crate::val_uvec2::*;
+use crate::val_uvec3::*;
+use crate::val_uvec4::*;
 use crate::val_vec2::*;
+use crate::val_vec3::*;
 use crate::val_vec4::*;
 use serde::{Deserialize, Serialize};
 use std::hash::Hasher;
@@ -27,11 +37,21 @@ macro_rules! for_each_value_variant {
         $callback! {
             Float => FloatValue, FloatMetadata;
             Int => IntValue, IntMetadata;
+            Uint => UintValue, UintMetadata;
             Enum => EnumValue, EnumMetadata;
             Bool => BoolValue, BoolMetadata;
             Event => EventValue, EventMetadata;
             Vec2 => Vec2Value, Vec2Metadata;
+            Vec3 => Vec3Value, Vec3Metadata;
             Vec4 => Vec4Value, Vec4Metadata;
+            IVec2 => IVec2Value, IVec2Metadata;
+            IVec3 => IVec3Value, IVec3Metadata;
+            IVec4 => IVec4Value, IVec4Metadata;
+            UVec2 => UVec2Value, UVec2Metadata;
+            UVec3 => UVec3Value, UVec3Metadata;
+            UVec4 => UVec4Value, UVec4Metadata;
+            Mat3 => Mat3Value, Mat3Metadata;
+            Mat4 => Mat4Value, Mat4Metadata;
             Color => ColorValue, ColorMetadata;
             Date => DateValue, DateMetadata;
             Time => TimeValue, TimeMetadata;
@@ -135,10 +155,20 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Enum(value) => value.hash_into(hasher),
         ValueRef::Float(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Int(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Uint(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Bool(value) => hasher.write_u8(value.0 as u8),
         ValueRef::Event(value) => hasher.write_u8(value.triggered() as u8),
         ValueRef::Vec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Vec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IVec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IVec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IVec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::UVec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Mat3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Mat4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Color(value) => hasher.write(bytemuck::bytes_of(value)),
         ValueRef::Date(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),

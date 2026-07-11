@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -13,10 +13,10 @@ pub struct IrnResizeImage {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ResizeImagePins {
-    pub image: IrInputPin<dtype::Image>,
-    pub placement: IrInputPin<dtype::Enum>,
-    pub filter: IrInputPin<dtype::Enum>,
-    pub target_size: IrInputPin<dtype::ImageSize>,
+    pub image: InputPin<dtype::Image>,
+    pub placement: InputPin<dtype::Enum>,
+    pub filter: InputPin<dtype::Enum>,
+    pub target_size: InputPin<dtype::ImageSize>,
 }
 
 impl IrNodeView for IrnResizeImage {

@@ -6,7 +6,6 @@ use compiler_backend::ir::{
     Ir, IrConstructionCtx, IrNodeView, IrnConstant, IrnGraph, IrnLoadImage,
 };
 use compiler_frontend::isf;
-use runtime::operations::prelude::IrPinRef;
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
@@ -59,7 +58,7 @@ fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
         .ok_or_else(|| "ISF file should have a valid UTF-8 stem".to_owned())?;
     let isf_folder = path.parent().unwrap_or(Path::new("."));
     let config_path = isf_folder.join(format!("{isf_stem}.json5"));
-    load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
+    load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}").into())
 }
 
 /// Build the converged `Test` for one ISF `.fs` file. Loads its cases
@@ -123,12 +122,12 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
         load.input_pins
             .path
             .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
-        let shared_load: IrPinRef = parent.add_node(load).into();
+        let shared_load = parent.add_node(load);
         for pin in node.input_pins_mut() {
-            pin.set_from(Some(shared_load));
+            pin.connect(shared_load)?;
         }
     }
-    let output = parent.add_node(node);
+    let output = parent.add_node(node).output_pin()?;
     parent.set_output(output);
 
     Ok(ctx.finish(parent))

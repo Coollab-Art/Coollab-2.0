@@ -4,9 +4,9 @@
 use super::compile::{ShaderCodeBuilder, SharedImageEntry, SHARED_BIND_GROUP};
 use super::parse as isf;
 use crate::glsl::{glsl_type, ubo_type_override};
+use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
@@ -25,7 +25,7 @@ pub(super) fn add_builtin_isf_uniforms(
     combined_code: &str,
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     graph_desc: &mut IrnGraph,
     ctx: &mut IrConstructionCtx,
 ) {
@@ -48,31 +48,19 @@ pub(super) fn add_builtin_isf_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
+        let time = graph_desc.add_node(IrnVariable::<dtype::Time>::new(time_var_id));
         if uses_timedelta {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id.clone(), TimeField::DeltaTime))
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "TIMEDELTA",
-                DataType::Float,
-                producer,
-            );
+            let mut convert =
+                IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
+            convert.input_pins.time.connect(time);
+            let producer = graph_desc.add_node(convert);
+            add_builtin_uniform(code_builder, uniforms, "float", "TIMEDELTA", producer);
         }
         if uses_time {
-            let producer = graph_desc
-                .add_node(IrnTime::new(time_var_id, TimeField::Time))
-                .into();
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                "float",
-                "TIME",
-                DataType::Float,
-                producer,
-            );
+            let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+            convert.input_pins.time.connect(time);
+            let producer = graph_desc.add_node(convert);
+            add_builtin_uniform(code_builder, uniforms, "float", "TIME", producer);
         }
     }
 
@@ -92,48 +80,35 @@ pub(super) fn add_builtin_isf_uniforms(
             },
         );
         let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            "int",
-            "FRAMEINDEX",
-            DataType::FrameIndex,
-            producer,
-        );
+        add_builtin_uniform(code_builder, uniforms, "int", "FRAMEINDEX", producer);
     }
 
     if contains_keyword(combined_code, "DATE") {
         let producer =
             graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            "vec4",
-            "DATE",
-            DataType::Date,
-            producer,
-        );
+        add_builtin_uniform(code_builder, uniforms, "vec4", "DATE", producer);
     }
 }
 
+/// Declares the UBO field (in the shader source) and records the producer that
+/// feeds it. `glsl_type` is the field's declared representation type; the pin's
+/// type is derived from the reflected block later, and `connect_uniforms` inserts
+/// a `Convert` if the producer's type differs (e.g. a `FrameIndex` feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     glsl_type: &str,
     isf_name: &str,
-    data_type: DataType,
-    producer: IrPinRef,
+    producer: impl IntoOutputPin,
 ) {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let mut pin = ErasedValuePin::new(isf_name, data_type);
-    pin.set_from(Some(producer));
-    uniforms.push(pin);
+    uniforms.push((isf_name.to_owned(), producer.into_output_pin()));
 }
 
 pub(super) fn add_isf_variable_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     graph_desc: &mut IrnGraph,
     ctx: &mut IrConstructionCtx,
     isf_name: &str,
@@ -161,18 +136,17 @@ pub(super) fn add_isf_image_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    shared_next_binding: &mut u32,
     graph: &mut IrnGraph,
 ) {
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, isf::Metadata::Image {}) {
             let producer = graph.add_boundary_input::<dtype::Image>(input.NAME.clone());
             shared_image_entries.push(SharedImageEntry {
-                producer: producer.into(),
-                filter: wgpu::FilterMode::Linear,
+                name: input.NAME.clone(),
+                producer: producer.output_pin(),
+                filter: InterpolationFilter::Linear,
             });
-            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP, *shared_next_binding);
-            *shared_next_binding += 3;
+            code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
         }
     }
 }
@@ -183,7 +157,6 @@ pub(super) fn add_isf_audio_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    shared_next_binding: &mut u32,
     graph_desc: &mut IrnGraph,
 ) {
     for input in isf.meta.INPUTS.iter() {
@@ -206,7 +179,6 @@ pub(super) fn add_isf_audio_inputs(
             &input.NAME,
             max,
             kind,
-            shared_next_binding,
             shared_image_entries,
             graph_desc,
         );
@@ -218,7 +190,6 @@ pub(super) fn add_imported_images(
     path_to_folder_containing_node: &Path,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    shared_next_binding: &mut u32,
     graph_desc: &mut IrnGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.meta.IMPORTED else {
@@ -242,7 +213,6 @@ pub(super) fn add_imported_images(
             kv.0,
             format!("IMPORTED image '{}'", kv.0),
             abs_path,
-            shared_next_binding,
             shared_image_entries,
             graph_desc,
         );
@@ -256,7 +226,6 @@ fn add_image_node(
     name: &str,
     label: String,
     path: std::path::PathBuf,
-    next_binding: &mut u32,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrnGraph,
 ) {
@@ -264,15 +233,15 @@ fn add_image_node(
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = IrnLoadImage::new(false);
     load_image.label = Some(label);
-    load_image.input_pins.path.connect_raw(path_source);
+    load_image.input_pins.path.connect(path_source);
     let node = graph.add_node(load_image);
     entries.push(SharedImageEntry {
-        producer: node.into(),
-        filter: wgpu::FilterMode::Linear,
+        name: name.to_owned(),
+        producer: node.output_pin(),
+        filter: InterpolationFilter::Linear,
     });
 
-    code_builder.add_texture_2d(name, SHARED_BIND_GROUP, *next_binding);
-    *next_binding += 3;
+    code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
 }
 
 #[derive(Clone, Copy)]
@@ -287,14 +256,13 @@ fn add_audio_node(
     name: &str,
     output_sample_count: Option<u32>,
     kind: AudioNodeKind,
-    next_binding: &mut u32,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrnGraph,
 ) {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
 
-    let texture_node = match kind {
+    let audio_node = match kind {
         AudioNodeKind::Fft => {
             // For FFT: AudioInput passes through the full input window (no downsampling).
             // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
@@ -326,21 +294,28 @@ fn add_audio_node(
         ),
     };
 
+    // Audio nodes produce a MultiChannelBuffer; wrap it in a ToImage node so it
+    // binds as a real Image (type-honest - see `111-Audio as Image Node.md`).
+    let mut to_image = IrnMultiChannelBufferToImage {
+        label: Some(format!("Audio texture for '{name}'")),
+        ..Default::default()
+    };
+    to_image.input_pins.buffer.connect(audio_node);
     entries.push(SharedImageEntry {
-        producer: texture_node,
-        filter: wgpu::FilterMode::Linear,
+        name: name.to_owned(),
+        producer: graph.add_node(to_image).output_pin(),
+        filter: InterpolationFilter::Linear,
     });
     match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => {
             // FFT and volume values are already in 0..1 range, no centering needed.
-            code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP, *next_binding);
+            code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP);
         }
         AudioNodeKind::Waveform => {
             // Raw waveform oscillates between -1 and 1, center around 0.5.
-            code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP, *next_binding);
+            code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP);
         }
     }
-    *next_binding += 3;
 }
 
 fn add_audio_input(
@@ -348,25 +323,29 @@ fn add_audio_input(
     name: &str,
     input_duration: Duration,
     output_sample_count: Option<u32>,
-) -> IrPinRef {
+) -> OutputPin<dtype::MultiChannelBuffer> {
     graph
         .add_node(IrnAudioInput {
             label: Some(format!("Audio input for '{name}'")),
             input_duration,
             output_sample_count,
         })
-        .into()
+        .output_pin()
 }
 
 /// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
 /// `capture`. The inner operation's audio pin is left unplugged - `lower`
 /// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
-fn add_per_channel(graph: &mut IrnGraph, capture: IrPinRef, inner: IrNode) -> IrPinRef {
+fn add_per_channel(
+    graph: &mut IrnGraph,
+    capture: OutputPin<dtype::MultiChannelBuffer>,
+    inner: IrNode,
+) -> OutputPin<dtype::MultiChannelBuffer> {
     let label = inner.label().map(str::to_owned);
     let mut per_channel = IrnPerChannel::new(inner);
     per_channel.label = label;
-    per_channel.input_pins.audio.connect_raw(capture);
-    graph.add_node(per_channel).into()
+    per_channel.input_pins.audio.connect(capture);
+    graph.add_node(per_channel).output_pin()
 }
 
 /// Returns `(name_in_code, variable_id)` - the shader uses NAME in the code,
@@ -376,7 +355,7 @@ fn add_per_channel(graph: &mut IrnGraph, capture: IrPinRef, inner: IrNode) -> Ir
 fn add_blackboard_variable(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
-    uniforms: &mut Vec<ErasedValuePin>,
+    uniforms: &mut UniformProducers,
     ir_graph: &mut IrnGraph,
     ctx: &mut IrConstructionCtx,
     isf_name: &str,
@@ -407,9 +386,11 @@ fn add_blackboard_variable(
 
     let data_type = DataType::of_value(&value_with_metadata.to_value());
     let producer = ir_graph.add_variable_node(variable_id.clone(), data_type);
-    let mut pin = ErasedValuePin::new(input.NAME.clone(), data_type);
-    pin.set_from(Some(producer));
-    uniforms.push(pin);
+    // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
+    // overridden types like bool), not the ISF input NAME - the field is wired
+    // by name, and `connect_uniforms` inserts a logical->representation convert
+    // (e.g. Bool -> Uint) when the producer's type differs from the field's.
+    uniforms.push((ubo_field_name, producer.into_output_pin()));
 
     ctx.register_variable(
         variable_id.clone(),

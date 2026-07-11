@@ -1,4 +1,3 @@
-use crate::gpu::bind_group::*;
 use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use values::prelude::*;
@@ -6,11 +5,13 @@ use values::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpRenderPassDesc {
     pub label: Option<String>,
-    /// The linked pipeline to render with. Carries the bind-group layouts (reused
-    /// to create the bind groups below) and the output format. See
+    /// The linked pipeline to render with. Carries the output format. See
     /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
     pub pipeline: InputPin<dtype::RenderPipeline>,
-    pub bind_groups: Vec<BindGroupDesc>,
+    /// The already-built bind groups, each paired with the `@group(N)` index it
+    /// is set at. Order-independent. An empty group (a `None` pipeline-layout
+    /// slot) simply has no entry.
+    pub bind_groups: Vec<(u32, InputPin<dtype::BindGroup>)>,
     pub render_size: InputPin<dtype::ImageSize>,
     pub vertex_count: u32,
 }
@@ -19,9 +20,7 @@ impl OpRenderPassDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
-        for bind_group in &self.bind_groups {
-            bind_group.collect_inputs(&mut |from| inputs.push(from));
-        }
+        inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
         inputs.push(self.render_size.from);
         inputs
     }
@@ -33,38 +32,24 @@ pub type OpRenderPass = OpRenderPassDesc;
 
 impl OpRenderPassDesc {
     fn render(&self, ctx: &mut GpuContext) -> Result<PooledTexture> {
-        // The pipeline carries the bind-group layouts we create bind groups
-        // against and the output format we allocate the target with.
+        // The pipeline carries the output format we allocate the target with.
+        // Bind groups arrive already built, each tagged with the `@group(N)` it
+        // is set at (lowering verified it matches the pipeline's layout there).
         let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
-
-        let bind_groups: Vec<wgpu::BindGroup> = self
+        let bind_groups: Vec<(u32, wgpu::BindGroup)> = self
             .bind_groups
             .iter()
-            .zip(pipeline_data.bind_group_layouts.iter())
-            .map(|(desc, layout)| make_bind_group(ctx, layout, desc))
+            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve_bind_group(pin.from)?)))
             .collect::<Result<_>>()?;
 
-        let pass_size = match ctx.resolve_value(self.render_size.from)? {
-            Value::ImageSize(size) => size.0,
-            value @ (Value::Float(_)
-            | Value::Int(_)
-            | Value::Enum(_)
-            | Value::Bool(_)
-            | Value::Event(_)
-            | Value::Vec2(_)
-            | Value::Vec4(_)
-            | Value::Color(_)
-            | Value::Date(_)
-            | Value::Time(_)
-            | Value::FrameIndex(_)
-            | Value::String(_)
-            | Value::Path(_)) => {
-                return Err(format!(
-                    "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                )
-                .into());
-            }
+        let value = ctx.resolve_value(self.render_size.from)?;
+        let Value::ImageSize(pass_size) = &value else {
+            return Err(format!(
+                "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
+            )
+            .into());
         };
+        let pass_size = pass_size.0;
         let texture = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
             &TextureSpec {
@@ -76,7 +61,7 @@ impl OpRenderPassDesc {
             },
         );
 
-        // 3. Render pass + mipmap generation
+        // Render pass + mipmap generation
         {
             let encoder = ctx.encoder.as_mut().expect(
                 "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
@@ -110,8 +95,8 @@ impl OpRenderPassDesc {
             });
 
             render_pass.set_pipeline(&pipeline_data.pipeline);
-            for (index, bind_group) in bind_groups.iter().enumerate() {
-                render_pass.set_bind_group(index as u32, bind_group, &[]);
+            for (group_index, bind_group) in &bind_groups {
+                render_pass.set_bind_group(*group_index, bind_group, &[]);
             }
             render_pass.draw(0..self.vertex_count, 0..1);
         }

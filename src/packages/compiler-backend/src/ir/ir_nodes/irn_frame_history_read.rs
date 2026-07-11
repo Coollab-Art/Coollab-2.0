@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNode, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -15,7 +15,7 @@ pub struct IrnFrameHistoryRead {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FrameHistoryReadPins {
-    pub frames_ago: IrInputPin<dtype::Int>,
+    pub frames_ago: InputPin<dtype::Int>,
 }
 
 impl IrnFrameHistoryRead {

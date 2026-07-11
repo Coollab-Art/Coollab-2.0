@@ -164,7 +164,7 @@ fn run_test(
     // the variable overrides applied to the blackboard at render time.
     let prebuilt_graph = match (test.build_irgraph)() {
         Ok(graph) => graph,
-        Err(message) => return fail_early(message),
+        Err(message) => return fail_early(message.to_string()),
     };
 
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
@@ -245,7 +245,7 @@ fn run_single_test_case(
     let mut blackboard = match build_test_blackboard(ir, test_case) {
         Ok(b) => b,
         Err(e) => {
-            results.push(failed(None, e));
+            results.push(failed(None, e.to_string()));
             return results;
         }
     };
@@ -309,7 +309,7 @@ fn run_single_test_case(
         ) {
             Ok(out) => out,
             Err(message) => {
-                results.push(failed(Some(target_frame), message));
+                results.push(failed(Some(target_frame), message.to_string()));
                 return results;
             }
         };

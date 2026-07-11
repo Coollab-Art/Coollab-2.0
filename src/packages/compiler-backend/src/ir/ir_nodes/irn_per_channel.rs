@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNode, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNode, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -13,7 +13,7 @@ pub struct IrnPerChannel {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct PerChannelPins {
-    pub audio: IrInputPin<dtype::MultiChannelBuffer>,
+    pub audio: InputPin<dtype::MultiChannelBuffer>,
 }
 
 impl IrnPerChannel {

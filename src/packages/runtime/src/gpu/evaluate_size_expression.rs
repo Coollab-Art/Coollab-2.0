@@ -97,7 +97,7 @@ pub fn resolve_render_size_inputs(
                 return Err(format!(
                     "render-size pin fed by non-ImageSize value {other:?} (compiler bug)"
                 )
-                .into())
+                .into());
             }
         },
         None => None,
@@ -120,11 +120,21 @@ pub fn value_as_f64(value: &Value) -> Option<f64> {
     match value {
         Value::Float(value) => Some(value.0 as f64),
         Value::Int(value) => Some(value.0 as f64),
+        Value::Uint(value) => Some(value.0 as f64),
         Value::Enum(value) => value.as_int().map(|as_int| as_int as f64),
         Value::Bool(value) => Some(if value.0 { 1.0 } else { 0.0 }),
         Value::Event(value) => Some(if value.triggered() { 1.0 } else { 0.0 }),
         Value::Vec2(_) => None,
+        Value::Vec3(_) => None,
         Value::Vec4(_) => None,
+        Value::IVec2(_) => None,
+        Value::IVec3(_) => None,
+        Value::IVec4(_) => None,
+        Value::UVec2(_) => None,
+        Value::UVec3(_) => None,
+        Value::UVec4(_) => None,
+        Value::Mat3(_) => None,
+        Value::Mat4(_) => None,
         Value::Color(_) => None,
         Value::Date(_) => None,
         Value::Time(value) => Some(value.time_in_seconds_f64()),

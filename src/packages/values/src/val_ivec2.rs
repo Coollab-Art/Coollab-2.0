@@ -1,0 +1,21 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct IVec2Value(pub glam::IVec2);
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct IVec2Metadata {
+    pub default: glam::IVec2,
+    pub min: Option<glam::IVec2>,
+    pub max: Option<glam::IVec2>,
+}
+
+impl Default for IVec2Metadata {
+    fn default() -> Self {
+        Self {
+            default: glam::IVec2::ZERO,
+            min: None,
+            max: None,
+        }
+    }
+}

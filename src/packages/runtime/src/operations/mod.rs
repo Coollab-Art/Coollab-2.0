@@ -7,15 +7,22 @@
 //! CLAUDE.md, `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why
 //! the IR moved to `compiler`).
 
+mod frame_history_id;
 mod gpu_desc;
+mod interpolation_filter;
 mod op_audio_input;
 mod op_audio_volume;
+mod op_bind_group;
+mod op_bind_group_layout;
 mod op_convert;
+mod op_convert_time_to_float;
 mod op_fft;
 mod op_flat_color;
 mod op_frame_history_read;
 mod op_frame_history_write;
+mod op_image_size;
 mod op_load_image;
+mod op_multi_channel_buffer_to_image;
 mod op_per_channel;
 mod op_render_pass;
 mod op_render_pipeline;
@@ -32,18 +39,22 @@ mod pin;
 pub mod prelude;
 mod resize;
 mod shader;
-mod frame_history_id;
 mod source;
 mod typed_value;
 
 pub use op_audio_input::*;
 pub use op_audio_volume::*;
+pub use op_bind_group::*;
+pub use op_bind_group_layout::*;
 pub use op_convert::*;
+pub use op_convert_time_to_float::*;
 pub use op_fft::*;
 pub use op_flat_color::*;
 pub use op_frame_history_read::*;
 pub use op_frame_history_write::*;
+pub use op_image_size::*;
 pub use op_load_image::*;
+pub use op_multi_channel_buffer_to_image::*;
 pub use op_per_channel::*;
 pub use op_render_pass::*;
 pub use op_render_pipeline::*;

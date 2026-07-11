@@ -8,12 +8,14 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    create_pass_nodes, create_render_size_ubo_nodes, create_ubo_node, UBO_NAME,
+    SHARED_UBO_NAME, compute_render_size_fields, create_pass_nodes, create_render_size_expressions,
+    create_shared_ubo_node,
 };
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
-    VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    has_varying_declarations,
 };
+use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -24,10 +26,23 @@ use utils::contains_keyword;
 use utils::{Error, Result};
 use variables::prelude::*;
 
-/// Bind group index for the shared group (main UBO + input images/audio).
+/// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
-/// Bind group index for the per-pass group (RENDERSIZE UBO + named buffer textures).
+/// Bind group index for the per-pass group (named buffer textures only - no UBO).
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
+
+// The per-image GLSL binding names this codegen authors - the single source of
+// the `Coollab*` suffix convention. The resource tables (`pass_nodes`) and the
+// macro expansion (`glsl_transforms`) must produce these exact identifiers.
+pub(super) fn texture_binding_name(image: &str) -> String {
+    format!("{image}CoollabTexture")
+}
+pub(super) fn sampler_binding_name(image: &str) -> String {
+    format!("{image}CoollabSampler")
+}
+pub(super) fn size_field_name(image: &str) -> String {
+    format!("{image}CoollabSize")
+}
 
 /// Returns a single blackbox `IrNode` (a graph node): the caller nests it via
 /// `add_node` and wires its named image input pins (`node.input_pin(NAME)`).
@@ -75,12 +90,19 @@ pub fn compile(
 
     let passes = determine_passes(&isf);
     let named_buffers = collect_named_buffers(&passes, ctx);
+    // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
+    // plus the new output-size fields to add to the shared UBO.
+    let render_size_fields = compute_render_size_fields(&passes);
+    let output_render_size_field_names: Vec<String> = render_size_fields
+        .output_fields
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
 
     let ShaderCodeBuildOutput {
         code_builder,
-        mut uniforms,
+        uniforms,
         shared_image_entries,
-        has_ubo,
         var_name_in_code_to_var_id,
     } = build_shader_code(
         &isf,
@@ -92,19 +114,41 @@ pub fn compile(
         isf_name,
     )?;
 
-    let shader_code = code_builder.build(fragment_tu, custom_vertex_tu)?;
+    let shader_code = code_builder.build(
+        fragment_tu,
+        custom_vertex_tu,
+        &output_render_size_field_names,
+    )?;
     // TODO(ISF) print shader code only when there is a compilation error of the shader
     // println!("{}", shader_code.fragment);
 
-    let compiled_passes = compile_passes(&shader_code, passes.len())?;
-    let ubo_node = has_ubo.then(|| create_ubo_node(isf_name, &mut uniforms, &mut graph));
-    let render_size_ubo_nodes = create_render_size_ubo_nodes(
+    // All passes compile from the same fragment source (only the PASSINDEX and
+    // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
+    // module serves for reflecting the UBO block's layout.
+    let compiled_passes = compile_passes(
+        &shader_code,
+        passes.len(),
+        &render_size_fields.per_pass_field,
+    )?;
+    let render_size_expressions = create_render_size_expressions(
         isf_name,
         &passes,
         &var_name_in_code_to_var_id,
         &mut graph,
         ctx,
     );
+
+    // Built after the render-size expressions: the shared UBO's size fields reuse them.
+    let shared_ubo_node = create_shared_ubo_node(
+        isf_name,
+        uniforms,
+        &shared_image_entries,
+        &passes,
+        &render_size_fields.output_fields,
+        &render_size_expressions,
+        &compiled_passes.fragment_modules[0],
+        &mut graph,
+    )?;
 
     let output_node = create_pass_nodes(
         isf_name,
@@ -113,8 +157,8 @@ pub fn compile(
         shader_code.vertex_count,
         &named_buffers,
         &shared_image_entries,
-        ubo_node.as_ref(),
-        &render_size_ubo_nodes,
+        shared_ubo_node,
+        &render_size_expressions,
         &mut graph,
     )?;
 
@@ -208,13 +252,15 @@ pub(super) struct NamedBuffer {
     pub has_custom_size: bool,
 }
 
-/// A shared-group texture binding: the node producing the image (a `GraphInput`
-/// for an ISF INPUT, a `LoadImage` for an IMPORTED image, an `AudioInput` /
-/// `PerChannel` for audio) and the sampler filter. `create_pass_nodes` turns
-/// each into a render-pass input pin + `Connection`.
+/// A shared-group texture binding: the name it binds under in the shader, the
+/// node producing the image (a `GraphInput` for an ISF INPUT, a `LoadImage` for
+/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and the sampler
+/// filter. `create_pass_nodes` turns each into a render-pass input pin +
+/// `Connection`.
 pub(super) struct SharedImageEntry {
-    pub producer: IrPinRef,
-    pub filter: wgpu::FilterMode,
+    pub name: String,
+    pub producer: OutputPin<dtype::Image>,
+    pub filter: InterpolationFilter,
 }
 
 fn has_custom_size(pass: &isf::Pass) -> bool {
@@ -259,9 +305,8 @@ fn collect_named_buffers(passes: &[isf::Pass], ctx: &mut IrConstructionCtx) -> V
 
 struct ShaderCodeBuildOutput {
     code_builder: ShaderCodeBuilder,
-    uniforms: Vec<ErasedValuePin>,
+    uniforms: UniformProducers,
     shared_image_entries: Vec<SharedImageEntry>,
-    has_ubo: bool,
     var_name_in_code_to_var_id: HashMap<String, VariableId>,
 }
 
@@ -275,7 +320,7 @@ fn build_shader_code(
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
-    let mut uniforms = Vec::<ErasedValuePin>::new();
+    let mut uniforms = UniformProducers::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
     add_builtin_isf_uniforms(
@@ -297,21 +342,16 @@ fn build_shader_code(
         isf_name,
     )?;
 
-    let has_ubo = !uniforms.is_empty();
-    let mut shared_next_binding = if has_ubo { 1u32 } else { 0u32 };
-
     add_isf_image_inputs(
         isf,
         &mut code_builder,
         &mut shared_image_entries,
-        &mut shared_next_binding,
         graph_desc,
     );
     add_isf_audio_inputs(
         isf,
         &mut code_builder,
         &mut shared_image_entries,
-        &mut shared_next_binding,
         graph_desc,
     );
     add_imported_images(
@@ -319,22 +359,17 @@ fn build_shader_code(
         path_to_folder_containing_node,
         &mut code_builder,
         &mut shared_image_entries,
-        &mut shared_next_binding,
         graph_desc,
     )?;
 
-    // Named buffer textures live in group 1, starting at binding 1 (RENDERSIZE UBO holds binding 0).
-    let mut per_pass_next_binding = 1u32;
     for buffer in named_buffers {
-        code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP, per_pass_next_binding);
-        per_pass_next_binding += 3;
+        code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP);
     }
 
     Ok(ShaderCodeBuildOutput {
         code_builder,
         uniforms,
         shared_image_entries,
-        has_ubo,
         var_name_in_code_to_var_id,
     })
 }
@@ -384,30 +419,44 @@ pub(super) struct CompiledPasses {
     pub vertex_modules: Vec<naga::Module>,
 }
 
-fn compile_passes(shader_code: &BuiltShaderCode, num_passes: usize) -> Result<CompiledPasses> {
+fn compile_passes(
+    shader_code: &BuiltShaderCode,
+    num_passes: usize,
+    per_pass_render_size_field: &[String],
+) -> Result<CompiledPasses> {
+    let per_pass_defines = |pass_index: usize| {
+        let mut defines = naga::FastHashMap::default();
+        defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
+        defines.insert(
+            "__VERSION__".to_owned(),
+            crate::glsl::GLSL_VERSION.to_string(),
+        );
+        defines.insert(
+            "RENDERSIZE".to_owned(),
+            per_pass_render_size_field[pass_index].clone(),
+        );
+        defines
+    };
+
     let fragment_modules = (0..num_passes)
         .map(|pass_index| {
-            let mut defines = naga::FastHashMap::default();
-            defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-            defines.insert(
-                "__VERSION__".to_owned(),
-                crate::glsl::GLSL_VERSION.to_string(),
-            );
-            glsl_to_naga_module(&shader_code.fragment, naga::ShaderStage::Fragment, defines)
+            glsl_to_naga_module(
+                &shader_code.fragment,
+                naga::ShaderStage::Fragment,
+                per_pass_defines(pass_index),
+            )
         })
         .collect::<Result<Vec<_>>>()?;
 
     let vertex_modules = if shader_code.has_custom_vertex_shader {
-        // Custom vertex shader: compile per-pass (may use PASSINDEX)
+        // Custom vertex shader: compile per-pass (may use PASSINDEX / RENDERSIZE)
         (0..num_passes)
             .map(|pass_index| {
-                let mut defines = naga::FastHashMap::default();
-                defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-                defines.insert(
-                    "__VERSION__".to_owned(),
-                    crate::glsl::GLSL_VERSION.to_string(),
-                );
-                glsl_to_naga_module(&shader_code.vertex, naga::ShaderStage::Vertex, defines)
+                glsl_to_naga_module(
+                    &shader_code.vertex,
+                    naga::ShaderStage::Vertex,
+                    per_pass_defines(pass_index),
+                )
             })
             .collect::<Result<Vec<_>>>()?
     } else {
@@ -437,34 +486,53 @@ pub(super) struct ShaderCodeBuilder {
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
+    /// Next free binding per bind group. Bindings are allocated in declaration
+    /// order; their concrete values only matter to the shader itself - the
+    /// pipeline reflects them back. See `110-Bind Groups from Shader Reflection.md`.
+    next_binding_per_group: HashMap<u32, u32>,
+    /// The shared UBO's binding, allocated by the first `add_ubo_fields` call (or
+    /// in `build` if the shader has no variables but has texture-size fields).
+    shared_ubo_binding: Option<u32>,
     /// Declarations for types whose GLSL type differs from UBO representation
     /// (e.g. bool stored as uint). See `40-Bool Input Global Variable.md`.
     pub(super) ubo_type_conversions: String,
 }
 
 impl ShaderCodeBuilder {
+    fn allocate_binding(&mut self, group_index: u32) -> u32 {
+        let next = self.next_binding_per_group.entry(group_index).or_default();
+        let binding = *next;
+        *next += 1;
+        binding
+    }
+
     pub(super) fn add_ubo_fields(&mut self, line: &str) {
+        if self.shared_ubo_binding.is_none() {
+            self.shared_ubo_binding = Some(self.allocate_binding(SHARED_BIND_GROUP));
+        }
         self.ubo_fields += line;
     }
 
-    fn add_texture_2d_declarations(&mut self, name: &str, group_index: u32, binding_start: u32) {
-        let binding_texture = binding_start;
-        let binding_sampler = binding_start + 1;
-        let binding_size = binding_start + 2;
+    fn add_texture_2d_declarations(&mut self, name: &str, group_index: u32) {
+        let binding_texture = self.allocate_binding(group_index);
+        let binding_sampler = self.allocate_binding(group_index);
+        let texture_name = texture_binding_name(name);
+        let sampler_name = sampler_binding_name(name);
 
+        // The texture's pixel size (`{name}CoollabSize`) is not declared here: it
+        // is a field of the shared UBO emitted in `build`.
         self.texture_declarations += &format!(
             r"
-layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {name}CoollabTexture;
-layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {name}CoollabSampler;
-layout(set = {group_index}, binding = {binding_size}) uniform vec2 {name}CoollabSize;"
+layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {texture_name};
+layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sampler_name};"
         );
         self.image_names.push(name.to_owned());
     }
 
     /// Sampling functions for PASSES buffers and other textures rendered at a known size.
     /// No letterboxing - UVs map 1:1 to the texture.
-    pub(super) fn add_texture_2d(&mut self, name: &str, group_index: u32, binding_start: u32) {
-        self.add_texture_2d_declarations(name, group_index, binding_start);
+    pub(super) fn add_texture_2d(&mut self, name: &str, group_index: u32) {
+        self.add_texture_2d_declarations(name, group_index);
         // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
         // ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
         // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
@@ -493,13 +561,8 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     /// `IMG_NORM_PIXEL` semantics, kept available for a future aspect-ratio-fit opt-in.
     /// See `73-IMPORTED Image Sampling.md`.
     #[allow(dead_code)]
-    pub(super) fn add_texture_2d_letterboxed(
-        &mut self,
-        name: &str,
-        group_index: u32,
-        binding_start: u32,
-    ) {
-        self.add_texture_2d_declarations(name, group_index, binding_start);
+    pub(super) fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32) {
+        self.add_texture_2d_declarations(name, group_index);
         self.image_functions += &format!(
             r"
 vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
@@ -538,13 +601,8 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     /// Audio waveform: reads R channel, centers around 0.5, replicates to RGBA.
     /// See `56-ISF Audio.md`.
-    pub(super) fn add_texture_2d_audio_waveform(
-        &mut self,
-        name: &str,
-        group_index: u32,
-        binding_start: u32,
-    ) {
-        self.add_texture_2d_declarations(name, group_index, binding_start);
+    pub(super) fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32) {
+        self.add_texture_2d_declarations(name, group_index);
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
@@ -570,13 +628,8 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     /// Audio data that is already in 0..1 range (FFT magnitudes, RMS volume):
     /// reads R channel, replicates to RGBA, no centering.
     /// See `56-ISF Audio.md`.
-    pub(super) fn add_texture_2d_audio_raw(
-        &mut self,
-        name: &str,
-        group_index: u32,
-        binding_start: u32,
-    ) {
-        self.add_texture_2d_declarations(name, group_index, binding_start);
+    pub(super) fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32) {
+        self.add_texture_2d_declarations(name, group_index);
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
@@ -600,35 +653,55 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     }
 
     pub(super) fn build(
-        self,
+        mut self,
         mut fragment_tu: ast::TranslationUnit,
         custom_vertex_tu: Option<ast::TranslationUnit>,
+        output_render_size_fields: &[String],
     ) -> Result<BuiltShaderCode> {
-        let ubo_fields = &self.ubo_fields;
+        // Shared preamble: the single UBO, texture bindings, per-image functions.
+        // Used by both fragment and custom vertex shaders.
+        // Group 0 (shared): the UBO (variables + texture sizes + RENDERSIZE) + imported/input images
+        // Group 1 (per-pass): named buffer textures only (no UBO)
+        //
+        // The UBO holds the INPUT/builtin uniforms, every texture's pixel size,
+        // and every distinct output render size in one block (members are
+        // global-scope identifiers, so `{name}CoollabSize`, the output-size fields,
+        // and variable reads stay unqualified). All of it is frame-constant. Each
+        // pass reads its own size via a compile-time `#define RENDERSIZE <field>`.
+        let shared_ubo_declaration = {
+            let has_size_fields =
+                !self.image_names.is_empty() || !output_render_size_fields.is_empty();
+            if self.shared_ubo_binding.is_none() && !has_size_fields {
+                String::new() // No variables, no textures, no output sizes -> no block.
+            } else {
+                let binding = match self.shared_ubo_binding {
+                    Some(binding) => binding,
+                    None => self.allocate_binding(SHARED_BIND_GROUP),
+                };
+                let variable_fields = &self.ubo_fields;
+                let texture_size_fields = self
+                    .image_names
+                    .iter()
+                    .map(|name| format!("    vec2 {};\n", size_field_name(name)))
+                    .collect::<String>();
+                let output_size_fields = output_render_size_fields
+                    .iter()
+                    .map(|field| format!("    vec2 {field};\n"))
+                    .collect::<String>();
+                format!(
+                    r"
+layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME} {{
+    {variable_fields}
+{texture_size_fields}{output_size_fields}}};"
+                )
+            }
+        };
         let texture_declarations = &self.texture_declarations;
         let image_functions = &self.image_functions;
-
-        // Shared preamble: UBO declarations, texture bindings, per-image functions.
-        // Used by both fragment and custom vertex shaders.
-        // Group 0 (shared): main UBO at binding 0 (if any), imported/input images
-        // Group 1 (per-pass): RENDERSIZE UBO at binding 0, named buffer textures at binding 1+
-        let ubo_declaration = if self.ubo_fields.is_empty() {
-            String::new()
-        } else {
-            format!(
-                r"
-layout (set = {SHARED_BIND_GROUP}, binding = 0) uniform {UBO_NAME} {{
-    {ubo_fields}
-}};"
-            )
-        };
         let ubo_type_conversions = &self.ubo_type_conversions;
         let shared_preamble = format!(
             r"
-{ubo_declaration}
-layout (set = {PER_PASS_BIND_GROUP}, binding = 0) uniform _coollab_RenderSizeUBO {{
-    vec2 RENDERSIZE;
-}};
+{shared_ubo_declaration}
 {texture_declarations}
 {image_functions}
 {ubo_type_conversions}

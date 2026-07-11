@@ -40,14 +40,14 @@ pub fn test() -> Result<Ir> {
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
-            value: ResizeFilter::Nearest.into(),
+            value: InterpolationFilter::Nearest.into(),
         },
     );
 
     let source = graph.add_node(IrnVariable::<dtype::Path>::new(source_id));
     let mut load = IrnLoadImage::new(false);
     load.label = Some("test pattern".to_owned());
-    load.input_pins.path.connect_raw(source);
+    load.input_pins.path.connect(source);
     let load_image = graph.add_node(load);
 
     let placement = graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id));
@@ -57,9 +57,9 @@ pub fn test() -> Result<Ir> {
         height: 24,
     })));
     let mut resize = IrnResizeImage::default();
-    resize.input_pins.image.connect_raw(load_image);
-    resize.input_pins.placement.connect_raw(placement);
-    resize.input_pins.filter.connect_raw(filter);
+    resize.input_pins.image.connect(load_image);
+    resize.input_pins.placement.connect(placement);
+    resize.input_pins.filter.connect(filter);
     resize.input_pins.target_size.connect(target_size);
     let resize = graph.add_node(resize);
     graph.set_output(resize);

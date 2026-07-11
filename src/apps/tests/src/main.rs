@@ -19,11 +19,42 @@ mod shadertoy_tests;
 mod test_definition;
 mod test_kind;
 
-/// Test-infra `Result` with plain `String` errors instead of `utils::Error`.
-/// Shadowing the prelude `Result` at crate root makes the one-type-param
-/// form work crate-wide; for the few two-param uses, write
-/// `std::result::Result<T, E>` explicitly.
-pub type Result<T> = std::result::Result<T, String>;
+/// Test-infra error: a plain message string, deliberately NOT `utils::Error`.
+/// Keeping the tests decoupled from the engine's error type (which will grow
+/// structured variants) means a test only ever carries a human-readable
+/// message. The `From` impls let `?` absorb a `utils::Error` (stringified) or an
+/// ad-hoc `String`/`&str` with no `.map_err(|e| e.to_string())` at the call site.
+#[derive(Debug)]
+pub struct TestError(pub String);
+
+impl std::fmt::Display for TestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<utils::Error> for TestError {
+    fn from(error: utils::Error) -> Self {
+        Self(error.to_string())
+    }
+}
+
+impl From<String> for TestError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for TestError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+/// Test-infra `Result` carrying a `TestError`. Shadowing the prelude `Result` at
+/// crate root makes the one-type-param form work crate-wide; for the few
+/// two-param uses, write `std::result::Result<T, E>` explicitly.
+pub type Result<T> = std::result::Result<T, TestError>;
 
 use all_tests_to_run::all_tests_to_run;
 use colored::Colorize;

@@ -1,37 +1,47 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
-use ir_derive::IrInputPins;
+use crate::ir::{
+    connected_indexed_pin, impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin,
+};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
-/// Links a vertex + fragment shader module into a render pipeline. Owns the
-/// bind-group layout shapes (the frontend derives them from the render pass's
-/// entries) and the output format; both flow out in the pipeline so `IrnRenderPass`
-/// reuses the same layout objects. Outputs a `RenderPipeline`. See
-/// `101-MakeShader and MakeRenderPipeline Nodes.md`.
+/// Links a vertex + fragment shader module into a render pipeline, against the
+/// bind-group layouts arriving through pins (position = group index, a wgpu
+/// requirement; a `None` slot is an empty `@group(N)` needing no bind group) -
+/// the same `IrnBindGroupLayout` nodes the bind groups are built from, so the
+/// layout is shared by identity. Outputs a `RenderPipeline`.
+/// See `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone)]
 pub struct IrnRenderPipeline {
     pub label: Option<String>,
     pub output_format: wgpu::TextureFormat,
-    pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
-    pub input_pins: RenderPipelinePins,
-}
-
-#[derive(Debug, Clone, IrInputPins)]
-pub struct RenderPipelinePins {
-    pub vertex_shader: IrInputPin<dtype::Shader>,
-    pub fragment_shader: IrInputPin<dtype::Shader>,
+    pub vertex_shader: InputPin<dtype::Shader>,
+    pub fragment_shader: InputPin<dtype::Shader>,
+    /// Dynamic-arity: one slot per `@group(N)`, position = group index; `None`
+    /// is an empty group.
+    pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
 }
 
 impl IrnRenderPipeline {
+    /// The dynamic-arity layout pins are wired here from their producers
+    /// (see `89-Operation Pin Constructors.md`).
     pub fn new(
         output_format: wgpu::TextureFormat,
-        bind_group_layouts: Vec<BindGroupLayoutDesc>,
+        bind_group_layouts: Vec<Option<OutputPin<dtype::BindGroupLayout>>>,
     ) -> Self {
         Self {
             label: None,
             output_format,
-            bind_group_layouts,
-            input_pins: RenderPipelinePins::default(),
+            vertex_shader: InputPin::new("vertex_shader"),
+            fragment_shader: InputPin::new("fragment_shader"),
+            bind_group_layouts: bind_group_layouts
+                .into_iter()
+                .enumerate()
+                .map(|(group_index, producer)| {
+                    producer.map(|producer| {
+                        connected_indexed_pin("bind_group_layout", group_index as u32, producer)
+                    })
+                })
+                .collect(),
         }
     }
 }
@@ -41,10 +51,25 @@ impl IrNodeView for IrnRenderPipeline {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        let mut pins: Vec<&dyn InputPinView> = vec![&self.vertex_shader, &self.fragment_shader];
+        pins.extend(
+            self.bind_group_layouts
+                .iter()
+                .flatten()
+                .map(|pin| pin as &dyn InputPinView),
+        );
+        pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        let mut pins: Vec<&mut dyn InputPinView> =
+            vec![&mut self.vertex_shader, &mut self.fragment_shader];
+        pins.extend(
+            self.bind_group_layouts
+                .iter_mut()
+                .flatten()
+                .map(|pin| pin as &mut dyn InputPinView),
+        );
+        pins
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         Self::output_pins_impl()
