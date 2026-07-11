@@ -2,6 +2,8 @@
 
 *2026 May 7*
 
+*Superseded by [75-xtask Demoted to CI Only.md](75-xtask%20Demoted%20to%20CI%20Only.md) - describes the "run cargo xtask instead of cargo" default-build design, since demoted to CI-only use.*
+
 ## Context
 
 `ffmpeg-sys-the-third` needs `FFMPEG_DIR` set on Windows (to find the bundled prebuilt FFmpeg) but **unset** on Linux/macOS (so it falls through to `pkg-config` against system FFmpeg). Cargo's `[env]` in `.cargo/config.toml` is global, so we can't put `FFMPEG_DIR` there and have it apply only on one target. Instead, [src/xtask](../src/xtask) is a small workspace member that sets the env conditionally and forwards to cargo. Contributors run `cargo xtask <subcommand>` instead of `cargo <subcommand>`.
@@ -39,8 +41,3 @@ Alternatives considered:
 - **rust-analyzer / IDE bypasses xtask.** The IDE runs `cargo check` directly, so on Windows it won't have `FFMPEG_DIR` set and `ffmpeg-sys-the-third`'s build script fails the header check. Contributors on Windows must set `FFMPEG_DIR` in their shell profile or in `rust-analyzer.cargo.extraEnv`.
 - **Linux->macOS cross-compile is user-managed.** xtask only knows about the Windows prebuilt; for `--target=*-apple-darwin` it leaves `FFMPEG_DIR` unset, which means the linker has nothing to link macOS dylibs against. The contributor must set `FFMPEG_DIR` themselves to a macOS prebuilt they've sourced (Homebrew bottle, third-party build, or one built on a Mac), plus install `cargo-zigbuild` or `osxcross`. Bundling macOS prebuilts in `ffmpeg-prebuilt` was deferred because cross-compile isn't routine yet.
 - **Friendly first-failure when the setup is missing.** [`ffmpeg-prebuilt/build.rs`](../src/packages/ffmpeg-prebuilt/build.rs) panics with a project-specific message when (a) the target is Windows and `FFMPEG_DIR` is unset/empty (someone forgot xtask) or (b) the target is Linux/macOS and either `pkg-config` is missing or `libavformat` isn't findable. On Linux/macOS the message pastes the full multi-package apt/brew command; on Windows it prints the literal `[Environment]::SetEnvironmentVariable` call with the resolved absolute path. This converts the previous cryptic LNK1104 / generic pkg-config-rs "install libavformat-dev or libavformat-devel" hint into a one-paste fix.
-
-## Things learned
-
-- **sccache + many `--cfg` flags hits Windows' 32 KB `CreateProcess` limit.** While debugging the original FFmpeg work, `RUSTC_WRAPPER=sccache` failed with `os error 206: The filename or extension is too long`. The cause: sccache forwards the entire rustc command line through `CreateProcess`, and the (then-current) `ffmpeg-sys-next` emitted ~600 `--cfg avcodec_version_greater_than_X_Y` flags, exceeding 32 KB. Resolved transitively by migrating to `ffmpeg-the-third`, which emits dramatically fewer cfgs. sccache 0.14 still does not use Windows response files. If a future sys-crate emits explosive cfg lists, the same wall will reappear; workaround is `RUSTC_WRAPPER= cargo build` for the affected crate.
-- **Empty-string != unset for env vars cargo passes through.** ffmpeg-sys-the-third checks `env::var("FFMPEG_DIR")` which returns `Ok("")` for an empty-but-set variable, and the build script then tries to use that empty path and errors. To "unset" cleanly from a wrapper, use `Command::env_remove`, not `Command::env(name, "")`.

@@ -77,9 +77,9 @@ Many objects have two versions:
 
 `Data` (in `runtime`) is the node-flow union (`Value` + images/buffers); `Value` is the CPU value vocabulary (float, bool, string, etc.). Keep the two terms distinct. See `85-IrGraph and OpList.md`.
 
-@CODING_GUIDELINES.md
+@guidelines/0-main-guidelines.md
 
 ## Rules for agents
 
-- The Obsidian vault (`obsidian-vault/Coollab/`) is read-only outside the `/obsidian-note` and `/todos-cleanup` commands. Don't edit it directly.
+- When editing the Obsidian vault (`obsidian-vault/Coollab/`), follow the conventions of the `/obsidian-note` command (read `.claude/commands/obsidian-note.md` first).
 - `private/` is gitignored and is where each dev keeps their own personal scraps (e.g. `wip.md`). Don't edit other devs' files in here.

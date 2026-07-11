@@ -2,6 +2,8 @@
 
 *2026 March 1*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - most decisions are expressed in the old RuntimeNode/descriptor mechanism, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Problem
 
 ISF shaders can have multiple passes (`PASSES` metadata) and persistent buffers (`PERSISTENT: true`). We needed:

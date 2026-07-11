@@ -2,6 +2,8 @@
 
 *2026 February 25*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeGraph architecture, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Context
 
 The old recursive, lock-based `RuntimeContextHandle` caused deadlocks and borrow conflicts (bind group creation triggered recursive execution). We needed a model that the borrow checker can follow and that lets command encoders be shared cheaply across GPU nodes.

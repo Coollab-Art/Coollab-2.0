@@ -2,6 +2,8 @@
 
 *2026 March 3*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeNode/RuntimeGraphDesc model, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Context
 
 RuntimeNodes had no label or identifying information, making debugging and GPU profiling difficult. Additionally, `execute()` returned `RuntimeData` directly, forcing nodes to `.unwrap()` or `.expect()` on errors.

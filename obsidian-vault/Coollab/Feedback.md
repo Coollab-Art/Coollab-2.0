@@ -1,5 +1,11 @@
 
 Take inspiration from TouchDesigner's feedback loop?
+
+## Code
+
+- The plan's "stabilize when frozen" caching doesn't actually fire — content_version is the render pass's input-hash (which includes the walking Read version), so it churns every frame even on frozen pixels. Not a regression (old ping-pong always re-rendered too). True content-derived versioning is a separate enhancement. - Content-derived `content_version` so frozen feedback actually caches. Today `FrameHistoryWrite` stores the render pass's *output version*, which is `DependsOn(hash(input versions))` - and one input is the `FrameHistoryRead` whose version walks the frame window, so it churns every frame and downstream re-renders forever (same as old ping-pong, so not a regression, just no caching win). To make a frozen producer stabilize, store a content-derived version instead: hash of the actual pixels, or a "producer didn't change" flag the render pass sets. Until then the `version()` comment's "stabilizes when frozen" is aspirational.
+
+- make the Capacity a pin on the IrnFrameHistory ? (probably not, since we can't easily change that value at runtime ? or maybe we can ?)
 ## Implementation idea:
 
 Add a new kink of "input" (called REQUIRES because it is not an INPUT because it will not show up as an input pin on the node):

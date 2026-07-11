@@ -411,11 +411,11 @@ pub(super) fn create_pass_nodes(
                     }),
                 };
                 entries.push(InputPin::new_connected(
-                    &texture_binding_name(&buffer.name),
+                    texture_binding_name(&buffer.name),
                     producer,
                 ));
                 entries.push(InputPin::new_connected(
-                    &sampler_binding_name(&buffer.name),
+                    sampler_binding_name(&buffer.name),
                     *sampler,
                 ));
             }

@@ -2,6 +2,8 @@
 
 *2026 March 22*
 
+*Superseded - the Dioxus/Blitz (Vello `CustomPaintSource`) preview described here was abandoned in favor of the egui `editor` app (see [46-UI Framework Evaluation.md](46-UI%20Framework%20Evaluation.md) for the framework evaluation).*
+
 ## Context
 
 The Tauri editor was replaced with a Dioxus Native (Blitz) editor. The preview panel needed re-implementation to show the rendered shader output inline in the UI window.

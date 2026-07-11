@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_indexed_pin, impl_ir_node,
+    connected_indexed_pin, impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin,
 };
 use runtime::operations::prelude::*;
 

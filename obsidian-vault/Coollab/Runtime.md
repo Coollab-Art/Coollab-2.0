@@ -13,23 +13,16 @@
 
 ## Followups from [5-Node Output Caching](../../post-mortems/5-Node%20Output%20Caching.md)
 
-- **Bind group caching** ([[Performance]]): Cache GPU bind groups across frames when inputs haven't changed. The uniform buffer is now persistent, but `wgpu::BindGroup` objects are still recreated each frame.
 - **Image hot-reload**: `ImageLibrary` already has per-entry `version`. Wire up a file watcher to bump it.
 
 ## Followups from [6-Uniform Buffer as RuntimeNode](../../post-mortems/6-Uniform%20Buffer%20as%20RuntimeNode.md)
 
 - **Node-managed caching** ([[Performance]]): With `&mut self`, each node could manage its own output cache. Runtime always calls `execute()` and lets the node decide. Simplifies the runtime loop (no version check phase = fewer borrow conflicts).
-- **Bind group caching** ([[Performance]]): GPU buffer is reused, but the `wgpu::BindGroup` is still recreated each frame. Cache when the buffer handle hasn't changed.
 
 ## Followups from [8-Multipass ISF and Resource System](../../post-mortems/8-Multipass%20ISF%20and%20Resource%20System.md)
 
 - **Content-preserving resize**: When PingPongTextures resize, state is lost. Could optionally upscale/downscale to preserve content.
 - **First-frame initialization**: PingPongTexture read side is GPU-uninitialized on first use. ISF shaders typically guard with `if (FRAMEINDEX == 0)`. Could clear to transparent on allocation.
-
-## Followups from [12-Bind Group Packing](../../post-mortems/12-Bind%20Group%20Packing.md)
-
-- **Reuse Group 0 bind group across passes** ([[Performance]]): Group 0 is identical for all passes of the same ISF — could create once and reuse. Currently recreated per-pass per-frame.
-- **Bind group caching across frames** ([[Performance]]): Both groups could be cached when inputs haven't changed (version tracking already exists).
 
 ## Followups from [7-Runtime Caching and Resource System](../../post-mortems/7-Runtime%20Caching%20and%20Resource%20System.md)
 

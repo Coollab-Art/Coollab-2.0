@@ -20,6 +20,9 @@ Local timers could also be paused individually, this gives user control for some
 
 - [ ] If another app that has a different compiler exports an OpSequenceDesc and we try to import it into Coollab, what if they want to depend on the "global time". Maybe the /Coollab/Time should actually be a convention at the Runtime level so that everyone uses the same. Or they always use local Time variables, one for each effect, and they will naturally be synced with the global time by the app/ui layer.
 
+- Focused Time-handling pass (see `120-Convert Redesign.md` for what's already done: Time flows as a logical `Value::Time` through `IrnVariable`, converted by `IrnConvertTimeToFloat { component, unit }`)
+	- `TimeComponent::FrameRate` is a stopgap - it derives `1/delta` (a new quantity, not a re-expression of the time value), so it should probably become its own derived-value node (grep `TODO(Time)`)
+	- while at it, reconsider the whole Timer/variable design below
 - [ ] Most scenes want to use local time anyways ? Eg if the image switcher switches to a new scene, we expect that scene to play from the beginning ? But what the cases where we want a scene to use global time ? Does that case really exist ? Maybe instead what we might care about is wether we restart a scene each time we switch to it, or if it stays at the time/state it was when we switched out of it.
 - [ ] => so there should probably not be any system variable by default, each scene defines its own time and date variables ?
 	- Date is annoying, what if we want to apply a global override that moves us 50 years in the past? And have all dates variables see that offset ?

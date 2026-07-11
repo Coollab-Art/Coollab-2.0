@@ -2,6 +2,8 @@
 
 *2026 February 28*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeNode model, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Problem
 
 `RtnFullscreenShader` was recreating the entire uniform buffer (GPU allocation + data upload + bind group) from scratch every frame. This is wasteful when most uniforms don't change between frames.

@@ -2,6 +2,8 @@
 
 *2026 March 22*
 
+*Superseded - the Dioxus retained-mode reactivity described here was abandoned along with the Dioxus/Blitz editor in favor of the egui `editor` app (see [46-UI Framework Evaluation.md](46-UI%20Framework%20Evaluation.md) for the framework evaluation).*
+
 ## Context
 
 The blackboard panel lets users edit the variables exposed by the current ISF shader (floats, ints, bools, colors, enums, vec2, vec4). Needed re-implementation after the Tauri to Dioxus migration.
@@ -28,6 +30,3 @@ Force re-render every ~16ms via a `use_future` loop that bumps a signal. The com
 
 This is explicitly temporary. The concern with the version counter approach was that it requires discipline at every mutation point. The concern with the ticker is performance, but with <20 variables the re-render cost is negligible.
 
-## Blitz input limitations
-
-Blitz doesn't support `<input type="range">`, `<input type="color">`, or `<select>`. We use text inputs and clickable divs as workarounds. Revisit when Blitz adds support or when we build custom widgets.

@@ -611,7 +611,8 @@ impl Lowering {
     /// needs exactly one bind group (wgpu's `MissingBindGroup` check); a `None`
     /// slot (empty group) must have none. Runs on the lowered, flat references,
     /// so it sees through graph boundaries.
-    /// See `115-Bind Groups and Layouts as IR Nodes.md`.
+    /// See `115-Bind Groups and Layouts as IR Nodes.md` and
+    /// `121-Render Pass Bind Group Indices.md`.
     fn verify_render_pass_bind_groups(
         &self,
         pipeline: &InputPin<dtype::RenderPipeline>,
@@ -1129,8 +1130,7 @@ mod tests {
         pipeline.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);
 
-        let mut render_pass =
-            IrnRenderPass::new(None, vec![(0, bind_group_node.output_pin())], 3);
+        let mut render_pass = IrnRenderPass::new(None, vec![(0, bind_group_node.output_pin())], 3);
         render_pass.pipeline.connect(pipeline_node);
         render_pass
             .render_size
@@ -1310,11 +1310,7 @@ mod tests {
             // Group 1 is an empty hole.
             let mut pipeline = IrnRenderPipeline::new(
                 wgpu::TextureFormat::Rgba8Unorm,
-                vec![
-                    Some(layout0.output_pin()),
-                    None,
-                    Some(layout2.output_pin()),
-                ],
+                vec![Some(layout0.output_pin()), None, Some(layout2.output_pin())],
             );
             pipeline.vertex_shader.connect(vertex);
             pipeline.fragment_shader.connect(fragment);
