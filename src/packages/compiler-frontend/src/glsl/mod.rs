@@ -11,14 +11,13 @@ pub mod ast;
 mod ast_helpers;
 mod foreign_glsl_fixes;
 mod glsl_types;
+mod reflect;
 mod to_naga;
 
 pub use ast_helpers::*;
 pub use foreign_glsl_fixes::*;
 pub use glsl_types::*;
+pub use reflect::*;
 pub use to_naga::*;
 
-/// The GLSL version we compile external shaders against. Shared by glsl-lang
-/// preprocessing (`ast::parse`) and the `__VERSION__` define handed to naga
-/// (`isf::compile`), so `#if __VERSION__` resolves identically in both.
 pub const GLSL_VERSION: u16 = 450;

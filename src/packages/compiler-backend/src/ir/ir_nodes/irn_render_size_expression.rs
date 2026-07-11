@@ -1,4 +1,6 @@
-﻿use crate::ir::{impl_ir_node, ErasedValuePin, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{
+    InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction, impl_ir_node,
+};
 use runtime::operations::prelude::*;
 
 /// IR form of an ISF render-size expression: the raw `WIDTH`/`HEIGHT` strings plus
@@ -11,7 +13,7 @@ pub struct IrRenderSize {
     pub height: Option<String>,
     /// Feeds `$WIDTH`/`$HEIGHT`; `Some` iff an expression references them, or a
     /// dimension is `None` (None = use the render size for that dimension).
-    pub render_size: Option<IrInputPin<dtype::ImageSize>>,
+    pub render_size: Option<InputPin<dtype::ImageSize>>,
     pub variables: Vec<IrRenderSizeVariable>,
 }
 
@@ -19,7 +21,7 @@ pub struct IrRenderSize {
 #[derive(Debug, Clone)]
 pub struct IrRenderSizeVariable {
     pub name_in_expression: String,
-    pub pin: ErasedValuePin,
+    pub pin: InputPin<TypedAtConstruction>,
 }
 
 impl IrRenderSize {

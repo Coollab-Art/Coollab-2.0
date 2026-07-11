@@ -2,6 +2,8 @@
 
 *2026 March 23*
 
+*Superseded - the Dioxus Desktop (webview) shell described here was abandoned in favor of the egui `editor` app (see [46-UI Framework Evaluation.md](46-UI%20Framework%20Evaluation.md) for the framework evaluation).*
+
 ## Context
 
 The node-graph-prototype is a Dioxus Desktop (webview) app. We needed to display wgpu textures from the Runtime with zero CPU copy. Must work cross-platform (macOS requires the event loop on the main thread).

@@ -29,8 +29,20 @@ pub enum Data {
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
+    BindGroupLayout(BindGroupLayoutData),
+    BindGroup(BindGroupData),
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
+}
+
+#[derive(Clone, Debug)]
+pub struct BindGroupLayoutData {
+    pub layout: wgpu::BindGroupLayout,
+}
+
+#[derive(Clone, Debug)]
+pub struct BindGroupData {
+    pub bind_group: wgpu::BindGroup,
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
@@ -49,13 +61,11 @@ pub struct CompiledShader {
     pub entry_point: String,
 }
 
-/// A linked render pipeline produced by `OpRenderPipeline`. Owns the
-/// bind-group layouts the pipeline was built with so `OpRenderPass` reuses the
-/// same objects to create its bind groups - one source of truth, no drift.
+/// A linked render pipeline produced by `OpRenderPipeline`. Carries the output
+/// format so `OpRenderPass` allocates its target texture to match.
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
-    pub bind_group_layouts: Vec<wgpu::BindGroupLayout>,
     pub output_format: wgpu::TextureFormat,
 }
 

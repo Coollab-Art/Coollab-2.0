@@ -1,4 +1,4 @@
-use crate::gpu::render_pipeline::{link_render_pipeline, make_bind_group_layouts};
+use crate::gpu::render_pipeline::link_render_pipeline;
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -18,11 +18,11 @@ impl VertexBufferLayoutDesc {
     }
 }
 
-/// Links a vertex + fragment shader module into a `wgpu::RenderPipeline`. Owns
-/// the bind-group layouts the pipeline binds against (built once from the
-/// descriptors); they flow out in `Data::RenderPipeline` so `OpRenderPass`
-/// reuses the same layout objects to create its bind groups - one source of
-/// truth, no drift. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
+/// Links a vertex + fragment shader module into a `wgpu::RenderPipeline`,
+/// against the bind-group layouts arriving through pins (position = group
+/// index, a wgpu requirement; a `None` slot is an empty `@group(N)` that needs
+/// no bind group at draw) - the same layout objects the bind groups are built
+/// from, shared by identity. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone)]
 pub struct OpRenderPipelineDesc {
     pub label: Option<String>,
@@ -30,61 +30,63 @@ pub struct OpRenderPipelineDesc {
     pub fragment_shader: InputPin<dtype::Shader>,
     pub output_format: wgpu::TextureFormat,
     pub depth_format: Option<wgpu::TextureFormat>,
-    pub bind_group_layouts: Vec<BindGroupLayoutDesc>,
+    pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
 impl OpRenderPipelineDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.vertex_shader.from, self.fragment_shader.from]
+        let mut inputs = vec![self.vertex_shader.from, self.fragment_shader.from];
+        inputs.extend(self.bind_group_layouts.iter().flatten().map(|pin| pin.from));
+        inputs
     }
 }
 
-#[derive(Debug)]
-pub struct OpRenderPipeline {
-    desc: OpRenderPipelineDesc,
-    bind_group_layouts: Vec<wgpu::BindGroupLayout>,
-}
-
-impl OpRenderPipeline {
-    pub fn new(ctx: &WgpuContext, desc: &OpRenderPipelineDesc) -> Result<Self> {
-        let bind_group_layouts = make_bind_group_layouts(ctx, &desc.bind_group_layouts)?;
-        Ok(Self {
-            desc: desc.clone(),
-            bind_group_layouts,
-        })
-    }
-}
+/// Stateless: the op holds no runtime state beyond the descriptor (shaders and
+/// layouts arrive through pins), so it *is* the desc. See `91-IrNode Unification.md`.
+pub type OpRenderPipeline = OpRenderPipelineDesc;
 
 impl Operation for OpRenderPipeline {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("RenderPipeline")
+        self.label.as_deref().unwrap_or("RenderPipeline")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
-        let vertex = ctx.resolve_shader(self.desc.vertex_shader.from)?;
-        let fragment = ctx.resolve_shader(self.desc.fragment_shader.from)?;
-
-        let vbls: Vec<_> = self
-            .desc
+        let bind_group_count = self.bind_group_layouts.len() as u32;
+        let max_bind_groups = ctx.wgpu.device.limits().max_bind_groups;
+        if bind_group_count > max_bind_groups {
+            return Err(format!(
+                "Shader requires {bind_group_count} bind groups but the GPU only supports {max_bind_groups}. This shader has too many textures/uniforms for your hardware."
+            ).into());
+        }
+        let bind_group_layouts = self
+            .bind_group_layouts
+            .iter()
+            .map(|pin| {
+                pin.as_ref()
+                    .map(|pin| ctx.resolve_bind_group_layout(pin.from))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let vertex = ctx.resolve_shader(self.vertex_shader.from)?;
+        let fragment = ctx.resolve_shader(self.fragment_shader.from)?;
+        let vertex_buffer_layouts: Vec<_> = self
             .vertex_buffer_layouts
             .iter()
-            .map(|l| l.to_wgpu())
+            .map(|layout| layout.to_wgpu())
             .collect();
-
         let pipeline = link_render_pipeline(
             ctx.wgpu,
-            &self.desc.output_format,
-            self.desc.depth_format,
+            &self.output_format,
+            self.depth_format,
             &vertex,
             &fragment,
-            &self.bind_group_layouts,
-            &vbls,
+            &bind_group_layouts,
+            &vertex_buffer_layouts,
         )?;
         Ok(Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,
-            bind_group_layouts: self.bind_group_layouts.clone(),
-            output_format: self.desc.output_format,
+            output_format: self.output_format,
         })))
     }
 
@@ -93,6 +95,6 @@ impl Operation for OpRenderPipeline {
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.desc.inputs())
+        ctx.version_from_inputs(&self.inputs())
     }
 }

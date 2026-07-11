@@ -282,7 +282,7 @@ impl Runtime {
         // See `81-Render Size at the Output Boundary.md`.
         let fit_to_render_size = ResizeBehaviour {
             placement: ResizePlacement::Fit,
-            filter: ResizeFilter::Linear,
+            filter: InterpolationFilter::Linear,
         };
         match output {
             Some(Data::Image(image_data)) => {
@@ -292,7 +292,9 @@ impl Runtime {
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
-            None => Ok(self.image_library.get_flat_color(0., 0., 0., 0., render_size)),
+            None => Ok(self
+                .image_library
+                .get_flat_color(0., 0., 0., 0., render_size)),
         }
     }
 
@@ -362,9 +364,9 @@ impl Runtime {
 
     #[instrument(skip(variables))]
     fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
-        let global_time_speed = match variables
-            .get(VariableIdRef::new(crate::system_variables::GLOBAL_TIME_SPEED_ID))
-        {
+        let global_time_speed = match variables.get(VariableIdRef::new(
+            crate::system_variables::GLOBAL_TIME_SPEED_ID,
+        )) {
             Some(NamedVariable {
                 value: ValueWithMetadata::Float(value, _),
                 ..
@@ -465,6 +467,8 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         OperationDesc::FrameHistoryWrite(_)
         | OperationDesc::RenderPass(_)
         | OperationDesc::ShaderModule(_)
+        | OperationDesc::BindGroupLayout(_)
+        | OperationDesc::BindGroup(_)
         | OperationDesc::RenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::InitDepth(_)
@@ -474,7 +478,10 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::UniformBuffer(_)
         | OperationDesc::RenderSize(_)
         | OperationDesc::ResizeImage(_)
+        | OperationDesc::ImageSize(_)
+        | OperationDesc::MultiChannelBufferToImage(_)
         | OperationDesc::Convert(_)
+        | OperationDesc::ConvertTimeToFloat(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
         | OperationDesc::VideoPlayer(_) => None,

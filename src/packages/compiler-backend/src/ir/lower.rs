@@ -7,6 +7,12 @@
 //! `85-IrGraph and OpList.md`.
 
 use super::*;
+#[cfg(test)]
+use crate::ir;
+// The lowered, thin pin - not the IR's fat `ir::InputPin` (see
+// `116-Ir Prefix and Pin Type Naming.md`).
+use runtime::operations::prelude::InputPin;
+use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::Result;
 
@@ -16,7 +22,11 @@ use utils::Result;
 /// `107-Ir Holds a Node.md`.
 pub fn lower(root: &IrNode) -> Result<OpSequenceDesc> {
     let mut lowering = Lowering::default();
-    let output = lowering.flatten(std::slice::from_ref(root), IrPinRef::new(NodeIndex(0)), &[])?;
+    let output = lowering.flatten(
+        std::slice::from_ref(root),
+        OutputPinAddress::new(NodeIndex(0)),
+        &[],
+    )?;
     lowering.out.output = Some(output);
     Ok(lowering.out)
 }
@@ -47,7 +57,7 @@ impl Lowering {
     fn flatten(
         &mut self,
         nodes: &[IrNode],
-        output: IrPinRef,
+        output: OutputPinAddress,
         input_refs: &[OutputPinRef],
     ) -> Result<OutputPinRef> {
         let view = GraphView { nodes, input_refs };
@@ -77,12 +87,12 @@ impl Lowering {
         self.flatten(&graph.nodes, output, input_refs)
     }
 
-    /// Resolve an IR pin reference (node + output index) to its lowered producer.
+    /// Resolve an IR pin address (node + output index) to its lowered producer.
     fn resolve_pin_ref(
         &mut self,
         view: &GraphView,
         memo: &mut Memo,
-        pin: IrPinRef,
+        pin: OutputPinAddress,
     ) -> Result<OutputPinRef> {
         let base = self.resolve_node(view, memo, pin.node)?;
         // Carry the requested output index through (operations are single-output
@@ -113,11 +123,50 @@ impl Lowering {
         let reference = match &view.nodes[index.0] {
             // --- Operations: appended to the ordered execution list ---
             IrNode::RenderPass(render_pass) => {
-                let desc = self.lower_render_pass(view, memo, render_pass)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::RenderPass(Box::new(desc))),
-                )
+                let pipeline =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
+                let bind_groups = render_pass
+                    .bind_groups
+                    .iter()
+                    .map(|(group_index, pin)| {
+                        Ok((
+                            *group_index,
+                            InputPin::new(self.resolve_pin(view, memo, pin)?),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
+                let render_size =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
+                let depth_texture = match &render_pass.depth_texture {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let vertex_buffers = render_pass
+                    .vertex_buffers
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let index_buffer = match render_pass.index_buffer.from {
+                    Some(_) => Some(InputPin::new(self.resolve_pin(
+                        view,
+                        memo,
+                        &render_pass.index_buffer,
+                    )?)),
+                    None => None,
+                };
+                op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
+                    OpRenderPassDesc {
+                        label: render_pass.label.clone(),
+                        pipeline,
+                        bind_groups,
+                        vertex_count: render_pass.vertex_count,
+                        render_size,
+                        depth_texture,
+                        vertex_buffers,
+                        index_buffer,
+                    },
+                ))))
             }
             IrNode::FrameHistoryWrite(node) => {
                 let image = self.resolve_pin(view, memo, &node.input_pins.image)?;
@@ -151,14 +200,47 @@ impl Lowering {
                     entry_point: node.entry_point.clone(),
                 }),
             )),
+            IrNode::BindGroupLayout(node) => {
+                // The shader-side binding names die here: the runtime layout desc
+                // keeps only the wgpu entries (it binds positionally); the names
+                // were consumed resolving the bind groups' entry pins.
+                let layout = BindGroupLayoutDesc {
+                    entries: node
+                        .layout
+                        .entries
+                        .iter()
+                        .map(|entry| entry.entry)
+                        .collect(),
+                };
+                op_ref(self.out.add_operation(OperationDesc::BindGroupLayout(
+                    OpBindGroupLayoutDesc {
+                        label: node.label.clone(),
+                        layout,
+                    },
+                )))
+            }
+            IrNode::BindGroup(bind_group) => {
+                let desc = self.lower_bind_group(view, memo, bind_group)?;
+                op_ref(self.out.add_operation(OperationDesc::BindGroup(desc)))
+            }
             IrNode::RenderPipeline(node) => {
-                let vertex_shader = self.resolve_pin(view, memo, &node.input_pins.vertex_shader)?;
-                let fragment_shader =
-                    self.resolve_pin(view, memo, &node.input_pins.fragment_shader)?;
-                
-                let mut vertex_buffer_layouts = Vec::with_capacity(node.vertex_buffer_layouts.len());
+                let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
+                let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
+                let bind_group_layouts = node
+                    .bind_group_layouts
+                    .iter()
+                    .map(|slot| {
+                        slot.as_ref()
+                            .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                            .transpose()
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let mut vertex_buffer_layouts =
+                    Vec::with_capacity(node.vertex_buffer_layouts.len());
                 for pin in &node.vertex_buffer_layouts {
-                    let from = pin.from.ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
+                    let from = pin
+                        .from
+                        .ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
                     let layout_node = &view.nodes[from.node.0];
                     if let IrNode::VertexBufferLayout(vbl) = layout_node {
                         vertex_buffer_layouts.push(VertexBufferLayoutDesc {
@@ -170,7 +252,6 @@ impl Lowering {
                         return Err("expected VertexBufferLayout node".into());
                     }
                 }
-
                 op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
                     OpRenderPipelineDesc {
                         label: node.label.clone(),
@@ -178,7 +259,7 @@ impl Lowering {
                         fragment_shader: InputPin::new(fragment_shader),
                         output_format: node.output_format,
                         depth_format: node.depth_format,
-                        bind_group_layouts: node.bind_group_layouts.clone(),
+                        bind_group_layouts,
                         vertex_buffer_layouts,
                     },
                 )))
@@ -230,19 +311,39 @@ impl Lowering {
                 },
             ))),
             IrNode::UniformBuffer(op) => {
-                let field_types: Vec<DataType> =
-                    op.uniforms.iter().map(|pin| pin.data_type()).collect();
-                let layout = ubo_layout::ubo_layout(&field_types)?;
+                // Each value pin fills the shader-block field of the same name.
+                if op.uniforms.len() != op.layout.fields.len() {
+                    return Err(format!(
+                        "uniform buffer supplies {} values but its shader block has {} fields",
+                        op.uniforms.len(),
+                        op.layout.fields.len()
+                    )
+                    .into());
+                }
                 let mut uniforms = Vec::with_capacity(op.uniforms.len());
-                for (pin, offset) in op.uniforms.iter().zip(layout.offsets) {
+                for pin in &op.uniforms {
+                    let field = op
+                        .layout
+                        .fields
+                        .iter()
+                        .find(|field| field.name == pin.name)
+                        .ok_or_else(|| {
+                            format!(
+                                "uniform buffer value '{}' matches no field of the shader block",
+                                pin.name
+                            )
+                        })?;
                     let from = self.resolve_pin(view, memo, pin)?;
-                    uniforms.push(UniformDesc { offset, from });
+                    uniforms.push(UniformDesc {
+                        offset: field.offset,
+                        from,
+                    });
                 }
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::UniformBuffer(OpUniformBufferDesc {
                             label: op.label.clone(),
-                            size: layout.size,
+                            size: op.layout.size,
                             uniforms,
                         })),
                 )
@@ -273,6 +374,28 @@ impl Lowering {
                                 filter: InputPin::new(filter),
                             },
                         })),
+                )
+            }
+            IrNode::ImageSize(op) => {
+                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ImageSize(OpImageSizeDesc {
+                            label: op.label.clone(),
+                            image: InputPin::new(image),
+                        })),
+                )
+            }
+            IrNode::MultiChannelBufferToImage(op) => {
+                let buffer = self.resolve_pin(view, memo, &op.input_pins.buffer)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::MultiChannelBufferToImage(
+                            OpMultiChannelBufferToImageDesc {
+                                label: op.label.clone(),
+                                buffer: InputPin::new(buffer),
+                            },
+                        )),
                 )
             }
             IrNode::Convert(op) => {
@@ -329,6 +452,17 @@ impl Lowering {
                     output_sample_count: op.output_sample_count,
                 },
             ))),
+            IrNode::ConvertTimeToFloat(op) => {
+                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                op_ref(self.out.add_operation(OperationDesc::ConvertTimeToFloat(
+                    OpConvertTimeToFloatDesc {
+                        label: op.label.clone(),
+                        input: InputPin::new(time),
+                        component: op.component,
+                        unit: op.unit,
+                    },
+                )))
+            }
             IrNode::Fft(op) => {
                 let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
                 op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
@@ -376,14 +510,12 @@ impl Lowering {
             IrNode::Variable(source) => {
                 OutputPinRef::Source(self.out.add_source(Source::Variable(source.id.clone())))
             }
-            IrNode::Time(source) => OutputPinRef::Source(self.out.add_source(Source::TimeField {
-                id: source.id.clone(),
-                field: source.field,
-            })),
             IrNode::RenderSize(_) => OutputPinRef::Source(self.out.add_source(Source::RenderSize)),
             IrNode::CurrentDate(_) => OutputPinRef::Source(self.out.add_source(Source::Date)),
             IrNode::VertexBufferLayout(_) => {
-                return Err("VertexBufferLayout node should only be evaluated via RenderPipeline".into());
+                return Err(
+                    "VertexBufferLayout node should only be evaluated via RenderPipeline".into(),
+                );
             }
             // GraphInput is fed by the enclosing context (the parent's producer).
             IrNode::GraphInput(source) => *view
@@ -439,58 +571,163 @@ impl Lowering {
         })
     }
 
-    fn lower_render_pass(
+    /// Lower an `IrnBindGroup`, resolving each entry pin's name to its binding
+    /// number against the connected `IrnBindGroupLayout`'s named entries - the
+    /// single name->binding resolution point: each entry gets its binding baked
+    /// in here, and the runtime binds positionally without ever seeing a name.
+    /// The Err paths validate that the entry pins cover the layout's interface
+    /// exactly: a binding with no pin, a pin matching no binding, or a kind
+    /// mismatch all fail at lowering instead of as an uncaptured wgpu device
+    /// error at render time. This is the one place lowering reads a *connected*
+    /// node's config - the layout node is the single source of truth for
+    /// name->binding, the same shape as the UBO arm resolving its pins against
+    /// its shader-block layout. See `115-Bind Groups and Layouts as IR Nodes.md`
+    /// and `114-Positional Runtime Bind Groups.md`.
+    fn lower_bind_group(
         &mut self,
         view: &GraphView,
         memo: &mut Memo,
-        render_pass: &IrnRenderPass,
-    ) -> Result<OpRenderPassDesc> {
-        let mut bind_groups = Vec::with_capacity(render_pass.bind_groups.len());
-        for bind_group in &render_pass.bind_groups {
-            let mut entries = Vec::with_capacity(bind_group.entries.len());
-            for entry in &bind_group.entries {
-                let lowered = match entry {
-                    IrBindGroupEntry::UniformBuffer(pin) => {
-                        let source = self.resolve_pin(view, memo, pin)?;
-                        BindGroupEntryDesc::UniformBuffer(InputPin::new(source))
-                    }
-                    IrBindGroupEntry::Texture2d { source, filter } => {
-                        let resolved = self.resolve_pin(view, memo, source)?;
-                        BindGroupEntryDesc::Texture2d(Texture2dDesc {
-                            source: InputPin::new(resolved),
-                            filter: *filter,
-                        })
-                    }
-                };
-                entries.push(lowered);
-            }
-            bind_groups.push(BindGroupDesc { entries });
-        }
-        let pipeline = InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
-        let render_size = InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
-        let mut vertex_buffers = Vec::with_capacity(render_pass.vertex_buffers.len());
-        for vb in &render_pass.vertex_buffers {
-            vertex_buffers.push(InputPin::new(self.resolve_pin(view, memo, vb)?));
-        }
-        let depth_texture = if let Some(dt) = &render_pass.depth_texture {
-            Some(InputPin::new(self.resolve_pin(view, memo, dt)?))
-        } else {
-            None
+        bind_group: &IrnBindGroup,
+    ) -> Result<OpBindGroupDesc> {
+        let layout_from = bind_group
+            .layout
+            .from
+            .ok_or("input pin 'layout' is unplugged")?;
+        let IrNode::BindGroupLayout(layout_node) = &view.nodes[layout_from.node.0] else {
+            return Err(format!(
+                "a bind group's 'layout' pin must be fed directly by a BindGroupLayout node in the same graph (lowering reads its named entries to resolve bindings), got {:?}",
+                view.nodes[layout_from.node.0]
+            )
+            .into());
         };
-        let index_buffer = if render_pass.index_buffer.from().is_some() {
-            Some(InputPin::new(self.resolve_pin(view, memo, &render_pass.index_buffer)?))
-        } else {
-            None
-        };
-        Ok(OpRenderPassDesc {
-            label: render_pass.label.clone(),
-            pipeline,
-            bind_groups,
-            render_size,
-            depth_texture,
-            vertex_buffers,
-            index_buffer,
+        // The entry list follows the layout's declared interface, so wiring
+        // order can't drift.
+        let mut entries = Vec::with_capacity(layout_node.layout.entries.len());
+        for layout_entry in &layout_node.layout.entries {
+            let Some(pin) = bind_group
+                .entries
+                .iter()
+                .find(|entry| entry.name == layout_entry.name)
+            else {
+                return Err(format!(
+                    "the shader declares binding '{}' but the bind group has no entry pin for it",
+                    layout_entry.name
+                )
+                .into());
+            };
+            let from = self.resolve_pin(view, memo, pin)?;
+            // The entry pin carries its producer's data type (see
+            // `117-Typed Producers.md`), so the resource kind is derived from
+            // it and checked against the shader's declared binding type here.
+            let resource = match (&layout_entry.entry.ty, pin.data_type()) {
+                (wgpu::BindingType::Buffer { .. }, DataType::UniformBuffer) => {
+                    BindingResourceDesc::UniformBuffer(InputPin::new(from))
+                }
+                (wgpu::BindingType::Texture { .. }, DataType::Image) => {
+                    BindingResourceDesc::Texture(InputPin::new(from))
+                }
+                (wgpu::BindingType::Sampler(_), DataType::Enum) => {
+                    BindingResourceDesc::Sampler(InputPin::new(from))
+                }
+                (ty, data_type) => {
+                    return Err(format!(
+                        "kind mismatch for shader binding '{}': the shader wants {ty:?}, got a {data_type:?} producer",
+                        layout_entry.name
+                    )
+                    .into());
+                }
+            };
+            entries.push(BindGroupEntryDesc {
+                binding: layout_entry.entry.binding,
+                resource,
+            });
+        }
+        if bind_group.entries.len() != entries.len() {
+            let mut leftover: Vec<&str> = bind_group
+                .entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .filter(|name| {
+                    !layout_node
+                        .layout
+                        .entries
+                        .iter()
+                        .any(|layout_entry| layout_entry.name == *name)
+                })
+                .collect();
+            leftover.sort_unstable();
+            return Err(format!(
+                "entry pins were supplied for bindings the shader does not declare: {leftover:?}"
+            )
+            .into());
+        }
+        let layout = InputPin::new(self.resolve_pin(view, memo, &bind_group.layout)?);
+        Ok(OpBindGroupDesc {
+            label: bind_group.label.clone(),
+            layout,
+            entries,
         })
+    }
+
+    /// A render pass's bind groups each carry the `@group(N)` they are set at,
+    /// but nothing in the runtime checks the bind group was built *for* that
+    /// group; error unless group N's bind group sits on the *same* layout op
+    /// the pipeline links at slot N (the identity-sharing contract) - otherwise
+    /// a mis-indexed list is a late captured device error, or a silent wrong
+    /// render when the layouts happen to match. Every `Some` pipeline slot
+    /// needs exactly one bind group (wgpu's `MissingBindGroup` check); a `None`
+    /// slot (empty group) must have none. Runs on the lowered, flat references,
+    /// so it sees through graph boundaries.
+    /// See `115-Bind Groups and Layouts as IR Nodes.md` and
+    /// `121-Render Pass Bind Group Indices.md`.
+    fn verify_render_pass_bind_groups(
+        &self,
+        pipeline: &InputPin<dtype::RenderPipeline>,
+        bind_groups: &[(u32, InputPin<dtype::BindGroup>)],
+    ) -> Result<()> {
+        let OutputPinRef::Operation { op, .. } = pipeline.from else {
+            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+        };
+        let OperationDesc::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
+            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+        };
+        let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
+        for (group_index, bind_group_pin) in bind_groups {
+            let slot = *group_index as usize;
+            let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
+                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+            };
+            let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+            };
+            let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
+                return Err(format!(
+                    "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
+                )
+                .into());
+            };
+            if covered[slot] {
+                return Err(
+                    format!("the render pass sets two bind groups at group {group_index}").into(),
+                );
+            }
+            covered[slot] = true;
+            if bind_group_desc.layout.from != layout.from {
+                return Err(format!(
+                    "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
+                )
+                .into());
+            }
+        }
+        for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
+            if layout.is_some() && !covered[slot] {
+                return Err(format!(
+                    "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
+                )
+                .into());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -508,6 +745,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::FrameHistoryRead(_)
         | IrNode::FrameHistoryWrite(_)
         | IrNode::ShaderModule(_)
+        | IrNode::BindGroupLayout(_)
+        | IrNode::BindGroup(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::InitDepth(_)
@@ -517,7 +756,10 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::UniformBuffer(_)
         | IrNode::RenderSizeExpression(_)
         | IrNode::ResizeImage(_)
+        | IrNode::ImageSize(_)
+        | IrNode::MultiChannelBufferToImage(_)
         | IrNode::Convert(_)
+        | IrNode::ConvertTimeToFloat(_)
         | IrNode::Switcher(_)
         | IrNode::Graph(_)
         | IrNode::AudioInput(_)
@@ -527,7 +769,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::VideoPlayer(_) => true,
         IrNode::Constant(_)
         | IrNode::Variable(_)
-        | IrNode::Time(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
         | IrNode::VertexBufferLayout(_)
@@ -569,6 +810,64 @@ fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
 mod tests {
     use super::*;
     use values::prelude::{ColorValue, IntValue, PathValue};
+    use variables::prelude::VariableId;
+
+    /// The typed convert builder returns a statically-typed handle and lowers
+    /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
+    #[test]
+    fn convert_node_lowers_with_its_target_type() {
+        let mut graph = IrnGraph::default();
+        let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
+        let mut convert = IrnConvertTo::<dtype::Vec2>::new_from(DataType::ImageSize);
+        convert.input.connect(producer).unwrap();
+        let converted: NodeRef<dtype::Vec2> = graph.add_node(convert);
+        graph.set_output(converted);
+        let seq = lower(&graph.into_node()).unwrap();
+        let convert = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::Convert(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a Convert operation");
+        assert_eq!(convert.to, DataType::Vec2);
+    }
+
+    /// The dedicated Time -> Float node carries its component/unit config into
+    /// its lowered desc.
+    #[test]
+    fn convert_time_to_float_lowers_with_its_config() {
+        let mut graph = IrnGraph::default();
+        let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
+        let mut node = IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
+        node.input_pins.time.connect(time).unwrap();
+        let node = graph.add_node(node);
+        graph.set_output(node);
+        let seq = lower(&graph.into_node()).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ConvertTimeToFloat(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a ConvertTimeToFloat operation");
+        assert!(matches!(desc.component, TimeComponent::DeltaTime));
+        assert!(matches!(desc.unit, TimeUnit::Milliseconds));
+    }
+
+    /// An unsupported `from -> to` pair is rejected at lower time.
+    #[test]
+    fn unsupported_conversion_fails_to_lower() {
+        let mut graph = IrnGraph::default();
+        let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
+        let mut convert = IrnConvertTo::<dtype::Mat4>::new_from(DataType::Float);
+        convert.input.connect(producer).unwrap();
+        let converted = graph.add_node(convert);
+        graph.set_output(converted);
+        assert!(lower(&graph.into_node()).is_err());
+    }
 
     fn transparent_generator() -> IrNode {
         let mut graph = IrnGraph::default();
@@ -579,7 +878,7 @@ mod tests {
             a: 0.,
         }));
         let mut flat = IrnFlatColor::default();
-        flat.input_pins.color.connect_raw(color);
+        flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
         let out = graph.add_node(flat);
         graph.set_output(out);
@@ -607,7 +906,7 @@ mod tests {
             a: 1.,
         }));
         let mut produced = IrnFlatColor::default();
-        produced.input_pins.color.connect_raw(color);
+        produced.input_pins.color.connect(color);
         produced
             .input_pins
             .size
@@ -615,7 +914,7 @@ mod tests {
         let produced = graph.add_node(produced);
 
         let mut write = IrnFrameHistoryWrite::new(history_id, 2);
-        write.input_pins.image.connect_raw(produced);
+        write.input_pins.image.connect(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read_node);
@@ -644,11 +943,13 @@ mod tests {
         assert_eq!(read_desc.history_id, history_id);
         // The fallback is a self-contained sub-sequence with its own output.
         assert!(read_desc.fallback.output.is_some());
-        assert!(read_desc
-            .fallback
-            .operations
-            .iter()
-            .any(|op| matches!(op, OperationDesc::FlatColor(_))));
+        assert!(
+            read_desc
+                .fallback
+                .operations
+                .iter()
+                .any(|op| matches!(op, OperationDesc::FlatColor(_)))
+        );
     }
 
     /// Frame-history ids allocated from one construction ctx stay distinct after a
@@ -669,7 +970,7 @@ mod tests {
             .connect(inner.add_node(IrnConstant::new(IntValue(1))));
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.input_pins.image.connect_raw(inner_read);
+        inner_write.input_pins.image.connect(inner_read);
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
@@ -684,10 +985,10 @@ mod tests {
             .connect(parent.add_node(IrnConstant::new(IntValue(1))));
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
-        parent_write.input_pins.image.connect_raw(parent_read);
+        parent_write.input_pins.image.connect(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner);
-        parent.set_output(subgraph);
+        parent.set_output(subgraph.output_pin().unwrap());
 
         let seq = lower(&parent.into_node()).unwrap();
 
@@ -714,7 +1015,7 @@ mod tests {
         let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
         let mut load_image = IrnLoadImage::new(false);
         load_image.label = Some("load".to_owned());
-        load_image.input_pins.path.connect_raw(path);
+        load_image.input_pins.path.connect(path);
         let load = graph.add_node(load_image);
         graph.set_output(load);
 
@@ -756,12 +1057,12 @@ mod tests {
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
         let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
-        pipeline.input_pins.vertex_shader.connect(vertex);
-        pipeline.input_pins.fragment_shader.connect(fragment);
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);
 
         let render_size = graph.add_node(IrnRenderSize);
-        let mut render_pass = IrnRenderPass::new(None, vec![]);
+        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
         render_pass.pipeline.connect(pipeline_node);
         render_pass.render_size.connect(render_size);
         let output = graph.add_node(render_pass);
@@ -803,24 +1104,415 @@ mod tests {
         }
     }
 
-    /// The backend computes the uniform fields' std140 byte layout at lowering:
-    /// a float at 0, a vec4 aligned to 16, struct span 32.
+    fn ubo_layout_entry(name: &str, binding: u32) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry {
+            name: name.to_owned(),
+            entry: wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        }
+    }
+
+    fn texture_layout_entry(name: &str, binding: u32) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry {
+            name: name.to_owned(),
+            entry: wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                },
+                count: None,
+            },
+        }
+    }
+
+    /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
+    /// feed a bind group's UBO entry pin.
+    fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<dtype::UniformBuffer> {
+        graph.add_node(IrnUniformBuffer {
+            label: None,
+            layout: UboLayoutDesc {
+                size: 16,
+                fields: vec![],
+            },
+            uniforms: vec![],
+        })
+    }
+
+    /// A `FlatColor` producer to feed a bind group's texture entry pin.
+    fn flat_color(graph: &mut IrnGraph) -> NodeRef<dtype::Image> {
+        let color = graph.add_node(IrnConstant::new(ColorValue {
+            r: 1.,
+            g: 0.,
+            b: 0.,
+            a: 1.,
+        }));
+        let mut flat = IrnFlatColor::default();
+        flat.input_pins.color.connect(color);
+        flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
+        graph.add_node(flat)
+    }
+
+    /// The layout -> {pipeline, bind group} -> render pass chain lowers with the
+    /// pins wired through: the pipeline's layout pin and the bind group's layout
+    /// pin reference the *same* `BindGroupLayout` op (shared by identity), the
+    /// render pass's bind-group pin references the `BindGroup` op, and the bind
+    /// group's entries come out in layout order with baked binding numbers -
+    /// even though the entry pins were wired in the reverse order.
     #[test]
-    fn lowers_uniform_buffer_with_computed_layout() {
+    fn lowers_bind_group_layout_and_bind_group_chain() {
+        use runtime::operations::prelude::ShaderStage;
+
+        let mut graph = IrnGraph::default();
+        let layout_node = graph.add_node(IrnBindGroupLayout {
+            label: None,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0), texture_layout_entry("tex", 1)],
+            },
+        });
+
+        let ubo = empty_ubo(&mut graph);
+        let texture = flat_color(&mut graph);
+        let bind_group_node = graph.add_node(IrnBindGroup::new(
+            None,
+            layout_node,
+            // Reverse of the layout order; the layout drives the output.
+            vec![
+                ir::InputPin::new_connected("tex", texture),
+                ir::InputPin::new_connected("ubo", ubo),
+            ],
+        ));
+
+        let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let mut pipeline = IrnRenderPipeline::new(
+            wgpu::TextureFormat::Rgba8Unorm,
+            None,
+            vec![Some(layout_node.output_pin())],
+        );
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        let pipeline_node = graph.add_node(pipeline);
+
+        let mut render_pass = IrnRenderPass::new(None, vec![(0, bind_group_node.output_pin())], 3);
+        render_pass.pipeline.connect(pipeline_node);
+        render_pass
+            .render_size
+            .connect(graph.add_node(IrnRenderSize));
+        let output = graph.add_node(render_pass);
+        graph.set_output(output);
+
+        let seq = lower(&graph.into_node()).unwrap();
+
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        assert_eq!(render_pass_desc.bind_groups.len(), 1);
+        assert_eq!(
+            render_pass_desc.bind_groups[0].0, 0,
+            "the bind group carries its @group index"
+        );
+        let OutputPinRef::Operation {
+            op: bind_group_op, ..
+        } = render_pass_desc.bind_groups[0].1.from
+        else {
+            panic!("bind-group pin should be fed by an operation");
+        };
+        let OperationDesc::BindGroup(bind_group_desc) = &seq.operations[bind_group_op.0] else {
+            panic!("bind-group pin should reference a BindGroup op");
+        };
+
+        // Entries follow the layout order with baked binding numbers, and each
+        // resolved to the right resource kind.
+        assert!(matches!(
+            &bind_group_desc.entries[..],
+            [
+                BindGroupEntryDesc {
+                    binding: 0,
+                    resource: BindingResourceDesc::UniformBuffer(_),
+                },
+                BindGroupEntryDesc {
+                    binding: 1,
+                    resource: BindingResourceDesc::Texture(_),
+                },
+            ]
+        ));
+
+        // The bind group's layout pin and the pipeline's layout pin reference
+        // the same BindGroupLayout op.
+        let pipeline_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPipeline(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPipeline operation");
+        assert_eq!(pipeline_desc.bind_group_layouts.len(), 1);
+        assert_eq!(
+            Some(bind_group_desc.layout.from),
+            pipeline_desc.bind_group_layouts[0]
+                .as_ref()
+                .map(|pin| pin.from)
+        );
+        let OutputPinRef::Operation { op: layout_op, .. } = bind_group_desc.layout.from else {
+            panic!("layout pin should be fed by an operation");
+        };
+        assert!(matches!(
+            seq.operations[layout_op.0],
+            OperationDesc::BindGroupLayout(_)
+        ));
+    }
+
+    /// Each render-pass bind group carries the `@group(N)` it is set at;
+    /// lowering asserts the bind group at group N sits on the *same* layout op
+    /// its pipeline links there, every non-empty group is covered exactly once,
+    /// and nothing is set at an empty/out-of-range group - so a wrong index
+    /// fails at lowering instead of as a late wgpu device error (or a silent
+    /// wrong render). The Vec order itself is irrelevant.
+    #[test]
+    fn render_pass_bind_groups_mismatching_pipeline_layouts_error() {
+        use runtime::operations::prelude::ShaderStage;
+
+        // Each entry is (claimed group index, which of the two bind groups).
+        let build = |bind_groups: &[(u32, usize)]| {
+            let mut graph = IrnGraph::default();
+            let layout0 = graph.add_node(IrnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo0", 0)],
+                },
+            });
+            let layout1 = graph.add_node(IrnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo1", 0)],
+                },
+            });
+            let ubo = empty_ubo(&mut graph);
+            let group0 = graph.add_node(IrnBindGroup::new(
+                None,
+                layout0,
+                vec![ir::InputPin::new_connected("ubo0", ubo)],
+            ));
+            let group1 = graph.add_node(IrnBindGroup::new(
+                None,
+                layout1,
+                vec![ir::InputPin::new_connected("ubo1", ubo)],
+            ));
+            let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+            let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+            let mut pipeline = IrnRenderPipeline::new(
+                wgpu::TextureFormat::Rgba8Unorm,
+                None,
+                vec![Some(layout0.output_pin()), Some(layout1.output_pin())],
+            );
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            let pipeline_node = graph.add_node(pipeline);
+            let groups = [group0.output_pin(), group1.output_pin()];
+            let bind_groups = bind_groups
+                .iter()
+                .map(|&(group_index, which)| (group_index, groups[which]))
+                .collect();
+            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
+            render_pass.pipeline.connect(pipeline_node);
+            render_pass
+                .render_size
+                .connect(graph.add_node(IrnRenderSize));
+            let output = graph.add_node(render_pass);
+            graph.set_output(output);
+            lower(&graph.into_node())
+        };
+
+        assert!(build(&[(0, 0), (1, 1)]).is_ok());
+        assert!(build(&[(1, 1), (0, 0)]).is_ok()); // Vec order is irrelevant
+        assert!(build(&[(0, 1), (1, 0)]).is_err()); // wrong group indices (layout mismatch)
+        assert!(build(&[(0, 0)]).is_err()); // group 1 (non-empty) left without a bind group
+        assert!(build(&[(0, 0), (1, 1), (1, 1)]).is_err()); // two bind groups at group 1
+        assert!(build(&[(0, 0), (2, 1)]).is_err()); // group 2 out of range
+    }
+
+    /// An empty group is a `None` hole in the pipeline's layout slots: the
+    /// render pass needs no bind group there (and may not set one), and the
+    /// carried group indices land past the hole.
+    #[test]
+    fn render_pass_skips_an_empty_group_hole() {
+        use runtime::operations::prelude::ShaderStage;
+
+        let build = |bind_at_hole: bool| {
+            let mut graph = IrnGraph::default();
+            let layout0 = graph.add_node(IrnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo0", 0)],
+                },
+            });
+            let layout2 = graph.add_node(IrnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo2", 0)],
+                },
+            });
+            let ubo = empty_ubo(&mut graph);
+            let group0 = graph.add_node(IrnBindGroup::new(
+                None,
+                layout0,
+                vec![ir::InputPin::new_connected("ubo0", ubo)],
+            ));
+            let group2 = graph.add_node(IrnBindGroup::new(
+                None,
+                layout2,
+                vec![ir::InputPin::new_connected("ubo2", ubo)],
+            ));
+            let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+            let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+            // Group 1 is an empty hole.
+            let mut pipeline = IrnRenderPipeline::new(
+                wgpu::TextureFormat::Rgba8Unorm,
+                None,
+                vec![Some(layout0.output_pin()), None, Some(layout2.output_pin())],
+            );
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            let pipeline_node = graph.add_node(pipeline);
+            let mut bind_groups = vec![(0, group0.output_pin()), (2, group2.output_pin())];
+            if bind_at_hole {
+                bind_groups.push((1, group0.output_pin()));
+            }
+            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
+            render_pass.pipeline.connect(pipeline_node);
+            render_pass
+                .render_size
+                .connect(graph.add_node(IrnRenderSize));
+            let output = graph.add_node(render_pass);
+            graph.set_output(output);
+            lower(&graph.into_node())
+        };
+
+        let seq = build(false).unwrap();
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        let group_indices: Vec<u32> = render_pass_desc
+            .bind_groups
+            .iter()
+            .map(|(group_index, _)| *group_index)
+            .collect();
+        assert_eq!(group_indices, vec![0, 2]);
+
+        assert!(build(true).is_err()); // setting a bind group at the hole errors
+    }
+
+    #[test]
+    fn bind_group_missing_entry_pin_errors() {
+        let mut graph = IrnGraph::default();
+        let layout_node = graph.add_node(IrnBindGroupLayout {
+            label: None,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0)],
+            },
+        });
+        let bind_group = graph.add_node(IrnBindGroup::new(None, layout_node, vec![]));
+        graph.set_output(bind_group);
+        assert!(lower(&graph.into_node()).is_err());
+    }
+
+    #[test]
+    fn bind_group_leftover_entry_pin_errors() {
+        let mut graph = IrnGraph::default();
+        let layout_node = graph.add_node(IrnBindGroupLayout {
+            label: None,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0)],
+            },
+        });
+        let ubo = empty_ubo(&mut graph);
+        let bind_group = graph.add_node(IrnBindGroup::new(
+            None,
+            layout_node,
+            vec![
+                ir::InputPin::new_connected("ubo", ubo),
+                ir::InputPin::new_connected("typo", ubo),
+            ],
+        ));
+        graph.set_output(bind_group);
+        assert!(lower(&graph.into_node()).is_err());
+    }
+
+    #[test]
+    fn bind_group_kind_mismatch_errors() {
+        let mut graph = IrnGraph::default();
+        let layout_node = graph.add_node(IrnBindGroupLayout {
+            label: None,
+            layout: BindGroupLayout {
+                entries: vec![texture_layout_entry("tex", 0)],
+            },
+        });
+        let ubo = empty_ubo(&mut graph);
+        let bind_group = graph.add_node(IrnBindGroup::new(
+            None,
+            layout_node,
+            vec![ir::InputPin::new_connected("tex", ubo)],
+        ));
+        graph.set_output(bind_group);
+        assert!(lower(&graph.into_node()).is_err());
+    }
+
+    /// Each value pin fills the layout field of the same name - pin order
+    /// doesn't matter (here the pins are wired in the reverse of the fields).
+    #[test]
+    fn lowers_uniform_buffer_matching_fields_by_name() {
         use variables::prelude::VariableId;
 
         let mut graph = IrnGraph::default();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
 
-        let mut float_pin = ErasedValuePin::new("a", DataType::Float);
-        float_pin.set_from(Some(float_var));
-        let mut vec4_pin = ErasedValuePin::new("b", DataType::Vec4);
-        vec4_pin.set_from(Some(vec4_var));
+        let mut float_pin = ir::InputPin::new_typed("a", DataType::Float);
+        float_pin.connect(float_var).unwrap();
+        let mut vec4_pin = ir::InputPin::new_typed("b", DataType::Vec4);
+        vec4_pin.connect(vec4_var).unwrap();
 
+        let layout = UboLayoutDesc {
+            size: 32,
+            fields: vec![
+                UboFieldDesc {
+                    name: "a".to_owned(),
+                    offset: 0,
+                    data_type: DataType::Float,
+                },
+                UboFieldDesc {
+                    name: "b".to_owned(),
+                    offset: 16,
+                    data_type: DataType::Vec4,
+                },
+            ],
+        };
         let ubo = graph.add_node(IrnUniformBuffer {
             label: Some("ubo".to_owned()),
-            uniforms: vec![float_pin, vec4_pin],
+            layout,
+            uniforms: vec![vec4_pin, float_pin], // reverse of the field order
         });
         graph.set_output(ubo);
 
@@ -839,9 +1531,36 @@ mod tests {
 
         assert_eq!(
             desc.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
-            vec![0, 16]
+            vec![16, 0]
         );
         assert_eq!(desc.size, 32);
+    }
+
+    /// A pin whose name matches no layout field is a compiler bug, caught at lowering.
+    #[test]
+    fn uniform_buffer_pin_with_no_matching_field_errors() {
+        use variables::prelude::VariableId;
+
+        let mut graph = IrnGraph::default();
+        let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
+        let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
+        pin.connect(float_var).unwrap();
+
+        let ubo = graph.add_node(IrnUniformBuffer {
+            label: None,
+            layout: UboLayoutDesc {
+                size: 4,
+                fields: vec![UboFieldDesc {
+                    name: "a".to_owned(),
+                    offset: 0,
+                    data_type: DataType::Float,
+                }],
+            },
+            uniforms: vec![pin],
+        });
+        graph.set_output(ubo);
+
+        assert!(lower(&graph.into_node()).is_err());
     }
 
     /// A render-size expression reads no ambient state: its `$WIDTH`/`$HEIGHT` and
@@ -853,13 +1572,13 @@ mod tests {
         let mut graph = IrnGraph::default();
 
         let render_size_source = graph.add_node(IrnRenderSize);
-        let mut render_size_pin = IrInputPin::new("render_size");
+        let mut render_size_pin = ir::InputPin::new("render_size");
         render_size_pin.connect(render_size_source);
 
         let variable_source =
             graph.add_variable_node(VariableId("scale".to_owned()), DataType::Float);
-        let mut variable_pin = ErasedValuePin::new("scale", DataType::Float);
-        variable_pin.set_from(Some(variable_source));
+        let mut variable_pin = ir::InputPin::new_typed("scale", DataType::Float);
+        variable_pin.connect(variable_source).unwrap();
 
         let expr = graph.add_node(IrnRenderSizeExpression {
             label: Some("size".to_owned()),

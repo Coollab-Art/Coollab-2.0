@@ -98,10 +98,10 @@ pub fn test() -> Result<Ir> {
         Some(wgpu::TextureFormat::Depth32Float),
         vec![],
     );
-    pipeline.input_pins.vertex_shader.connect(vertex);
-    pipeline.input_pins.fragment_shader.connect(fragment);
+    pipeline.vertex_shader.connect(vertex);
+    pipeline.fragment_shader.connect(fragment);
 
-    let mut vbl_pin = IrInputPin::new("Layout 0");
+    let mut vbl_pin = InputPin::new("Layout 0");
     vbl_pin.connect(v_buffer_layout);
     pipeline.vertex_buffer_layouts.push(vbl_pin);
 
@@ -113,16 +113,13 @@ pub fn test() -> Result<Ir> {
     init_depth.input_pins.size.connect(render_size);
     let init_depth_node = graph.add_node(init_depth);
 
-    let mut render_pass = IrnRenderPass::new(None, vec![]);
+    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
-    render_pass.depth_texture = Some(IrInputPin::new("depth"));
-    render_pass
-        .depth_texture
-        .as_mut()
-        .unwrap()
-        .connect(init_depth_node);
-    let mut vb_pin = IrInputPin::new("Vertex Buffer 0");
+    let mut depth_pin = InputPin::new("depth");
+    depth_pin.connect(init_depth_node);
+    render_pass.depth_texture = Some(depth_pin);
+    let mut vb_pin = InputPin::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);
     render_pass.index_buffer.connect(i_buffer);

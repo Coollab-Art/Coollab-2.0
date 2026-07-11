@@ -36,7 +36,7 @@ pub fn test() -> Result<Ir> {
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
-            value: ResizeFilter::Linear.into(),
+            value: InterpolationFilter::Linear.into(),
         },
     );
 

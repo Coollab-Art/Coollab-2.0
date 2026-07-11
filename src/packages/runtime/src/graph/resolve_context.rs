@@ -50,7 +50,6 @@ impl<'a> ResolveContext<'a> {
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::Constant(value) => hash_value(&value, hasher),
                 Source::Variable(id) => self.variable_hash(&id).hash(hasher),
-                Source::TimeField { id, .. } => self.variable_hash(&id).hash(hasher),
                 Source::RenderSize => self.render_size.hash(hasher),
                 Source::Date => {} // TODO(Runtime) Date source not produced yet
                 Source::GraphInput { slot } => self.inputs.graph_input(slot)?.version.hash(hasher),

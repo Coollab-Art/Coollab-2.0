@@ -1,4 +1,4 @@
-﻿use crate::prelude::*;
+use crate::prelude::*;
 use values::prelude::Value;
 
 #[derive(Debug, Clone)]
@@ -41,9 +41,10 @@ impl Operation for OpFlatColorDesc {
             };
             size.0
         };
-        Ok(Data::Image(ctx.image_library.get_flat_color(
-            color.r, color.g, color.b, color.a, size,
-        )))
+        Ok(Data::Image(
+            ctx.image_library
+                .get_flat_color(color.r, color.g, color.b, color.a, size),
+        ))
     }
 
     fn kind(&self) -> OpKind {

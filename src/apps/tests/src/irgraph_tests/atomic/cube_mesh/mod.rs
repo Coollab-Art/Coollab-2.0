@@ -80,20 +80,20 @@ pub fn test() -> Result<Ir> {
     ));
 
     let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
-    pipeline.input_pins.vertex_shader.connect(vertex);
-    pipeline.input_pins.fragment_shader.connect(fragment);
+    pipeline.vertex_shader.connect(vertex);
+    pipeline.fragment_shader.connect(fragment);
 
-    let mut vbl_pin = IrInputPin::new("Layout 0");
+    let mut vbl_pin = InputPin::new("Layout 0");
     vbl_pin.connect(v_buffer_layout);
     pipeline.vertex_buffer_layouts.push(vbl_pin);
 
     let pipeline_node = graph.add_node(pipeline);
 
     let render_size = graph.add_node(IrnRenderSize);
-    let mut render_pass = IrnRenderPass::new(None, vec![]);
+    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
-    let mut vb_pin = IrInputPin::new("Vertex Buffer 0");
+    let mut vb_pin = InputPin::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);
     render_pass.index_buffer.connect(i_buffer);

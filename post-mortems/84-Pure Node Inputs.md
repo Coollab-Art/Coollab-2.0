@@ -2,6 +2,8 @@
 
 *2026 June 7*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeNode/RuntimeGraph execution mechanism, fully replaced by the IrGraph -> OpSequence pipeline.*
+
 Every `RuntimeNode::execute` used to fish for its inputs in shared mutable state: intra-graph deps from `ctx.node_outputs[some_index]`, parent-supplied subgraph pins from `ctx.input_pins[pin_index]` (swapped into `SharedContext` by an `ExecutionContext::shared_context_with_input_pins` helper marked `// TODO(Linker)`). That dual-mechanism was the root cause of the swap-input HACK in `57-PerChannel Decorator Node.md`: `RtnPerChannel` mutated `ctx.node_outputs[input_node_idx.0]` per channel to feed its inner node a synthetic buffer, because there was no explicit "give this value to this node" channel. This session pursued the "Pure Node Inputs" direction queued in `71-Compiled Module and Linker.md`: every node receives an explicit `inputs: &[&VersionedRuntimeData]` slice gathered once by the runtime. The trait change + gather + the simpler node migrations (FFT, Volume, Resize, PerChannel, Subgraph) shipped; `RtnRenderPass` and `RtnUniformBuffer` keep reading `ctx.node_outputs` / `ctx.input_pins` transitionally - `RuntimeGraph::execute` populates `ctx.input_pins` from the supplied `inputs` slice for that compatibility, with a `// TODO(PureNodeInputs)` flagging the remaining migration. Tracked in the vault.
 
 ## Alternatives considered

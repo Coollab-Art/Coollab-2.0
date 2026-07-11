@@ -3,7 +3,7 @@ use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::{PooledTexture, TexturePool};
 use crate::prelude::*;
 use std::collections::HashMap;
-use values::prelude::{FloatValue, ImageSizeValue, Value, ValueWithMetadata};
+use values::prelude::{EnumValueBridge, ImageSizeValue, Value};
 use variables::prelude::VariableStore;
 
 /// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
@@ -130,20 +130,6 @@ impl<'a> OpInputs<'a> {
                     .get(&id)
                     .map(|named| named.value.to_value())
                     .ok_or_else(|| format!("value pin's variable '{id}' not found").into()),
-                Source::TimeField { id, field } => {
-                    let named = variables
-                        .get(&id)
-                        .ok_or_else(|| format!("value pin's variable '{id}' not found"))?;
-                    let ValueWithMetadata::Time(time, _) = &named.value else {
-                        return Err(format!("TimeField source on non-Time variable '{id}'").into());
-                    };
-                    let seconds = match field {
-                        TimeField::Time => time.time_in_seconds_f64() as f32,
-                        TimeField::DeltaTime => time.delta_time_in_seconds_f64() as f32,
-                        TimeField::FrameRate => 1. / time.delta_time_in_seconds_f64() as f32,
-                    };
-                    Ok(Value::Float(FloatValue(seconds)))
-                }
                 source @ (Source::RenderSize | Source::Date | Source::GraphInput { .. }) => {
                     Err(format!("value pin fed by source {source:?} (compiler bug)").into())
                 }
@@ -234,25 +220,24 @@ impl<'a> GpuContext<'a> {
 
     /// Resolve an image-category pin to a GPU texture.
     pub fn resolve_image(&mut self, from: OutputPinRef) -> Result<PooledTexture> {
-        match from {
-            OutputPinRef::Operation { op, .. } => {
-                let data = self.inputs.operation_output(op)?.data.clone();
-                self.data_as_texture(data)
-            }
+        let data = match from {
+            OutputPinRef::Operation { op, .. } => self.inputs.operation_output(op)?.data.clone(),
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::GraphInput { slot } => {
-                    let data = self.inputs.graph_input(slot)?.data.clone();
-                    self.data_as_texture(data)
-                }
+                Source::GraphInput { slot } => self.inputs.graph_input(slot)?.data.clone(),
                 source @ (Source::Constant(_)
                 | Source::Variable(_)
-                | Source::TimeField { .. }
                 | Source::RenderSize
-                | Source::Date) => Err(format!(
-                    "image pin fed by non-image source {source:?} (compiler bug)"
-                )
-                .into()),
+                | Source::Date) => {
+                    return Err(format!(
+                        "image pin fed by non-image source {source:?} (compiler bug)"
+                    )
+                    .into());
+                }
             },
+        };
+        match data {
+            Data::Image(image) => image.as_gpu_texture(&mut self.texture_context()),
+            other => Err(format!("image pin fed by non-image data {other:?}").into()),
         }
     }
 
@@ -278,7 +263,7 @@ impl<'a> GpuContext<'a> {
                     return Err(format!(
                         "frame-history image pin fed by source {other:?} (compiler bug)"
                     )
-                    .into())
+                    .into());
                 }
             },
         };
@@ -291,36 +276,20 @@ impl<'a> GpuContext<'a> {
         }
     }
 
-    fn data_as_texture(&mut self, data: Data) -> Result<PooledTexture> {
-        match data {
-            Data::Image(image) => image.as_gpu_texture(&mut self.texture_context()),
-            Data::MultiChannelBuffer(mut buffer) => {
-                buffer.as_gpu_texture(self.wgpu, self.texture_pool)
-            }
-            other => Err(format!("image pin fed by non-image data {other:?}").into()),
-        }
-    }
-
     /// Resolve a uniform-buffer pin to its GPU buffer (cheap Arc clone).
     pub fn resolve_uniform_buffer(&self, from: OutputPinRef) -> Result<wgpu::Buffer> {
-        let OutputPinRef::Operation { op, .. } = from else {
-            return Err("uniform-buffer pin must be fed by an operation (compiler bug)".into());
-        };
-        match &self.inputs.operation_output(op)?.data {
-            Data::UniformBuffer(uniform_buffer) => Ok(uniform_buffer.buffer.clone()),
-            other => Err(format!("uniform-buffer pin fed by {other:?} (compiler bug)").into()),
-        }
+        self.resolve_operation_data(from, "uniform-buffer", |data| match data {
+            Data::UniformBuffer(uniform_buffer) => Some(uniform_buffer.buffer.clone()),
+            _ => None,
+        })
     }
 
     /// Resolve a shader pin to its compiled module (cheap Arc clone).
     pub fn resolve_shader(&self, from: OutputPinRef) -> Result<std::sync::Arc<CompiledShader>> {
-        let OutputPinRef::Operation { op, .. } = from else {
-            return Err("shader pin must be fed by an operation (compiler bug)".into());
-        };
-        match &self.inputs.operation_output(op)?.data {
-            Data::Shader(shader) => Ok(shader.clone()),
-            other => Err(format!("shader pin fed by {other:?} (compiler bug)").into()),
-        }
+        self.resolve_operation_data(from, "shader", |data| match data {
+            Data::Shader(shader) => Some(shader.clone()),
+            _ => None,
+        })
     }
 
     /// Resolve a render-pipeline pin to its linked pipeline (cheap Arc clone).
@@ -328,13 +297,45 @@ impl<'a> GpuContext<'a> {
         &self,
         from: OutputPinRef,
     ) -> Result<std::sync::Arc<RenderPipelineData>> {
+        self.resolve_operation_data(from, "render-pipeline", |data| match data {
+            Data::RenderPipeline(pipeline) => Some(pipeline.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a bind-group-layout pin to its layout (cheap Arc clone).
+    pub fn resolve_bind_group_layout(&self, from: OutputPinRef) -> Result<wgpu::BindGroupLayout> {
+        self.resolve_operation_data(from, "bind-group-layout", |data| match data {
+            Data::BindGroupLayout(layout) => Some(layout.layout.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a bind-group pin to its bind group (cheap Arc clone).
+    pub fn resolve_bind_group(&self, from: OutputPinRef) -> Result<wgpu::BindGroup> {
+        self.resolve_operation_data(from, "bind-group", |data| match data {
+            Data::BindGroup(bind_group) => Some(bind_group.bind_group.clone()),
+            _ => None,
+        })
+    }
+
+    /// The shared shape of the resolvers above: such a pin must be fed by an
+    /// operation, and the gathered output must hold the right `Data` variant
+    /// (`extract` returns `None` on any other). `pin_kind` names the pin in the
+    /// compiler-bug errors.
+    fn resolve_operation_data<T>(
+        &self,
+        from: OutputPinRef,
+        pin_kind: &str,
+        extract: impl FnOnce(&Data) -> Option<T>,
+    ) -> Result<T> {
         let OutputPinRef::Operation { op, .. } = from else {
-            return Err("render-pipeline pin must be fed by an operation (compiler bug)".into());
+            return Err(
+                format!("{pin_kind} pin must be fed by an operation (compiler bug)").into(),
+            );
         };
-        match &self.inputs.operation_output(op)?.data {
-            Data::RenderPipeline(pipeline) => Ok(pipeline.clone()),
-            other => Err(format!("render-pipeline pin fed by {other:?} (compiler bug)").into()),
-        }
+        let data = &self.inputs.operation_output(op)?.data;
+        extract(data).ok_or_else(|| format!("{pin_kind} pin fed by {data:?} (compiler bug)").into())
     }
 
     /// Resolve a value pin to its current `Value`.
@@ -350,6 +351,17 @@ impl<'a> GpuContext<'a> {
         self.inputs.resolve_value(from, self.variables)
     }
 
+    /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.
+    /// `describe_pin` names the pin in the error (e.g. "sampler at binding 0").
+    pub fn resolve_enum<T: EnumValueBridge>(
+        &self,
+        from: OutputPinRef,
+        describe_pin: impl FnOnce() -> String,
+    ) -> Result<T> {
+        let value = self.resolve_value(from)?;
+        T::from_value(&value).map_err(|error| format!("{} {error}", describe_pin()).into())
+    }
+
     /// Resolve a pin fed by an operation output or a `GraphInput` to its `Data`
     /// (used for audio buffers and CPU-side image access).
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
@@ -361,7 +373,6 @@ impl<'a> GpuContext<'a> {
                 Source::GraphInput { slot } => Ok(self.inputs.graph_input(slot)?.data.clone()),
                 source @ (Source::Constant(_)
                 | Source::Variable(_)
-                | Source::TimeField { .. }
                 | Source::RenderSize
                 | Source::Date) => {
                     Err(format!("data pin fed by source {source:?} (compiler bug)").into())

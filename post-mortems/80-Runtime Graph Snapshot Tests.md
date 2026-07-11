@@ -98,10 +98,6 @@ Source-orientation suffix gained the `img` prefix specifically to avoid collisio
 - `fit_horizontal` initial naming: rejected after the user pointed out the collision. `resize_to_render_size-fit_horizontal` reads as either "Fit a horizontal source" or "Fit horizontally" depending on the reader.
 - `imghorizontal`: chosen. `img` glues the prefix to the orientation as one logical unit, making `fit_imghorizontal` parse uniquely as "Fit with a horizontal-image source".
 
-## Filter test name ordering: `downscale_linear`, not `linear_downscale`
-
-Filter tests sort as `filter_downscale_linear`, `filter_downscale_nearest`, `filter_upscale_linear`, `filter_upscale_nearest`. The two downscale tests sit adjacent, the two upscale tests sit adjacent. Trivial concern but consequential for human scanning when 4+ filter tests live next to each other in the CLI output and `refs/` directory.
-
 ## `test_isf` + `test_runtime_graph` symmetry
 
 ~~The ISF compile path and the runtime-graph builder path live in symmetrically-named modules — `src/apps/tests/src/test_isf.rs` and `src/apps/tests/src/test_runtime_graph/`.~~ *Update 2026 May 31:* the runtime-graph module was renamed `src/apps/tests/src/rtgraph_tests/` and the ISF asset dir `test-isf/` -> `isf-tests/`. The lasting symmetry is now asset-dir `isf-tests/` <-> module `rtgraph_tests/` (shared `-tests` suffix), NOT the two Rust modules to each other - the ISF loader module deliberately stays `test_isf.rs` (it's the compile-path code, not the asset dir). Earlier names were `isf_input.rs` and `graph_tests/`, asymmetric and load-bearing on "input" framing. Renamed because the modules ARE the two kinds of tests, not "inputs" feeding something else.

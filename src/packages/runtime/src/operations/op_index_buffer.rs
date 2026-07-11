@@ -1,5 +1,5 @@
-use crate::prelude::*;
 use crate::index_buffer_data::IndexBufferData;
+use crate::prelude::*;
 use wgpu::util::DeviceExt;
 
 #[derive(Debug, Clone)]

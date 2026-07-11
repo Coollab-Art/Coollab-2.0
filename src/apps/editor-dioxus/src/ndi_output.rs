@@ -2,7 +2,7 @@
 use runtime::ndi::{NdiLibrary, NdiSender};
 use runtime::{ImageData, PendingReadback, ReadbackData, Runtime};
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
-use runtime_desc::prelude::{ResizeBehaviour, ResizeFilter, ResizePlacement};
+use runtime_desc::prelude::{InterpolationFilter, ResizeBehaviour, ResizePlacement};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::ImageSize;
@@ -212,7 +212,7 @@ fn run_ndi_thread(
             Ok(size) if size != render_size => {
                 let resize_behaviour = ResizeBehaviour {
                     placement: ResizePlacement::Fit,
-                    filter: ResizeFilter::Linear,
+                    filter: InterpolationFilter::Linear,
                 };
                 match rt.as_gpu_texture(&image_data) {
                     Ok(_) => {}

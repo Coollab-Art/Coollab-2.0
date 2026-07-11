@@ -43,7 +43,7 @@ When showing a transparent image, we shouldn't have the checkerboard background 
 
 - **Phase 4: Per-monitor frame pacing**: Detect monitor refresh rates; mailbox present mode with per-window timing; fallback to threaded Fifo present for monitors that don't support mailbox.
 
-## Followups from [47-Multi-Window](../../post-mortems/47-Multi-Window.md) and [48-Wrapping Shell](../../post-mortems/48-Wrapping%20Shell.md)
+## Followups from [48-Wrapping Shell](../../post-mortems/48-Wrapping%20Shell.md)
 
 - Add timer thread for guaranteed continuous rendering when idle (about_to_wait only fires on event-loop wake; Blitz/Dioxus activity keeps it alive today, but a zero-input scenario would stall).
 - Dynamic creation/destruction of output windows via `BlitzShellEvent::Embedder` custom events.
@@ -80,3 +80,12 @@ Not yet implemented:
 - NDI sender name change requires recreating the sender (currently ignored in `UpdateConfig`).
 - The macOS and Linux NDI discovery paths are untested.
 - Double-buffered async readback could further reduce latency (submit copy for frame N, read frame N-1's result concurrently with rendering frame N+1).
+
+## Multi-window design sketch (framework-agnostic)
+
+Salvaged from the deleted post-mortem 47-Multi-Window (it described the dead Dioxus/Blitz shell, but this part of the design carries over to a future egui multi-window implementation):
+
+- Output windows are raw winit windows with a wgpu surface + `TextureBlitter` - no UI framework involved, whatever the editor uses.
+- One render thread renders the scene once per frame, atomically swaps the result into a shared `latest_texture`, then notifies all output windows to redraw; each window just blits the latest texture to its surface on `RedrawRequested`.
+- Window create/destroy is driven by custom user events sent through `EventLoopProxy` (the UI thread never touches winit windows directly).
+- macOS requires the winit event loop on the main thread - rules out spawning the window/event loop on a background thread, so the editor's event loop must host the output windows.

@@ -1,10 +1,10 @@
-#[derive(Debug, Clone)]
-pub enum BindGroupLayoutEntryDesc {
-    UniformBuffer,
-    Texture2D,
-}
+use crate::operations::wgpu;
 
-#[derive(Debug, Clone)]
+/// One bind group's layout shape, baked as config on `OpBindGroupLayoutDesc`.
+/// Name-free: the shader-side names were consumed at graph build (lowering
+/// `IrnBindGroup`) and the runtime binds positionally. See
+/// `114-Positional Runtime Bind Groups.md`.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct BindGroupLayoutDesc {
-    pub entries: Vec<BindGroupLayoutEntryDesc>,
+    pub entries: Vec<wgpu::BindGroupLayoutEntry>,
 }

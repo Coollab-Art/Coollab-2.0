@@ -1,0 +1,30 @@
+# Runtime - Rules and Gotchas
+
+On-demand deep-dive for the `runtime` package (GPU objects, video, execution, output). Read before touching GPU resource creation, the render loop, blitting, or video/audio I/O. Part of the guidelines set; `guidelines/0-main-guidelines.md` holds the always-on rules.
+
+## Preferred APIs and helpers
+
+Reach for the project's helper instead of the raw/std one.
+
+- Always use `ImageSize` instead of separate `width`/`height` fields
+- Always use `TexturePool::acquire()` to get textures - never call `device.create_texture()` directly
+- Use `ImageLibrary::get_flat_color()` for placeholder/fallback images (e.g. transparent 1x1) - don't create `ImageData` from scratch, the library caches them
+- Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
+
+## Gotchas
+
+- **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass), don't create a bing group per texture.
+- **wgpu doesn't return errors from GPU resource creation** - `create_render_pipeline()`, `create_shader_module()`, etc. return "invalid" objects on failure and report errors asynchronously. Use `push_error_scope()` / `pop_error_scope()` to catch them (see `make_shader_module()` / `link_render_pipeline()` and `27-Wgpu Error Handling.md`)
+- **`create_buffer_init` panics on device loss** - `create_buffer_init` internally uses `mapped_at_creation: true` + `get_mapped_range_mut()`, which panics synchronously if the buffer is invalid (e.g. after device loss). The device loss check in `render()` prevents this in normal flow. If you need a panic-free alternative, use `create_buffer(mapped_at_creation: false)` + `queue.write_buffer()` which routes errors to the uncaptured handler instead (at the cost of an extra staging copy). For large buffers where zero-copy matters, you'd need `create_buffer(mapped_at_creation: true)` with an error scope + device loss check before calling `get_mapped_range_mut()`
+- **Texture lifetime is ref-counted via the pool** - `TexturePool::acquire()` reuses a texture only when `Arc::strong_count == 1`, so holding any clone of a `PooledTexture`/`ImageData` keeps its GPU texture out of reuse - retaining a clone is the intended, free way to keep a texture alive across frames (the frame-history ring relies on this). See `102-Frame History Feedback.md`
+- **Never use wgpu pipeline auto-layout (`layout: None`)** - wgpu strips bindings the shader doesn't use, but ISF shaders declare inputs they never read and our bind groups supply them all, so auto-layout breaks them. Layouts come from naga reflection instead. See `110-Bind Groups from Shader Reflection.md` and the unused-globals gotcha in `3-glsl.md`
+- **A `Some(layout)` pipeline-layout slot demands a bind group at draw, even an empty layout** - `PipelineLayoutDescriptor.bind_group_layouts` is a dense `&[Option<&BindGroupLayout>]` where slot `i` is `@group(i)`; wgpu's draw-time compat check raises `MissingBindGroup` for any `Some` slot with nothing set, and an entry-less layout is still `Some`. To have an empty/absent group need *no* bind group, its slot must be `None` (an index-aligned hole), not `Some(empty_layout)`. The render pass then binds each group at its explicit `@group(N)` (skipping the holes), not by Vec position. See `121-Render Pass Bind Group Indices.md`
+- **Mipmap contract** - any texture with `mip_level_count > 1` must have mipmaps regenerated after every write. Currently 2 call sites: `OpRenderPass::render()` and `convert_cpu_image_to_gpu()`. If you add a new write path, add `generate_mipmaps()` there too (see `24-Mipmap Generation and LOD Bias.md`)
+- **winit `request_redraw()` ignored for unfocused windows on Windows** - render directly from `about_to_wait()` instead. See `48-Wrapping Shell.md`
+- **ffmpeg EAGAIN matching** - `ffmpeg::Error::Other { errno }` stores the **positive** POSIX error code (the wrapper calls `AVUNERROR` internally). Match against `libc::EAGAIN`, NOT `AVERROR(EAGAIN)`.
+- **CPU-only nodes need GPU upload for presentation** - nodes like `OpVideoPlayer` produce CPU-only `ImageData`. The render loop must call `Runtime::as_gpu_texture()` before blitting to the surface. See `66-Video Playback Node.md`
+- **Lock ordering** - in `render_loop.rs`, acquire Runtime first, then Blackboard, and only hold Blackboard long enough to clone a snapshot for `render()`. Never hold Blackboard while blocking on Runtime. See `post-mortems/60-Lock Contention and Image Preloading.md`
+- **Surface color space** - `TextureBlitter::blit()`'s `src_is_srgb` parameter chooses between two fragment entry points. Surface format is picked by `prefer_non_srgb_surface_format()` to avoid the conversion. See `post-mortems/59-Surface Color Space Handling.md`
+- **Command encoder batching** - consecutive GPU nodes share one `wgpu::CommandEncoder`. Flushed only when a CPU node depends on a GPU node's output, or at end-of-frame. CPU/GPU `kind()` drives the decision
+- **Render size is enforced at the output boundary, not by a graph node** - `Runtime::render` fits the final output to the requested `render_size` (Fit/letterbox) automatically. Data-source nodes (`LoadImage`, `VideoPlayer`) and ISF passes with a custom WIDTH/HEIGHT produce images at their own size; that's fine, the boundary resizes the result. So a compiler / scene-builder must NOT inject a resize node to match render_size, and any new graph producer gets correctly-sized output for free. Conversely, only the final returned image is guaranteed to equal render_size - a node's output mid-graph is not. See `81-Render Size at the Output Boundary.md`.
+  - The boundary uses `Fit` (preserve aspect ratio + letterbox), so a producer whose output is *resolution-independent* and meant to FILL the frame must already be render-size - otherwise it gets centered with transparent bars (a 1x1 uniform becomes a centered square, not a full fill). Give such a producer a `size` pin fed by `IrnRenderSize` and generate at that size; don't rely on the boundary to stretch it. See `103-FlatColor Output Size Pin.md`.

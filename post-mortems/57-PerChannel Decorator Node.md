@@ -2,6 +2,8 @@
 
 *2026 April 5*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - the swap-input mechanism described here is built on the old RuntimeNode execution model, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Context
 
 Many data-processing nodes (FFT, future particle effects, etc.) fundamentally operate on a single channel of data. But audio capture naturally produces multi-channel data (stereo). Rather than having each node manually iterate over channels, we introduced a `PerChannel` decorator node and a single-channel `Buffer` type.

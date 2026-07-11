@@ -8,6 +8,7 @@ Blur Node has a Color Space param that controls the color space of the input ima
 
 - [ ] Textures containing [[SDF]] data ([[JFA (Jump-Flooding Algorithm)]]) should have a "SDF" color space so we can check it and know what it contains, and would also have conversion to RGB for visualization
 - [ ] Same for normal maps, we could have a color space indicating how the normals are encoded
+- [[Image Data]] shouldn't force a `ColorSpace` onto raw/non-color formats. R32Float audio textures (from `IrnMultiChannelBufferToImage`, see [111-Audio as Image Node](../../post-mortems/111-Audio%20as%20Image%20Node.md)) aren't color data, but `ImageData::from_gpu` requires a `ColorSpace`; the op passes `LinearRgb` as least-wrong (flagged `TODO(Image)`). Fix: let `ImageData` carry raw/non-color formats without asserting a color space (optional `ColorSpace`, or an explicit "raw/non-color" variant - same family as the SDF/normal-map cases above). Ties into the "per-node color space tracking" and "`ColorSpace` location" followups below - this whole model wants a consolidated rethink.
 
 ## Followups from [59-Surface Color Space Handling](../../post-mortems/59-Surface%20Color%20Space%20Handling.md)
 

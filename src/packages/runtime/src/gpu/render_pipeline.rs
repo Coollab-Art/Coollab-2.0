@@ -1,4 +1,3 @@
-use crate::gpu::bind_group_layout::*;
 use crate::prelude::*;
 
 /// Compile a shader module from its source, capturing wgpu's async validation
@@ -20,44 +19,27 @@ pub fn make_shader_module(
     Ok(module)
 }
 
-/// Build the bind-group layouts a pipeline binds against, derived from the
-/// descriptors. Used by `OpRenderPipeline`; the layouts are then reused by
-/// `OpRenderPass` to create its bind groups (one source of truth, no drift).
-pub fn make_bind_group_layouts(
-    ctx: &WgpuContext,
-    bind_group_layouts_desc: &[BindGroupLayoutDesc],
-) -> Result<Vec<wgpu::BindGroupLayout>> {
-    let bind_group_count = bind_group_layouts_desc.len() as u32;
-    let max_bind_groups = ctx.device.limits().max_bind_groups;
-    if bind_group_count > max_bind_groups {
-        return Err(format!(
-            "Shader requires {bind_group_count} bind groups but the GPU only supports {max_bind_groups}. This shader has too many textures/uniforms for your hardware."
-        ).into());
-    }
-    Ok(bind_group_layouts_desc
-        .iter()
-        .map(|desc| make_bind_group_layout(ctx, desc))
-        .collect())
-}
-
 /// Link a render pipeline from already-compiled shader modules, the
-/// already-built bind-group layouts, and the target format. Captures wgpu's
-/// async validation errors (see `27-Wgpu Error Handling.md`). Used by
-/// `OpRenderPipeline`.
+/// already-built bind-group layouts, and the target format. A `None` layout is
+/// an empty `@group(N)` slot: it keeps the array index-aligned (slot N is
+/// `@group(N)`, a wgpu requirement) without demanding a bind group be set at
+/// draw. Captures wgpu's async validation errors (see `27-Wgpu Error
+/// Handling.md`). Used by `OpRenderPipeline`. See
+/// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
 pub fn link_render_pipeline(
     ctx: &WgpuContext,
     texture_format: &wgpu::TextureFormat,
     depth_format: Option<wgpu::TextureFormat>,
     vertex: &CompiledShader,
     fragment: &CompiledShader,
-    bind_group_layouts: &[wgpu::BindGroupLayout],
+    bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
     vertex_buffer_layouts: &[wgpu::VertexBufferLayout],
 ) -> Result<wgpu::RenderPipeline> {
     let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let bind_group_layouts_refs = bind_group_layouts
         .iter()
-        .map(Some)
+        .map(|layout| layout.as_ref())
         .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
 
     let pipeline_layout = ctx

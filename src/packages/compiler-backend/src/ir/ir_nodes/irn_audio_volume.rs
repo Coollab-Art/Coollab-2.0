@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -12,7 +12,7 @@ pub struct IrnAudioVolume {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct AudioVolumePins {
-    pub audio: IrInputPin<dtype::Buffer>,
+    pub audio: InputPin<dtype::Buffer>,
 }
 
 impl IrnAudioVolume {

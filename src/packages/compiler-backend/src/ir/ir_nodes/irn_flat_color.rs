@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -15,8 +15,8 @@ pub struct IrnFlatColor {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FlatColorPins {
-    pub color: IrInputPin<dtype::Color>,
-    pub size: IrInputPin<dtype::ImageSize>,
+    pub color: InputPin<dtype::Color>,
+    pub size: InputPin<dtype::ImageSize>,
 }
 
 impl IrNodeView for IrnFlatColor {

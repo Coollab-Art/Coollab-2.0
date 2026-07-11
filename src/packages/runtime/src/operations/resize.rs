@@ -1,10 +1,11 @@
-﻿use crate::operations::pin::{dtype, InputPin};
+use crate::operations::interpolation_filter::InterpolationFilter;
+use crate::operations::pin::{InputPin, dtype};
 use utils::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResizeBehaviour {
     pub placement: ResizePlacement,
-    pub filter: ResizeFilter,
+    pub filter: InterpolationFilter,
 }
 
 #[derive(Clone, Debug)]
@@ -50,13 +51,4 @@ impl ResizePlacement {
             h: height,
         }
     }
-}
-
-/// Interpolation filter used when resizing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
-pub enum ResizeFilter {
-    /// Bilinear interpolation; smooth result. Good for photographic content and general use.
-    Linear,
-    /// No interpolation; picks the nearest pixel. Good for pixel art or when exact pixel values matter.
-    Nearest,
 }

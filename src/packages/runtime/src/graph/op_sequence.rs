@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpPerChannel, OpRenderPipeline,
-    OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpPerChannel, OpRenderSize,
+    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -215,7 +215,9 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
-        OperationDesc::RenderPipeline(desc) => Box::new(OpRenderPipeline::new(wgpu, desc)?),
+        OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
+        OperationDesc::BindGroup(desc) => Box::new(desc.clone()),
+        OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),
         OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
         OperationDesc::VertexBuffer(desc) => Box::new(OpVertexBuffer::new(desc)),
@@ -223,7 +225,10 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),
         OperationDesc::RenderSize(desc) => Box::new(OpRenderSize::new(desc)?),
         OperationDesc::ResizeImage(desc) => Box::new(OpResizeImage::new(desc)),
+        OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
+        OperationDesc::MultiChannelBufferToImage(desc) => Box::new(desc.clone()),
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
+        OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
         OperationDesc::InitDepth(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),

@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrInputPin, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -23,7 +23,7 @@ impl IrnInitDepth {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct InitDepthPins {
-    pub size: IrInputPin<dtype::ImageSize>,
+    pub size: InputPin<dtype::ImageSize>,
 }
 
 impl IrNodeView for IrnInitDepth {

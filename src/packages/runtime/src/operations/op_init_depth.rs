@@ -39,7 +39,8 @@ impl Operation for OpInitDepthDesc {
             &TextureSpec {
                 size,
                 format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 mip_level_count: 1,
             },
         );

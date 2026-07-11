@@ -670,7 +670,6 @@ name = "compiler-backend"
 version = "0.0.0"
 dependencies = [
  "ir_derive",
- "naga 28.0.0",
  "runtime",
  "utils",
  "values",

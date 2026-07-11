@@ -1,5 +1,5 @@
-use crate::test_definition::TestDef;
 use crate::Result;
+use crate::test_definition::TestDef;
 use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
@@ -28,6 +28,7 @@ impl Kind {
                 "unknown test kind '{arg}'. Use one of: {}",
                 Self::accepted_args()
             )
+            .into()
         })
     }
 
