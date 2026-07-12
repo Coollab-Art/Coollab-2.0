@@ -1,6 +1,6 @@
 use crate::{
-    PreviewSize, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
-    test_kind::Kind,
+    PreviewSize, Result, RunMode, all_tests_to_run::Filters,
+    compare_images::ComparisonTolerance, test_kind::Kind,
 };
 use colored::Colorize;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ pub struct Args {
     pub tolerance: ComparisonTolerance,
 }
 
-pub fn parse_cli_args() -> Args {
+pub fn parse_cli_args() -> Result<Args> {
     let mut args = Args {
         filters: Filters::default(),
         reference_dir: None,
@@ -33,89 +33,57 @@ pub fn parse_cli_args() -> Args {
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--kind" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--kind requires a value ({})", Kind::accepted_args());
-                    std::process::exit(1);
-                });
-                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
-                    eprintln!("--kind: {e}");
-                    std::process::exit(1);
-                });
+                let Some(value) = iter.next() else {
+                    return Err(
+                        format!("--kind requires a value ({})", Kind::accepted_args()).into(),
+                    );
+                };
+                let kind = Kind::from_arg(&value).map_err(|e| format!("--kind: {e}"))?;
                 args.filters.kinds.push(kind);
             }
             "--ignore-kind" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-kind requires a value ({})", Kind::accepted_args());
-                    std::process::exit(1);
-                });
-                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
-                    eprintln!("--ignore-kind: {e}");
-                    std::process::exit(1);
-                });
+                let Some(value) = iter.next() else {
+                    return Err(format!(
+                        "--ignore-kind requires a value ({})",
+                        Kind::accepted_args()
+                    )
+                    .into());
+                };
+                let kind = Kind::from_arg(&value).map_err(|e| format!("--ignore-kind: {e}"))?;
                 args.filters.ignore_kinds.push(kind);
             }
-            "--folder" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--folder requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.folders.push(value);
-            }
-            "--ignore-folder" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-folder requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.ignore_folders.push(value);
-            }
-            "--file" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--file requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.files.push(value);
-            }
-            "--ignore-file" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-file requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.ignore_files.push(value);
-            }
+            "--folder" => args.filters.folders.push(next_value(&mut iter, "--folder")?),
+            "--ignore-folder" => args
+                .filters
+                .ignore_folders
+                .push(next_value(&mut iter, "--ignore-folder")?),
+            "--file" => args.filters.files.push(next_value(&mut iter, "--file")?),
+            "--ignore-file" => args
+                .filters
+                .ignore_files
+                .push(next_value(&mut iter, "--ignore-file")?),
             "--refs" => {
-                if let Some(value) = iter.next() {
-                    args.reference_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs requires a value");
-                    std::process::exit(1);
-                }
+                args.reference_dir = Some(PathBuf::from(next_value(&mut iter, "--refs")?));
             }
             "--refs-override" => {
-                if let Some(value) = iter.next() {
-                    args.reference_override_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs-override requires a value");
-                    std::process::exit(1);
-                }
+                args.reference_override_dir =
+                    Some(PathBuf::from(next_value(&mut iter, "--refs-override")?));
             }
-            "--min-ssim" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--min-ssim requires a value in [0, 1]");
-                    std::process::exit(1);
-                });
-                let parsed: f64 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--min-ssim: invalid float ({value:?}): {e}");
-                    std::process::exit(1);
-                });
+            "--ssim" => {
+                let Some(value) = iter.next() else {
+                    return Err("--ssim requires a value in [0, 1]".into());
+                };
+                let parsed: f64 = value
+                    .parse()
+                    .map_err(|e| format!("--ssim: invalid float ({value:?}): {e}"))?;
                 if !(0.0..=1.0).contains(&parsed) {
-                    eprintln!("--min-ssim must be in [0, 1], got {parsed}");
-                    std::process::exit(1);
+                    return Err(format!("--ssim must be in [0, 1], got {parsed}").into());
                 }
                 args.tolerance.min_ssim = parsed;
             }
-            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateRefs, "--update-refs"),
+            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateRefs, "--update-refs")?,
             "--create-refs" => {
-                set_run_mode(&mut run_mode, RunMode::CreateMissingRefs, "--create-refs")
+                set_run_mode(&mut run_mode, RunMode::CreateMissingRefs, "--create-refs")?
             }
             "--preview" => {
                 // Optional value: only consume the next token if it isn't another flag.
@@ -127,34 +95,40 @@ pub fn parse_cli_args() -> Args {
                         } else if let Some(scale) = parse_scale(&value) {
                             PreviewSize::Scale(scale)
                         } else {
-                            eprintln!(
-                                "--preview can either have no argument, or something of the form `1920x1080` or `*2`"
+                            return Err(
+                                "--preview can either have no argument, or something of the form `1920x1080` or `*2`".into()
                             );
-                            std::process::exit(1);
                         }
                     }
                     _ => PreviewSize::Unspecified, // no arg, or the next token is another flag
                 };
-                set_run_mode(&mut run_mode, RunMode::Preview(preview_size), "--preview");
+                set_run_mode(&mut run_mode, RunMode::Preview(preview_size), "--preview")?;
             }
             "--benchmark" => args.benchmark = true,
             "--verbose" | "-v" => args.verbose = true,
             "--help" | "-h" => {
                 print_help();
+                // A success path with nothing pending to clean up, so an
+                // immediate exit is fine and keeps `Args` free of a
+                // "help was requested" state.
                 std::process::exit(0);
             }
             other => {
-                eprintln!("Unknown argument: {other}");
                 print_help();
-                std::process::exit(1);
+                return Err(format!("Unknown argument: {other}").into());
             }
         }
     }
     args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
 
-    validate_args(&args);
+    verify_args(&args)?;
 
-    args
+    Ok(args)
+}
+
+fn next_value(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<String> {
+    iter.next()
+        .ok_or_else(|| format!("{flag} requires a value").into())
 }
 
 fn print_help() {
@@ -242,30 +216,38 @@ fn print_help() {
     }
 }
 
-fn validate_args(args: &Args) {
+fn verify_args(args: &Args) -> Result<()> {
     // --refs-override only makes sense in Compare mode. In write modes the override
     // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
     // would silently break that convention. Fail loudly instead of silently
     // ignoring the flag. See `77-CI Tests and Release Builds.md`.
     if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        eprintln!(
+        return Err(
             "--refs-override cannot be combined with --update-refs or --create-refs. \
              The override folder is curated manually; drop --refs-override to refresh \
              the primary refs instead."
+                .into(),
         );
-        std::process::exit(1);
     }
+    Ok(())
 }
 
-/// Set the run mode, exiting with a conflict message that names both flags if
+/// Set the run mode, erroring with a conflict message that names both flags if
 /// one was already set (only one of --update-refs / --create-refs / --scale /
 /// --resolution is allowed per run).
-fn set_run_mode(slot: &mut Option<(RunMode, &'static str)>, mode: RunMode, flag: &'static str) {
+fn set_run_mode(
+    slot: &mut Option<(RunMode, &'static str)>,
+    mode: RunMode,
+    flag: &'static str,
+) -> Result<()> {
     if let Some((_, existing)) = slot {
-        eprintln!("{flag} conflicts with {existing}: you can only set one run mode at a time");
-        std::process::exit(1);
+        return Err(
+            format!("{flag} conflicts with {existing}: you can only set one run mode at a time")
+                .into(),
+        );
     }
     *slot = Some((mode, flag));
+    Ok(())
 }
 
 fn parse_resolution(value: &str) -> Option<ImageSize> {

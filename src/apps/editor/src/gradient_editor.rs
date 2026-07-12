@@ -55,7 +55,7 @@ fn draw_gradient_bar(ui: &mut egui::Ui, gradient: &ColorGradient) -> Rect {
     painter.rect_stroke(
         rect,
         0.0,
-        egui::Stroke::new(1.0, Color32::from_gray(80)),
+        egui::Stroke::new(1.0_f32, Color32::from_gray(80)),
         egui::StrokeKind::Outside,
     );
 
@@ -116,7 +116,7 @@ fn draw_stop_markers(
             triangle_points.to_vec(),
             fill_color,
             egui::Stroke::new(
-                if is_selected { 2.0 } else { 1.0 },
+                if is_selected { 2.0_f32 } else { 1.0_f32 },
                 if is_selected {
                     Color32::WHITE
                 } else {
