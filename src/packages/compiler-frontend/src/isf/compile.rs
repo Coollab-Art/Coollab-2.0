@@ -250,6 +250,7 @@ pub(super) struct NamedBuffer {
     pub format: wgpu::TextureFormat,
     pub persistent_history_id: Option<FrameHistoryId>, // None for transient buffers
     pub has_custom_size: bool,
+    pub force_nearest: bool,
 }
 
 /// A shared-group texture binding: the name it binds under in the shader, the
@@ -275,7 +276,9 @@ fn has_custom_size(pass: &isf::Pass) -> bool {
 
 pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     if pass.FLOAT == Some(true) {
-        wgpu::TextureFormat::Rgba32Float
+        // Rgba32Float is not filterable on all platforms, causing SSIM divergence
+        // so we use Rgba16Float instead
+        wgpu::TextureFormat::Rgba16Float
     } else if pass.PERSISTENT == Some(true) {
         // Persistent buffers accumulate values across frames, so they need higher
         // precision to avoid rounding errors (e.g. trails that never fully fade).
@@ -297,6 +300,10 @@ fn collect_named_buffers(passes: &[isf::Pass], ctx: &mut IrConstructionCtx) -> V
                 format,
                 persistent_history_id,
                 has_custom_size: has_custom_size(pass),
+                // We force nearest filtering if the texture is too small to avoid
+                // unwanted interpolation (because small textures usually store data)
+                force_nearest: pass.WIDTH.as_deref() == Some("1")
+                    || pass.HEIGHT.as_deref() == Some("1"),
             });
         }
     }
