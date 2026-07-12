@@ -1,8 +1,0 @@
-[
-  {
-    variables: {
-      density: 50,
-    },
-    frames: [0, 1, 2],
-  },
-]

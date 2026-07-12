@@ -360,7 +360,7 @@ void main() {
   float sundot = clamp(
       dot(vec3(0.0, 0.0, -2.0), normalize(vec3(1.0, 2.0, 1.0))), 0.0, 1.0);
   result += 0.4 * vec3(1.0, 0.7, 0.3) * pow(sundot, 4.0);
-  result = pow(result, vec3(1.0 / 2.2));
+  result = pow(max(result, 0.0), vec3(1.0 / 2.2));
 
   gl_FragColor = vec4(result, 1.0);
 }

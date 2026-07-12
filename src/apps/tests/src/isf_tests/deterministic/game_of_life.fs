@@ -63,8 +63,32 @@ varying vec2 rightb_coord;
 
 float gray(vec4 n) { return (n.r + n.g + n.b) / 3.0; }
 
+uint uint_hash_1D_to_1D(uint seed)
+{
+    // A single iteration of Bob Jenkins' One-At-A-Time hashing algorithm.
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed)
+{
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+float hash_0_to_1_2D_to_1D(vec2 seed)
+{
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(seed)));
+}
+
 float rand(vec2 co) {
-  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  return hash_0_to_1_2D_to_1D(co);
 }
 
 void main() {
