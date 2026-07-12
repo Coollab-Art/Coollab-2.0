@@ -113,8 +113,10 @@ pub fn parse_cli_args() -> Args {
                 }
                 args.tolerance.min_ssim = parsed;
             }
-            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateAll, "--update-refs"),
-            "--create-refs" => set_run_mode(&mut run_mode, RunMode::CreateMissing, "--create-refs"),
+            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateRefs, "--update-refs"),
+            "--create-refs" => {
+                set_run_mode(&mut run_mode, RunMode::CreateMissingRefs, "--create-refs")
+            }
             "--preview" => {
                 // Optional value: only consume the next token if it isn't another flag.
                 let preview_size = match iter.peek() {
