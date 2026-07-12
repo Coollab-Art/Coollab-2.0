@@ -37,13 +37,15 @@ Alternatives rejected initially:
 
 The "tolerance fallback" plan didn't survive contact with the data. First attempt shipped `--max-channel-diff 3 --max-pixel-diff-fraction 0.05` and got 53/112 of the previously-failing diffs to pass. The remaining 59 failed in two distinct clusters that the naive metric couldn't separate: "shifted blur" (visually identical, every pixel off by 7-26 channel values from sub-pixel rounding cascading through the shader) and "structurally different output" (raymarcher precision drift). Both look like "almost every pixel differs by a chunk" to a naive comparator. Bumping the thresholds high enough to absorb the shifted-blur case would also accept genuine regressions.
 
-**Switched to SSIM** via the [`image-compare`](https://crates.io/crates/image-compare) crate. Compares per-channel SSIM averaged across R/G/B/A. A small `ComparisonTolerance { min_ssim: f64 }` replaces the two old tolerance fields; defaults to `1.0` (strict) locally; CI sets `0.95+`. SSIM scores shifted-blur cases ≥ 0.99 while real structural drift drops to < 0.7, cleanly separating the two clusters.
+**Switched to SSIM** via the [`image-compare`](https://crates.io/crates/image-compare) crate. Compares per-channel SSIM averaged across R/G/B/A. ~~A small `ComparisonTolerance { min_ssim: f64 }` replaces the two old tolerance fields; defaults to `1.0` (strict) locally; CI sets `0.95+`.~~ (The global tolerance was later replaced by a hardcoded `DEFAULT_SSIM` const + a per-case `ssim` override — see *Evolution: override references -> deterministic renders + per-case SSIM* below.) SSIM scores shifted-blur cases >= 0.99 while real structural drift drops to < 0.7, cleanly separating the two clusters.
 
 **Library choice: `image-compare` over `dssim-core`.** `dssim-core` offers multi-scale SSIM (more accurate, particularly on the flat/sparse images that confused vanilla SSIM at first — clouds and game_of_life scored near zero despite looking similar; the user later confirmed they ARE meaningfully different and SSIM had caught it) plus SIMD parallelization. Rejected because **dssim-core is AGPL-3.0**: linking against it would force Coollab itself under copyleft. Coollab's license isn't settled yet (see Obsidian `License` notes); pulling in an AGPL dep closes that door. `image-compare` is MIT, no strings.
 
-Inline comment in [src/apps/tests/src/test_runner/image_comparison.rs](../src/apps/tests/src/test_runner/image_comparison.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
+Inline comment in [src/apps/tests/src/compare_images.rs](../src/apps/tests/src/compare_images.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
 
 ### Evolution: ignore-list → sparse override references (`refs-ci/`)
+
+*Superseded by the "Evolution: override references -> deterministic renders + per-case SSIM" section below. The `refs-ci/` folder, `--refs-override`, `--refs`, and global `--ssim` no longer exist. The three subsections here (sparse override references, manual curation, and the `--refs-override` write-mode hard error) are kept for history.*
 
 Initial SSIM ship: `--min-ssim 0.85` + 13 `--ignore-file <stem>` entries for shaders that drift dramatically on lavapipe. Worked but the ignore-list was a smell — 13 shaders had zero CI coverage on the most important axis (visual output).
 
@@ -56,6 +58,20 @@ Briefly built a `curate_refs_ci` bin (161 lines) plus a `regenerate-refs` workfl
 ### `--refs-override` + write modes is a hard error
 
 CLI refuses `--refs-override` combined with `--update-refs` or `--create-refs`. The override folder is manually curated; auto-writing to it would silently break the convention. Considered "warn and write to primary" — rejected because silent flag-ignoring is a footgun. Fail-fast catches the mistake; the message tells the user how to refresh primary refs instead.
+
+### Evolution: override references → deterministic renders + per-case SSIM
+
+*2026 July 12.* Reversed the whole per-renderer override approach. Deleted `refs-ci/` (its ~50 PNGs + README), the `--refs-override` and `--refs` flags, the `reference_override_dir` plumbing, and the write-mode hard-error check. Also deleted the global `--ssim` flag and the `ComparisonTolerance`/`STRICT` struct. Comparison is now: a hardcoded `const DEFAULT_SSIM: f64 = 0.98` in [compare_images.rs](../src/apps/tests/src/compare_images.rs), overridable per-case by an `ssim: Option<f64>` on `TestCase` read from the sidecar JSON5 (`test_case.ssim.unwrap_or(DEFAULT_SSIM)`). CI's snapshot step is back to a bare `cargo run -p tests -- --verbose`.
+
+Why the pendulum swung back to (nearly) the original single-ref-set idea: the premise changed. The `refs-ci/` design assumed some shaders are *inherently* non-deterministic across renderers, so it treated cross-renderer drift as a permanent fact to document. The `deterministic-tests` branch rejects that premise — it makes each shader render pixel-identically everywhere (replacing non-deterministic random/`sin`-hash tricks, etc.). Once a shader is deterministic, lavapipe produces the same image as a dev GPU, so a per-renderer override ref is dead weight, and the whole `--refs-override` machinery (plus its manual-curation flow and write-mode guard) is pure cost.
+
+That leaves only the residual cases where a shader is deterministic *in logic* but still drifts imperceptibly from float-precision differences in the hardware (e.g. `multi_pass_gaussian_blur`, ~0.935 SSIM). Those don't justify a second ref set — a per-case `ssim` loosening the bar for that one test is far lighter and self-documents in the test's own sidecar (`deterministic/multi_pass_gaussian_blur.json5` → `{ ssim: 0.93 }`). A test that can't be made deterministic *and* can't be covered by a reasonable per-case bar gets removed rather than kept on life-support.
+
+Rejected alternatives (a future agent might re-propose either):
+- **Keep `refs-ci/` for the residual drift cases.** Even sparse, it's a second ref set to regenerate on every visual change, plus the curation flow and the CLI surface. A per-case scalar carries none of that weight and lives next to the test it describes. Only worth reviving if a large class of tests turns out to be deterministic-in-logic-but-hardware-divergent — not the case at our scale.
+- **Keep a global `--ssim` knob for ad-hoc runs.** Considered useful "in a pinch", but it muddies precedence against the per-case value and a dev can edit a sidecar or the const just as easily. Dropped to keep one mechanism.
+
+Known open risk when this landed: with `refs-ci/` gone, CI compares every test against `refs/` at the 0.98 default, so any test not yet made deterministic fails until it's migrated to `deterministic/` or given its own `ssim` (10 such failures existed on the branch at the time — expected, being fixed).
 
 ### Snapshot tests run in debug, not release
 

@@ -3,6 +3,7 @@ use image::RgbaImage;
 /// Minimum SSIM a case must reach to pass, unless it sets its own `ssim` in its
 /// sidecar JSON5. High by default because renders are expected to be
 /// deterministic across platforms; a handful of tests loosen it per-case.
+/// See `post-mortems/77-CI Tests and Release Builds.md`.
 pub const DEFAULT_SSIM: f64 = 0.98;
 
 pub struct ComparisonResult {
