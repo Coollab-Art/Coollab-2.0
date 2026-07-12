@@ -1,6 +1,6 @@
+use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use colored::Colorize;
 use strum::IntoEnumIterator;
 use utils::is_snake_case;
 
@@ -140,16 +140,13 @@ impl Filters {
 /// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
 /// specific folders or tests by pattern, useful for skipping tests that are
 /// known broken on the current machine.
-pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDef> {
-    let mut all_tests = all_tests();
+pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
+    let mut all_tests = all_tests()?;
 
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
     if !filter_errors.is_empty() {
-        for error in &filter_errors {
-            eprintln!("ERROR: {error}");
-        }
-        std::process::exit(1);
+        return Err(filter_errors.join("\n").into());
     }
 
     all_tests.retain(|test| filters.keep(test));
@@ -158,37 +155,45 @@ pub fn all_tests_to_run(filters: &Filters) -> Vec<TestDef> {
     // Run only on filtered tests: when adding several with non-snake_case files
     // at once but running just one for now, we don't want every other unformatted
     // file blocking the test run.
-    enforce_snake_case_files_or_exit(&all_tests);
+    verify_files_are_snake_case(&all_tests)?;
 
-    all_tests
+    Ok(all_tests)
 }
 
 /// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()`
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
-fn all_tests() -> Vec<TestDef> {
-    Kind::iter().flat_map(|kind| kind.tests()).collect()
+fn all_tests() -> Result<Vec<TestDef>> {
+    let mut all = Vec::new();
+    for kind in Kind::iter() {
+        all.extend(kind.tests()?);
+    }
+    Ok(all)
 }
 
-fn enforce_snake_case_files_or_exit(tests: &[TestDef]) {
+fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
     let bad: Vec<&TestDef> = tests
         .iter()
         .filter(|test| !is_snake_case(&test.file))
         .collect();
     if !bad.is_empty() {
-        eprintln!(
-            "{}: Test files must be snake_case. Just for the sake of consistency, and also - is forbidden because it is used to delimitate `test name` from `test case name` and from `frame index`.",
-            "ERROR".red()
-        );
-        for test in &bad {
-            eprintln!(
-                "  {:?} test '{}' (folder '{}')",
-                test.kind, test.file, test.folder
-            );
-        }
-        std::process::exit(1);
+        let bad_list = bad
+            .iter()
+            .map(|test| {
+                format!(
+                    "  {:?} test '{}' (folder '{}')",
+                    test.kind, test.file, test.folder
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(format!(
+            "Test files must be snake_case. Just for the sake of consistency, and also - is forbidden because it is used to delimitate `test name` from `test case name` and from `frame index`.\n{bad_list}"
+        )
+        .into());
     }
+    Ok(())
 }
 
 /// Checks if a file's relative directory starts with the given folder filter.

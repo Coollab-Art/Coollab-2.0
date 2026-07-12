@@ -13,10 +13,10 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn tests(self) -> Vec<TestDef> {
+    pub fn tests(self) -> Result<Vec<TestDef>> {
         match self {
-            Kind::Isf => crate::isf_tests::tests(),
-            Kind::Shadertoy => crate::shadertoy_tests::tests(),
+            Kind::Isf => Ok(crate::isf_tests::tests()),
+            Kind::Shadertoy => Ok(crate::shadertoy_tests::tests()),
             Kind::IrnGraph => crate::irgraph_tests::tests(),
         }
     }

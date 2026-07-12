@@ -2,9 +2,7 @@
 
 - error when --refs-override folder does not exist
 - when passing an non-existing file name to --file, instead of listing all files, just like the file names that are similar ("did you mean xxx ?")
-- rename --min-ssim to --ssim
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
-- when we have the preview image open on a side panel in vscode, running the preview makes it close the image because it deletes the file before recreating. Would be nice to not delete the file so it doesn't close
 
 - test json should allow to override default SSIM (eg for audio_fft for now which is slightly non-deterministic) (though this is bad practice to allow non-1 SSIM, tests should always be deterministic)
 - setup tests for all the new features
