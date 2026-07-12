@@ -1,13 +1,13 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
 use super::compile::{
-    sampler_binding_name, size_field_name, texture_binding_name, CompiledPasses, NamedBuffer,
-    SharedImageEntry, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP,
+    CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
+    sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::parse as isf;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
-use crate::uniforms::{connect_uniforms, UniformProducers};
+use crate::uniforms::{UniformProducers, connect_uniforms};
 use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -293,7 +293,9 @@ pub(super) fn create_pass_nodes(
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
             // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-            let filter = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
+            let filter = if buffer.force_nearest
+                || (buffer.persistent_history_id.is_some() && !buffer.has_custom_size)
+            {
                 InterpolationFilter::Nearest
             } else {
                 InterpolationFilter::Linear
