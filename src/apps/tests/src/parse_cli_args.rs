@@ -216,8 +216,8 @@ fn print_help() {
             description: "Print each test name as it runs",
         },
         HelpOption {
-            arg: "--min-ssim <F>",
-            description: "Minimum mean-SSIM score to accept as a pass, F in [0, 1]",
+            arg: "--ssim <F>",
+            description: "Minimum SSIM score to accept as a success, F in [0, 1]",
         },
         HelpOption {
             arg: "--help, -h",
