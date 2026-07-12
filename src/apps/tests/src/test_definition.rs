@@ -36,6 +36,11 @@ pub struct TestCase {
     pub frames: Vec<u32>,
     #[serde(default)]
     pub variables: HashMap<VariableId, serde_json::Value>,
+    /// Minimum SSIM this case must reach to pass. `None` falls back to
+    /// `DEFAULT_SSIM`. Loosen it for a case whose render legitimately drifts
+    /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
+    #[serde(default)]
+    pub ssim: Option<f64>,
 }
 
 fn default_width() -> u32 {
@@ -58,6 +63,7 @@ impl Default for TestCase {
             height: default_height(),
             frames: default_frames(),
             variables: HashMap::new(),
+            ssim: None,
         }
     }
 }

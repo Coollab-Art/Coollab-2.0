@@ -1,30 +1,20 @@
-use crate::{
-    PreviewSize, Result, RunMode, all_tests_to_run::Filters,
-    compare_images::ComparisonTolerance, test_kind::Kind,
-};
+use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
 use colored::Colorize;
-use std::path::PathBuf;
 use utils::ImageSize;
 
 pub struct Args {
     pub filters: Filters,
-    pub reference_dir: Option<PathBuf>,
-    pub reference_override_dir: Option<PathBuf>,
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
-    pub tolerance: ComparisonTolerance,
 }
 
 pub fn parse_cli_args() -> Result<Args> {
     let mut args = Args {
         filters: Filters::default(),
-        reference_dir: None,
-        reference_override_dir: None,
         run_mode: RunMode::Compare,
         verbose: false,
         benchmark: false,
-        tolerance: ComparisonTolerance::STRICT,
     };
 
     let mut run_mode: Option<(RunMode, &'static str)> = None; // The run mode is set by at most one of --update-refs / --create-refs / --scale / --resolution. Track which flag set it so a second one errors naming both.
@@ -62,25 +52,6 @@ pub fn parse_cli_args() -> Result<Args> {
                 .filters
                 .ignore_files
                 .push(next_value(&mut iter, "--ignore-file")?),
-            "--refs" => {
-                args.reference_dir = Some(PathBuf::from(next_value(&mut iter, "--refs")?));
-            }
-            "--refs-override" => {
-                args.reference_override_dir =
-                    Some(PathBuf::from(next_value(&mut iter, "--refs-override")?));
-            }
-            "--ssim" => {
-                let Some(value) = iter.next() else {
-                    return Err("--ssim requires a value in [0, 1]".into());
-                };
-                let parsed: f64 = value
-                    .parse()
-                    .map_err(|e| format!("--ssim: invalid float ({value:?}): {e}"))?;
-                if !(0.0..=1.0).contains(&parsed) {
-                    return Err(format!("--ssim must be in [0, 1], got {parsed}").into());
-                }
-                args.tolerance.min_ssim = parsed;
-            }
             "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateRefs, "--update-refs")?,
             "--create-refs" => {
                 set_run_mode(&mut run_mode, RunMode::CreateMissingRefs, "--create-refs")?
@@ -121,8 +92,6 @@ pub fn parse_cli_args() -> Result<Args> {
     }
     args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
 
-    verify_args(&args)?;
-
     Ok(args)
 }
 
@@ -162,14 +131,6 @@ fn print_help() {
             description: "Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine",
         },
         HelpOption {
-            arg: "--refs <DIR>",
-            description: "Reference image folder (default: apps/tests/refs/)",
-        },
-        HelpOption {
-            arg: "--refs-override <DIR>",
-            description: "Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe",
-        },
-        HelpOption {
             arg: "--update-refs",
             description: "Overwrite all reference images with current output",
         },
@@ -188,10 +149,6 @@ fn print_help() {
         HelpOption {
             arg: "--verbose, -v",
             description: "Print each test name as it runs",
-        },
-        HelpOption {
-            arg: "--ssim <F>",
-            description: "Minimum SSIM score to accept as a success, F in [0, 1]",
         },
         HelpOption {
             arg: "--help, -h",
@@ -214,22 +171,6 @@ fn print_help() {
             option.description
         );
     }
-}
-
-fn verify_args(args: &Args) -> Result<()> {
-    // --refs-override only makes sense in Compare mode. In write modes the override
-    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
-    // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        return Err(
-            "--refs-override cannot be combined with --update-refs or --create-refs. \
-             The override folder is curated manually; drop --refs-override to refresh \
-             the primary refs instead."
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 /// Set the run mode, erroring with a conflict message that names both flags if

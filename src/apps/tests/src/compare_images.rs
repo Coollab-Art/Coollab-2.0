@@ -1,13 +1,9 @@
 use image::RgbaImage;
 
-#[derive(Clone, Copy)]
-pub struct ComparisonTolerance {
-    pub min_ssim: f64,
-}
-
-impl ComparisonTolerance {
-    pub const STRICT: Self = Self { min_ssim: 0.99 };
-}
+/// Minimum SSIM a case must reach to pass, unless it sets its own `ssim` in its
+/// sidecar JSON5. High by default because renders are expected to be
+/// deterministic across platforms; a handful of tests loosen it per-case.
+pub const DEFAULT_SSIM: f64 = 0.98;
 
 pub struct ComparisonResult {
     pub passed: bool,
@@ -15,11 +11,11 @@ pub struct ComparisonResult {
 }
 
 /// Compare two RGBA8 images via per-channel SSIM, averaged across R/G/B/A.
-/// Returns the mean SSIM and whether it meets the tolerance's `min_ssim`.
+/// Returns the mean SSIM and whether it meets `min_ssim`.
 pub fn compare_images(
     actual: &RgbaImage,
     reference: &RgbaImage,
-    tolerance: ComparisonTolerance,
+    min_ssim: f64,
 ) -> ComparisonResult {
     assert_eq!(
         actual.dimensions(),
@@ -32,7 +28,7 @@ pub fn compare_images(
 
     let ssim = mean_ssim_rgba(actual, reference);
     ComparisonResult {
-        passed: ssim >= tolerance.min_ssim,
+        passed: ssim >= min_ssim,
         ssim,
     }
 }

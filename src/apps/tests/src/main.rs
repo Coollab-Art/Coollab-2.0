@@ -111,18 +111,9 @@ fn run() -> Result<ExitCode> {
 
     let args = parse_cli_args()?;
 
-    // Resolve paths relative to the crate root (where Cargo.toml is). CLI paths
-    // are resolved relative to the crate root too, so callers can use short names
-    // like `--refs refs-ci` and still hit the in-crate folder regardless of cwd.
+    // Resolve paths relative to the crate root (where Cargo.toml is).
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let reference_dir = args
-        .reference_dir
-        .as_ref()
-        .map_or_else(|| crate_dir.join("refs"), |path| crate_dir.join(path));
-    let reference_override_dir = args
-        .reference_override_dir
-        .as_ref()
-        .map(|path| crate_dir.join(path));
+    let reference_dir = crate_dir.join("refs");
     let tmp_dir = crate_dir.join("tmp");
 
     std::fs::create_dir_all(&tmp_dir)
@@ -160,12 +151,10 @@ fn run() -> Result<ExitCode> {
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
-        reference_override_dir: reference_override_dir.as_deref(),
         tmp_dir: &tmp_dir,
         run_mode: args.run_mode,
         verbose: args.verbose,
         benchmark: args.benchmark,
-        tolerance: args.tolerance,
     };
     let (summary, tmp_files_created) = run_tests(&tests, &config);
 
