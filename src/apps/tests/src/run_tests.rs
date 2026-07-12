@@ -170,7 +170,7 @@ fn run_test(
     // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
     // and the tmp diffs (so the user's manual review queue isn't polluted by
     // diffs we're about to overwrite).
-    if config.run_mode == RunMode::UpdateAll {
+    if config.run_mode == RunMode::UpdateRefs {
         remove_reference_files(config.reference_dir, test, |path, e| {
             panic!(
                 "Failed to delete old reference file '{}':\n{e}",
@@ -263,8 +263,8 @@ fn run_single_test_case(
         },
         RunMode::Preview(PreviewSize::Unspecified)
         | RunMode::Compare
-        | RunMode::UpdateAll
-        | RunMode::CreateMissing => ImageSize {
+        | RunMode::UpdateRefs
+        | RunMode::CreateMissingRefs => ImageSize {
             width: test_case.width,
             height: test_case.height,
         },
@@ -295,7 +295,7 @@ fn run_single_test_case(
             .as_ref()
             .unwrap_or(&primary_reference_path);
 
-        if config.run_mode == RunMode::CreateMissing && primary_reference_path.exists() {
+        if config.run_mode == RunMode::CreateMissingRefs && primary_reference_path.exists() {
             continue;
         }
 
@@ -322,7 +322,7 @@ fn run_single_test_case(
                 &ref_file_name,
                 config.tolerance,
             ),
-            RunMode::UpdateAll | RunMode::CreateMissing => {
+            RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
                 save_reference(
                     &cpu_image,
                     config.reference_dir,

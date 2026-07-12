@@ -69,10 +69,9 @@ use crate::parse_cli_args::parse_cli_args;
 pub enum RunMode {
     /// Run tests and compare against existing references. Error if a reference is missing.
     Compare,
-    /// Overwrite all reference images with current output.
-    UpdateAll,
-    /// Only process tests whose reference images are missing. Skip tests that already have references.
-    CreateMissing,
+    /// Overwrite reference images with current output.
+    UpdateRefs,
+    CreateMissingRefs,
     /// Render at a custom size and dump to `tmp/` for eyeballing while developing -
     /// no comparison, no reference I/O. Drop the flag to return to normal testing.
     Preview(PreviewSize),
@@ -115,9 +114,9 @@ fn main() {
         .map(|path| crate_dir.join(path));
     let tmp_dir = crate_dir.join("tmp");
 
-    // Clean the tmp directory on start, except in UpdateAll mode where the user
+    // Clean the tmp directory on start, except in UpdateRefs mode where the user
     // walks through tmp images one by one and promotes the okay ones to refs.
-    if args.run_mode != RunMode::UpdateAll
+    if args.run_mode != RunMode::UpdateRefs
         && tmp_dir.exists()
         && let Err(e) = std::fs::remove_dir_all(&tmp_dir)
     {
@@ -152,10 +151,10 @@ fn main() {
         );
     }
     match args.run_mode {
-        RunMode::UpdateAll => println!("Mode: updating all reference images"),
-        RunMode::CreateMissing => println!("Mode: creating missing reference images"),
-        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
         RunMode::Compare => {}
+        RunMode::UpdateRefs => println!("Mode: updating all reference images"),
+        RunMode::CreateMissingRefs => println!("Mode: creating missing reference images"),
+        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
     }
 
     let config = TestRunConfig {
@@ -171,7 +170,7 @@ fn main() {
 
     // Print summary
     match args.run_mode {
-        RunMode::UpdateAll | RunMode::CreateMissing => {
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
             let references = format!(
                 "{} reference{} created",
                 summary.references_created,
@@ -239,7 +238,7 @@ fn main() {
                 .bold()
                 .to_string()
         }),
-        RunMode::UpdateAll | RunMode::CreateMissing => None,
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs => None,
     };
     if let Some(message) = tmp_message {
         println!("{message}");
