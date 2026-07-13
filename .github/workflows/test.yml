@@ -102,7 +102,7 @@ jobs:
       # instead of wrapping, and backtraces aren't munged by optimization.
       # WGPU_BACKEND=vulkan + the mesa-vulkan-drivers package routes wgpu to
       # lavapipe (software Vulkan). --refs-override refs-ci layers a sparse set of
-      # lavapipe-specific override references on top of the primary refs/; --min-ssim
+      # lavapipe-specific override references on top of the primary refs/; --ssim
       # stays high because the comparison is now lavapipe-against-lavapipe for
       # any shader with an override (no more cross-renderer noise to absorb).
       - name: Snapshot tests (lavapipe)
@@ -113,7 +113,7 @@ jobs:
         run: |
           cargo run -p tests -- \
             --refs-override refs-ci \
-            --min-ssim 0.98 \
+            --ssim 0.98 \
             --verbose
 
       - name: Upload failed snapshot diffs

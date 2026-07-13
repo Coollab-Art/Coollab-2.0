@@ -10,6 +10,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
+use crate::Result;
 use colored::Colorize;
 use compiler_backend::ir::Ir;
 use std::path::{Path, PathBuf};
@@ -17,19 +18,19 @@ use std::path::{Path, PathBuf};
 /// The IrnGraph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
 /// verifies every `.rs` file on disk is actually registered.
-pub fn tests() -> Vec<TestDef> {
+pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(atomic::tests());
     all.extend(complex::tests());
     all.extend(failing::tests());
-    enforce_all_files_registered_or_exit(&all);
-    all
+    verify_all_files_registered(&all)?;
+    Ok(all)
 }
 
-/// Exits if a `.rs` file under `irgraph_tests/` isn't registered as a test -
+/// Errors if a `.rs` file under `irgraph_tests/` isn't registered as a test -
 /// the convention is that every non-`mod.rs` file there is a graph test, and an
 /// unregistered one (missing from its `irgraph_tests!` list) never runs.
-fn enforce_all_files_registered_or_exit(tests: &[TestDef]) {
+fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     let registered: std::collections::HashSet<&str> =
         tests.iter().map(|test| test.file.as_str()).collect();
     let unregistered: Vec<String> = all_source_file_stems()
@@ -37,13 +38,13 @@ fn enforce_all_files_registered_or_exit(tests: &[TestDef]) {
         .filter(|stem| !registered.contains(stem.as_str()))
         .collect();
     if !unregistered.is_empty() {
-        eprintln!(
-            "{}: irgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `irgraph_tests!(...)` list in its folder's mod.rs.",
-            "ERROR".red(),
+        return Err(format!(
+            "irgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `irgraph_tests!(...)` list in its folder's mod.rs.",
             unregistered.join(", ")
-        );
-        std::process::exit(1);
+        )
+        .into());
     }
+    Ok(())
 }
 
 /// Declare every IrnGraph test under a folder in one go. Each listed

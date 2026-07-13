@@ -6,6 +6,7 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{ComparisonTolerance, compare_images};
+use crate::fs::remove_files_if;
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
@@ -13,6 +14,7 @@ use compiler_backend::ir::Ir;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -21,7 +23,7 @@ use values::prelude::*;
 use variables::prelude::*;
 
 /// Configuration shared by every layer of a test run. Built once in `main` and
-/// threaded by reference through `run_all_tests` -> `run_test` ->
+/// threaded by reference through `run_tests` -> `run_test` ->
 /// `run_single_test_case`. Leaf comparison helpers take only the fields they
 /// need (`tmp_dir`, `tolerance`) rather than the whole config.
 ///
@@ -40,10 +42,13 @@ pub struct TestRunConfig<'a> {
     pub tolerance: ComparisonTolerance,
 }
 
-pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> TestsSummary {
+/// Runs every test and returns the results, plus the set of file names written
+/// into `tmp/` (tmp is flat) so the caller can delete stale leftovers.
+pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, HashSet<OsString>) {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut runtime = Runtime::new_headless();
+    let mut tmp_files_created: HashSet<OsString> = HashSet::new();
 
     let total = tests
         .iter()
@@ -64,7 +69,13 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> TestsSummary {
         .then(|| make_progress_bar(total as u64));
 
     for test in tests {
-        let results = run_test(&mut runtime, test, config, &progress_bar);
+        let results = run_test(
+            &mut runtime,
+            test,
+            config,
+            &progress_bar,
+            &mut tmp_files_created,
+        );
 
         for result in &results {
             summary.record(result);
@@ -85,7 +96,7 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> TestsSummary {
         print_benchmark_results(&all_results);
     }
 
-    summary
+    (summary, tmp_files_created)
 }
 
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
@@ -148,6 +159,7 @@ fn run_test(
     test: &TestDef,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
 ) -> Vec<TestResult> {
     let test_name = test.file.clone();
     let fail_early = |message: String| -> Vec<TestResult> {
@@ -167,21 +179,19 @@ fn run_test(
         Err(message) => return fail_early(message.to_string()),
     };
 
-    // In UpdateAll mode, wipe stale refs (so removed test cases don't linger)
-    // and the tmp diffs (so the user's manual review queue isn't polluted by
-    // diffs we're about to overwrite).
-    if config.run_mode == RunMode::UpdateAll {
-        remove_reference_files(config.reference_dir, test, |path, e| {
-            panic!(
-                "Failed to delete old reference file '{}':\n{e}",
-                path.display()
-            )
-        });
-        remove_reference_files(config.tmp_dir, test, |path, e| {
-            eprintln!(
-                "Warning: failed to delete tmp file '{}': {e}",
-                path.display()
-            )
+    // In write modes, wipe stale refs (ones whose test case/frame no longer
+    // exists) so removed cases don't linger. Valid refs are kept: UpdateRefs
+    // overwrites them anyway, CreateMissingRefs deliberately leaves them.
+    // (Stale tmp diffs are handled by the post-run cleanup in `main`.)
+    if matches!(
+        config.run_mode,
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs
+    ) {
+        let expected = expected_ref_file_names(test);
+        remove_files_if(config.reference_dir, |file_name| {
+            file_name.to_str().is_some_and(|file_name| {
+                test.is_ref_file(file_name) && !expected.contains(file_name)
+            })
         });
     }
 
@@ -206,6 +216,7 @@ fn run_test(
             calc_ref_file_name,
             config,
             progress_bar,
+            tmp_files_created,
         ));
     }
     results
@@ -218,6 +229,7 @@ fn run_single_test_case(
     calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
 ) -> Vec<TestResult> {
     let mut results = Vec::new();
 
@@ -263,8 +275,8 @@ fn run_single_test_case(
         },
         RunMode::Preview(PreviewSize::Unspecified)
         | RunMode::Compare
-        | RunMode::UpdateAll
-        | RunMode::CreateMissing => ImageSize {
+        | RunMode::UpdateRefs
+        | RunMode::CreateMissingRefs => ImageSize {
             width: test_case.width,
             height: test_case.height,
         },
@@ -295,7 +307,7 @@ fn run_single_test_case(
             .as_ref()
             .unwrap_or(&primary_reference_path);
 
-        if config.run_mode == RunMode::CreateMissing && primary_reference_path.exists() {
+        if config.run_mode == RunMode::CreateMissingRefs && primary_reference_path.exists() {
             continue;
         }
 
@@ -321,8 +333,9 @@ fn run_single_test_case(
                 config.tmp_dir,
                 &ref_file_name,
                 config.tolerance,
+                tmp_files_created,
             ),
-            RunMode::UpdateAll | RunMode::CreateMissing => {
+            RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
                 save_reference(
                     &cpu_image,
                     config.reference_dir,
@@ -332,7 +345,12 @@ fn run_single_test_case(
                 TestOutcome::ReferenceCreated
             }
             RunMode::Preview(_) => {
-                save_preview(&cpu_image, config.tmp_dir, &ref_file_name);
+                save_preview(
+                    &cpu_image,
+                    config.tmp_dir,
+                    &ref_file_name,
+                    tmp_files_created,
+                );
                 TestOutcome::Preview {
                     rendered_size: render_size,
                 }
@@ -351,20 +369,18 @@ fn run_single_test_case(
     results
 }
 
-fn remove_reference_files(dir: &Path, def: &TestDef, on_error: impl Fn(&Path, std::io::Error)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry
-            .file_name()
-            .to_str()
-            .is_some_and(|file_name| def.is_ref_file(file_name))
-            && let Err(e) = std::fs::remove_file(entry.path())
-        {
-            on_error(&entry.path(), e);
-        }
-    }
+/// The `.png` file names every ref this test's cases/frames should produce.
+fn expected_ref_file_names(def: &TestDef) -> HashSet<String> {
+    def.test_cases
+        .iter()
+        .enumerate()
+        .flat_map(|(case_index, test_case)| {
+            test_case
+                .frames
+                .iter()
+                .map(move |&frame| format!("{}.png", def.ref_file_name(case_index, Some(frame))))
+        })
+        .collect()
 }
 
 fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<String>> {
@@ -372,16 +388,7 @@ fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<Stri
         return None;
     }
 
-    let expected: HashSet<String> =
-        def.test_cases
-            .iter()
-            .enumerate()
-            .flat_map(|(case_index, test_case)| {
-                test_case.frames.iter().map(move |&frame| {
-                    format!("{}.png", def.ref_file_name(case_index, Some(frame)))
-                })
-            })
-            .collect();
+    let expected = expected_ref_file_names(def);
 
     let entries = std::fs::read_dir(reference_dir).ok()?;
     let stale: Vec<String> = entries
@@ -485,14 +492,21 @@ fn save_reference(
 }
 
 /// Save a preview render into `tmp/` for eyeballing. No comparison, no reference touched.
-fn save_preview(cpu_image: &image::RgbaImage, tmp_dir: &Path, frame_name: &str) {
-    let preview_path = tmp_dir.join(format!("{frame_name}.png"));
+fn save_preview(
+    cpu_image: &image::RgbaImage,
+    tmp_dir: &Path,
+    frame_name: &str,
+    tmp_files_created: &mut HashSet<OsString>,
+) {
+    let file_name = format!("{frame_name}.png");
+    let preview_path = tmp_dir.join(&file_name);
     cpu_image.save(&preview_path).unwrap_or_else(|err| {
         panic!(
             "Failed to save preview image '{}': {err}",
             preview_path.display()
         )
     });
+    tmp_files_created.insert(file_name.into());
 }
 
 fn compare_with_reference(
@@ -501,6 +515,7 @@ fn compare_with_reference(
     tmp_dir: &Path,
     full_test_case_name: &str,
     tolerance: ComparisonTolerance,
+    tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
     let reference_image = match image::open(reference_path) {
         Ok(img) => img,
@@ -518,8 +533,10 @@ fn compare_with_reference(
         }
     } else {
         // Save failed image and copy reference for easy comparison
-        let new_path = tmp_dir.join(format!("{full_test_case_name}-new.png"));
-        let reference_copy_path = tmp_dir.join(format!("{full_test_case_name}-reference.png"));
+        let new_name = format!("{full_test_case_name}-new.png");
+        let reference_copy_name = format!("{full_test_case_name}-reference.png");
+        let new_path = tmp_dir.join(&new_name);
+        let reference_copy_path = tmp_dir.join(&reference_copy_name);
 
         cpu_image
             .save(&new_path)
@@ -531,6 +548,9 @@ fn compare_with_reference(
                 reference_copy_path.display()
             )
         });
+
+        tmp_files_created.insert(new_name.into());
+        tmp_files_created.insert(reference_copy_name.into());
 
         TestOutcome::Failed(format!("SSIM {:.3}", comparison.ssim))
     }
