@@ -10,8 +10,6 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use crate::Result;
-use colored::Colorize;
 use compiler_backend::ir::Ir;
 use std::path::{Path, PathBuf};
 
