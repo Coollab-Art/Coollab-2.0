@@ -6,7 +6,7 @@ use compiler_backend::ir::{
     IntoOutputPin, IrNodeView, IrnConvertTo, IrnGraph, IrnUniformBuffer, OutputPin,
     TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, dtype, is_convertible};
+use runtime::operations::prelude::{dtype, is_convertible, DataType};
 use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
@@ -41,29 +41,13 @@ pub fn connect_uniforms(
     Ok(())
 }
 
-/// One `convert_to` match-arm body. Dispatched per variant because `Enum` has
-/// no nullary `dtype` marker (`dtype::Enum<E>` names its concrete Rust enum,
-/// unknowable from a runtime `DataType`) - and no conversion targets an enum
-/// anyway (`is_convertible` only ever has `Enum` as a source), so it errors
-/// like the non-value types. See `124-Typed Enum Pins.md`.
-macro_rules! convert_to_body {
-    ($graph:ident, $producer:ident, $from:ident, $to:ident, Enum) => {
-        return Err(inconvertible_target($to))
-    };
-    ($graph:ident, $producer:ident, $from:ident, $to:ident, $variant:ident) => {{
-        let mut convert = IrnConvertTo::<dtype::$variant>::new_from($from);
-        convert.input.connect($producer)?;
-        $graph.add_node(convert).into_output_pin()
-    }};
-}
-
 macro_rules! define_convert_to {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
         /// Inserts an `IrnConvertTo` node converting `producer` to `to`, for a
         /// target type only known at runtime (e.g. a reflected UBO field) -
         /// reifies the `DataType` into the statically-typed node. Errs on a
         /// non-value target (there is no conversion *to* an `Image`, a
-        /// `Shader`, ...) and on `Enum` (nothing converts to an enum).
+        /// `Shader`, ...).
         pub fn convert_to(
             graph: &mut IrnGraph,
             producer: impl IntoOutputPin,
@@ -73,7 +57,11 @@ macro_rules! define_convert_to {
             let from = producer.data_type();
             Ok(match to {
                 $(
-                    DataType::$variant => convert_to_body!(graph, producer, from, to, $variant),
+                    DataType::$variant => {
+                        let mut convert = IrnConvertTo::<dtype::$variant>::new_from(from);
+                        convert.input.connect(producer)?;
+                        graph.add_node(convert).into_output_pin()
+                    }
                 )*
                 DataType::Image
                 | DataType::UniformBuffer
@@ -83,17 +71,13 @@ macro_rules! define_convert_to {
                 | DataType::RenderPipeline
                 | DataType::BindGroupLayout
                 | DataType::BindGroup => {
-                    return Err(inconvertible_target(to));
+                    return Err(format!("cannot convert a value to {to:?}").into());
                 }
             })
         }
     };
 }
 values::for_each_value_variant!(define_convert_to);
-
-fn inconvertible_target(to: DataType) -> utils::Error {
-    format!("cannot convert a value to {to:?}").into()
-}
 
 #[cfg(test)]
 mod tests {

@@ -279,12 +279,11 @@ pub(super) fn create_pass_nodes(
     let mut magenta: Option<OutputPin<dtype::Image>> = None; // TODO remove
 
     // One sampler-filter constant per texture, shared by every pass's bind group.
-    let shared_image_samplers: Vec<OutputPin<dtype::Enum<InterpolationFilter>>> =
-        shared_image_entries
-            .iter()
-            .map(|entry| graph.add_node_constant(entry.filter).output_pin())
-            .collect();
-    let named_buffer_samplers: Vec<OutputPin<dtype::Enum<InterpolationFilter>>> = named_buffers
+    let shared_image_samplers: Vec<OutputPin<dtype::InterpolationFilter>> = shared_image_entries
+        .iter()
+        .map(|entry| graph.add_node_constant(entry.filter).output_pin())
+        .collect();
+    let named_buffer_samplers: Vec<OutputPin<dtype::InterpolationFilter>> = named_buffers
         .iter()
         .map(|buffer| {
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids

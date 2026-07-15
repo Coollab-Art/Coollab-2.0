@@ -50,12 +50,8 @@ pub fn test() -> Result<Ir> {
     load.input_pins.path.connect(source);
     let load_image = graph.add_node(load);
 
-    let placement = graph.add_node(IrnVariable::<dtype::Enum<ResizePlacement>>::new(
-        placement_id,
-    ));
-    let filter = graph.add_node(IrnVariable::<dtype::Enum<InterpolationFilter>>::new(
-        filter_id,
-    ));
+    let placement = graph.add_node(IrnVariable::<dtype::ResizePlacement>::new(placement_id));
+    let filter = graph.add_node(IrnVariable::<dtype::InterpolationFilter>::new(filter_id));
     let target_size = graph.add_node(IrnConstant::new(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,

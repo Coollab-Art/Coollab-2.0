@@ -94,7 +94,7 @@ pub fn test() -> Result<Ir> {
         name: "placement".to_owned(),
         value: ResizePlacement::Fit.into(),
     });
-    let placement = graph.add_node(IrnVariable::<dtype::Enum<ResizePlacement>>::new(placement_id));
+    let placement = graph.add_node(IrnVariable::<dtype::ResizePlacement>::new(placement_id));
     // …wire `placement` into the node under test…
     Ok(ctx.finish(graph))
 }

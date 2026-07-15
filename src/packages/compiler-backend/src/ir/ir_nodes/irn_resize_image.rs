@@ -14,8 +14,8 @@ pub struct IrnResizeImage {
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ResizeImagePins {
     pub image: InputPin<dtype::Image>,
-    pub placement: InputPin<dtype::Enum<ResizePlacement>>,
-    pub filter: InputPin<dtype::Enum<InterpolationFilter>>,
+    pub placement: InputPin<dtype::ResizePlacement>,
+    pub filter: InputPin<dtype::InterpolationFilter>,
     pub target_size: InputPin<dtype::ImageSize>,
 }
 

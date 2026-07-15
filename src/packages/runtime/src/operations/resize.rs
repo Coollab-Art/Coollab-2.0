@@ -1,5 +1,5 @@
 use crate::operations::interpolation_filter::InterpolationFilter;
-use crate::operations::pin::{InputPin, dtype};
+use crate::operations::pin::{dtype, InputPin};
 use utils::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -10,8 +10,8 @@ pub struct ResizeBehaviour {
 
 #[derive(Clone, Debug)]
 pub struct ResizeBehaviourDesc {
-    pub placement: InputPin<dtype::Enum<ResizePlacement>>,
-    pub filter: InputPin<dtype::Enum<InterpolationFilter>>,
+    pub placement: InputPin<dtype::ResizePlacement>,
+    pub filter: InputPin<dtype::InterpolationFilter>,
 }
 
 /// How the source image is placed within the target area.
