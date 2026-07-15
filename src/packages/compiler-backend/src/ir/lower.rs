@@ -155,6 +155,14 @@ impl Lowering {
                     )?)),
                     None => None,
                 };
+                let instance_end = match &render_pass.instance_end {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let instance_start = match &render_pass.instance_start {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
                 op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
                     OpRenderPassDesc {
                         label: render_pass.label.clone(),
@@ -165,6 +173,8 @@ impl Lowering {
                         depth_texture,
                         vertex_buffers,
                         index_buffer,
+                        instance_end,
+                        instance_start,
                     },
                 ))))
             }

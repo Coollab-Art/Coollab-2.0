@@ -14,4 +14,5 @@ irgraph_tests!(
     frame_history_difference,
     cube_mesh,
     depth_sorting,
+    instancing,
 );

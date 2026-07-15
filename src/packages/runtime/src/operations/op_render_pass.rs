@@ -20,6 +20,8 @@ pub struct OpRenderPassDesc {
     pub depth_texture: Option<InputPin<dtype::Image>>,
     pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
     pub index_buffer: Option<InputPin<dtype::IndexBuffer>>,
+    pub instance_end: Option<InputPin<dtype::Uint>>,
+    pub instance_start: Option<InputPin<dtype::Uint>>,
 }
 
 impl OpRenderPassDesc {
@@ -36,6 +38,12 @@ impl OpRenderPassDesc {
         }
         if let Some(ib) = &self.index_buffer {
             inputs.push(ib.from);
+        }
+        if let Some(ic) = &self.instance_end {
+            inputs.push(ic.from);
+        }
+        if let Some(is) = &self.instance_start {
+            inputs.push(is.from);
         }
         inputs
     }
@@ -115,6 +123,24 @@ impl OpRenderPassDesc {
             None
         };
 
+        let instance_end = if let Some(ic_pin) = &self.instance_end {
+            match ctx.resolve_value(ic_pin.from)? {
+                Value::Uint(v) => v.0,
+                other => return Err(format!("instance_end pin fed by {other:?} (compiler bug)").into()),
+            }
+        } else {
+            1
+        };
+
+        let instance_start = if let Some(is_pin) = &self.instance_start {
+            match ctx.resolve_value(is_pin.from)? {
+                Value::Uint(v) => v.0,
+                other => return Err(format!("instance_start pin fed by {other:?} (compiler bug)").into()),
+            }
+        } else {
+            0
+        };
+
         // Render pass + mipmap generation
         {
             let encoder = ctx.encoder.as_mut().expect(
@@ -167,13 +193,13 @@ impl OpRenderPassDesc {
             if let Some(index_buffer) = index_buffer_data {
                 render_pass
                     .set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(0..index_buffer.index_count, 0, 0..1);
+                render_pass.draw_indexed(0..index_buffer.index_count, 0, instance_start..instance_end);
             } else {
                 let vertex_count = vertex_buffers_data
                     .first()
                     .map(|vb| vb.vertex_count)
                     .unwrap_or(self.vertex_count);
-                render_pass.draw(0..vertex_count, 0..1);
+                render_pass.draw(0..vertex_count, instance_start..instance_end);
             }
         }
         // Generate mipmaps so downstream passes that sample this texture get proper filtering

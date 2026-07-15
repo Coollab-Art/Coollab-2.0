@@ -18,6 +18,8 @@ pub struct IrnRenderPass {
     pub depth_texture: Option<InputPin<dtype::Image>>,
     pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
     pub index_buffer: InputPin<dtype::IndexBuffer>,
+    pub instance_end: Option<InputPin<dtype::Uint>>,
+    pub instance_start: Option<InputPin<dtype::Uint>>,
 }
 
 impl IrnRenderPass {
@@ -46,6 +48,8 @@ impl IrnRenderPass {
             depth_texture: None,
             vertex_buffers: Vec::new(),
             index_buffer: InputPin::new("index_buffer"),
+            instance_end: None,
+            instance_start: None,
         }
     }
 }
@@ -71,6 +75,12 @@ impl IrNodeView for IrnRenderPass {
                 .map(|pin| pin as &dyn InputPinView),
         );
         pins.push(&self.index_buffer);
+        if let Some(pin) = &self.instance_end {
+            pins.push(pin as &dyn InputPinView);
+        }
+        if let Some(pin) = &self.instance_start {
+            pins.push(pin as &dyn InputPinView);
+        }
         pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
@@ -90,6 +100,12 @@ impl IrNodeView for IrnRenderPass {
                 .map(|pin| pin as &mut dyn InputPinView),
         );
         pins.push(&mut self.index_buffer);
+        if let Some(pin) = &mut self.instance_end {
+            pins.push(pin as &mut dyn InputPinView);
+        }
+        if let Some(pin) = &mut self.instance_start {
+            pins.push(pin as &mut dyn InputPinView);
+        }
         pins
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
