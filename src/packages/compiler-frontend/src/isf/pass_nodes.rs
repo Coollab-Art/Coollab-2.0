@@ -432,7 +432,7 @@ pub(super) fn create_pass_nodes(
             naga_module_to_wgsl(&fragment_module)?,
             ShaderStage::Fragment,
         ));
-        let mut pipeline = IrnRenderPipeline::new(output_format, None, layouts.pins());
+        let mut pipeline = IrnRenderPipeline::new(vec![output_format.into()], None, layouts.pins());
         pipeline.label = Some(format!("{label} pipeline"));
         pipeline.vertex_shader.connect(vertex_shader);
         pipeline.fragment_shader.connect(fragment_shader);

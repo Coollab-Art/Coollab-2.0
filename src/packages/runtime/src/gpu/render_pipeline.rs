@@ -28,7 +28,7 @@ pub fn make_shader_module(
 /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
 pub fn link_render_pipeline(
     ctx: &WgpuContext,
-    texture_format: &wgpu::TextureFormat,
+    color_targets: &[wgpu::ColorTargetState],
     depth_format: Option<wgpu::TextureFormat>,
     vertex: &CompiledShader,
     fragment: &CompiledShader,
@@ -50,6 +50,9 @@ pub fn link_render_pipeline(
             immediate_size: 0,
         });
 
+    let targets: Vec<Option<wgpu::ColorTargetState>> =
+        color_targets.iter().map(|t| Some(t.clone())).collect();
+
     let pipeline = ctx
         .device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -64,7 +67,7 @@ pub fn link_render_pipeline(
             fragment: Some(wgpu::FragmentState {
                 module: &fragment.module,
                 entry_point: Some(&fragment.entry_point),
-                targets: &[Some((*texture_format).into())],
+                targets: &targets,
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),

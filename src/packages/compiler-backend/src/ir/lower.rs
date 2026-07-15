@@ -142,6 +142,11 @@ impl Lowering {
                     Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
                 };
+                let color_attachments = render_pass
+                    .color_attachments
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
                 let vertex_buffers = render_pass
                     .vertex_buffers
                     .iter()
@@ -171,6 +176,7 @@ impl Lowering {
                         vertex_count: render_pass.vertex_count,
                         render_size,
                         depth_texture,
+                        color_attachments,
                         vertex_buffers,
                         index_buffer,
                         instance_end,
@@ -267,7 +273,7 @@ impl Lowering {
                         label: node.label.clone(),
                         vertex_shader: InputPin::new(vertex_shader),
                         fragment_shader: InputPin::new(fragment_shader),
-                        output_format: node.output_format,
+                        color_targets: node.color_targets.clone(),
                         depth_format: node.depth_format,
                         bind_group_layouts,
                         vertex_buffer_layouts,
@@ -291,6 +297,17 @@ impl Lowering {
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::InitDepth(OpInitDepthDesc {
+                            label: op.label.clone(),
+                            format: op.format,
+                            size: InputPin::new(size),
+                        })),
+                )
+            }
+            IrNode::InitTexture(op) => {
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::InitTexture(OpInitTextureDesc {
                             label: op.label.clone(),
                             format: op.format,
                             size: InputPin::new(size),
@@ -760,6 +777,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::InitDepth(_)
+        | IrNode::InitTexture(_)
         | IrNode::LoadImage(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)
@@ -1066,7 +1084,7 @@ mod tests {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
-        let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
+        let mut pipeline = IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, vec![]);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         let pipeline_node = graph.add_node(pipeline);
@@ -1206,7 +1224,7 @@ mod tests {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
         let mut pipeline = IrnRenderPipeline::new(
-            wgpu::TextureFormat::Rgba8Unorm,
+            vec![wgpu::TextureFormat::Rgba8Unorm.into()],
             None,
             vec![Some(layout_node.output_pin())],
         );
@@ -1328,7 +1346,7 @@ mod tests {
             let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
             let mut pipeline = IrnRenderPipeline::new(
-                wgpu::TextureFormat::Rgba8Unorm,
+                vec![wgpu::TextureFormat::Rgba8Unorm.into()],
                 None,
                 vec![Some(layout0.output_pin()), Some(layout1.output_pin())],
             );
@@ -1394,7 +1412,7 @@ mod tests {
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
             // Group 1 is an empty hole.
             let mut pipeline = IrnRenderPipeline::new(
-                wgpu::TextureFormat::Rgba8Unorm,
+                vec![wgpu::TextureFormat::Rgba8Unorm.into()],
                 None,
                 vec![Some(layout0.output_pin()), None, Some(layout2.output_pin())],
             );

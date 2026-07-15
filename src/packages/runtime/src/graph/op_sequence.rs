@@ -230,6 +230,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
         OperationDesc::InitDepth(desc) => Box::new(desc.clone()),
+        OperationDesc::InitTexture(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),

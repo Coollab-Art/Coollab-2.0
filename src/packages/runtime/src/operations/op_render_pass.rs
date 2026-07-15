@@ -18,6 +18,7 @@ pub struct OpRenderPassDesc {
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
     pub depth_texture: Option<InputPin<DtyImage>>,
+    pub color_attachments: Vec<InputPin<DtyImage>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
     pub instance_end: Option<InputPin<DtyUint>>,
@@ -32,6 +33,9 @@ impl OpRenderPassDesc {
         inputs.push(self.render_size.from);
         if let Some(dt) = &self.depth_texture {
             inputs.push(dt.from);
+        }
+        for ca in &self.color_attachments {
+            inputs.push(ca.from);
         }
         for vb in &self.vertex_buffers {
             inputs.push(vb.from);
@@ -98,12 +102,32 @@ impl OpRenderPassDesc {
             &ctx.wgpu.device,
             &TextureSpec {
                 size: pass_size,
-                format: pipeline_data.output_format,
+                format: pipeline_data.color_targets.first().map(|t| t.format).unwrap_or(wgpu::TextureFormat::Rgba8Unorm),
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 mip_level_count: max_mip_levels(pass_size),
             },
         );
+
+        let mut extra_color_attachment_textures = Vec::new();
+        let mut extra_color_attachment_views = Vec::new();
+        for ca in &self.color_attachments {
+            match ctx.resolve_data(ca.from)? {
+                Data::Image(image_data) => {
+                    let texture = image_data.as_gpu_texture(&mut ctx.texture_context())?;
+                    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                        base_mip_level: 0,
+                        mip_level_count: Some(1),
+                        ..Default::default()
+                    });
+                    extra_color_attachment_views.push(view);
+                    extra_color_attachment_textures.push(texture);
+                }
+                other => {
+                    return Err(format!("color_attachment pin fed by {other:?} (compiler bug)").into());
+                }
+            }
+        }
 
         let depth_texture_view = if let Some(dt) = &self.depth_texture {
             match ctx.resolve_data(dt.from)? {
@@ -146,28 +170,44 @@ impl OpRenderPassDesc {
             let encoder = ctx.encoder.as_mut().expect(
                 "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
             );
-            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: self.label.as_deref(),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    depth_slice: None,
-                    view: &texture.create_view(&wgpu::TextureViewDescriptor {
-                        // Render attachment must target exactly one mip level
-                        base_mip_level: 0,
-                        mip_level_count: Some(1),
-                        ..Default::default()
+            let main_texture_view = texture.create_view(&wgpu::TextureViewDescriptor {
+                // Render attachment must target exactly one mip level
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+
+            let mut wgpu_color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
+                depth_slice: None,
+                view: &main_texture_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        // Important to clear, since the texture is coming from a pool and might contain unknown data
+                        r: 0.,
+                        g: 0.,
+                        b: 0.,
+                        a: 0.,
                     }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })];
+
+            for view in &extra_color_attachment_views {
+                wgpu_color_attachments.push(Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
+                    view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            // Important to clear, since the texture is coming from a pool and might contain unknown data
-                            r: 0.,
-                            g: 0.,
-                            b: 0.,
-                            a: 0.,
-                        }),
+                        load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
-                })],
+                }));
+            }
+
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: self.label.as_deref(),
+                color_attachments: &wgpu_color_attachments,
                 depth_stencil_attachment: depth_texture_view.as_ref().map(|view| {
                     wgpu::RenderPassDepthStencilAttachment {
                         view,
@@ -204,6 +244,9 @@ impl OpRenderPassDesc {
         }
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
         ctx.generate_mipmaps(&texture)?;
+        for extra_texture in &extra_color_attachment_textures {
+            ctx.generate_mipmaps(extra_texture)?;
+        }
 
         Ok(texture)
     }

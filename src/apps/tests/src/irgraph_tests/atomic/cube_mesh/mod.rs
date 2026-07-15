@@ -79,7 +79,7 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, vec![]);
+    let mut pipeline = IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, vec![]);
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
 
