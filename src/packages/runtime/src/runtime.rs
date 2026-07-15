@@ -472,6 +472,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::RenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::InitDepth(_)
+        | OperationDesc::InitTexture(_)
         | OperationDesc::LoadImage(_)
         | OperationDesc::VertexBuffer(_)
         | OperationDesc::IndexBuffer(_)

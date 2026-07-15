@@ -94,7 +94,7 @@ pub fn test() -> Result<Ir> {
     ));
 
     let mut pipeline = IrnRenderPipeline::new(
-        wgpu::TextureFormat::Rgba8Unorm,
+        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
         Some(wgpu::TextureFormat::Depth32Float),
         vec![],
     );

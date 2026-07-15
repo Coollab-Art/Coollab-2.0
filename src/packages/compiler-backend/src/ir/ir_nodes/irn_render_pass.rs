@@ -16,6 +16,7 @@ pub struct IrnRenderPass {
     pub vertex_count: u32,
     pub render_size: InputPin<dtype::ImageSize>,
     pub depth_texture: Option<InputPin<dtype::Image>>,
+    pub color_attachments: Vec<InputPin<dtype::Image>>,
     pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
     pub index_buffer: InputPin<dtype::IndexBuffer>,
     pub instance_end: Option<InputPin<dtype::Uint>>,
@@ -46,6 +47,7 @@ impl IrnRenderPass {
             vertex_count,
             render_size: InputPin::new("render_size"),
             depth_texture: None,
+            color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
             index_buffer: InputPin::new("index_buffer"),
             instance_end: None,
@@ -69,6 +71,11 @@ impl IrNodeView for IrnRenderPass {
         if let Some(pin) = &self.depth_texture {
             pins.push(pin as &dyn InputPinView);
         }
+        pins.extend(
+            self.color_attachments
+                .iter()
+                .map(|pin| pin as &dyn InputPinView),
+        );
         pins.extend(
             self.vertex_buffers
                 .iter()
@@ -94,6 +101,11 @@ impl IrNodeView for IrnRenderPass {
         if let Some(pin) = &mut self.depth_texture {
             pins.push(pin as &mut dyn InputPinView);
         }
+        pins.extend(
+            self.color_attachments
+                .iter_mut()
+                .map(|pin| pin as &mut dyn InputPinView),
+        );
         pins.extend(
             self.vertex_buffers
                 .iter_mut()

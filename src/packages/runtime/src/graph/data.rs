@@ -66,7 +66,7 @@ pub struct CompiledShader {
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
-    pub output_format: wgpu::TextureFormat,
+    pub color_targets: Vec<wgpu::ColorTargetState>,
 }
 
 #[derive(Clone, Debug)]

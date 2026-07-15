@@ -13,7 +13,7 @@ use runtime::operations::wgpu;
 #[derive(Debug, Clone)]
 pub struct IrnRenderPipeline {
     pub label: Option<String>,
-    pub output_format: wgpu::TextureFormat,
+    pub color_targets: Vec<wgpu::ColorTargetState>,
     pub depth_format: Option<wgpu::TextureFormat>,
     pub vertex_shader: InputPin<dtype::Shader>,
     pub fragment_shader: InputPin<dtype::Shader>,
@@ -27,13 +27,13 @@ impl IrnRenderPipeline {
     /// The dynamic-arity layout pins are wired here from their producers
     /// (see `89-Operation Pin Constructors.md`).
     pub fn new(
-        output_format: wgpu::TextureFormat,
+        color_targets: Vec<wgpu::ColorTargetState>,
         depth_format: Option<wgpu::TextureFormat>,
         bind_group_layouts: Vec<Option<OutputPin<dtype::BindGroupLayout>>>,
     ) -> Self {
         Self {
             label: None,
-            output_format,
+            color_targets,
             depth_format,
             vertex_shader: InputPin::new("vertex_shader"),
             fragment_shader: InputPin::new("fragment_shader"),

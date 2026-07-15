@@ -28,7 +28,7 @@ pub struct OpRenderPipelineDesc {
     pub label: Option<String>,
     pub vertex_shader: InputPin<dtype::Shader>,
     pub fragment_shader: InputPin<dtype::Shader>,
-    pub output_format: wgpu::TextureFormat,
+    pub color_targets: Vec<wgpu::ColorTargetState>,
     pub depth_format: Option<wgpu::TextureFormat>,
     pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
@@ -77,7 +77,7 @@ impl Operation for OpRenderPipeline {
             .collect();
         let pipeline = link_render_pipeline(
             ctx.wgpu,
-            &self.output_format,
+            &self.color_targets,
             self.depth_format,
             &vertex,
             &fragment,
@@ -86,7 +86,7 @@ impl Operation for OpRenderPipeline {
         )?;
         Ok(Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,
-            output_format: self.output_format,
+            color_targets: self.color_targets.clone(),
         })))
     }
 

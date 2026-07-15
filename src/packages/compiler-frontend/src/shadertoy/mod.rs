@@ -337,7 +337,7 @@ pub(super) fn create_render_pass_node(
     )?;
     layouts.verify_all_bind_groups_created()?;
     let mut pipeline =
-        IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, None, layouts.pins());
+        IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, layouts.pins());
     pipeline.label = Some(format!("{label} pipeline"));
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
