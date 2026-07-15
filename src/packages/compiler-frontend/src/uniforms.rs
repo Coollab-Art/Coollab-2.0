@@ -6,7 +6,7 @@ use compiler_backend::ir::{
     IntoOutputPin, IrNodeView, IrnConvertTo, IrnGraph, IrnUniformBuffer, OutputPin,
     TypedAtConstruction,
 };
-use runtime::operations::prelude::{dtype, is_convertible, DataType};
+use runtime::operations::prelude::*;
 use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
@@ -57,11 +57,11 @@ macro_rules! define_convert_to {
             let from = producer.data_type();
             Ok(match to {
                 $(
-                    DataType::$variant => {
-                        let mut convert = IrnConvertTo::<dtype::$variant>::new_from(from);
+                    DataType::$variant => pastey::paste! {{
+                        let mut convert = IrnConvertTo::<[<Dty $variant>]>::new_from(from);
                         convert.input.connect(producer)?;
                         graph.add_node(convert).into_output_pin()
-                    }
+                    }},
                 )*
                 DataType::Image
                 | DataType::UniformBuffer

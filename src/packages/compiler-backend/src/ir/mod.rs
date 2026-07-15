@@ -199,19 +199,21 @@ macro_rules! impl_ir_node {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
     };
     (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
-        impl $crate::ir::IntoIrNode for $ty {
-            type Outputs = $crate::ir::NodeRef<dtype::$data_type>;
-            fn into_node($self) -> $crate::ir::IrNode {
-                $into
+        pastey::paste! {
+            impl $crate::ir::IntoIrNode for $ty {
+                type Outputs = $crate::ir::NodeRef<[<Dty $data_type>]>;
+                fn into_node($self) -> $crate::ir::IrNode {
+                    $into
+                }
+                fn make_outputs(base: $crate::ir::NodeIndex, _node: &$crate::ir::IrNode) -> Self::Outputs {
+                    $crate::ir::NodeRef::new(base)
+                }
             }
-            fn make_outputs(base: $crate::ir::NodeIndex, _node: &$crate::ir::IrNode) -> Self::Outputs {
-                $crate::ir::NodeRef::new(base)
-            }
-        }
-        impl $ty {
-            /// The node's single output pin descriptor (feeds `IrNodeView::output_pins`).
-            pub(crate) fn output_pins_impl() -> Vec<$crate::ir::IrOutputPin> {
-                vec![$crate::ir::IrOutputPin::new("output", DataType::$data_type)]
+            impl $ty {
+                /// The node's single output pin descriptor (feeds `IrNodeView::output_pins`).
+                pub(crate) fn output_pins_impl() -> Vec<$crate::ir::IrOutputPin> {
+                    vec![$crate::ir::IrOutputPin::new("output", DataType::$data_type)]
+                }
             }
         }
     };

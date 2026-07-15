@@ -183,8 +183,7 @@ fn write_ubo_bytes(value: ValueRef, buffer: &mut Vec<u8>) -> Result<()> {
         | ValueRef::ImageSize(_)
         | ValueRef::String(_)
         | ValueRef::Path(_) => {
-            let message =
-                "a logical value reached a uniform buffer without being converted to its GLSL representation";
+            let message = "a logical value reached a uniform buffer without being converted to its GLSL representation";
             debug_assert!(false, "{message}");
             return Err(message.into());
         }

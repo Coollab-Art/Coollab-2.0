@@ -9,7 +9,7 @@ use variables::prelude::VariableStore;
 /// iteration. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct OpPerChannelDesc {
-    pub audio: InputPin<dtype::Buffer>,
+    pub audio: InputPin<DtyBuffer>,
     pub inner: OpSequenceDesc,
 }
 
@@ -26,7 +26,7 @@ impl OpPerChannelDesc {
 #[derive(Debug)]
 pub struct OpPerChannel {
     label: String,
-    audio: InputPin<dtype::Buffer>,
+    audio: InputPin<DtyBuffer>,
     inner: OpSequence,
 }
 

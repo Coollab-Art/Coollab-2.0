@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, BindGroupLayout, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{BindGroupLayout, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The layout shape is build-time config (the frontend reflects it from the shader's declared

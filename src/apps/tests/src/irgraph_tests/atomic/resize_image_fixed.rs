@@ -44,14 +44,14 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let source = graph.add_node(IrnVariable::<dtype::Path>::new(source_id));
+    let source = graph.add_node(IrnVariable::<DtyPath>::new(source_id));
     let mut load = IrnLoadImage::new(false);
     load.label = Some("test pattern".to_owned());
     load.input_pins.path.connect(source);
     let load_image = graph.add_node(load);
 
-    let placement = graph.add_node(IrnVariable::<dtype::ResizePlacement>::new(placement_id));
-    let filter = graph.add_node(IrnVariable::<dtype::InterpolationFilter>::new(filter_id));
+    let placement = graph.add_node(IrnVariable::<DtyResizePlacement>::new(placement_id));
+    let filter = graph.add_node(IrnVariable::<DtyInterpolationFilter>::new(filter_id));
     let target_size = graph.add_node(IrnConstant::new(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,

@@ -45,7 +45,7 @@ pub fn test() -> Result<Ir> {
         load.label = Some("test pattern".to_owned());
         load.input_pins
             .path
-            .connect(graph.add_node(IrnVariable::<dtype::Path>::new(source_id)));
+            .connect(graph.add_node(IrnVariable::<DtyPath>::new(source_id)));
         graph.add_node(load)
     };
 
@@ -55,11 +55,11 @@ pub fn test() -> Result<Ir> {
         resize
             .input_pins
             .placement
-            .connect(graph.add_node(IrnVariable::<dtype::ResizePlacement>::new(placement_id)));
+            .connect(graph.add_node(IrnVariable::<DtyResizePlacement>::new(placement_id)));
         resize
             .input_pins
             .filter
-            .connect(graph.add_node(IrnVariable::<dtype::InterpolationFilter>::new(filter_id)));
+            .connect(graph.add_node(IrnVariable::<DtyInterpolationFilter>::new(filter_id)));
         resize
             .input_pins
             .target_size

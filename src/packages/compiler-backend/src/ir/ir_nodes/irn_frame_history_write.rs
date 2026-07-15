@@ -17,7 +17,7 @@ pub struct IrnFrameHistoryWrite {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FrameHistoryWritePins {
-    pub image: InputPin<dtype::Image>,
+    pub image: InputPin<DtyImage>,
 }
 
 impl IrnFrameHistoryWrite {

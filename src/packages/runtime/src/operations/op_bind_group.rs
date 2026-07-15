@@ -11,7 +11,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpBindGroupDesc {
     pub label: Option<String>,
-    pub layout: InputPin<dtype::BindGroupLayout>,
+    pub layout: InputPin<DtyBindGroupLayout>,
     pub entries: Vec<BindGroupEntryDesc>,
 }
 

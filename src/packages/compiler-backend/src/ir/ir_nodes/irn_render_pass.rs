@@ -1,17 +1,17 @@
 use crate::ir::{
-    connected_indexed_pin, impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin,
+    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_indexed_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
-    pub pipeline: InputPin<dtype::RenderPipeline>,
+    pub pipeline: InputPin<DtyRenderPipeline>,
     /// Each bind group paired with the `@group(N)` index it is set at.
     /// Order-independent. An empty group simply has no entry.
-    pub bind_groups: Vec<(u32, InputPin<dtype::BindGroup>)>,
+    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
     pub vertex_count: u32,
-    pub render_size: InputPin<dtype::ImageSize>,
+    pub render_size: InputPin<DtyImageSize>,
 }
 
 impl IrnRenderPass {
@@ -20,7 +20,7 @@ impl IrnRenderPass {
     /// `@group(N)` index.
     pub fn new(
         label: Option<String>,
-        bind_groups: Vec<(u32, OutputPin<dtype::BindGroup>)>,
+        bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)>,
         vertex_count: u32,
     ) -> Self {
         Self {

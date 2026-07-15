@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -14,7 +14,7 @@ pub struct IrnConvertTimeToFloat {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ConvertTimeToFloatPins {
-    pub time: InputPin<dtype::Time>,
+    pub time: InputPin<DtyTime>,
 }
 
 impl IrnConvertTimeToFloat {

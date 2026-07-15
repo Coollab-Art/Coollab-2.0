@@ -10,8 +10,8 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpResizeImageDesc {
     pub label: Option<String>,
-    pub image: InputPin<dtype::Image>,
-    pub target_size: InputPin<dtype::ImageSize>,
+    pub image: InputPin<DtyImage>,
+    pub target_size: InputPin<DtyImageSize>,
     pub behaviour: ResizeBehaviourDesc,
 }
 

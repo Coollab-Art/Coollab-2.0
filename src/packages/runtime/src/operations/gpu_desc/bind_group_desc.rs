@@ -13,7 +13,7 @@ pub struct BindGroupEntryDesc {
 /// fed by a constant (or any future producer).
 #[derive(Debug, Clone)]
 pub enum BindingResourceDesc {
-    UniformBuffer(InputPin<dtype::UniformBuffer>),
-    Texture(InputPin<dtype::Image>),
-    Sampler(InputPin<dtype::InterpolationFilter>),
+    UniformBuffer(InputPin<DtyUniformBuffer>),
+    Texture(InputPin<DtyImage>),
+    Sampler(InputPin<DtyInterpolationFilter>),
 }

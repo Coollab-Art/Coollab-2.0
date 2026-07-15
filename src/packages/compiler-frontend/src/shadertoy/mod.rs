@@ -4,10 +4,12 @@ use compiler_backend::ir::{
     IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin,
 };
 use runtime::operations::{
-    prelude::{dtype, DataType, ShaderStage, TimeComponent, TimeUnit},
+    prelude::{
+        DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
+    },
     wgpu,
 };
-use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
+use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
 use values::prelude::{
     FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata, Vec4Value,
 };
@@ -15,10 +17,10 @@ use variables::prelude::{NamedVariable, VariableId};
 
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl,
-    reflect_bind_group_layouts, reflect_ubo_layout, ForeignGlslFixes, VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
-use crate::uniforms::{connect_uniforms, UniformProducers};
+use crate::uniforms::{UniformProducers, connect_uniforms};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).
@@ -152,7 +154,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
-        let time = graph_desc.add_node(IrnVariable::<dtype::Time>::new(time_var_id));
+        let time = graph_desc.add_node(IrnVariable::<DtyTime>::new(time_var_id));
         if uses_time {
             let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
@@ -297,7 +299,7 @@ fn create_ubo_node(
     uniforms: UniformProducers,
     fragment_module: &naga::Module,
     graph: &mut IrnGraph,
-) -> Result<OutputPin<dtype::UniformBuffer>> {
+) -> Result<OutputPin<DtyUniformBuffer>> {
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
     let mut ubo = IrnUniformBuffer::new(Some(format!("Uniforms ({isf_name})")), layout);
     connect_uniforms(graph, &mut ubo, uniforms)?;
@@ -307,9 +309,9 @@ fn create_ubo_node(
 pub(super) fn create_render_pass_node(
     isf_name: &str,
     fragment_module: &naga::Module,
-    ubo_node: OutputPin<dtype::UniformBuffer>,
+    ubo_node: OutputPin<DtyUniformBuffer>,
     graph: &mut IrnGraph,
-) -> Result<OutputPin<dtype::Image>> {
+) -> Result<OutputPin<DtyImage>> {
     // Create the shader node
     let label = format!("'{isf_name}'");
 

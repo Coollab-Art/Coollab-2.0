@@ -4,6 +4,7 @@ name = "runtime"
 
 [dependencies]
 # Internal
+runtime_derive = {path = "../runtime_derive"}
 utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
@@ -19,6 +20,7 @@ libc = {workspace = true}
 libloading = {workspace = true}
 meval = {workspace = true}
 midir = {workspace = true}
+pastey = {workspace = true}
 petgraph = {workspace = true}
 pollster = {workspace = true}
 raw-window-handle = {workspace = true}

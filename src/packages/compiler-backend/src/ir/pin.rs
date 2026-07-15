@@ -3,7 +3,7 @@
 //! `from`), the IR pin is "fat": it also carries the display name, description,
 //! and the value-editing metadata the editor needs. `lower` validates that the
 //! pin is plugged and erases this to the thin pin. One generic pin covers both
-//! typings via `PinKind`: `InputPin<dtype::Float>` is statically typed,
+//! typings via `PinKind`: `InputPin<DtyFloat>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
@@ -42,8 +42,8 @@ impl OutputPinAddress {
 /// `PinKind` marker for a pin/producer whose data type is fixed at construction
 /// and carried at runtime (`InputPin<TypedAtConstruction>` /
 /// `OutputPin<TypedAtConstruction>`). Deliberately a standalone marker, not a
-/// `dtype` variant: it asserts "no single static data type", the opposite of a
-/// `dtype` marker. See `119-Unified Pin Connect.md`.
+/// `Dty*` variant: it asserts "no single static data type", the opposite of a
+/// `Dty*` marker. See `119-Unified Pin Connect.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TypedAtConstruction;
 
@@ -55,15 +55,15 @@ impl PinKind for TypedAtConstruction {
 }
 
 /// A pin kind whose data type is known at Rust compile time - i.e. any
-/// `dtype::*` marker, and not `TypedAtConstruction`. Spells out what
+/// `Dty*` marker, and not `TypedAtConstruction`. Spells out what
 /// `PinKind<Stored = ()>` means at a bound site; use it wherever a bound
 /// requires "statically typed".
 pub trait StaticPinKind: PinKind<Stored = ()> {}
 impl<K: PinKind<Stored = ()>> StaticPinKind for K {}
 
 /// A producer's typed output handle in the editable IR - what `connect` accepts,
-/// so every producer carries its data type: statically via a `dtype` marker
-/// (`OutputPin<dtype::Float>`, nothing stored) or at runtime via
+/// so every producer carries its data type: statically via a `Dty*` marker
+/// (`OutputPin<DtyFloat>`, nothing stored) or at runtime via
 /// `TypedAtConstruction` (the `DataType` is stored). Erases to
 /// `OutputPin<TypedAtConstruction>` via `IntoOutputPin` (always safe: it keeps
 /// its data type).
@@ -174,7 +174,7 @@ fn connect_checked<K: PinKind>(
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
 /// turns a plugged pin into a thin lowered `InputPin<T>` and errors on an
-/// unplugged pin. `K` is a `dtype::*` marker (compile-time wiring safety) or
+/// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
 /// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
 #[derive(Debug, Clone)]
 pub struct InputPin<K: PinKind> {
@@ -286,7 +286,7 @@ pub trait InputPinView {
 
 impl dyn InputPinView + '_ {
     /// Wire any producer into a type-erased pin - erases it via `IntoOutputPin`
-    /// (a statically-typed `OutputPin<dtype::_>` keeps its data type) and
+    /// (a statically-typed `OutputPin<Dty_>` keeps its data type) and
     /// connect-checks. The `dyn` counterpart of `InputPin::connect`, so callers
     /// iterating `input_pins_mut()` write `pin.connect(producer)` with no manual
     /// `.into_output_pin()`.
@@ -338,8 +338,8 @@ mod tests {
     /// A static producer erases into a dynamic connect, keeping its data type.
     #[test]
     fn static_producer_erases_and_is_checked() {
-        use runtime::operations::prelude::dtype;
-        let producer = OutputPin::<dtype::Float>::new(OutputPinAddress::new(NodeIndex(3)));
+        use runtime::operations::prelude::DtyFloat;
+        let producer = OutputPin::<DtyFloat>::new(OutputPinAddress::new(NodeIndex(3)));
         let mut pin = InputPin::new_typed("a", DataType::Float);
         assert!(pin.connect(producer).is_ok());
         assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));

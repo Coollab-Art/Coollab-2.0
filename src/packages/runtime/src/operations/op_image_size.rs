@@ -4,7 +4,7 @@ use values::prelude::{ImageSizeValue, Value};
 #[derive(Debug, Clone)]
 pub struct OpImageSizeDesc {
     pub label: Option<String>,
-    pub image: InputPin<dtype::Image>,
+    pub image: InputPin<DtyImage>,
 }
 
 impl OpImageSizeDesc {

@@ -17,89 +17,55 @@ pub enum OutputPinRef {
     Source(SourceIndex),
 }
 
-/// The kind of typing an IR pin/producer carries: a `dtype::*` marker (data type
+/// The kind of typing an IR pin/producer carries: a `Dty*` marker (data type
 /// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
 /// type fixed when the pin is created, stored as a `DataType`). `Stored` is the
-/// per-pin payload that yields the data type: `()` for a `dtype` marker (it
+/// per-pin payload that yields the data type: `()` for a `Dty*` marker (it
 /// comes from `WithDataType::DATA_TYPE`), `DataType` for `TypedAtConstruction`.
 pub trait PinKind {
     type Stored: Copy + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
     fn data_type_of(stored: &Self::Stored) -> DataType;
 }
 
-/// `WithDataType` + `PinKind` for one static `dtype` marker. Per marker, not a
+/// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
 /// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
 /// with the `TypedAtConstruction` impl.
 macro_rules! impl_static_pin_kind {
-    ($($marker:ident),* $(,)?) => { $(
-        impl WithDataType for dtype::$marker { const DATA_TYPE: DataType = DataType::$marker; }
-        impl PinKind for dtype::$marker {
+    ($($marker:ident),* $(,)?) => { pastey::paste! { $(
+        impl WithDataType for [<Dty $marker>] { const DATA_TYPE: DataType = DataType::$marker; }
+        impl PinKind for [<Dty $marker>] {
             type Stored = ();
             fn data_type_of(_: &()) -> DataType { DataType::$marker }
         }
-    )* };
-}
-
-/// The Rust enums registered as statically-typed pin markers: each gets its own
-/// `dtype::` marker (`dtype::ResizePlacement`), a pin kind mapping to the
-/// erased `DataType::Enum`, and a `TypedValue` impl (in `typed_value.rs`) so
-/// the enum itself is a typed constant. Add new graph-visible Rust enums here
-/// (they also `#[derive(EnumValueBridge)]`). See `124-Typed Enum Pins.md`.
-macro_rules! for_each_rust_enum_dtype {
-    ($callback:ident) => {
-        $callback!(ResizePlacement, InterpolationFilter);
-    };
-}
-pub(crate) use for_each_rust_enum_dtype;
-
-/// One nullary marker struct per registered Rust enum, inside `mod dtype`.
-macro_rules! define_rust_enum_markers {
-    ($($enum_name:ident),* $(,)?) => { $(
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct $enum_name;
-    )* };
-}
-
-/// `WithDataType` + `PinKind` for a registered Rust enum's marker - unlike
-/// `impl_static_pin_kind!`, these all map to the erased `DataType::Enum`.
-macro_rules! impl_rust_enum_pin_kind {
-    ($($enum_name:ident),* $(,)?) => { $(
-        impl WithDataType for dtype::$enum_name { const DATA_TYPE: DataType = DataType::Enum; }
-        impl PinKind for dtype::$enum_name {
-            type Stored = ();
-            fn data_type_of(_: &()) -> DataType { DataType::Enum }
-        }
-    )* };
+    )* } };
 }
 
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
-/// on `InputPin`/`OutputPin` gives compile-time wiring safety; the value-kind
-/// markers (`Float`, `Path`, `Enum`, ...) are generated from
-/// `for_each_value_variant!` so they stay in sync with `Value`, and each
-/// registered Rust enum gets its own marker (`dtype::ResizePlacement`) via
-/// `for_each_rust_enum_dtype!`. The non-value data types (`Image`,
-/// `UniformBuffer`, ...) are spelled out. Each marker implements `PinKind` here
-/// (per marker, not blanket over `WithDataType`, which would
-/// coherence-conflict with the `TypedAtConstruction` impl).
+/// on `InputPin`/`OutputPin` gives compile-time wiring safety. Markers are
+/// free-standing `Dty`-prefixed structs rather than a module named `dtype`, so
+/// a registered Rust enum's marker (`DtyResizePlacement`) can be emitted at the
+/// enum's own definition site by `#[derive(EnumDataType)]` - a module could
+/// not be reopened from there. The value-kind markers (`DtyFloat`, `DtyPath`,
+/// `DtyEnum`, ...) are generated from `for_each_value_variant!` so they stay
+/// in sync with `Value`; the non-value data types (`DtyImage`,
+/// `DtyUniformBuffer`, ...) are spelled out. Each marker implements `PinKind`
+/// here (per marker, not blanket over `WithDataType`, which would
+/// coherence-conflict with the `TypedAtConstruction` impl). See
+/// `124-Typed Enum Pins.md`.
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        pub mod dtype {
-            // Data types that are not CPU `Value`s.
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Image;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct UniformBuffer;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Buffer;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct MultiChannelBuffer;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct Shader;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct RenderPipeline;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct BindGroupLayout;
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct BindGroup;
-            // One marker per `Value` kind.
-            $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct $variant; )*
-            // One marker per registered Rust enum: an enum pin names its
-            // concrete enum (`dtype::ResizePlacement`), so wiring the wrong
-            // enum into a statically-typed pin is a compile error. The bare
-            // `Enum` marker above stays for erased/dynamically-optioned enum
-            // values. See `124-Typed Enum Pins.md`.
-            super::for_each_rust_enum_dtype!(define_rust_enum_markers);
+        // Data types that are not CPU `Value`s.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyImage;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroupLayout;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroup;
+        // One marker per `Value` kind.
+        pastey::paste! {
+            $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
         }
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
@@ -136,8 +102,6 @@ macro_rules! define_pin_data_types {
     };
 }
 values::for_each_value_variant!(define_pin_data_types);
-
-for_each_rust_enum_dtype!(impl_rust_enum_pin_kind);
 
 /// A consumer's typed input. In the lowered `OpSequenceDesc` it is always
 /// plugged (`from` is concrete); the editable IR uses its own optional pin type.

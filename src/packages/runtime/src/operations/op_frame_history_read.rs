@@ -10,7 +10,7 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpFrameHistoryReadDesc {
     pub history_id: FrameHistoryId,
-    pub frames_ago: InputPin<dtype::Int>,
+    pub frames_ago: InputPin<DtyInt>,
     pub fallback: OpSequenceDesc,
 }
 
@@ -23,7 +23,7 @@ impl OpFrameHistoryReadDesc {
 #[derive(Debug)]
 pub struct OpFrameHistoryRead {
     history_id: FrameHistoryId,
-    frames_ago: InputPin<dtype::Int>,
+    frames_ago: InputPin<DtyInt>,
     fallback: OpSequence,
 }
 
