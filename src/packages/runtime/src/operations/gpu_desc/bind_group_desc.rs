@@ -15,5 +15,5 @@ pub struct BindGroupEntryDesc {
 pub enum BindingResourceDesc {
     UniformBuffer(InputPin<dtype::UniformBuffer>),
     Texture(InputPin<dtype::Image>),
-    Sampler(InputPin<dtype::Enum>),
+    Sampler(InputPin<dtype::Enum<InterpolationFilter>>),
 }

@@ -55,11 +55,19 @@ pub fn test() -> Result<Ir> {
         resize
             .input_pins
             .placement
-            .connect(graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id)));
+            .connect(
+                graph.add_node(IrnVariable::<dtype::Enum<ResizePlacement>>::new(
+                    placement_id,
+                )),
+            );
         resize
             .input_pins
             .filter
-            .connect(graph.add_node(IrnVariable::<dtype::Enum>::new(filter_id)));
+            .connect(
+                graph.add_node(IrnVariable::<dtype::Enum<InterpolationFilter>>::new(
+                    filter_id,
+                )),
+            );
         resize
             .input_pins
             .target_size

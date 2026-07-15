@@ -10,8 +10,8 @@ pub struct ResizeBehaviour {
 
 #[derive(Clone, Debug)]
 pub struct ResizeBehaviourDesc {
-    pub placement: InputPin<dtype::Enum>,
-    pub filter: InputPin<dtype::Enum>,
+    pub placement: InputPin<dtype::Enum<ResizePlacement>>,
+    pub filter: InputPin<dtype::Enum<InterpolationFilter>>,
 }
 
 /// How the source image is placed within the target area.
