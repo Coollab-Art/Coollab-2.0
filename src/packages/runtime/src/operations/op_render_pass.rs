@@ -16,7 +16,7 @@ pub struct OpRenderPassDesc {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub depth_texture: Option<InputPin<DtyImage>>,
+    pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
@@ -26,13 +26,11 @@ pub struct OpRenderPassDesc {
 
 impl OpRenderPassDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = Vec::new();
-        inputs.push(self.pipeline.from);
-        inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
-        inputs.push(self.render_size.from);
-        if let Some(dt) = &self.depth_texture {
-            inputs.push(dt.from);
+        let mut inputs: Vec<OutputPinRef> = vec![self.pipeline.from, self.render_size.from];
+        if let Some(pin) = &self.depth_stencil_attachment {
+            inputs.push(pin.from);
         }
+        inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
         for ca in &self.color_attachments {
             inputs.push(ca.from);
         }
@@ -122,23 +120,30 @@ impl OpRenderPassDesc {
             }
         }
 
-        let depth_texture_view = if let Some(dt) = &self.depth_texture {
-            match ctx.resolve_data(dt.from)? {
-                Data::Image(image_data) => {
-                    let texture = image_data.as_gpu_texture(&mut ctx.texture_context())?;
-                    Some(texture.create_view(&wgpu::TextureViewDescriptor {
+        // Resolve optional depth texture and ops
+        let mut depth_texture_view = None;
+        let mut depth_ops = None;
+        if let Some(pin) = &self.depth_stencil_attachment {
+            match ctx.resolve_data(pin.from)? {
+                Data::DepthStencilAttachment(attachment) => {
+                    let texture = attachment
+                        .image
+                        .as_gpu_texture(&mut ctx.texture_context())?;
+                    depth_texture_view = Some(texture.create_view(&wgpu::TextureViewDescriptor {
                         base_mip_level: 0,
                         mip_level_count: Some(1),
                         ..Default::default()
-                    }))
+                    }));
+                    depth_ops = Some(attachment.depth_ops);
                 }
                 other => {
-                    return Err(format!("depth_texture pin fed by {other:?} (compiler bug)").into());
+                    return Err(
+                        format!("depth_stencil_attachment pin fed by {other:?} (compiler bug)")
+                            .into(),
+                    );
                 }
             }
-        } else {
-            None
-        };
+        }
 
         let instance_end = if let Some(ic_pin) = &self.instance_end {
             match ctx.resolve_value(ic_pin.from)? {
@@ -189,10 +194,7 @@ impl OpRenderPassDesc {
                 depth_stencil_attachment: depth_texture_view.as_ref().map(|view| {
                     wgpu::RenderPassDepthStencilAttachment {
                         view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
+                        depth_ops,
                         stencil_ops: None,
                     }
                 }),

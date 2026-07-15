@@ -15,7 +15,7 @@ pub struct IrnRenderPass {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub depth_texture: Option<InputPin<DtyImage>>,
+    pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: InputPin<DtyIndexBuffer>,
@@ -46,7 +46,7 @@ impl IrnRenderPass {
                 .collect(),
             vertex_count,
             render_size: InputPin::new("render_size"),
-            depth_texture: None,
+            depth_stencil_attachment: None,
             color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
             index_buffer: InputPin::new("index_buffer"),
@@ -61,14 +61,13 @@ impl IrNodeView for IrnRenderPass {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = vec![&self.pipeline];
+        let mut pins: Vec<&dyn InputPinView> = vec![&self.pipeline, &self.render_size];
         pins.extend(
             self.bind_groups
                 .iter()
                 .map(|(_, pin)| pin as &dyn InputPinView),
         );
-        pins.push(&self.render_size);
-        if let Some(pin) = &self.depth_texture {
+        if let Some(pin) = &self.depth_stencil_attachment {
             pins.push(pin as &dyn InputPinView);
         }
         pins.extend(
@@ -91,14 +90,13 @@ impl IrNodeView for IrnRenderPass {
         pins
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> = vec![&mut self.pipeline];
+        let mut pins: Vec<&mut dyn InputPinView> = vec![&mut self.pipeline, &mut self.render_size];
         pins.extend(
             self.bind_groups
                 .iter_mut()
                 .map(|(_, pin)| pin as &mut dyn InputPinView),
         );
-        pins.push(&mut self.render_size);
-        if let Some(pin) = &mut self.depth_texture {
+        if let Some(pin) = &mut self.depth_stencil_attachment {
             pins.push(pin as &mut dyn InputPinView);
         }
         pins.extend(

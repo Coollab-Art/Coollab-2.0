@@ -16,7 +16,7 @@ pub use crate::operations::op_flat_color::OpFlatColorDesc;
 pub use crate::operations::op_frame_history_read::OpFrameHistoryReadDesc;
 pub use crate::operations::op_frame_history_write::OpFrameHistoryWriteDesc;
 pub use crate::operations::op_image_size::OpImageSizeDesc;
-pub use crate::operations::op_init_depth::{OpInitDepth, OpInitDepthDesc};
+pub use crate::operations::op_depth_stencil_attachment::{OpDepthStencilAttachment, OpDepthStencilAttachmentDesc};
 pub use crate::operations::op_load_image::OpLoadImageDesc;
 pub use crate::operations::op_multi_channel_buffer_to_image::OpMultiChannelBufferToImageDesc;
 pub use crate::operations::op_render_pipeline::{OpRenderPipelineDesc, VertexBufferLayoutDesc};

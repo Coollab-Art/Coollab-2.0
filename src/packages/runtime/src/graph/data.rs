@@ -34,6 +34,7 @@ pub enum Data {
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
     ColorAttachment(ColorAttachmentData),
+    DepthStencilAttachment(DepthStencilAttachmentData),
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +75,12 @@ pub struct RenderPipelineData {
 pub struct ColorAttachmentData {
     pub image: ImageData,
     pub ops: wgpu::Operations<wgpu::Color>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DepthStencilAttachmentData {
+    pub image: ImageData,
+    pub depth_ops: wgpu::Operations<f32>,
 }
 
 #[derive(Clone, Debug)]

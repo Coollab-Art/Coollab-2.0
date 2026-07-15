@@ -444,6 +444,12 @@ pub(super) fn create_pass_nodes(
 
         let mut color_attachment = IrnColorAttachment::default();
         color_attachment.input_pins.image.connect(uninit_image_node);
+        
+        let clear_color = IrnConstant::new(values::prelude::ColorValue { r: 0.0, g: 0.0, b: 0.0, a: 0.0 });
+        let clear_color_node = graph.add_node(clear_color);
+        let clear_color_pin = color_attachment.input_pins.clear_color.insert(InputPin::new("clear_color"));
+        clear_color_pin.connect(clear_color_node);
+        
         let color_attachment_node = graph.add_node(color_attachment);
 
         let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);

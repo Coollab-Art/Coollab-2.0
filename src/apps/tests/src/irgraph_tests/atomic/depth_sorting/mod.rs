@@ -105,9 +105,17 @@ pub fn test() -> Result<Ir> {
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let mut init_depth = IrnInitDepth::new(wgpu::TextureFormat::Depth32Float);
-    init_depth.input_pins.size.connect(render_size);
-    let init_depth_node = graph.add_node(init_depth);
+    let mut uninit_depth = IrnUninitializedImage::new(wgpu::TextureFormat::Depth32Float);
+    uninit_depth.input_pins.size.connect(render_size);
+    let uninit_depth_node = graph.add_node(uninit_depth);
+
+    let mut depth_attachment = IrnDepthStencilAttachment::default();
+    depth_attachment.input_pins.image.connect(uninit_depth_node);
+    let clear_depth = IrnConstant::new(values::prelude::FloatValue(1.0));
+    let clear_depth_node = graph.add_node(clear_depth);
+    let clear_depth_pin = depth_attachment.input_pins.clear_depth.insert(InputPin::new("clear_depth"));
+    clear_depth_pin.connect(clear_depth_node);
+    let depth_attachment_node = graph.add_node(depth_attachment);
 
     let mut init_color = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
     init_color.input_pins.size.connect(render_size);
@@ -115,14 +123,17 @@ pub fn test() -> Result<Ir> {
 
     let mut color_attachment = IrnColorAttachment::default();
     color_attachment.input_pins.image.connect(init_color_node);
+    let clear_color = IrnConstant::new(values::prelude::ColorValue { r: 0.1, g: 0.2, b: 0.3, a: 1.0 });
+    let clear_color_node = graph.add_node(clear_color);
+    let clear_color_pin = color_attachment.input_pins.clear_color.insert(InputPin::new("clear_color"));
+    clear_color_pin.connect(clear_color_node);
     let color_attachment_node = graph.add_node(color_attachment);
 
     let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
-    let mut depth_pin = InputPin::new("depth");
-    depth_pin.connect(init_depth_node);
-    render_pass.depth_texture = Some(depth_pin);
+    let depth_pin = render_pass.depth_stencil_attachment.insert(InputPin::new("depth_stencil_attachment"));
+    depth_pin.connect(depth_attachment_node);
 
     let mut ca_pin = InputPin::new("Color Attachment 0");
     ca_pin.connect(color_attachment_node);

@@ -97,6 +97,10 @@ pub fn test() -> Result<Ir> {
 
     let mut color_attachment = IrnColorAttachment::default();
     color_attachment.input_pins.image.connect(init_color_node);
+    let clear_color = IrnConstant::new(values::prelude::ColorValue { r: 0.1, g: 0.2, b: 0.3, a: 1.0 });
+    let clear_color_node = graph.add_node(clear_color);
+    let clear_color_pin = color_attachment.input_pins.clear_color.insert(InputPin::new("clear_color"));
+    clear_color_pin.connect(clear_color_node);
     let color_attachment_node = graph.add_node(color_attachment);
 
     let mut render_pass = IrnRenderPass::new(None, vec![], 3);

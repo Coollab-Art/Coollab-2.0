@@ -17,7 +17,7 @@ pub struct UniformDesc {
 
 pub use super::op_color_attachment::OpColorAttachmentDesc;
 pub use super::op_index_buffer::OpIndexBufferDesc;
-pub use super::op_init_depth::OpInitDepthDesc;
+pub use super::op_depth_stencil_attachment::OpDepthStencilAttachmentDesc;
 pub use super::op_uninitialized_image::OpUninitializedImageDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
@@ -40,7 +40,7 @@ pub enum OperationDesc {
     BindGroup(OpBindGroupDesc),
     RenderPipeline(OpRenderPipelineDesc),
     FlatColor(OpFlatColorDesc),
-    InitDepth(OpInitDepthDesc),
+    DepthStencilAttachment(OpDepthStencilAttachmentDesc),
     UninitializedImage(OpUninitializedImageDesc),
     LoadImage(OpLoadImageDesc),
     VertexBuffer(OpVertexBufferDesc),
@@ -72,7 +72,7 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColor(desc) => desc.label.as_deref(),
-            OperationDesc::InitDepth(desc) => desc.label.as_deref(),
+            OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
             OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
@@ -109,7 +109,7 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
             OperationDesc::FlatColor(op) => op.inputs(),
-            OperationDesc::InitDepth(op) => op.inputs(),
+            OperationDesc::DepthStencilAttachment(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),
             OperationDesc::VertexBuffer(desc) => desc.inputs(),

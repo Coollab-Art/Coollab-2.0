@@ -229,7 +229,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::MultiChannelBufferToImage(desc) => Box::new(desc.clone()),
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
-        OperationDesc::InitDepth(desc) => Box::new(desc.clone()),
+        OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
