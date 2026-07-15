@@ -3,30 +3,29 @@ use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
-/// Produces an empty texture initialized to a specific size and format.
 #[derive(Debug, Clone)]
-pub struct IrnInitTexture {
+pub struct IrnUninitializedImage {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
-    pub input_pins: InitTexturePins,
+    pub input_pins: UninitializedImagePins,
 }
 
-impl IrnInitTexture {
+impl IrnUninitializedImage {
     pub fn new(format: wgpu::TextureFormat) -> Self {
         Self {
             label: None,
             format,
-            input_pins: InitTexturePins::default(),
+            input_pins: UninitializedImagePins::default(),
         }
     }
 }
 
 #[derive(Debug, Clone, IrInputPins)]
-pub struct InitTexturePins {
+pub struct UninitializedImagePins {
     pub size: InputPin<DtyImageSize>,
 }
 
-impl IrNodeView for IrnInitTexture {
+impl IrNodeView for IrnUninitializedImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -40,4 +39,4 @@ impl IrNodeView for IrnInitTexture {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(IrnInitTexture => Image, InitTexture);
+impl_ir_node!(IrnUninitializedImage => Image, UninitializedImage);

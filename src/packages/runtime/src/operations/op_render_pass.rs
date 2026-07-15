@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use values::prelude::*;
 
@@ -18,7 +17,7 @@ pub struct OpRenderPassDesc {
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
     pub depth_texture: Option<InputPin<DtyImage>>,
-    pub color_attachments: Vec<InputPin<DtyImage>>,
+    pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
     pub instance_end: Option<InputPin<DtyUint>>,
@@ -91,40 +90,34 @@ impl OpRenderPassDesc {
             .collect::<Result<_>>()?;
 
         let value = ctx.resolve_value(self.render_size.from)?;
-        let Value::ImageSize(pass_size) = &value else {
+        if !matches!(value, Value::ImageSize(_)) {
             return Err(format!(
                 "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
             )
             .into());
         };
-        let pass_size = pass_size.0;
-        let texture = ctx.texture_pool.acquire(
-            &ctx.wgpu.device,
-            &TextureSpec {
-                size: pass_size,
-                format: pipeline_data.color_targets.first().map(|t| t.format).unwrap_or(wgpu::TextureFormat::Rgba8Unorm),
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                mip_level_count: max_mip_levels(pass_size),
-            },
-        );
-
-        let mut extra_color_attachment_textures = Vec::new();
-        let mut extra_color_attachment_views = Vec::new();
+        let mut color_attachment_textures = Vec::new();
+        let mut color_attachment_views = Vec::new();
+        let mut color_attachment_ops = Vec::new();
         for ca in &self.color_attachments {
             match ctx.resolve_data(ca.from)? {
-                Data::Image(image_data) => {
-                    let texture = image_data.as_gpu_texture(&mut ctx.texture_context())?;
+                Data::ColorAttachment(attachment) => {
+                    let texture = attachment
+                        .image
+                        .as_gpu_texture(&mut ctx.texture_context())?;
                     let view = texture.create_view(&wgpu::TextureViewDescriptor {
                         base_mip_level: 0,
                         mip_level_count: Some(1),
                         ..Default::default()
                     });
-                    extra_color_attachment_views.push(view);
-                    extra_color_attachment_textures.push(texture);
+                    color_attachment_views.push(view);
+                    color_attachment_textures.push(texture);
+                    color_attachment_ops.push(attachment.ops);
                 }
                 other => {
-                    return Err(format!("color_attachment pin fed by {other:?} (compiler bug)").into());
+                    return Err(
+                        format!("color_attachment pin fed by {other:?} (compiler bug)").into(),
+                    );
                 }
             }
         }
@@ -150,7 +143,9 @@ impl OpRenderPassDesc {
         let instance_end = if let Some(ic_pin) = &self.instance_end {
             match ctx.resolve_value(ic_pin.from)? {
                 Value::Uint(v) => v.0,
-                other => return Err(format!("instance_end pin fed by {other:?} (compiler bug)").into()),
+                other => {
+                    return Err(format!("instance_end pin fed by {other:?} (compiler bug)").into());
+                }
             }
         } else {
             1
@@ -159,7 +154,11 @@ impl OpRenderPassDesc {
         let instance_start = if let Some(is_pin) = &self.instance_start {
             match ctx.resolve_value(is_pin.from)? {
                 Value::Uint(v) => v.0,
-                other => return Err(format!("instance_start pin fed by {other:?} (compiler bug)").into()),
+                other => {
+                    return Err(
+                        format!("instance_start pin fed by {other:?} (compiler bug)").into(),
+                    );
+                }
             }
         } else {
             0
@@ -170,38 +169,17 @@ impl OpRenderPassDesc {
             let encoder = ctx.encoder.as_mut().expect(
                 "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
             );
-            let main_texture_view = texture.create_view(&wgpu::TextureViewDescriptor {
-                // Render attachment must target exactly one mip level
-                base_mip_level: 0,
-                mip_level_count: Some(1),
-                ..Default::default()
-            });
 
-            let mut wgpu_color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
-                depth_slice: None,
-                view: &main_texture_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        // Important to clear, since the texture is coming from a pool and might contain unknown data
-                        r: 0.,
-                        g: 0.,
-                        b: 0.,
-                        a: 0.,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })];
-
-            for view in &extra_color_attachment_views {
+            let mut wgpu_color_attachments = Vec::new();
+            for (view, ops) in color_attachment_views
+                .iter()
+                .zip(color_attachment_ops.iter())
+            {
                 wgpu_color_attachments.push(Some(wgpu::RenderPassColorAttachment {
                     depth_slice: None,
                     view,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: *ops,
                 }));
             }
 
@@ -233,7 +211,11 @@ impl OpRenderPassDesc {
             if let Some(index_buffer) = index_buffer_data {
                 render_pass
                     .set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(0..index_buffer.index_count, 0, instance_start..instance_end);
+                render_pass.draw_indexed(
+                    0..index_buffer.index_count,
+                    0,
+                    instance_start..instance_end,
+                );
             } else {
                 let vertex_count = vertex_buffers_data
                     .first()
@@ -242,13 +224,15 @@ impl OpRenderPassDesc {
                 render_pass.draw(0..vertex_count, instance_start..instance_end);
             }
         }
+
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
-        ctx.generate_mipmaps(&texture)?;
-        for extra_texture in &extra_color_attachment_textures {
-            ctx.generate_mipmaps(extra_texture)?;
+        for texture in &color_attachment_textures {
+            ctx.generate_mipmaps(texture)?;
         }
 
-        Ok(texture)
+        color_attachment_textures.into_iter().next().ok_or_else(|| {
+            "RenderPass requires at least one color attachment to produce an output (until multi-output pins are supported)".into()
+        })
     }
 }
 

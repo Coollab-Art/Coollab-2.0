@@ -33,6 +33,7 @@ pub enum Data {
     BindGroup(BindGroupData),
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
+    ColorAttachment(ColorAttachmentData),
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +68,12 @@ pub struct CompiledShader {
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
     pub color_targets: Vec<wgpu::ColorTargetState>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ColorAttachmentData {
+    pub image: ImageData,
+    pub ops: wgpu::Operations<wgpu::Color>,
 }
 
 #[derive(Clone, Debug)]

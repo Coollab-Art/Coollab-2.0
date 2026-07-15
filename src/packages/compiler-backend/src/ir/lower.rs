@@ -303,16 +303,29 @@ impl Lowering {
                         })),
                 )
             }
-            IrNode::InitTexture(op) => {
+            IrNode::UninitializedImage(op) => {
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::InitTexture(OpInitTextureDesc {
-                            label: op.label.clone(),
-                            format: op.format,
-                            size: InputPin::new(size),
-                        })),
-                )
+                op_ref(self.out.add_operation(OperationDesc::UninitializedImage(
+                    OpUninitializedImageDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::ColorAttachment(op) => {
+                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                let clear_color = match op.input_pins.clear_color.as_ref() {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
+                    OpColorAttachmentDesc {
+                        label: op.label.clone(),
+                        image: InputPin::new(image),
+                        clear_color,
+                    },
+                )))
             }
             IrNode::LoadImage(op) => {
                 let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
@@ -777,7 +790,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::InitDepth(_)
-        | IrNode::InitTexture(_)
+        | IrNode::UninitializedImage(_)
+        | IrNode::ColorAttachment(_)
         | IrNode::LoadImage(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)

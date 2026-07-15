@@ -90,9 +90,23 @@ pub fn test() -> Result<Ir> {
     let pipeline_node = graph.add_node(pipeline);
 
     let render_size = graph.add_node(IrnRenderSize);
+
+    let mut init_color = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    init_color.input_pins.size.connect(render_size);
+    let init_color_node = graph.add_node(init_color);
+
+    let mut color_attachment = IrnColorAttachment::default();
+    color_attachment.input_pins.image.connect(init_color_node);
+    let color_attachment_node = graph.add_node(color_attachment);
+
     let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
+
+    let mut ca_pin = InputPin::new("Color Attachment 0");
+    ca_pin.connect(color_attachment_node);
+    render_pass.color_attachments.push(ca_pin);
+
     let mut vb_pin = InputPin::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);

@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
     InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant,
     IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
-    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin,
+    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin, IrnUninitializedImage, IrnColorAttachment,
 };
 use runtime::operations::{
     prelude::{
@@ -345,10 +345,23 @@ pub(super) fn create_render_pass_node(
     pipeline.fragment_shader.connect(fragment_shader);
     let pipeline_node = graph.add_node(pipeline);
 
+    let render_size_node = graph.add_node(IrnRenderSize);
+
+    let mut uninit_image = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    uninit_image.input_pins.size.connect(render_size_node);
+    let uninit_image_node = graph.add_node(uninit_image);
+
+    let mut color_attachment = IrnColorAttachment::default();
+    color_attachment.input_pins.image.connect(uninit_image_node);
+    let color_attachment_node = graph.add_node(color_attachment);
+
     let mut render_pass = IrnRenderPass::new(Some(label), vec![bind_group], 3);
     render_pass.pipeline.connect(pipeline_node);
-    render_pass
-        .render_size
-        .connect(graph.add_node(IrnRenderSize)); // TODO(Shadertoy) reuse the other IrnRenderSize
+    render_pass.render_size.connect(render_size_node);
+
+    let mut ca_pin = InputPin::new("Color Attachment 0");
+    ca_pin.connect(color_attachment_node);
+    render_pass.color_attachments.push(ca_pin);
+
     Ok(graph.add_node(render_pass).output_pin())
 }

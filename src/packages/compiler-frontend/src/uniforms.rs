@@ -73,7 +73,8 @@ macro_rules! define_convert_to {
                 | DataType::BindGroup
                 | DataType::IndexBuffer
                 | DataType::VertexBuffer
-                | DataType::VertexBufferLayout => {
+                | DataType::VertexBufferLayout
+                | DataType::ColorAttachment => {
                     return Err(format!("cannot convert a value to {to:?}").into());
                 }
             })

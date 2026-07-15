@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::{prelude::ShaderStage, wgpu};
-// use values::prelude::*;
+use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::default();
@@ -96,7 +96,7 @@ pub fn test() -> Result<Ir> {
     let mut pipeline = IrnRenderPipeline::new(
         vec![
             wgpu::TextureFormat::Rgba8Unorm.into(),
-            wgpu::TextureFormat::Rgba8Unorm.into(), // Normal
+            wgpu::TextureFormat::Rgba8Unorm.into(),
         ],
         Some(wgpu::TextureFormat::Depth32Float),
         vec![],
@@ -116,26 +116,154 @@ pub fn test() -> Result<Ir> {
     init_depth.input_pins.size.connect(render_size);
     let init_depth_node = graph.add_node(init_depth);
 
-    let mut init_normal = IrnInitTexture::new(wgpu::TextureFormat::Rgba8Unorm);
+    let mut init_albedo = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    init_albedo.input_pins.size.connect(render_size);
+    let init_albedo_node = graph.add_node(init_albedo);
+
+    let mut init_normal = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
     init_normal.input_pins.size.connect(render_size);
     let init_normal_node = graph.add_node(init_normal);
 
-    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
+    let mut color_attachment_albedo = IrnColorAttachment::default();
+    color_attachment_albedo
+        .input_pins
+        .image
+        .connect(init_albedo_node);
+    let color_attachment_albedo_node = graph.add_node(color_attachment_albedo);
+
+    let mut color_attachment_normal = IrnColorAttachment::default();
+    color_attachment_normal
+        .input_pins
+        .image
+        .connect(init_normal_node);
+    let color_attachment_normal_node = graph.add_node(color_attachment_normal);
+
+    let mut render_pass = IrnRenderPass::new(Some("G-Buffer Pass".into()), vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
     let mut depth_pin = InputPin::new("depth");
     depth_pin.connect(init_depth_node);
     render_pass.depth_texture = Some(depth_pin);
 
+    let mut albedo_pin = InputPin::new("albedo");
+    albedo_pin.connect(color_attachment_albedo_node);
+    render_pass.color_attachments.push(albedo_pin);
+
     let mut normal_pin = InputPin::new("normal");
-    normal_pin.connect(init_normal_node);
+    normal_pin.connect(color_attachment_normal_node);
     render_pass.color_attachments.push(normal_pin);
 
     let mut vb_pin = InputPin::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);
     render_pass.index_buffer.connect(i_buffer);
-    let output = graph.add_node(render_pass);
+    let _gbuffer_pass = graph.add_node(render_pass);
+
+    // Final full-screen pass
+    let final_vertex = graph.add_node(IrnShaderModule::wgsl(
+        include_str!("./final_vertex.wgsl"),
+        ShaderStage::Vertex,
+    ));
+    let final_fragment = graph.add_node(IrnShaderModule::wgsl(
+        include_str!("./final_fragment.wgsl"),
+        ShaderStage::Fragment,
+    ));
+
+    let layout_node = graph.add_node(IrnBindGroupLayout {
+        label: Some("Final Pass Bind Group Layout".into()),
+        layout: BindGroupLayout {
+            entries: vec![
+                BindGroupLayoutEntry {
+                    name: "albedo_texture".into(),
+                    entry: wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    name: "normal_texture".into(),
+                    entry: wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    name: "samp".into(),
+                    entry: wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                },
+            ],
+        },
+    });
+
+    let mut final_pipeline = IrnRenderPipeline::new(
+        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
+        None,
+        vec![Some(layout_node.output_pin())],
+    );
+    final_pipeline.vertex_shader.connect(final_vertex);
+    final_pipeline.fragment_shader.connect(final_fragment);
+    let final_pipeline_node = graph.add_node(final_pipeline);
+
+    let sampler = graph.add_node(IrNode::Constant(ConstantSource {
+        value: runtime::operations::prelude::InterpolationFilter::Linear.to_value(),
+    }));
+
+    let mut init_final = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    init_final.input_pins.size.connect(render_size);
+    let init_final_node = graph.add_node(init_final);
+
+    let mut color_attachment_final = IrnColorAttachment::default();
+    color_attachment_final
+        .input_pins
+        .image
+        .connect(init_final_node);
+    let color_attachment_final_node = graph.add_node(color_attachment_final);
+
+    // TODO: the final pass reads the same textures the g-buffer pass wrote to,
+    // but there's no explicit dependency edge yet (the bind group connects to
+    // the IrnUninitializedImage nodes, not the g-buffer render pass output).
+    // The user has a planned solution for this image-alias ordering problem.
+
+    let bind_group_node_final = graph.add_node(IrnBindGroup::new(
+        None,
+        layout_node.output_pin(),
+        vec![
+            InputPin::new_connected("albedo_texture", init_albedo_node),
+            InputPin::new_connected("normal_texture", init_normal_node),
+            InputPin::new_connected("samp", sampler.output_pin().unwrap()),
+        ],
+    ));
+
+    let mut final_pass = IrnRenderPass::new(
+        Some("Final Pass".into()),
+        vec![(0, bind_group_node_final.output_pin())],
+        3,
+    );
+    final_pass.pipeline.connect(final_pipeline_node);
+    final_pass.render_size.connect(render_size);
+
+    let mut ca_final_pin = InputPin::new("Final Color Attachment");
+    ca_final_pin.connect(color_attachment_final_node);
+    final_pass.color_attachments.push(ca_final_pin);
+
+    let output = graph.add_node(final_pass);
     graph.set_output(output);
 
     Ok(Ir::from_node(graph))

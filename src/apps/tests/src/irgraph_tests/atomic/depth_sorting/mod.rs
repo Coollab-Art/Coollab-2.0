@@ -93,11 +93,7 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(
-        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-        Some(wgpu::TextureFormat::Depth32Float),
-        vec![],
-    );
+    let mut pipeline = IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], Some(wgpu::TextureFormat::Depth32Float), vec![]);
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
 
@@ -113,12 +109,24 @@ pub fn test() -> Result<Ir> {
     init_depth.input_pins.size.connect(render_size);
     let init_depth_node = graph.add_node(init_depth);
 
+    let mut init_color = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    init_color.input_pins.size.connect(render_size);
+    let init_color_node = graph.add_node(init_color);
+
+    let mut color_attachment = IrnColorAttachment::default();
+    color_attachment.input_pins.image.connect(init_color_node);
+    let color_attachment_node = graph.add_node(color_attachment);
+
     let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
     let mut depth_pin = InputPin::new("depth");
     depth_pin.connect(init_depth_node);
     render_pass.depth_texture = Some(depth_pin);
+
+    let mut ca_pin = InputPin::new("Color Attachment 0");
+    ca_pin.connect(color_attachment_node);
+    render_pass.color_attachments.push(ca_pin);
     let mut vb_pin = InputPin::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);

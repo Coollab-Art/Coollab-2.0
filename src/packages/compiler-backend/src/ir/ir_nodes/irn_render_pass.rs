@@ -16,7 +16,7 @@ pub struct IrnRenderPass {
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
     pub depth_texture: Option<InputPin<DtyImage>>,
-    pub color_attachments: Vec<InputPin<DtyImage>>,
+    pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: InputPin<DtyIndexBuffer>,
     pub instance_end: Option<InputPin<DtyUint>>,
