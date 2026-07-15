@@ -15,12 +15,12 @@ pub struct IrnRenderPipeline {
     pub label: Option<String>,
     pub output_format: wgpu::TextureFormat,
     pub depth_format: Option<wgpu::TextureFormat>,
-    pub vertex_shader: InputPin<dtype::Shader>,
-    pub fragment_shader: InputPin<dtype::Shader>,
+    pub vertex_shader: InputPin<DtyShader>,
+    pub fragment_shader: InputPin<DtyShader>,
     /// Dynamic-arity: one slot per `@group(N)`, position = group index; `None`
     /// is an empty group.
-    pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
-    pub vertex_buffer_layouts: Vec<InputPin<dtype::VertexBufferLayout>>,
+    pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
+    pub vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
 }
 
 impl IrnRenderPipeline {
@@ -29,7 +29,7 @@ impl IrnRenderPipeline {
     pub fn new(
         output_format: wgpu::TextureFormat,
         depth_format: Option<wgpu::TextureFormat>,
-        bind_group_layouts: Vec<Option<OutputPin<dtype::BindGroupLayout>>>,
+        bind_group_layouts: Vec<Option<OutputPin<DtyBindGroupLayout>>>,
     ) -> Self {
         Self {
             label: None,

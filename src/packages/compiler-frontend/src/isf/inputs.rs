@@ -48,7 +48,7 @@ pub(super) fn add_builtin_isf_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
-        let time = graph_desc.add_node(IrnVariable::<dtype::Time>::new(time_var_id));
+        let time = graph_desc.add_node(IrnVariable::<DtyTime>::new(time_var_id));
         if uses_timedelta {
             let mut convert =
                 IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
@@ -140,7 +140,7 @@ pub(super) fn add_isf_image_inputs(
 ) {
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, isf::Metadata::Image {}) {
-            let producer = graph.add_boundary_input::<dtype::Image>(input.NAME.clone());
+            let producer = graph.add_boundary_input::<DtyImage>(input.NAME.clone());
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
                 producer: producer.output_pin(),
@@ -323,7 +323,7 @@ fn add_audio_input(
     name: &str,
     input_duration: Duration,
     output_sample_count: Option<u32>,
-) -> OutputPin<dtype::MultiChannelBuffer> {
+) -> OutputPin<DtyMultiChannelBuffer> {
     graph
         .add_node(IrnAudioInput {
             label: Some(format!("Audio input for '{name}'")),
@@ -338,9 +338,9 @@ fn add_audio_input(
 /// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
 fn add_per_channel(
     graph: &mut IrnGraph,
-    capture: OutputPin<dtype::MultiChannelBuffer>,
+    capture: OutputPin<DtyMultiChannelBuffer>,
     inner: IrNode,
-) -> OutputPin<dtype::MultiChannelBuffer> {
+) -> OutputPin<DtyMultiChannelBuffer> {
     let label = inner.label().map(str::to_owned);
     let mut per_channel = IrnPerChannel::new(inner);
     per_channel.label = label;

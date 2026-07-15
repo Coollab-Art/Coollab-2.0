@@ -13,7 +13,7 @@ pub struct IrnMultiChannelBufferToImage {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct MultiChannelBufferToImagePins {
-    pub buffer: InputPin<dtype::MultiChannelBuffer>,
+    pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl IrNodeView for IrnMultiChannelBufferToImage {

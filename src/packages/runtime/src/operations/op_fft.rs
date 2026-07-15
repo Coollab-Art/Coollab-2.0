@@ -5,7 +5,7 @@ use realfft::RealFftPlanner;
 #[derive(Debug, Clone)]
 pub struct OpFftDesc {
     pub label: Option<String>,
-    pub audio: InputPin<dtype::Buffer>,
+    pub audio: InputPin<DtyBuffer>,
     /// How many frequency bins to output.
     pub output_sample_count: u32,
 }

@@ -23,7 +23,7 @@ impl IrnInitDepth {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct InitDepthPins {
-    pub size: InputPin<dtype::ImageSize>,
+    pub size: InputPin<DtyImageSize>,
 }
 
 impl IrNodeView for IrnInitDepth {

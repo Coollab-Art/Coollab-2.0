@@ -6,7 +6,7 @@ use values::prelude::Value;
 pub struct OpInitDepthDesc {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
-    pub size: InputPin<dtype::ImageSize>,
+    pub size: InputPin<DtyImageSize>,
 }
 
 impl OpInitDepthDesc {

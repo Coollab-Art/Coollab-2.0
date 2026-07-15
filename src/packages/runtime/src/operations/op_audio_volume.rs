@@ -4,7 +4,7 @@ use values::prelude::{FloatValue, Value};
 #[derive(Debug, Clone)]
 pub struct OpAudioVolumeDesc {
     pub label: Option<String>,
-    pub audio: InputPin<dtype::Buffer>,
+    pub audio: InputPin<DtyBuffer>,
 }
 
 impl OpAudioVolumeDesc {

@@ -26,11 +26,11 @@ impl VertexBufferLayoutDesc {
 #[derive(Debug, Clone)]
 pub struct OpRenderPipelineDesc {
     pub label: Option<String>,
-    pub vertex_shader: InputPin<dtype::Shader>,
-    pub fragment_shader: InputPin<dtype::Shader>,
+    pub vertex_shader: InputPin<DtyShader>,
+    pub fragment_shader: InputPin<DtyShader>,
     pub output_format: wgpu::TextureFormat,
     pub depth_format: Option<wgpu::TextureFormat>,
-    pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
+    pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 

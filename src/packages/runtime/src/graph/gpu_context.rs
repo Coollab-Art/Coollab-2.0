@@ -352,14 +352,9 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.
-    /// `describe_pin` names the pin in the error (e.g. "sampler at binding 0").
-    pub fn resolve_enum<T: EnumValueBridge>(
-        &self,
-        from: OutputPinRef,
-        describe_pin: impl FnOnce() -> String,
-    ) -> Result<T> {
+    pub fn resolve_enum<T: EnumValueBridge>(&self, from: OutputPinRef) -> Result<T> {
         let value = self.resolve_value(from)?;
-        T::from_value(&value).map_err(|error| format!("{} {error}", describe_pin()).into())
+        T::from_value(&value).map_err(|error| format!("{}: {error}", T::NAME).into())
     }
 
     /// Resolve a pin fed by an operation output or a `GraphInput` to its `Data`

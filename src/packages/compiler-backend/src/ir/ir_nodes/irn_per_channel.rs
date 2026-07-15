@@ -13,7 +13,7 @@ pub struct IrnPerChannel {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct PerChannelPins {
-    pub audio: InputPin<dtype::MultiChannelBuffer>,
+    pub audio: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl IrnPerChannel {

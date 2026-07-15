@@ -16,7 +16,7 @@ pub struct IrnLoadImage {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct LoadImagePins {
-    pub path: InputPin<dtype::Path>,
+    pub path: InputPin<DtyPath>,
 }
 
 impl IrnLoadImage {

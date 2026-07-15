@@ -7,7 +7,7 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpLoadImageDesc {
     pub label: Option<String>,
-    pub path: InputPin<dtype::Path>,
+    pub path: InputPin<DtyPath>,
     // TODO(LoadImage) wire up file watcher and reload when this is true
     pub is_hot_reloaded: bool,
 }

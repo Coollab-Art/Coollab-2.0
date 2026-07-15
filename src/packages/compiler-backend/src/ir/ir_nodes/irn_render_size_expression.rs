@@ -13,7 +13,7 @@ pub struct IrRenderSize {
     pub height: Option<String>,
     /// Feeds `$WIDTH`/`$HEIGHT`; `Some` iff an expression references them, or a
     /// dimension is `None` (None = use the render size for that dimension).
-    pub render_size: Option<InputPin<dtype::ImageSize>>,
+    pub render_size: Option<InputPin<DtyImageSize>>,
     pub variables: Vec<IrRenderSizeVariable>,
 }
 

@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::{
-    prelude::{ShaderStage, dtype},
+    prelude::{DtyImage, DtyUint, DtyVertexBuffer, DtyVertexBufferLayout, ShaderStage},
     wgpu,
 };
 use values::prelude::*;
@@ -114,11 +114,11 @@ pub fn test() -> Result<Ir> {
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
 
-    let mut vbl_pin = InputPin::<dtype::VertexBufferLayout>::new("Layout 0");
+    let mut vbl_pin = InputPin::<DtyVertexBufferLayout>::new("Layout 0");
     vbl_pin.connect(v_buffer_layout);
     pipeline.vertex_buffer_layouts.push(vbl_pin);
 
-    let mut inst_layout_pin = InputPin::<dtype::VertexBufferLayout>::new("Layout 1");
+    let mut inst_layout_pin = InputPin::<DtyVertexBufferLayout>::new("Layout 1");
     inst_layout_pin.connect(inst_buffer_layout);
     pipeline.vertex_buffer_layouts.push(inst_layout_pin);
 
@@ -133,19 +133,19 @@ pub fn test() -> Result<Ir> {
     let mut render_pass = IrnRenderPass::new(None, vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
-    let mut depth_pin = InputPin::<dtype::Image>::new("depth");
+    let mut depth_pin = InputPin::<DtyImage>::new("depth");
     depth_pin.connect(init_depth_node);
     render_pass.depth_texture = Some(depth_pin);
-    let mut vb_pin = InputPin::<dtype::VertexBuffer>::new("Vertex Buffer 0");
+    let mut vb_pin = InputPin::<DtyVertexBuffer>::new("Vertex Buffer 0");
     vb_pin.connect(v_buffer);
     render_pass.vertex_buffers.push(vb_pin);
 
-    let mut inst_buf_pin = InputPin::<dtype::VertexBuffer>::new("Vertex Buffer 1");
+    let mut inst_buf_pin = InputPin::<DtyVertexBuffer>::new("Vertex Buffer 1");
     inst_buf_pin.connect(inst_buffer);
     render_pass.vertex_buffers.push(inst_buf_pin);
 
     let instance_end_node = graph.add_node(IrnConstant::new(UintValue(9)));
-    let mut instance_end_pin = InputPin::<dtype::Uint>::new("instance_end");
+    let mut instance_end_pin = InputPin::<DtyUint>::new("instance_end");
     instance_end_pin.connect(instance_end_node);
     render_pass.instance_end = Some(instance_end_pin);
 

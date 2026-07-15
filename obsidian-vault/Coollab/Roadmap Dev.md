@@ -57,10 +57,7 @@
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
-- would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
-pub placement: IrInputPin<dtype::Enum>,
-pub filter: IrInputPin<dtype::Enum>,
-  - Also the resolve_enum function currently takes a describe_pin function, which seems overkill / ugly. Maybe having the enum properly typed fixes this ?
+- When [[ISF]] INPUTs become first-class input pins, a dynamic enum (`long`) pin in a *runtime* desc needs `InputPin<TypedAtConstruction>` - which requires moving `TypedAtConstruction` from `compiler-backend` down to `runtime` (plain marker, movable). See `124-Typed Enum Pins.md`.
 - Crate rename runtime_desc → operation_desc
 - rename OpLoadImageDesc -> OpDesc_LoadImage
 - rename OpSequence -> Executable / ByteCode ?

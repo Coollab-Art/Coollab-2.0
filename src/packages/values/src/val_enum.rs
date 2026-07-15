@@ -130,6 +130,8 @@ pub struct EnumMetadata {
 /// not by hand. A rust-native enum is **label-canonical**: its values are
 /// label-only (no int), and it resolves back via `from_label`.
 pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
+    /// The enum's type name, for error messages.
+    const NAME: &'static str;
     /// All variants, in dropdown order.
     fn variants() -> &'static [Self];
     /// The variant's Rust identifier - also the key `from_label` matches on.

@@ -12,7 +12,7 @@ pub struct IrnAudioVolume {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct AudioVolumePins {
-    pub audio: InputPin<dtype::Buffer>,
+    pub audio: InputPin<DtyBuffer>,
 }
 
 impl IrnAudioVolume {

@@ -10,7 +10,7 @@ pub struct IrnImageSize {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ImageSizePins {
-    pub image: InputPin<dtype::Image>,
+    pub image: InputPin<DtyImage>,
 }
 
 impl IrNodeView for IrnImageSize {

@@ -14,7 +14,7 @@ pub struct IrnConvertTimeToFloat {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ConvertTimeToFloatPins {
-    pub time: InputPin<dtype::Time>,
+    pub time: InputPin<DtyTime>,
 }
 
 impl IrnConvertTimeToFloat {

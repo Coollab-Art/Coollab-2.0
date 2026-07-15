@@ -15,7 +15,7 @@ pub struct IrnFrameHistoryRead {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FrameHistoryReadPins {
-    pub frames_ago: InputPin<dtype::Int>,
+    pub frames_ago: InputPin<DtyInt>,
 }
 
 impl IrnFrameHistoryRead {

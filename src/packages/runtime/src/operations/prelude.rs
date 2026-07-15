@@ -2,7 +2,7 @@ pub use crate::operations::gpu_desc::*;
 // Re-export the per-operation `Op*Desc` defined in their operation files so the
 // rest of the crate sees them alongside the ones from `operation_desc`.
 pub use crate::operations::frame_history_id::FrameHistoryId;
-pub use crate::operations::interpolation_filter::InterpolationFilter;
+pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::op_audio_input::OpAudioInputDesc;
 pub use crate::operations::op_audio_volume::OpAudioVolumeDesc;
 pub use crate::operations::op_bind_group::OpBindGroupDesc;
@@ -30,4 +30,5 @@ pub use crate::operations::resize::*;
 pub use crate::operations::shader::*;
 pub use crate::operations::source::Source;
 pub use crate::operations::typed_value::TypedValue;
+pub use runtime_derive::EnumDataType;
 pub use std::path::PathBuf;

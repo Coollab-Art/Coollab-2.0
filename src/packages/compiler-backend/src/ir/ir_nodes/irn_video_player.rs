@@ -16,7 +16,7 @@ pub struct IrnVideoPlayer {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct VideoPlayerPins {
-    pub time: InputPin<dtype::Float>,
+    pub time: InputPin<DtyFloat>,
 }
 
 impl IrnVideoPlayer {

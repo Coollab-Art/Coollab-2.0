@@ -1,5 +1,5 @@
 use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
-use runtime::operations::prelude::{DataType, dtype};
+use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 
 /// A declarative node describing a `VertexBufferLayout`.

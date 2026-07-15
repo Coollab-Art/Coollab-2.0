@@ -1,7 +1,7 @@
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
 use compiler_backend::ir::*;
-use runtime::operations::prelude::{TimeComponent, TimeUnit, dtype};
+use runtime::operations::prelude::{DtyTime, TimeComponent, TimeUnit};
 use std::path::Path;
 use utils::Result;
 use utils::{format_base36, stable_hash_two_strings};
@@ -161,7 +161,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // The video reads its playback time through a pin, fed by the Time variable
     // registered above (so a Switcher can still reset that variable), converted
     // to float seconds.
-    let time = graph.add_node(IrnVariable::<dtype::Time>::new(time_variable_id));
+    let time = graph.add_node(IrnVariable::<DtyTime>::new(time_variable_id));
     let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
     convert.input_pins.time.connect(time);
     let time_source = graph.add_node(convert);

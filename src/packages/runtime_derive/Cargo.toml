@@ -1,0 +1,10 @@
+[package]
+edition = "2024"
+name = "runtime_derive"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote = {workspace = true}
+syn = {workspace = true}

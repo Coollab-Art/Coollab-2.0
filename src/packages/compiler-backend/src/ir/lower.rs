@@ -692,8 +692,8 @@ impl Lowering {
     /// `121-Render Pass Bind Group Indices.md`.
     fn verify_render_pass_bind_groups(
         &self,
-        pipeline: &InputPin<dtype::RenderPipeline>,
-        bind_groups: &[(u32, InputPin<dtype::BindGroup>)],
+        pipeline: &InputPin<DtyRenderPipeline>,
+        bind_groups: &[(u32, InputPin<DtyBindGroup>)],
     ) -> Result<()> {
         let OutputPinRef::Operation { op, .. } = pipeline.from else {
             return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
@@ -828,9 +828,9 @@ mod tests {
     fn convert_node_lowers_with_its_target_type() {
         let mut graph = IrnGraph::default();
         let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
-        let mut convert = IrnConvertTo::<dtype::Vec2>::new_from(DataType::ImageSize);
+        let mut convert = IrnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
-        let converted: NodeRef<dtype::Vec2> = graph.add_node(convert);
+        let converted: NodeRef<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
         let seq = lower(&graph.into_node()).unwrap();
         let convert = seq
@@ -872,7 +872,7 @@ mod tests {
     fn unsupported_conversion_fails_to_lower() {
         let mut graph = IrnGraph::default();
         let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
-        let mut convert = IrnConvertTo::<dtype::Mat4>::new_from(DataType::Float);
+        let mut convert = IrnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
         let converted = graph.add_node(convert);
         graph.set_output(converted);
@@ -1148,7 +1148,7 @@ mod tests {
 
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
-    fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<dtype::UniformBuffer> {
+    fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<DtyUniformBuffer> {
         graph.add_node(IrnUniformBuffer {
             label: None,
             layout: UboLayoutDesc {
@@ -1160,7 +1160,7 @@ mod tests {
     }
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
-    fn flat_color(graph: &mut IrnGraph) -> NodeRef<dtype::Image> {
+    fn flat_color(graph: &mut IrnGraph) -> NodeRef<DtyImage> {
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 1.,
             g: 0.,

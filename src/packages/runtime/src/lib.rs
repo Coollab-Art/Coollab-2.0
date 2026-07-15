@@ -5,7 +5,12 @@
 //! drives the same `Runtime`. See `85-IrGraph and OpList.md` and
 //! `5-Node Output Caching.md`.
 
+// Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
+// the deriving enum is defined inside this crate.
+extern crate self as runtime;
+
 mod audio;
+mod executor;
 pub mod gpu;
 mod graph;
 mod image_data;
@@ -17,14 +22,13 @@ pub mod operations;
 mod output;
 mod prelude;
 pub mod render_loop;
-mod runtime;
 mod system_variables;
 mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
+pub use executor::Runtime;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
 pub use gpu::wgpu_context::{configure_default_surface, prefer_non_srgb_surface_format};
 pub use image_data::{ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PreviewRect};
-pub use runtime::Runtime;
 pub use system_variables::register_system_variables;

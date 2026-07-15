@@ -15,8 +15,8 @@ pub struct IrnFlatColor {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FlatColorPins {
-    pub color: InputPin<dtype::Color>,
-    pub size: InputPin<dtype::ImageSize>,
+    pub color: InputPin<DtyColor>,
+    pub size: InputPin<DtyImageSize>,
 }
 
 impl IrNodeView for IrnFlatColor {

@@ -13,7 +13,7 @@ pub struct IrnFft {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FftPins {
-    pub audio: InputPin<dtype::Buffer>,
+    pub audio: InputPin<DtyBuffer>,
 }
 
 impl IrnFft {

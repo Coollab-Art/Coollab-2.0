@@ -6,20 +6,20 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
-    pub pipeline: InputPin<dtype::RenderPipeline>,
+    pub pipeline: InputPin<DtyRenderPipeline>,
     /// Each bind group paired with the `@group(N)` index it is set at.
     /// Order-independent. An empty group simply has no entry.
-    pub bind_groups: Vec<(u32, InputPin<dtype::BindGroup>)>,
+    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
     /// Number of vertices drawn when no vertex buffer is plugged (fullscreen
     /// triangle / ISF custom-vertex quad); with vertex buffers the count comes
     /// from the first buffer.
     pub vertex_count: u32,
-    pub render_size: InputPin<dtype::ImageSize>,
-    pub depth_texture: Option<InputPin<dtype::Image>>,
-    pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
-    pub index_buffer: InputPin<dtype::IndexBuffer>,
-    pub instance_end: Option<InputPin<dtype::Uint>>,
-    pub instance_start: Option<InputPin<dtype::Uint>>,
+    pub render_size: InputPin<DtyImageSize>,
+    pub depth_texture: Option<InputPin<DtyImage>>,
+    pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
+    pub index_buffer: InputPin<DtyIndexBuffer>,
+    pub instance_end: Option<InputPin<DtyUint>>,
+    pub instance_start: Option<InputPin<DtyUint>>,
 }
 
 impl IrnRenderPass {
@@ -28,7 +28,7 @@ impl IrnRenderPass {
     /// `@group(N)` index.
     pub fn new(
         label: Option<String>,
-        bind_groups: Vec<(u32, OutputPin<dtype::BindGroup>)>,
+        bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)>,
         vertex_count: u32,
     ) -> Self {
         Self {

@@ -10,7 +10,7 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct IrnBindGroup {
     pub label: Option<String>,
-    pub layout: InputPin<dtype::BindGroupLayout>,
+    pub layout: InputPin<DtyBindGroupLayout>,
     /// The allowed producer types are `UniformBuffer` (a buffer binding),
     /// `Image` (a texture binding), and `Enum` (a sampler binding, its config an
     /// `InterpolationFilter` value).
@@ -23,7 +23,7 @@ impl IrnBindGroup {
     /// `89-Operation Pin Constructors.md`); the `layout` pin is wired here.
     pub fn new(
         label: Option<String>,
-        layout: impl Into<OutputPin<dtype::BindGroupLayout>>,
+        layout: impl Into<OutputPin<DtyBindGroupLayout>>,
         entries: Vec<InputPin<TypedAtConstruction>>,
     ) -> Self {
         let mut layout_pin = InputPin::new("layout");

@@ -23,7 +23,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// render-size expression.
 type RenderSizeKey = (Option<String>, Option<String>);
 /// The deduplicated `IrnRenderSizeExpression` producer per distinct size.
-type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<dtype::ImageSize>>;
+type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 /// The per-pass RENDERSIZE-to-shared-UBO-field mapping, derivable from `passes`
 /// alone (which pass renders to what is a compile-time-fixed fact). See
@@ -109,7 +109,7 @@ pub(super) fn create_shared_ubo_node(
     render_size_expressions: &RenderSizeExpressions,
     fragment_module: &naga::Module,
     graph: &mut IrnGraph,
-) -> Result<Option<OutputPin<dtype::UniformBuffer>>> {
+) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
     // Size fields are declared `vec2` but fed by `ImageSize` producers;
     // `connect_uniforms` inserts the `ImageSize -> Vec2` convert.
     for entry in shared_image_entries {
@@ -250,10 +250,10 @@ pub(super) fn create_pass_nodes(
     vertex_count: u32,
     named_buffers: &[NamedBuffer],
     shared_image_entries: &[SharedImageEntry],
-    shared_ubo_node: Option<OutputPin<dtype::UniformBuffer>>,
+    shared_ubo_node: Option<OutputPin<DtyUniformBuffer>>,
     render_size_expressions: &RenderSizeExpressions,
     graph: &mut IrnGraph,
-) -> Result<OutputPin<dtype::Image>> {
+) -> Result<OutputPin<DtyImage>> {
     // Seed the named-buffer read sources. A persistent buffer reads last frame
     // from its frame history (seeded here). A transient buffer is filled in as
     // its writing pass is built (below); until then it has no source.
@@ -263,7 +263,7 @@ pub(super) fn create_pass_nodes(
     //    cleared-buffer start (an everyday correct state);
     //  - transient, read by a pass before the pass that writes it this frame ->
     //    magenta (below), a debug signal that a TARGET is read out of order.
-    let mut named_buffer_sources: HashMap<String, OutputPin<dtype::Image>> = HashMap::new();
+    let mut named_buffer_sources: HashMap<String, OutputPin<DtyImage>> = HashMap::new();
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
             let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback_graph());
@@ -276,18 +276,14 @@ pub(super) fn create_pass_nodes(
     }
     // The magenta debug fallback for transient buffers read before being
     // written. Created lazily and reused (source nodes fold at lowering).
-    let mut magenta: Option<OutputPin<dtype::Image>> = None; // TODO remove
+    let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
 
     // One sampler-filter constant per texture, shared by every pass's bind group.
-    let shared_image_samplers: Vec<OutputPin<dtype::Enum>> = shared_image_entries
+    let shared_image_samplers: Vec<OutputPin<DtyInterpolationFilter>> = shared_image_entries
         .iter()
-        .map(|entry| {
-            graph
-                .add_node_constant(EnumValue::label_only(entry.filter.label()))
-                .output_pin()
-        })
+        .map(|entry| graph.add_node_constant(entry.filter).output_pin())
         .collect();
-    let named_buffer_samplers: Vec<OutputPin<dtype::Enum>> = named_buffers
+    let named_buffer_samplers: Vec<OutputPin<DtyInterpolationFilter>> = named_buffers
         .iter()
         .map(|buffer| {
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
@@ -298,9 +294,7 @@ pub(super) fn create_pass_nodes(
             } else {
                 InterpolationFilter::Linear
             };
-            graph
-                .add_node_constant(EnumValue::label_only(filter.label()))
-                .output_pin()
+            graph.add_node_constant(filter).output_pin()
         })
         .collect();
 
@@ -322,7 +316,7 @@ pub(super) fn create_pass_nodes(
     // Group 0's producers are all shared nodes (the single UBO +
     // input/imported/audio images), so its bind group is built once and
     // connected to every pass's render pass.
-    let shared_bind_group: Option<(u32, OutputPin<dtype::BindGroup>)> = 'shared: {
+    let shared_bind_group: Option<(u32, OutputPin<DtyBindGroup>)> = 'shared: {
         if !layouts.has_group(SHARED_BIND_GROUP) {
             break 'shared None;
         }
@@ -349,7 +343,7 @@ pub(super) fn create_pass_nodes(
     };
 
     let is_multi_pass = passes.len() > 1;
-    let mut output_node: Option<OutputPin<dtype::Image>> = None;
+    let mut output_node: Option<OutputPin<DtyImage>> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
         .zip(compiled_passes.fragment_modules)
@@ -385,7 +379,7 @@ pub(super) fn create_pass_nodes(
         // Group 0 is the shared bind group; group 1 (named-buffer textures) is
         // per-pass, because a buffer's producer depends on which passes ran
         // before this one (`named_buffer_sources` is updated as passes are built).
-        let mut bind_groups: Vec<(u32, OutputPin<dtype::BindGroup>)> = Vec::new();
+        let mut bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)> = Vec::new();
         if let Some(shared) = shared_bind_group {
             bind_groups.push(shared);
         }
@@ -449,7 +443,7 @@ pub(super) fn create_pass_nodes(
         // The render size is fed by the same `IrnRenderSizeExpression` that feeds
         // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
         render_pass.render_size.connect(render_size_producer);
-        let node: OutputPin<dtype::Image> = graph.add_node(render_pass).output_pin();
+        let node: OutputPin<DtyImage> = graph.add_node(render_pass).output_pin();
 
         // A persistent buffer captures this pass's output into its frame history,
         // read back as last frame next frame.

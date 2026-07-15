@@ -7,7 +7,7 @@ use crate::system_variables::current_frame_index;
 pub struct OpFrameHistoryWriteDesc {
     pub history_id: FrameHistoryId,
     pub max_frames_ago: usize,
-    pub image: InputPin<dtype::Image>,
+    pub image: InputPin<DtyImage>,
 }
 
 impl OpFrameHistoryWriteDesc {

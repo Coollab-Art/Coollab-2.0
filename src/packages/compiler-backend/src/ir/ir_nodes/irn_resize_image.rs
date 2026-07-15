@@ -13,10 +13,10 @@ pub struct IrnResizeImage {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ResizeImagePins {
-    pub image: InputPin<dtype::Image>,
-    pub placement: InputPin<dtype::Enum>,
-    pub filter: InputPin<dtype::Enum>,
-    pub target_size: InputPin<dtype::ImageSize>,
+    pub image: InputPin<DtyImage>,
+    pub placement: InputPin<DtyResizePlacement>,
+    pub filter: InputPin<DtyInterpolationFilter>,
+    pub target_size: InputPin<DtyImageSize>,
 }
 
 impl IrNodeView for IrnResizeImage {

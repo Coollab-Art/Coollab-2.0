@@ -7,21 +7,21 @@ pub struct OpRenderPassDesc {
     pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format. See
     /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
-    pub pipeline: InputPin<dtype::RenderPipeline>,
+    pub pipeline: InputPin<DtyRenderPipeline>,
     /// The already-built bind groups, each paired with the `@group(N)` index it
     /// is set at. Order-independent. An empty group (a `None` pipeline-layout
     /// slot) simply has no entry. See `121-Render Pass Bind Group Indices.md`.
-    pub bind_groups: Vec<(u32, InputPin<dtype::BindGroup>)>,
+    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
     /// Number of vertices drawn when no vertex buffer is plugged (fullscreen
     /// triangle / ISF custom-vertex quad); with vertex buffers the count comes
     /// from the first buffer.
     pub vertex_count: u32,
-    pub render_size: InputPin<dtype::ImageSize>,
-    pub depth_texture: Option<InputPin<dtype::Image>>,
-    pub vertex_buffers: Vec<InputPin<dtype::VertexBuffer>>,
-    pub index_buffer: Option<InputPin<dtype::IndexBuffer>>,
-    pub instance_end: Option<InputPin<dtype::Uint>>,
-    pub instance_start: Option<InputPin<dtype::Uint>>,
+    pub render_size: InputPin<DtyImageSize>,
+    pub depth_texture: Option<InputPin<DtyImage>>,
+    pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
+    pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
+    pub instance_end: Option<InputPin<DtyUint>>,
+    pub instance_start: Option<InputPin<DtyUint>>,
 }
 
 impl OpRenderPassDesc {
