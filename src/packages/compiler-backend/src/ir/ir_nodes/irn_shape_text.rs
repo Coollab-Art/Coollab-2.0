@@ -34,4 +34,4 @@ impl IrNodeView for IrnShapeText {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(IrnShapeText => TextLayout, ShapeText);
+impl_ir_node!(boxed IrnShapeText => TextLayout, ShapeText);

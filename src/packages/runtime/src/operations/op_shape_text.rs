@@ -76,7 +76,7 @@ impl Operation for OpShapeText {
         let size_value = ctx.resolve_value(self.desc.size.from)?;
         let lh_mult_value = ctx.resolve_value(self.desc.line_height_multiplier.from)?;
         let ls_value = ctx.resolve_value(self.desc.letter_spacing.from)?;
-        let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment.clone())?;
+        let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment)?;
         let max_width_value = ctx.resolve_value(self.desc.max_width.from)?;
 
         let font_system_arc = match font_system_data {

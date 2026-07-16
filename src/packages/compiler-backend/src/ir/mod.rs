@@ -82,7 +82,7 @@ pub enum IrNode {
     PerChannel(IrnPerChannel),
     VideoPlayer(IrnVideoPlayer),
     LoadFont(IrnLoadFont),
-    ShapeText(IrnShapeText),
+    ShapeText(Box<IrnShapeText>),
     GenerateGlyphAtlas(IrnGenerateGlyphAtlas),
     ExtractGlyphAtlasImage(IrnExtractGlyphAtlasImage),
     RenderText(IrnRenderText),
