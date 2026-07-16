@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -13,7 +13,7 @@ pub struct IrnMultiChannelBufferToImage {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct MultiChannelBufferToImagePins {
-    pub buffer: InputPin<dtype::MultiChannelBuffer>,
+    pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl IrNodeView for IrnMultiChannelBufferToImage {

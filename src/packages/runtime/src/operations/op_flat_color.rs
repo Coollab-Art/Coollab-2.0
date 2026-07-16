@@ -4,8 +4,8 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpFlatColorDesc {
     pub label: Option<String>,
-    pub color: InputPin<dtype::Color>,
-    pub size: InputPin<dtype::ImageSize>,
+    pub color: InputPin<DtyColor>,
+    pub size: InputPin<DtyImageSize>,
 }
 
 impl OpFlatColorDesc {

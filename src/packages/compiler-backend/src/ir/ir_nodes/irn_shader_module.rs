@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Compiles one shader stage into a reusable shader module. All fields are

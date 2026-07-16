@@ -1,5 +1,5 @@
 use crate::ir::{
-    connected_indexed_pin, impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin,
+    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_indexed_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -14,11 +14,11 @@ use runtime::operations::wgpu;
 pub struct IrnRenderPipeline {
     pub label: Option<String>,
     pub output_format: wgpu::TextureFormat,
-    pub vertex_shader: InputPin<dtype::Shader>,
-    pub fragment_shader: InputPin<dtype::Shader>,
+    pub vertex_shader: InputPin<DtyShader>,
+    pub fragment_shader: InputPin<DtyShader>,
     /// Dynamic-arity: one slot per `@group(N)`, position = group index; `None`
     /// is an empty group.
-    pub bind_group_layouts: Vec<Option<InputPin<dtype::BindGroupLayout>>>,
+    pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
 }
 
 impl IrnRenderPipeline {
@@ -26,7 +26,7 @@ impl IrnRenderPipeline {
     /// (see `89-Operation Pin Constructors.md`).
     pub fn new(
         output_format: wgpu::TextureFormat,
-        bind_group_layouts: Vec<Option<OutputPin<dtype::BindGroupLayout>>>,
+        bind_group_layouts: Vec<Option<OutputPin<DtyBindGroupLayout>>>,
     ) -> Self {
         Self {
             label: None,

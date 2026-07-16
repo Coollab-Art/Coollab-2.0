@@ -177,7 +177,7 @@ fn label(layer: &IrNode) -> &str {
 
 /// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
 /// that has no real producer. Returns its output.
-fn add_magenta_fallback(parent: &mut IrnGraph) -> OutputPin<dtype::Image> {
+fn add_magenta_fallback(parent: &mut IrnGraph) -> OutputPin<DtyImage> {
     let color = parent.add_node(IrnConstant::new(ColorValue {
         r: 1.,
         g: 0.,
@@ -214,15 +214,15 @@ mod tests {
     /// A modifier leaf: a generator plus an `inputImage` boundary port.
     fn modifier(label: &str) -> IrNode {
         let mut graph = generator_graph(label);
-        graph.add_boundary_input::<dtype::Image>("inputImage");
+        graph.add_boundary_input::<DtyImage>("inputImage");
         graph.into_node()
     }
 
     /// A transition leaf: a generator plus `startImage` + `endImage` boundary ports.
     fn transition(label: &str) -> IrNode {
         let mut graph = generator_graph(label);
-        graph.add_boundary_input::<dtype::Image>("startImage");
-        graph.add_boundary_input::<dtype::Image>("endImage");
+        graph.add_boundary_input::<DtyImage>("startImage");
+        graph.add_boundary_input::<DtyImage>("endImage");
         graph.into_node()
     }
 
@@ -325,8 +325,8 @@ mod tests {
     #[test]
     fn auxiliary_image_pins_get_magenta_and_lower() {
         let mut graph = generator_graph("gen");
-        graph.add_boundary_input::<dtype::Image>("inputImage");
-        graph.add_boundary_input::<dtype::Image>("aux");
+        graph.add_boundary_input::<DtyImage>("inputImage");
+        graph.add_boundary_input::<DtyImage>("aux");
         let modifier_with_aux = graph.into_node();
 
         let scene = expect_graph(link_chain(vec![generator("base"), modifier_with_aux]).unwrap());

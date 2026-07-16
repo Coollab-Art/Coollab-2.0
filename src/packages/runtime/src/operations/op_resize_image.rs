@@ -10,8 +10,8 @@ use values::prelude::Value;
 #[derive(Debug, Clone)]
 pub struct OpResizeImageDesc {
     pub label: Option<String>,
-    pub image: InputPin<dtype::Image>,
-    pub target_size: InputPin<dtype::ImageSize>,
+    pub image: InputPin<DtyImage>,
+    pub target_size: InputPin<DtyImageSize>,
     pub behaviour: ResizeBehaviourDesc,
 }
 
@@ -49,12 +49,8 @@ impl Operation for OpResizeImage {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
-            placement: ctx.resolve_enum(self.desc.behaviour.placement.from, || {
-                "ResizeImage placement".to_owned()
-            })?,
-            filter: ctx.resolve_enum(self.desc.behaviour.filter.from, || {
-                "ResizeImage filter".to_owned()
-            })?,
+            placement: ctx.resolve_enum(self.desc.behaviour.placement.from)?,
+            filter: ctx.resolve_enum(self.desc.behaviour.filter.from)?,
         };
         let target_size = {
             let value = ctx.resolve_value(self.desc.target_size.from)?;

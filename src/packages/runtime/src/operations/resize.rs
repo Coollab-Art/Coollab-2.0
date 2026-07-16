@@ -1,6 +1,8 @@
-use crate::operations::interpolation_filter::InterpolationFilter;
-use crate::operations::pin::{InputPin, dtype};
+use crate::operations::interpolation_filter::{DtyInterpolationFilter, InterpolationFilter};
+use crate::operations::pin::InputPin;
+use runtime_derive::EnumDataType;
 use utils::Rect;
+use values::EnumValueBridge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResizeBehaviour {
@@ -10,12 +12,12 @@ pub struct ResizeBehaviour {
 
 #[derive(Clone, Debug)]
 pub struct ResizeBehaviourDesc {
-    pub placement: InputPin<dtype::Enum>,
-    pub filter: InputPin<dtype::Enum>,
+    pub placement: InputPin<DtyResizePlacement>,
+    pub filter: InputPin<DtyInterpolationFilter>,
 }
 
 /// How the source image is placed within the target area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
 pub enum ResizePlacement {
     /// Scales the image to fit entirely within the target while preserving the original aspect ratio (like CSS `object-fit: contain`).
     Fit,

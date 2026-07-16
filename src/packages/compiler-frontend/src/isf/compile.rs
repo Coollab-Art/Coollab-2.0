@@ -259,7 +259,7 @@ pub(super) struct NamedBuffer {
 /// `Connection`.
 pub(super) struct SharedImageEntry {
     pub name: String,
-    pub producer: OutputPin<dtype::Image>,
+    pub producer: OutputPin<DtyImage>,
     pub filter: InterpolationFilter,
 }
 

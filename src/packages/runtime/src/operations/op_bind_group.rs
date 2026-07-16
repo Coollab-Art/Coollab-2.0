@@ -11,7 +11,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpBindGroupDesc {
     pub label: Option<String>,
-    pub layout: InputPin<dtype::BindGroupLayout>,
+    pub layout: InputPin<DtyBindGroupLayout>,
     pub entries: Vec<BindGroupEntryDesc>,
 }
 
@@ -57,9 +57,7 @@ impl Operation for OpBindGroup {
                     Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
                 }
                 BindingResourceDesc::Sampler(pin) => {
-                    let filter: InterpolationFilter = ctx.resolve_enum(pin.from, || {
-                        format!("sampler at binding {}", entry.binding)
-                    })?;
+                    let filter: InterpolationFilter = ctx.resolve_enum(pin.from)?;
                     Resolved::Sampler(
                         ctx.sampler_cache
                             .get_or_create(&ctx.wgpu.device, filter.to_wgpu()),

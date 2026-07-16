@@ -9,7 +9,7 @@ pub struct OpVideoPlayerDesc {
     pub label: Option<String>,
     pub path: PathBuf,
     /// Playback time in seconds (fed by a `Time` source).
-    pub time: InputPin<dtype::Float>,
+    pub time: InputPin<DtyFloat>,
 }
 
 impl OpVideoPlayerDesc {

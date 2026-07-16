@@ -26,7 +26,7 @@ pub enum TimeUnit {
 #[derive(Debug, Clone)]
 pub struct OpConvertTimeToFloatDesc {
     pub label: Option<String>,
-    pub input: InputPin<dtype::Time>,
+    pub input: InputPin<DtyTime>,
     pub component: TimeComponent,
     pub unit: TimeUnit,
 }
