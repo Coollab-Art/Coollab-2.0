@@ -14,6 +14,7 @@ pub struct ShapeTextPins {
     pub text: IrInputPin<dtype::String>,
     pub size: IrInputPin<dtype::Float>,
     pub line_height_multiplier: IrInputPin<dtype::Float>,
+    pub letter_spacing: IrInputPin<dtype::Float>,
     pub alignment: IrInputPin<dtype::Enum>,
     pub max_width: IrInputPin<dtype::Float>,
 }

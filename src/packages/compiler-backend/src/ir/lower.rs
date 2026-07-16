@@ -186,6 +186,7 @@ impl Lowering {
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
                 let line_height_multiplier = self.resolve_pin(view, memo, &op.input_pins.line_height_multiplier)?;
+                let letter_spacing = self.resolve_pin(view, memo, &op.input_pins.letter_spacing)?;
                 let alignment = self.resolve_pin(view, memo, &op.input_pins.alignment)?;
                 let max_width = self.resolve_pin(view, memo, &op.input_pins.max_width)?;
                 op_ref(
@@ -196,6 +197,7 @@ impl Lowering {
                             text: InputPin::new(text),
                             size: InputPin::new(size),
                             line_height_multiplier: InputPin::new(line_height_multiplier),
+                            letter_spacing: InputPin::new(letter_spacing),
                             alignment: InputPin::new(alignment),
                             max_width: InputPin::new(max_width),
                         })),

@@ -19,4 +19,8 @@ irgraph_tests!(
     text_align_right,
     text_atlas,
     text_font,
+    text_letter_spacing,
+    text_letter_spacing_justified,
+    text_line_height_double,
+    text_line_height_tight,
 );

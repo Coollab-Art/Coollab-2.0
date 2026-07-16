@@ -28,6 +28,7 @@ pub struct OpShapeTextDesc {
     pub text: InputPin<String>,
     pub size: InputPin<f32>,
     pub line_height_multiplier: InputPin<f32>,
+    pub letter_spacing: InputPin<f32>,
     pub alignment: InputPin<dtype::Enum>,
     /// Maximum line width in pixels. Values <= 0 mean unbounded (no wrapping,
     /// alignment has no visible effect).
@@ -41,6 +42,7 @@ impl OpShapeTextDesc {
             self.text.from,
             self.size.from,
             self.line_height_multiplier.from,
+            self.letter_spacing.from,
             self.alignment.from,
             self.max_width.from,
         ]
@@ -73,6 +75,7 @@ impl Operation for OpShapeText {
         let text_value = ctx.resolve_value(self.desc.text.from)?;
         let size_value = ctx.resolve_value(self.desc.size.from)?;
         let lh_mult_value = ctx.resolve_value(self.desc.line_height_multiplier.from)?;
+        let ls_value = ctx.resolve_value(self.desc.letter_spacing.from)?;
         let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment.clone())?;
         let max_width_value = ctx.resolve_value(self.desc.max_width.from)?;
 
@@ -92,6 +95,10 @@ impl Operation for OpShapeText {
             Value::Float(f) => f.0,
             _ => return Err("OpShapeText: Expected Float input for line_height_multiplier".into()),
         };
+        let letter_spacing = match ls_value {
+            Value::Float(f) => f.0,
+            _ => return Err("OpShapeText: Expected Float input for letter_spacing".into()),
+        };
         let max_width = match max_width_value {
             Value::Float(f) => f.0,
             _ => return Err("OpShapeText: Expected Float input for max_width".into()),
@@ -103,7 +110,7 @@ impl Operation for OpShapeText {
         
         let width = if max_width > 0.0 { Some(max_width) } else { None };
         buffer.set_size(width, None);
-        buffer.set_text(&text, &cosmic_text::Attrs::new(), cosmic_text::Shaping::Advanced, None);
+        buffer.set_text(&text, &cosmic_text::Attrs::new().letter_spacing(letter_spacing), cosmic_text::Shaping::Advanced, None);
         for line in buffer.lines.iter_mut() {
             line.set_align(Some(alignment.to_cosmic()));
         }
