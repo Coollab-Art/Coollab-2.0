@@ -16,7 +16,7 @@ pub use crate::operations::op_sequence_desc::OpSequenceDesc;
 pub use crate::operations::op_uniform_buffer::OpUniformBufferDesc;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::op_load_font::OpLoadFontDesc;
-pub use crate::operations::op_shape_text::OpShapeTextDesc;
+pub use crate::operations::op_shape_text::{OpShapeTextDesc, TextAlign};
 pub use crate::operations::op_generate_glyph_atlas::OpGenerateGlyphAtlasDesc;
 pub use crate::operations::op_extract_glyph_atlas_image::OpExtractGlyphAtlasImageDesc;
 pub use crate::operations::op_render_text::OpRenderTextDesc;

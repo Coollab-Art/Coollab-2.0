@@ -55,6 +55,7 @@ tracing-subscriber = "0.3"
 walkdir = "2.5"
 wgpu = "29.0"
 wmidi = "4"
+sys-locale = "0.3"
 
 # Enable more optimization in the release profile at the cost of compile time.
 [profile.release]

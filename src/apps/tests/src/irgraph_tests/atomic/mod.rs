@@ -13,5 +13,10 @@ irgraph_tests!(
     frame_history_delay,
     frame_history_difference,
     text,
+    text_align_center,
+    text_align_justified,
+    text_align_justified_font,
+    text_align_right,
     text_atlas,
+    text_font,
 );

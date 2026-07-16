@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, IrNodeView, IrOutputPin};
+use crate::ir::{impl_ir_node, IrNodeView, IrOutputPin, IrInputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -9,7 +9,9 @@ pub struct IrnLoadFont {
 }
 
 #[derive(Debug, Clone, IrInputPins)]
-pub struct LoadFontPins {}
+pub struct LoadFontPins {
+    pub path: IrInputPin<dtype::Path>,
+}
 
 impl IrNodeView for IrnLoadFont {
     fn label(&self) -> Option<&str> {

@@ -1,5 +1,25 @@
 use crate::prelude::*;
-use values::prelude::Value;
+use values::prelude::{EnumValueBridge, Value};
+
+/// Horizontal text alignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+    Justified,
+}
+
+impl TextAlign {
+    fn to_cosmic(self) -> cosmic_text::Align {
+        match self {
+            TextAlign::Left => cosmic_text::Align::Left,
+            TextAlign::Center => cosmic_text::Align::Center,
+            TextAlign::Right => cosmic_text::Align::Right,
+            TextAlign::Justified => cosmic_text::Align::Justified,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct OpShapeTextDesc {
@@ -7,11 +27,23 @@ pub struct OpShapeTextDesc {
     pub font_system: InputPin<crate::prelude::Data>,
     pub text: InputPin<String>,
     pub size: InputPin<f32>,
+    pub line_height_multiplier: InputPin<f32>,
+    pub alignment: InputPin<dtype::Enum>,
+    /// Maximum line width in pixels. Values <= 0 mean unbounded (no wrapping,
+    /// alignment has no visible effect).
+    pub max_width: InputPin<f32>,
 }
 
 impl OpShapeTextDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.font_system.from, self.text.from, self.size.from]
+        vec![
+            self.font_system.from,
+            self.text.from,
+            self.size.from,
+            self.line_height_multiplier.from,
+            self.alignment.from,
+            self.max_width.from,
+        ]
     }
 }
 
@@ -26,6 +58,11 @@ impl OpShapeText {
     }
 }
 
+fn resolve_enum<T: EnumValueBridge>(ctx: &GpuContext, pin: InputPin<dtype::Enum>) -> Result<T> {
+    let value = ctx.resolve_value(pin.from)?;
+    T::from_value(&value).map_err(|e| format!("ShapeText: {e}").into())
+}
+
 impl Operation for OpShapeText {
     fn label(&self) -> &str {
         self.desc.label.as_deref().unwrap_or("ShapeText")
@@ -35,6 +72,9 @@ impl Operation for OpShapeText {
         let font_system_data = ctx.resolve_data(self.desc.font_system.from)?;
         let text_value = ctx.resolve_value(self.desc.text.from)?;
         let size_value = ctx.resolve_value(self.desc.size.from)?;
+        let lh_mult_value = ctx.resolve_value(self.desc.line_height_multiplier.from)?;
+        let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment.clone())?;
+        let max_width_value = ctx.resolve_value(self.desc.max_width.from)?;
 
         let font_system_arc = match font_system_data {
             Data::FontSystem(fs) => fs,
@@ -48,12 +88,25 @@ impl Operation for OpShapeText {
             Value::Float(f) => f.0,
             _ => return Err("OpShapeText: Expected Float input".into()),
         };
+        let line_height_multiplier = match lh_mult_value {
+            Value::Float(f) => f.0,
+            _ => return Err("OpShapeText: Expected Float input for line_height_multiplier".into()),
+        };
+        let max_width = match max_width_value {
+            Value::Float(f) => f.0,
+            _ => return Err("OpShapeText: Expected Float input for max_width".into()),
+        };
 
-        let mut font_system = font_system_arc.lock().unwrap();
-        let mut buffer = cosmic_text::Buffer::new(&mut font_system, cosmic_text::Metrics::new(size, size));
+        let mut font_system = font_system_arc.lock().unwrap(); // unwrap() is safe: no other code panics while holding this lock
+        let line_height = size * line_height_multiplier;
+        let mut buffer = cosmic_text::Buffer::new(&mut font_system, cosmic_text::Metrics::new(size, line_height));
         
-        buffer.set_size(None, None);
+        let width = if max_width > 0.0 { Some(max_width) } else { None };
+        buffer.set_size(width, None);
         buffer.set_text(&text, &cosmic_text::Attrs::new(), cosmic_text::Shaping::Advanced, None);
+        for line in buffer.lines.iter_mut() {
+            line.set_align(Some(alignment.to_cosmic()));
+        }
         buffer.shape_until_scroll(&mut font_system, false);
 
         let mut glyphs = Vec::new();

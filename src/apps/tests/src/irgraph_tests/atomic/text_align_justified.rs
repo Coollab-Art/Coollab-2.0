@@ -1,0 +1,120 @@
+use crate::Result;
+use compiler_backend::ir::*;
+use runtime::operations::prelude::*;
+use values::prelude::*;
+use variables::prelude::*;
+
+pub fn test() -> Result<Ir> {
+    let mut graph = IrnGraph::default();
+    let mut ctx = IrConstructionCtx::default();
+
+    // Setup Text input
+    let text_id = VariableId("text".to_owned());
+    ctx.register_variable(
+        text_id.clone(),
+        NamedVariable {
+            name: "text".to_owned(),
+            value: ValueWithMetadata::String(
+                StringValue("This is a justified text block.\nWhen text is justified, the spacing between words is stretched so that each line exactly fills the maximum width of the layout (800 pixels here). This gives the paragraph clean, straight edges on both the left and the right sides, just like in a printed newspaper or a book.".to_string()),
+                StringMetadata::default(),
+            ),
+        },
+    );
+    let text_node = graph.add_node(IrnVariable::<dtype::String>::new(text_id));
+
+    // Setup Size input
+    let size_id = VariableId("size".to_owned());
+    ctx.register_variable(
+        size_id.clone(),
+        NamedVariable {
+            name: "size".to_owned(),
+            value: ValueWithMetadata::Float(
+                FloatValue(48.0),
+                FloatMetadata::default(),
+            ),
+        },
+    );
+    let size_node = graph.add_node(IrnVariable::<dtype::Float>::new(size_id));
+
+    // Setup Font Path input
+    let font_path_id = VariableId("font_path".to_owned());
+    ctx.register_variable(
+        font_path_id.clone(),
+        NamedVariable {
+            name: "font_path".to_owned(),
+            value: ValueWithMetadata::Path(
+                PathValue::new(""),
+                PathMetadata::default(),
+            ),
+        },
+    );
+    let font_path_node = graph.add_node(IrnVariable::<dtype::Path>::new(font_path_id));
+
+    // Setup Line Height Multiplier input
+    let lh_mult_id = VariableId("line_height_multiplier".to_owned());
+    ctx.register_variable(
+        lh_mult_id.clone(),
+        NamedVariable {
+            name: "line_height_multiplier".to_owned(),
+            value: ValueWithMetadata::Float(
+                FloatValue(1.2),
+                FloatMetadata::default(),
+            ),
+        },
+    );
+    let lh_mult_node = graph.add_node(IrnVariable::<dtype::Float>::new(lh_mult_id));
+
+    // Setup Alignment input
+    let alignment_id = VariableId("alignment".to_owned());
+    ctx.register_variable(
+        alignment_id.clone(),
+        NamedVariable {
+            name: "alignment".to_owned(),
+            value: TextAlign::Justified.into(),
+        },
+    );
+    let alignment_node = graph.add_node(IrnVariable::<dtype::Enum>::new(alignment_id));
+
+    // Setup Max Width input (0 = unbounded)
+    let max_width_id = VariableId("max_width".to_owned());
+    ctx.register_variable(
+        max_width_id.clone(),
+        NamedVariable {
+            name: "max_width".to_owned(),
+            value: ValueWithMetadata::Float(
+                FloatValue(800.0),
+                FloatMetadata::default(),
+            ),
+        },
+    );
+    let max_width_node = graph.add_node(IrnVariable::<dtype::Float>::new(max_width_id));
+
+    // Pipeline
+    let mut load_font = IrnLoadFont::default();
+    load_font.input_pins.path.connect(font_path_node);
+    let load_font_node = graph.add_node(load_font);
+
+    let mut shape_text = IrnShapeText::default();
+    shape_text.input_pins.font_system.connect(load_font_node);
+    shape_text.input_pins.text.connect(text_node);
+    shape_text.input_pins.size.connect(size_node);
+    shape_text.input_pins.line_height_multiplier.connect(lh_mult_node);
+    shape_text.input_pins.alignment.connect(alignment_node);
+    shape_text.input_pins.max_width.connect(max_width_node);
+    let shape_text_node = graph.add_node(shape_text);
+
+    let mut gen_atlas = IrnGenerateGlyphAtlas::default();
+    gen_atlas.input_pins.font_system.connect(load_font_node);
+    gen_atlas.input_pins.layout.connect(shape_text_node);
+    let gen_atlas_node = graph.add_node(gen_atlas);
+
+    let mut render_text = IrnRenderText::default();
+    render_text.input_pins.layout.connect(shape_text_node);
+    render_text.input_pins.atlas.connect(gen_atlas_node);
+    let render_text_node = graph.add_node(render_text);
+
+    // Set output
+    graph.set_output(render_text_node);
+    
+    Ok(ctx.finish(graph))
+}

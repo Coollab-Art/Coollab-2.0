@@ -172,10 +172,12 @@ impl Lowering {
                 )))
             }
             IrNode::LoadFont(op) => {
+                let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::LoadFont(OpLoadFontDesc {
                             label: op.label.clone(),
+                            path: InputPin::new(path),
                         })),
                 )
             }
@@ -183,6 +185,9 @@ impl Lowering {
                 let font_system = self.resolve_pin(view, memo, &op.input_pins.font_system)?;
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                let line_height_multiplier = self.resolve_pin(view, memo, &op.input_pins.line_height_multiplier)?;
+                let alignment = self.resolve_pin(view, memo, &op.input_pins.alignment)?;
+                let max_width = self.resolve_pin(view, memo, &op.input_pins.max_width)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::ShapeText(OpShapeTextDesc {
@@ -190,6 +195,9 @@ impl Lowering {
                             font_system: InputPin::new(font_system),
                             text: InputPin::new(text),
                             size: InputPin::new(size),
+                            line_height_multiplier: InputPin::new(line_height_multiplier),
+                            alignment: InputPin::new(alignment),
+                            max_width: InputPin::new(max_width),
                         })),
                 )
             }

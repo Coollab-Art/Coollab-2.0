@@ -30,6 +30,7 @@ wgpu = {workspace = true, features = ["naga-ir"]}# TODO do we still need naga-ir
 wmidi = {workspace = true}
 cosmic-text = "0.19.0"
 etagere = "0.3.0"
+sys-locale = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
 
 # `ffmpeg-prebuilt` is a no-API marker crate: its build.rs copies FFmpeg DLLs and
