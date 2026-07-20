@@ -128,7 +128,9 @@ float float_0_to_1_from_uint(uint x)
 }
 float hash_0_to_1_2D_to_1D(vec2 seed)
 {
-    return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(seed)));
+    // Use integer conversion instead of floatBitsToUint for cross-GPU determinism.
+    // seed components are integer-valued from floor(), so ivec2 converts exactly.
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(ivec2(seed))));
 }
 
 float h21(vec2 p) {

@@ -157,9 +157,27 @@ vec3 hsv2rgb(vec3 c) {
   return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 
+// Deterministic bilinear sampling to avoid hardware texture filtering
+// differences across GPUs, which compound in feedback loops.
+vec4 deterministic_bilinear(sampler2D tex, vec2 normCoord, vec2 texSize) {
+    vec2 unnorm = normCoord * texSize;
+    vec2 unnorm_center = unnorm - 0.5;
+    vec2 i = floor(unnorm_center);
+    vec2 f = fract(unnorm_center);
+    vec2 p00 = clamp(i + vec2(0.0, 0.0), vec2(0.0), texSize - 1.0);
+    vec2 p10 = clamp(i + vec2(1.0, 0.0), vec2(0.0), texSize - 1.0);
+    vec2 p01 = clamp(i + vec2(0.0, 1.0), vec2(0.0), texSize - 1.0);
+    vec2 p11 = clamp(i + vec2(1.0, 1.0), vec2(0.0), texSize - 1.0);
+    vec4 c00 = texture2D(tex, (p00 + 0.5) / texSize);
+    vec4 c10 = texture2D(tex, (p10 + 0.5) / texSize);
+    vec4 c01 = texture2D(tex, (p01 + 0.5) / texSize);
+    vec4 c11 = texture2D(tex, (p11 + 0.5) / texSize);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
 void main() {
   vec2 loc = isf_FragNormCoord;
-  vec4 inputPixelColor = IMG_NORM_PIXEL(inputImage, loc + (0.5 - (preShift)));
+  vec4 inputPixelColor = deterministic_bilinear(inputImage, loc + (0.5 - (preShift)), IMG_SIZE(inputImage));
 
   vec4 feedbackPixelColor = vec4(0.0);
 
@@ -181,7 +199,7 @@ void main() {
   if ((loc.x < 0.0) || (loc.y < 0.0) || (loc.x > 1.0) || (loc.y > 1.0)) {
     feedbackPixelColor = vec4(0.0);
   } else {
-    feedbackPixelColor = IMG_NORM_PIXEL(feedbackBuffer, loc);
+    feedbackPixelColor = deterministic_bilinear(feedbackBuffer, loc, RENDERSIZE);
   }
 
   feedbackPixelColor.rgb = rgb2hsv(feedbackPixelColor.rgb);

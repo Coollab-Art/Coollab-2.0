@@ -88,6 +88,8 @@ float float_0_to_1_from_uint(uint x) {
 
 // Replaced original pseudo-random polynomial hash with deterministic bitwise hashing for cross-GPU consistency.
 vec2 hash(vec2 x) {
+  // Offset to avoid negative-to-integer conversion disagreements near zero.
+  x += 100000.0;
   uvec2 u = uvec2(ivec2(x));
   float angle = float_0_to_1_from_uint(uint_hash_2D_to_1D(u)) * 6.28318530718;
   return vec2(cos(angle), sin(angle));
