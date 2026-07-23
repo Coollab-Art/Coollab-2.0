@@ -1,12 +1,12 @@
 use crate::irgraph_tests;
 
 irgraph_tests!(
-    vertex_buffer_only,
-    index_buffer_only,
+    vertex_buffer,
+    index_buffer,
     multiple_vertex_buffers,
-    instancing_simple,
+    instancing,
     bind_group_uniform,
     bind_group_texture,
     blending,
-    depth_test_simple,
+    depth_test,
 );
