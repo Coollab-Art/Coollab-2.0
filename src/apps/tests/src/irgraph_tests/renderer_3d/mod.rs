@@ -9,4 +9,5 @@ irgraph_tests!(
     bind_group_texture,
     blending,
     depth_test,
+    missing_clear_color,
 );
