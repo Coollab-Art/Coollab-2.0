@@ -5,14 +5,14 @@ use runtime::operations::prelude::*;
 
 /// A depth attachment: binds a depth texture and an optional clear value. With a
 /// clear value the pass clears the depth at its start; without one it loads
-/// (preserves) the incoming depth. See `128-Depth Attachment.md`.
+/// (preserves) the incoming depth. See `128-Depth-Stencil Attachment.md`.
 #[derive(Debug, Clone, Default)]
-pub struct IrnDepthAttachment {
+pub struct IrnDepthStencilAttachment {
     pub label: Option<String>,
-    pub input_pins: DepthAttachmentPins,
+    pub input_pins: DepthStencilAttachmentPins,
 }
 
-impl IrnDepthAttachment {
+impl IrnDepthStencilAttachment {
     pub fn new() -> Self {
         Self::default()
     }
@@ -27,12 +27,12 @@ impl IrnDepthAttachment {
 }
 
 #[derive(Debug, Clone)]
-pub struct DepthAttachmentPins {
+pub struct DepthStencilAttachmentPins {
     pub depth: InputPin<DtyDepth>,
     pub clear_depth: Option<InputPin<DtyFloat>>,
 }
 
-impl Default for DepthAttachmentPins {
+impl Default for DepthStencilAttachmentPins {
     fn default() -> Self {
         Self {
             depth: InputPin::new("depth"),
@@ -41,7 +41,7 @@ impl Default for DepthAttachmentPins {
     }
 }
 
-impl IrNodeView for IrnDepthAttachment {
+impl IrNodeView for IrnDepthStencilAttachment {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -63,4 +63,4 @@ impl IrNodeView for IrnDepthAttachment {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(IrnDepthAttachment => DepthAttachment, DepthAttachment);
+impl_ir_node!(IrnDepthStencilAttachment => DepthStencilAttachment, DepthStencilAttachment);

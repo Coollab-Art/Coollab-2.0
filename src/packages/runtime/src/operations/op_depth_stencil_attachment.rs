@@ -1,17 +1,17 @@
 use crate::prelude::*;
 use values::prelude::Value;
 
-/// Resolves a depth texture + its load/clear ops into a `Data::DepthAttachment`
+/// Resolves a depth texture + its load/clear ops into a `Data::DepthStencilAttachment`
 /// for the render pass. Mirror of `OpColorAttachment`. See
-/// `128-Depth Attachment.md`.
+/// `128-Depth-Stencil Attachment.md`.
 #[derive(Debug, Clone)]
-pub struct OpDepthAttachmentDesc {
+pub struct OpDepthStencilAttachmentDesc {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
     pub clear_depth: Option<InputPin<DtyFloat>>,
 }
 
-impl OpDepthAttachmentDesc {
+impl OpDepthStencilAttachmentDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut res = vec![self.depth.from];
         if let Some(clear_depth) = &self.clear_depth {
@@ -21,11 +21,11 @@ impl OpDepthAttachmentDesc {
     }
 }
 
-pub type OpDepthAttachment = OpDepthAttachmentDesc;
+pub type OpDepthStencilAttachment = OpDepthStencilAttachmentDesc;
 
-impl Operation for OpDepthAttachmentDesc {
+impl Operation for OpDepthStencilAttachmentDesc {
     fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("DepthAttachment")
+        self.label.as_deref().unwrap_or("DepthStencilAttachment")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
@@ -33,7 +33,7 @@ impl Operation for OpDepthAttachmentDesc {
             let value = ctx.resolve_data(self.depth.from)?;
             let Data::Image(image) = value else {
                 return Err(format!(
-                    "DepthAttachment depth pin fed by non-Image value {value:?} (compiler bug)"
+                    "DepthStencilAttachment depth pin fed by non-Image value {value:?} (compiler bug)"
                 )
                 .into());
             };
@@ -47,7 +47,7 @@ impl Operation for OpDepthAttachmentDesc {
                 let value = ctx.resolve_value(clear_depth.from)?;
                 let Value::Float(clear) = value else {
                     return Err(format!(
-                        "DepthAttachment clear_depth pin fed by non-Float value {value:?} (compiler bug)"
+                        "DepthStencilAttachment clear_depth pin fed by non-Float value {value:?} (compiler bug)"
                     )
                     .into());
                 };
@@ -56,13 +56,15 @@ impl Operation for OpDepthAttachmentDesc {
             None => wgpu::LoadOp::Load,
         };
 
-        Ok(vec![Data::DepthAttachment(DepthAttachmentData {
-            image,
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
+        Ok(vec![Data::DepthStencilAttachment(
+            DepthStencilAttachmentData {
+                image,
+                depth_ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
             },
-        })])
+        )])
     }
 
     fn kind(&self) -> OpKind {

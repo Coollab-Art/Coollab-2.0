@@ -14,14 +14,14 @@ mod convert_depth_to_image;
 mod convgraph;
 mod glsl;
 mod initial_color_attachment;
-mod initial_depth_attachment;
+mod initial_depth_stencil_attachment;
 mod parsing;
 mod side_by_side;
 mod uniforms;
 
 pub use convert_depth_to_image::*;
 pub use initial_color_attachment::*;
-pub use initial_depth_attachment::*;
+pub use initial_depth_stencil_attachment::*;
 pub use side_by_side::*;
 
 pub mod compile_switcher;

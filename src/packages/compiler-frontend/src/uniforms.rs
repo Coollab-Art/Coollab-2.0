@@ -76,7 +76,7 @@ macro_rules! define_convert_to {
                 | DataType::VertexBuffer
                 | DataType::VertexBufferLayout
                 | DataType::ColorAttachment
-                | DataType::DepthAttachment => {
+                | DataType::DepthStencilAttachment => {
                     return Err(format!("cannot convert a value to {to:?}").into());
                 }
             })

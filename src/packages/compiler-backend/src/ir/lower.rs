@@ -178,7 +178,7 @@ impl Lowering {
                 self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
                 let render_size =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
-                let depth_attachment = match &render_pass.depth_attachment {
+                let depth_stencil_attachment = match &render_pass.depth_stencil_attachment {
                     Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
                 };
@@ -215,7 +215,7 @@ impl Lowering {
                         bind_groups,
                         vertex_count: render_pass.vertex_count,
                         render_size,
-                        depth_attachment,
+                        depth_stencil_attachment,
                         color_attachments,
                         vertex_buffers,
                         index_buffer,
@@ -332,16 +332,15 @@ impl Lowering {
                         })),
                 )
             }
-            IrNode::InitDepth(op) => {
+            IrNode::UninitializedDepth(op) => {
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::InitDepth(OpInitDepthDesc {
-                            label: op.label.clone(),
-                            format: op.format,
-                            size: InputPin::new(size),
-                        })),
-                )
+                op_ref(self.out.add_operation(OperationDesc::UninitializedDepth(
+                    OpUninitializedDepthDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
             }
             IrNode::UninitializedImage(op) => {
                 let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
@@ -367,19 +366,22 @@ impl Lowering {
                     },
                 )))
             }
-            IrNode::DepthAttachment(op) => {
+            IrNode::DepthStencilAttachment(op) => {
                 let depth = self.resolve_pin(view, memo, &op.input_pins.depth)?;
                 let clear_depth = match op.input_pins.clear_depth.as_ref() {
                     Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
                 };
-                op_ref(self.out.add_operation(OperationDesc::DepthAttachment(
-                    OpDepthAttachmentDesc {
-                        label: op.label.clone(),
-                        depth: InputPin::new(depth),
-                        clear_depth,
-                    },
-                )))
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::DepthStencilAttachment(
+                            OpDepthStencilAttachmentDesc {
+                                label: op.label.clone(),
+                                depth: InputPin::new(depth),
+                                clear_depth,
+                            },
+                        )),
+                )
             }
             IrNode::LoadImage(op) => {
                 let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
@@ -875,10 +877,10 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::BindGroup(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
-        | IrNode::InitDepth(_)
+        | IrNode::UninitializedDepth(_)
         | IrNode::UninitializedImage(_)
         | IrNode::ColorAttachment(_)
-        | IrNode::DepthAttachment(_)
+        | IrNode::DepthStencilAttachment(_)
         | IrNode::LoadImage(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)

@@ -16,7 +16,7 @@ pub struct IrnRenderPass {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub(crate) depth_attachment: Option<InputPin<DtyDepthAttachment>>,
+    pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// Each attachment's name becomes the matching output pin's name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
@@ -48,7 +48,7 @@ impl IrnRenderPass {
                 .collect(),
             vertex_count,
             render_size: InputPin::new("render_size"),
-            depth_attachment: None,
+            depth_stencil_attachment: None,
             color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
             index_buffer: InputPin::new("index_buffer"),
@@ -74,12 +74,12 @@ impl IrnRenderPass {
     /// Set the depth attachment the pass renders into.
     /// Returns `()` for a statically-typed producer, `Result` for a
     /// runtime-typed one (e.g. another pass's `output_pin_named`).
-    pub fn set_depth_attachment<P: ConnectInto<DtyDepthAttachment>>(
+    pub fn set_depth_stencil_attachment<P: ConnectInto<DtyDepthStencilAttachment>>(
         &mut self,
         producer: P,
     ) -> P::Output {
         let (pin, result) = connected_pin("depth", producer);
-        self.depth_attachment = Some(pin);
+        self.depth_stencil_attachment = Some(pin);
         result
     }
 
@@ -120,7 +120,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &dyn InputPinView),
         );
         pins.push(&self.render_size);
-        if let Some(pin) = &self.depth_attachment {
+        if let Some(pin) = &self.depth_stencil_attachment {
             pins.push(pin as &dyn InputPinView);
         }
         pins.extend(
@@ -150,7 +150,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &mut dyn InputPinView),
         );
         pins.push(&mut self.render_size);
-        if let Some(pin) = &mut self.depth_attachment {
+        if let Some(pin) = &mut self.depth_stencil_attachment {
             pins.push(pin as &mut dyn InputPinView);
         }
         pins.extend(
@@ -180,7 +180,7 @@ impl IrNodeView for IrnRenderPass {
             .iter()
             .map(|pin| IrOutputPin::new(pin.name.clone(), DataType::Image))
             .collect();
-        if self.depth_attachment.is_some() {
+        if self.depth_stencil_attachment.is_some() {
             pins.push(IrOutputPin::new("depth", DataType::Depth));
         }
         pins

@@ -161,7 +161,7 @@ impl ImageData {
 
         // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
         // otherwise a blit render pass (library images are uploaded without
-        // `COPY_SRC`; depth sources always have it - see `OpInitDepth` - since
+        // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
         // depth formats can't blit).
         if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
             encoder.copy_texture_to_texture(

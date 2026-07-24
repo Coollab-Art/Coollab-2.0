@@ -24,7 +24,7 @@ pub enum Data {
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
     ColorAttachment(ColorAttachmentData),
-    DepthAttachment(DepthAttachmentData),
+    DepthStencilAttachment(DepthStencilAttachmentData),
 }
 
 #[derive(Clone, Debug)]
@@ -68,9 +68,9 @@ pub struct ColorAttachmentData {
 }
 
 #[derive(Clone, Debug)]
-pub struct DepthAttachmentData {
+pub struct DepthStencilAttachmentData {
     pub image: ImageData,
-    pub ops: wgpu::Operations<f32>,
+    pub depth_ops: wgpu::Operations<f32>,
 }
 
 #[derive(Clone, Debug)]

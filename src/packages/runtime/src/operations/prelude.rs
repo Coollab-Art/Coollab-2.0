@@ -16,13 +16,15 @@ pub use crate::operations::op_flat_color::OpFlatColorDesc;
 pub use crate::operations::op_frame_history_read::OpFrameHistoryReadDesc;
 pub use crate::operations::op_frame_history_write::OpFrameHistoryWriteDesc;
 pub use crate::operations::op_image_size::OpImageSizeDesc;
-pub use crate::operations::op_init_depth::{OpInitDepth, OpInitDepthDesc};
 pub use crate::operations::op_load_image::OpLoadImageDesc;
 pub use crate::operations::op_multi_channel_buffer_to_image::OpMultiChannelBufferToImageDesc;
 pub use crate::operations::op_render_pipeline::{OpRenderPipelineDesc, VertexBufferLayoutDesc};
 pub use crate::operations::op_sequence_desc::OpSequenceDesc;
 pub use crate::operations::op_shader_module::OpShaderModuleDesc;
 pub use crate::operations::op_uniform_buffer::OpUniformBufferDesc;
+pub use crate::operations::op_uninitialized_depth::{
+    OpUninitializedDepth, OpUninitializedDepthDesc,
+};
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;
 pub use crate::operations::pin::*;

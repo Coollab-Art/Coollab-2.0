@@ -16,14 +16,14 @@ pub struct UniformDesc {
 }
 
 pub use super::op_color_attachment::OpColorAttachmentDesc;
-pub use super::op_depth_attachment::OpDepthAttachmentDesc;
+pub use super::op_depth_stencil_attachment::OpDepthStencilAttachmentDesc;
 pub use super::op_index_buffer::OpIndexBufferDesc;
-pub use super::op_init_depth::OpInitDepthDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
 pub use super::op_render_size::OpRenderSizeDesc;
 pub use super::op_resize_image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
+pub use super::op_uninitialized_depth::OpUninitializedDepthDesc;
 pub use super::op_uninitialized_image::OpUninitializedImageDesc;
 pub use super::op_vertex_buffer::OpVertexBufferDesc;
 
@@ -41,14 +41,14 @@ pub enum OperationDesc {
     BindGroup(OpBindGroupDesc),
     RenderPipeline(OpRenderPipelineDesc),
     FlatColor(OpFlatColorDesc),
-    InitDepth(OpInitDepthDesc),
+    UninitializedDepth(OpUninitializedDepthDesc),
     UninitializedImage(OpUninitializedImageDesc),
     LoadImage(OpLoadImageDesc),
     VertexBuffer(OpVertexBufferDesc),
     IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
     ColorAttachment(OpColorAttachmentDesc),
-    DepthAttachment(OpDepthAttachmentDesc),
+    DepthStencilAttachment(OpDepthStencilAttachmentDesc),
     RenderSize(OpRenderSizeDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
@@ -74,14 +74,14 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColor(desc) => desc.label.as_deref(),
-            OperationDesc::InitDepth(desc) => desc.label.as_deref(),
+            OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
             OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
             OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
-            OperationDesc::DepthAttachment(desc) => desc.label.as_deref(),
+            OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
             OperationDesc::RenderSize(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
@@ -112,14 +112,14 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
             OperationDesc::FlatColor(op) => op.inputs(),
-            OperationDesc::InitDepth(op) => op.inputs(),
+            OperationDesc::UninitializedDepth(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),
             OperationDesc::VertexBuffer(desc) => desc.inputs(),
             OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
             OperationDesc::ColorAttachment(desc) => desc.inputs(),
-            OperationDesc::DepthAttachment(desc) => desc.inputs(),
+            OperationDesc::DepthStencilAttachment(desc) => desc.inputs(),
             OperationDesc::RenderSize(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),

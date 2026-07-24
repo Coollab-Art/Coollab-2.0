@@ -1,13 +1,13 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{initial_color_attachment, initial_depth_attachment};
+use compiler_frontend::{initial_color_attachment, initial_depth_stencil_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
 /// Exercises `LoadOp::Load` on a depth attachment across two passes sharing one
 /// depth buffer. Pass 1 draws a near yellow triangle in the middle (clearing
 /// depth to 1.0); pass 2 draws a farther blue quad over the whole screen,
-/// *loading* pass 1's depth+color instead of clearing. See `128-Depth Attachment.md`.
+/// *loading* pass 1's depth+color instead of clearing. See `128-Depth-Stencil Attachment.md`.
 pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::new();
 
@@ -63,8 +63,11 @@ pub fn test() -> Result<Ir> {
     let v_buffer_yellow = graph.add_node(IrnVertexBuffer::new(triangle_near));
     let i_buffer_yellow = graph.add_node(IrnIndexBuffer::new(triangle_indices));
 
-    let depth_attachment_1 =
-        initial_depth_attachment(&mut graph, render_size, wgpu::TextureFormat::Depth32Float);
+    let depth_stencil_attachment_1 = initial_depth_stencil_attachment(
+        &mut graph,
+        render_size,
+        wgpu::TextureFormat::Depth32Float,
+    );
     let color_attachment_1_node = initial_color_attachment(
         &mut graph,
         render_size,
@@ -80,7 +83,7 @@ pub fn test() -> Result<Ir> {
     let mut pass_1 = IrnRenderPass::new(Some("Near yellow triangle".into()), vec![], 3);
     pass_1.pipeline.connect(pipeline_yellow);
     pass_1.render_size.connect(render_size);
-    pass_1.set_depth_attachment(depth_attachment_1);
+    pass_1.set_depth_stencil_attachment(depth_stencil_attachment_1);
     pass_1.add_color_attachment("color", color_attachment_1_node);
     pass_1.add_vertex_buffer(v_buffer_yellow);
     pass_1.index_buffer.connect(i_buffer_yellow);
@@ -91,12 +94,12 @@ pub fn test() -> Result<Ir> {
     let v_buffer_blue = graph.add_node(IrnVertexBuffer::new(quad_far));
     let i_buffer_blue = graph.add_node(IrnIndexBuffer::new(quad_indices));
 
-    let mut depth_attachment_2 = IrnDepthAttachment::new();
-    depth_attachment_2
+    let mut depth_stencil_attachment_2 = IrnDepthStencilAttachment::new();
+    depth_stencil_attachment_2
         .input_pins
         .depth
         .connect(pass_1_node.output_pin_named("depth")?)?;
-    let depth_attachment_2_node = graph.add_node(depth_attachment_2);
+    let depth_stencil_attachment_2_node = graph.add_node(depth_stencil_attachment_2);
 
     let mut color_attachment_2 = IrnColorAttachment::new();
     color_attachment_2
@@ -108,7 +111,7 @@ pub fn test() -> Result<Ir> {
     let mut pass_2 = IrnRenderPass::new(Some("Far blue quad".into()), vec![], 3);
     pass_2.pipeline.connect(pipeline_blue);
     pass_2.render_size.connect(render_size);
-    pass_2.set_depth_attachment(depth_attachment_2_node);
+    pass_2.set_depth_stencil_attachment(depth_stencil_attachment_2_node);
     pass_2.add_color_attachment("color", color_attachment_2_node);
     pass_2.add_vertex_buffer(v_buffer_blue);
     pass_2.index_buffer.connect(i_buffer_blue);

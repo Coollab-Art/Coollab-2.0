@@ -5,28 +5,28 @@ use runtime::operations::wgpu;
 
 /// Produces a depth texture initialized to a specific size.
 #[derive(Debug, Clone)]
-pub struct IrnInitDepth {
+pub struct IrnUninitializedDepth {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
-    pub input_pins: InitDepthPins,
+    pub input_pins: UninitializedDepthPins,
 }
 
-impl IrnInitDepth {
+impl IrnUninitializedDepth {
     pub fn new(format: wgpu::TextureFormat) -> Self {
         Self {
             label: None,
             format,
-            input_pins: InitDepthPins::default(),
+            input_pins: UninitializedDepthPins::default(),
         }
     }
 }
 
 #[derive(Debug, Clone, IrInputPins)]
-pub struct InitDepthPins {
+pub struct UninitializedDepthPins {
     pub size: InputPin<DtyImageSize>,
 }
 
-impl IrNodeView for IrnInitDepth {
+impl IrNodeView for IrnUninitializedDepth {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -40,4 +40,4 @@ impl IrNodeView for IrnInitDepth {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(IrnInitDepth => Depth, InitDepth);
+impl_ir_node!(IrnUninitializedDepth => Depth, UninitializedDepth);

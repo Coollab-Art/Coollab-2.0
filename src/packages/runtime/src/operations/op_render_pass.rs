@@ -16,7 +16,7 @@ pub struct OpRenderPassDesc {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub depth_attachment: Option<InputPin<DtyDepthAttachment>>,
+    pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
@@ -30,7 +30,7 @@ impl OpRenderPassDesc {
         inputs.push(self.pipeline.from);
         inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
         inputs.push(self.render_size.from);
-        if let Some(dt) = &self.depth_attachment {
+        if let Some(dt) = &self.depth_stencil_attachment {
             inputs.push(dt.from);
         }
         for ca in &self.color_attachments {
@@ -64,7 +64,7 @@ impl OpRenderPassDesc {
     /// retained / cached producers stay intact (copy-on-consume; see
     /// `126-In-Place Attachment Mutation and Copy Insertion.md`).
     fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
-        if self.color_attachments.is_empty() && self.depth_attachment.is_none() {
+        if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
             return Err("RenderPass requires at least one attachment (color or depth)".into());
         }
 
@@ -125,22 +125,23 @@ impl OpRenderPassDesc {
             }
         }
 
-        let (depth_image, depth_texture_view, depth_ops) = if let Some(dt) = &self.depth_attachment
-        {
-            match ctx.resolve_data(dt.from)? {
-                Data::DepthAttachment(attachment) => {
-                    let (image, view) = consume_attachment(&attachment.image, ctx)?;
-                    (Some(image), Some(view), Some(attachment.ops))
+        let (depth_image, depth_texture_view, depth_ops) =
+            if let Some(dt) = &self.depth_stencil_attachment {
+                match ctx.resolve_data(dt.from)? {
+                    Data::DepthStencilAttachment(attachment) => {
+                        let (image, view) = consume_attachment(&attachment.image, ctx)?;
+                        (Some(image), Some(view), Some(attachment.depth_ops))
+                    }
+                    other => {
+                        return Err(format!(
+                            "depth_stencil_attachment pin fed by {other:?} (compiler bug)"
+                        )
+                        .into());
+                    }
                 }
-                other => {
-                    return Err(
-                        format!("depth_attachment pin fed by {other:?} (compiler bug)").into(),
-                    );
-                }
-            }
-        } else {
-            (None, None, None)
-        };
+            } else {
+                (None, None, None)
+            };
 
         let instance_end = if let Some(ic_pin) = &self.instance_end {
             match ctx.resolve_value(ic_pin.from)? {

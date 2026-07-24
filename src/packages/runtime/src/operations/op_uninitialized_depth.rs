@@ -3,23 +3,23 @@ use crate::prelude::*;
 use values::prelude::Value;
 
 #[derive(Debug, Clone)]
-pub struct OpInitDepthDesc {
+pub struct OpUninitializedDepthDesc {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpInitDepthDesc {
+impl OpUninitializedDepthDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.size.from]
     }
 }
 
-pub type OpInitDepth = OpInitDepthDesc;
+pub type OpUninitializedDepth = OpUninitializedDepthDesc;
 
-impl Operation for OpInitDepthDesc {
+impl Operation for OpUninitializedDepthDesc {
     fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("InitDepth")
+        self.label.as_deref().unwrap_or("UninitializedDepth")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
@@ -27,7 +27,7 @@ impl Operation for OpInitDepthDesc {
             let value = ctx.resolve_value(self.size.from)?;
             let Value::ImageSize(size) = value else {
                 return Err(format!(
-                    "InitDepth size pin fed by non-ImageSize value {value:?} (compiler bug)"
+                    "UninitializedDepth size pin fed by non-ImageSize value {value:?} (compiler bug)"
                 )
                 .into());
             };

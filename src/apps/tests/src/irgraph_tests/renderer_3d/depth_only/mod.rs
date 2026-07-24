@@ -1,6 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{convert_depth_to_image, initial_depth_attachment};
+use compiler_frontend::{convert_depth_to_image, initial_depth_stencil_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
@@ -64,14 +64,17 @@ pub fn test() -> Result<Ir> {
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let depth_attachment_node =
-        initial_depth_attachment(&mut graph, render_size, wgpu::TextureFormat::Depth32Float);
+    let depth_stencil_attachment_node = initial_depth_stencil_attachment(
+        &mut graph,
+        render_size,
+        wgpu::TextureFormat::Depth32Float,
+    );
 
     // The pass under test: a depth attachment and no color attachments.
     let mut render_pass = IrnRenderPass::new(Some("Depth-Only Pass".into()), vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size);
-    render_pass.set_depth_attachment(depth_attachment_node);
+    render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
     render_pass.add_vertex_buffer(v_buffer);
     render_pass.index_buffer.connect(i_buffer);
     let depth_pass = graph.add_node(render_pass);

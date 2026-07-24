@@ -1,6 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{initial_color_attachment, initial_depth_attachment};
+use compiler_frontend::{initial_color_attachment, initial_depth_stencil_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
@@ -10,7 +10,7 @@ pub fn test() -> Result<Ir> {
     // Cube mesh generator
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
     // Where (X, Y, Z) is position and (Nx, Ny, Nz) is the surface normal.
-    let vertices = vec![
+    let mut vertices = vec![
         // Front face (+Z) -> Normal points straight forward
         -0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 0
         0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 1
@@ -43,7 +43,7 @@ pub fn test() -> Result<Ir> {
         -0.5, -0.5, 0.5, 0.0, -1.0, 0.0, // 23
     ];
 
-    let indices = vec![
+    let mut indices = vec![
         0, 1, 2, 2, 3, 0, // Front face
         4, 5, 6, 6, 7, 4, // Back face
         8, 9, 10, 10, 11, 8, // Right face
@@ -52,29 +52,19 @@ pub fn test() -> Result<Ir> {
         20, 21, 22, 22, 23, 20, // Bottom face
     ];
 
-    // Instance data: one vec3 offset per instance
-    let instance_data = vec![
-        -1.0, -1.0, -1.0, //
-        -0.75, -0.75, -0.75, //
-        -0.5, -0.5, -0.5, //
-        -0.25, -0.25, -0.25, //
-        0.0, 0.0, 0.0, //
-        0.25, 0.25, -0.25, //
-        0.5, 0.5, -0.5, //
-        0.75, 0.75, -0.75, //
-        1.0, 1.0, -1.0, //
-    ];
-    let inst_buffer = graph.add_node(IrnVertexBuffer::new(instance_data));
+    let mut vertices2 = vertices.clone();
+    for i in (0..vertices2.len()).step_by(6) {
+        vertices2[i] += 0.5; // Offset X
+        vertices2[i + 1] += 0.5; // Offset Y
+        vertices2[i + 2] -= 0.5; // Offset Z (further away)
+    }
+    vertices.extend(vertices2);
 
-    let inst_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
-        3 * 4, // 3 floats per instance * 4 bytes
-        wgpu::VertexStepMode::Instance,
-        vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
-            offset: 0,
-            shader_location: 2,
-        }],
-    ));
+    let mut indices2 = indices.clone();
+    for idx in &mut indices2 {
+        *idx += 24; // 24 vertices per cube
+    }
+    indices.extend(indices2);
 
     let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         6 * 4, // array_stride: 6 floats (X,Y,Z, Nx,Ny,Nz) * 4 bytes each
@@ -113,14 +103,16 @@ pub fn test() -> Result<Ir> {
     pipeline.fragment_shader.connect(fragment);
 
     pipeline.add_vertex_buffer_layout(v_buffer_layout);
-    pipeline.add_vertex_buffer_layout(inst_buffer_layout);
 
     let pipeline_node = graph.add_node(pipeline);
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let depth_attachment_node =
-        initial_depth_attachment(&mut graph, render_size, wgpu::TextureFormat::Depth32Float);
+    let depth_stencil_attachment_node = initial_depth_stencil_attachment(
+        &mut graph,
+        render_size,
+        wgpu::TextureFormat::Depth32Float,
+    );
 
     let color_attachment_node = initial_color_attachment(
         &mut graph,
@@ -134,20 +126,17 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    render_pass.set_depth_attachment(depth_attachment_node);
-    render_pass.add_color_attachment("color", color_attachment_node);
-    render_pass.add_vertex_buffer(v_buffer);
-    render_pass.add_vertex_buffer(inst_buffer);
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
+        render_pass.pipeline.connect(pipeline_node);
+        render_pass.render_size.connect(render_size);
+        render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
+        render_pass.add_color_attachment("color", color_attachment_node);
+        render_pass.add_vertex_buffer(v_buffer);
+        render_pass.index_buffer.connect(i_buffer);
+        graph.add_node(render_pass)
+    };
 
-    let instance_end_node = graph.add_node(IrnConstant::new(UintValue(9)));
-    render_pass.set_instance_end(instance_end_node);
-
-    render_pass.index_buffer.connect(i_buffer);
-    let output = graph.add_node(render_pass);
-    graph.set_output(output.output_pin_named("color")?);
-
+    graph.set_output(render_pass.output_pin_named("color")?);
     Ok(Ir::from_node(graph))
 }

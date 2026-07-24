@@ -7,6 +7,7 @@ use super::compile::{
 use super::parse as isf;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
+use crate::initial_color_attachment;
 use crate::uniforms::{UniformProducers, connect_uniforms};
 use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
@@ -435,13 +436,17 @@ pub(super) fn create_pass_nodes(
         pipeline.fragment_shader.connect(fragment_shader);
         let pipeline_node = graph.add_node(pipeline);
 
-        let mut uninit_image = IrnUninitializedImage::new(output_format);
-        uninit_image.input_pins.size.connect(render_size_producer);
-        let uninit_image_node = graph.add_node(uninit_image);
-
-        let mut color_attachment = IrnColorAttachment::new();
-        color_attachment.input_pins.image.connect(uninit_image_node);
-        let color_attachment_node = graph.add_node(color_attachment);
+        let color_attachment_node = initial_color_attachment(
+            graph,
+            render_size_producer,
+            output_format,
+            ColorValue {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            },
+        );
 
         let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);
         render_pass.pipeline.connect(pipeline_node);

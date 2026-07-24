@@ -73,7 +73,7 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBufferLayout;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyColorAttachment;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthAttachment;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthStencilAttachment;
         // One marker per `Value` kind.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -96,7 +96,7 @@ macro_rules! define_pin_data_types {
             VertexBuffer,
             VertexBufferLayout,
             ColorAttachment,
-            DepthAttachment,
+            DepthStencilAttachment,
             $( $variant, )*
         }
 
@@ -105,7 +105,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, IndexBuffer, VertexBuffer, VertexBufferLayout, ColorAttachment, DepthAttachment);
+        impl_static_pin_kind!(Image, Depth, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, IndexBuffer, VertexBuffer, VertexBufferLayout, ColorAttachment, DepthStencilAttachment);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {

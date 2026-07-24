@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnColorAttachment,
-    IrnConstant, IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
-    IrnShaderModule, IrnUniformBuffer, IrnUninitializedImage, IrnVariable, OutputPin,
+    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant,
+    IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
+    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin,
 };
 use runtime::operations::{
     prelude::{
@@ -11,7 +11,8 @@ use runtime::operations::{
 };
 use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
 use values::prelude::{
-    FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata, Vec4Value,
+    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata,
+    Vec4Value,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
@@ -20,6 +21,7 @@ use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
+use crate::initial_color_attachment;
 use crate::uniforms::{UniformProducers, connect_uniforms};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
@@ -350,13 +352,17 @@ pub(super) fn create_render_pass_node(
 
     let render_size_node = graph.add_node(IrnRenderSize);
 
-    let mut uninit_image = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    uninit_image.input_pins.size.connect(render_size_node);
-    let uninit_image_node = graph.add_node(uninit_image);
-
-    let mut color_attachment = IrnColorAttachment::new();
-    color_attachment.input_pins.image.connect(uninit_image_node);
-    let color_attachment_node = graph.add_node(color_attachment);
+    let color_attachment_node = initial_color_attachment(
+        graph,
+        render_size_node,
+        wgpu::TextureFormat::Rgba8Unorm,
+        ColorValue {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        },
+    );
 
     let mut render_pass = IrnRenderPass::new(Some(label), vec![bind_group], 3);
     render_pass.pipeline.connect(pipeline_node);

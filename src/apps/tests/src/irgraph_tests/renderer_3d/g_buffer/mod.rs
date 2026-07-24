@@ -1,7 +1,8 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    convert_depth_to_image, initial_color_attachment, initial_depth_attachment, side_by_side,
+    convert_depth_to_image, initial_color_attachment, initial_depth_stencil_attachment,
+    side_by_side,
 };
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
@@ -115,8 +116,11 @@ pub fn test() -> Result<Ir> {
         })
     };
 
-    let depth_attachment_node =
-        initial_depth_attachment(&mut graph, square_size, wgpu::TextureFormat::Depth32Float);
+    let depth_stencil_attachment_node = initial_depth_stencil_attachment(
+        &mut graph,
+        square_size,
+        wgpu::TextureFormat::Depth32Float,
+    );
 
     let transparent = ColorValue {
         r: 0.0,
@@ -140,7 +144,7 @@ pub fn test() -> Result<Ir> {
     let mut render_pass = IrnRenderPass::new(Some("G-Buffer Pass".into()), vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(square_size);
-    render_pass.set_depth_attachment(depth_attachment_node);
+    render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
     render_pass.add_color_attachment("albedo", color_attachment_albedo_node);
     render_pass.add_color_attachment("normal", color_attachment_normal_node);
     render_pass.add_vertex_buffer(v_buffer);
