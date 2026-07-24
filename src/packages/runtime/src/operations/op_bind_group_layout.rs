@@ -24,7 +24,7 @@ impl Operation for OpBindGroupLayout {
         self.label.as_deref().unwrap_or("BindGroupLayout")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx
             .wgpu
             .device
@@ -32,7 +32,7 @@ impl Operation for OpBindGroupLayout {
                 entries: &self.layout.entries,
                 label: None,
             });
-        Ok(Data::BindGroupLayout(BindGroupLayoutData { layout }))
+        Ok(vec![Data::BindGroupLayout(BindGroupLayoutData { layout })])
     }
 
     fn kind(&self) -> OpKind {

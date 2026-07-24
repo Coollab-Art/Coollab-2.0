@@ -4,7 +4,7 @@ use compiler_backend::ir::*;
 use values::prelude::PathValue;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let mut node = IrnLoadImage::new(false);
     node.input_pins
         .path

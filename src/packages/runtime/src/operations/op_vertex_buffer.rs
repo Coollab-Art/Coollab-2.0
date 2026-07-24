@@ -31,7 +31,7 @@ impl Operation for OpVertexBuffer {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx
             .wgpu
             .device
@@ -48,11 +48,11 @@ impl Operation for OpVertexBuffer {
             attributes: &wgpu::vertex_attr_array![0 => Float32x3],
         };
 
-        Ok(Data::VertexBuffer(VertexBufferData {
+        Ok(vec![Data::VertexBuffer(VertexBufferData {
             buffer,
             layout,
             vertex_count: (self.desc.data.len() / 3) as u32,
-        }))
+        })])
     }
 
     fn kind(&self) -> OpKind {

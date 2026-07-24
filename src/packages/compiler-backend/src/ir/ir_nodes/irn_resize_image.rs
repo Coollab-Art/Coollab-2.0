@@ -11,6 +11,12 @@ pub struct IrnResizeImage {
     pub input_pins: ResizeImagePins,
 }
 
+impl IrnResizeImage {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ResizeImagePins {
     pub image: InputPin<DtyImage>,

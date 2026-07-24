@@ -1,10 +1,11 @@
 use crate::Result;
 use compiler_backend::ir::*;
+use compiler_frontend::{initial_color_attachment, initial_depth_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
-// use values::prelude::*;
+use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
 
     // Cube mesh generator
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
@@ -93,46 +94,46 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], Some(wgpu::TextureFormat::Depth32Float), vec![]);
+    let mut pipeline = IrnRenderPipeline::new(
+        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
+        Some(wgpu::TextureFormat::Depth32Float),
+        vec![],
+    );
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
 
-    let mut vbl_pin = InputPin::new("Layout 0");
-    vbl_pin.connect(v_buffer_layout);
-    pipeline.vertex_buffer_layouts.push(vbl_pin);
+    pipeline.add_vertex_buffer_layout(v_buffer_layout);
 
     let pipeline_node = graph.add_node(pipeline);
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let mut init_depth = IrnInitDepth::new(wgpu::TextureFormat::Depth32Float);
-    init_depth.input_pins.size.connect(render_size);
-    let init_depth_node = graph.add_node(init_depth);
+    let depth_attachment_node =
+        initial_depth_attachment(&mut graph, render_size, wgpu::TextureFormat::Depth32Float);
 
-    let mut init_color = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    init_color.input_pins.size.connect(render_size);
-    let init_color_node = graph.add_node(init_color);
+    let color_attachment_node = initial_color_attachment(
+        &mut graph,
+        render_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        ColorValue {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        },
+    );
 
-    let mut color_attachment = IrnColorAttachment::default();
-    color_attachment.input_pins.image.connect(init_color_node);
-    let color_attachment_node = graph.add_node(color_attachment);
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
+        render_pass.pipeline.connect(pipeline_node);
+        render_pass.render_size.connect(render_size);
+        render_pass.set_depth_attachment(depth_attachment_node);
+        render_pass.add_color_attachment("color", color_attachment_node);
+        render_pass.add_vertex_buffer(v_buffer);
+        render_pass.index_buffer.connect(i_buffer);
+        graph.add_node(render_pass)
+    };
 
-    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    let mut depth_pin = InputPin::new("depth");
-    depth_pin.connect(init_depth_node);
-    render_pass.depth_texture = Some(depth_pin);
-
-    let mut ca_pin = InputPin::new("Color Attachment 0");
-    ca_pin.connect(color_attachment_node);
-    render_pass.color_attachments.push(ca_pin);
-    let mut vb_pin = InputPin::new("Vertex Buffer 0");
-    vb_pin.connect(v_buffer);
-    render_pass.vertex_buffers.push(vb_pin);
-    render_pass.index_buffer.connect(i_buffer);
-    let output = graph.add_node(render_pass);
-    graph.set_output(output);
-
+    graph.set_output(render_pass.output_pin_named("color")?);
     Ok(Ir::from_node(graph))
 }

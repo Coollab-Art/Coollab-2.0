@@ -1,5 +1,6 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_indexed_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeHandle,
+    NodeIndex, OutputPin, connected_pin,
 };
 use runtime::operations::prelude::*;
 
@@ -15,12 +16,13 @@ pub struct IrnRenderPass {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub depth_texture: Option<InputPin<DtyImage>>,
-    pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
-    pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
+    pub(crate) depth_attachment: Option<InputPin<DtyDepthAttachment>>,
+    /// Each attachment's name becomes the matching output pin's name.
+    pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
+    pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: InputPin<DtyIndexBuffer>,
-    pub instance_end: Option<InputPin<DtyUint>>,
-    pub instance_start: Option<InputPin<DtyUint>>,
+    pub(crate) instance_start: Option<InputPin<DtyUint>>,
+    pub(crate) instance_end: Option<InputPin<DtyUint>>,
 }
 
 impl IrnRenderPass {
@@ -40,19 +42,69 @@ impl IrnRenderPass {
                 .map(|(group_index, producer)| {
                     (
                         group_index,
-                        connected_indexed_pin("bind_group", group_index, producer),
+                        connected_pin(format!("bind_group_{group_index}"), producer).0,
                     )
                 })
                 .collect(),
             vertex_count,
             render_size: InputPin::new("render_size"),
-            depth_texture: None,
+            depth_attachment: None,
             color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
             index_buffer: InputPin::new("index_buffer"),
             instance_end: None,
             instance_start: None,
         }
+    }
+
+    /// Add a color attachment the pass renders into. `name` also names the
+    /// matching output pin (select it later with `output_pin_named(name)`).
+    /// Returns `()` for a statically-typed producer, `Result` for a
+    /// runtime-typed one (e.g. another pass's `output_pin_named`).
+    pub fn add_color_attachment<P: ConnectInto<DtyColorAttachment>>(
+        &mut self,
+        name: impl Into<String>,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(name, producer);
+        self.color_attachments.push(pin);
+        result
+    }
+
+    /// Set the depth attachment the pass renders into.
+    /// Returns `()` for a statically-typed producer, `Result` for a
+    /// runtime-typed one (e.g. another pass's `output_pin_named`).
+    pub fn set_depth_attachment<P: ConnectInto<DtyDepthAttachment>>(
+        &mut self,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin("depth", producer);
+        self.depth_attachment = Some(pin);
+        result
+    }
+
+    /// Add a vertex buffer (auto-named `vertex_buffer_N`).
+    pub fn add_vertex_buffer<P: ConnectInto<DtyVertexBuffer>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin(
+            format!("vertex_buffer_{}", self.vertex_buffers.len()),
+            producer,
+        );
+        self.vertex_buffers.push(pin);
+        result
+    }
+
+    /// Set the (inclusive) lower bound of the instance range drawn.
+    pub fn set_instance_start<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin("instance_start", producer);
+        self.instance_start = Some(pin);
+        result
+    }
+
+    /// Set the (exclusive) upper bound of the instance range drawn.
+    pub fn set_instance_end<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin("instance_end", producer);
+        self.instance_end = Some(pin);
+        result
     }
 }
 
@@ -68,7 +120,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &dyn InputPinView),
         );
         pins.push(&self.render_size);
-        if let Some(pin) = &self.depth_texture {
+        if let Some(pin) = &self.depth_attachment {
             pins.push(pin as &dyn InputPinView);
         }
         pins.extend(
@@ -98,7 +150,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &mut dyn InputPinView),
         );
         pins.push(&mut self.render_size);
-        if let Some(pin) = &mut self.depth_texture {
+        if let Some(pin) = &mut self.depth_attachment {
             pins.push(pin as &mut dyn InputPinView);
         }
         pins.extend(
@@ -120,8 +172,30 @@ impl IrNodeView for IrnRenderPass {
         }
         pins
     }
+    /// One image output per color attachment (named after the attachment pin),
+    /// plus `"depth"` when a depth texture is attached.
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        Self::output_pins_impl()
+        let mut pins: Vec<IrOutputPin> = self
+            .color_attachments
+            .iter()
+            .map(|pin| IrOutputPin::new(pin.name.clone(), DataType::Image))
+            .collect();
+        if self.depth_attachment.is_some() {
+            pins.push(IrOutputPin::new("depth", DataType::Depth));
+        }
+        pins
     }
 }
-impl_ir_node!(boxed IrnRenderPass => Image, RenderPass);
+
+/// Multi-output: `add_node` hands back a `NodeHandle`; select an output with
+/// `output_pin_named` (or `output_pin()` when there is exactly one).
+/// See `125-Multi-Output Operations.md`.
+impl IntoIrNode for IrnRenderPass {
+    type Outputs = NodeHandle;
+    fn into_node(self) -> IrNode {
+        IrNode::RenderPass(Box::new(self))
+    }
+    fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
+        NodeHandle::new(base, node)
+    }
+}

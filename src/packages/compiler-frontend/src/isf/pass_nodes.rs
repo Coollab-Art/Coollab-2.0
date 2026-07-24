@@ -113,11 +113,8 @@ pub(super) fn create_shared_ubo_node(
     // Size fields are declared `vec2` but fed by `ImageSize` producers;
     // `connect_uniforms` inserts the `ImageSize -> Vec2` convert.
     for entry in shared_image_entries {
-        let mut image_size = IrnImageSize {
-            label: Some(format!("Size of '{}' ({isf_name})", entry.name)),
-            ..Default::default()
-        };
-        image_size.input_pins.image.connect(entry.producer);
+        let mut image_size = IrnImageSize::new(entry.producer);
+        image_size.label = Some(format!("Size of '{}' ({isf_name})", entry.name));
         let producer = graph.add_node(image_size);
         uniforms.push((
             size_field_name(&entry.name),
@@ -395,7 +392,7 @@ pub(super) fn create_pass_nodes(
                             b: 1.,
                             a: 1.,
                         }));
-                        let mut flat_color = IrnFlatColor::default();
+                        let mut flat_color = IrnFlatColor::new();
                         flat_color.input_pins.color.connect(color);
                         flat_color
                             .input_pins
@@ -442,7 +439,7 @@ pub(super) fn create_pass_nodes(
         uninit_image.input_pins.size.connect(render_size_producer);
         let uninit_image_node = graph.add_node(uninit_image);
 
-        let mut color_attachment = IrnColorAttachment::default();
+        let mut color_attachment = IrnColorAttachment::new();
         color_attachment.input_pins.image.connect(uninit_image_node);
         let color_attachment_node = graph.add_node(color_attachment);
 
@@ -451,12 +448,13 @@ pub(super) fn create_pass_nodes(
         // The render size is fed by the same `IrnRenderSizeExpression` that feeds
         // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
         render_pass.render_size.connect(render_size_producer);
+        render_pass.add_color_attachment("color", color_attachment_node);
 
-        let mut ca_pin = InputPin::new("Color Attachment 0");
-        ca_pin.connect(color_attachment_node);
-        render_pass.color_attachments.push(ca_pin);
-
-        let node: OutputPin<DtyImage> = graph.add_node(render_pass).output_pin();
+        // The pass's sole output (one color attachment, no depth).
+        let node = graph
+            .add_node(render_pass)
+            .output_pin_named("color")?
+            .try_typed::<DtyImage>()?;
 
         // A persistent buffer captures this pass's output into its frame history,
         // read back as last frame next frame.
@@ -493,8 +491,8 @@ pub(super) fn create_pass_nodes(
 }
 
 fn transparent_fallback_graph() -> IrNode {
-    let mut graph = IrnGraph::default();
-    let mut flat_color = IrnFlatColor::default();
+    let mut graph = IrnGraph::new();
+    let mut flat_color = IrnFlatColor::new();
     flat_color
         .input_pins
         .color

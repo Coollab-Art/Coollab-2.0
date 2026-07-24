@@ -1,5 +1,6 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_indexed_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_pin,
+    impl_ir_node,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -20,7 +21,9 @@ pub struct IrnRenderPipeline {
     /// Dynamic-arity: one slot per `@group(N)`, position = group index; `None`
     /// is an empty group.
     pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
-    pub vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
+    /// Built via `add_vertex_buffer_layout` so the node owns each pin's name
+    /// (see the "node owns its pins' metadata" rule in `1-ir-architecture.md`).
+    pub(crate) vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
 }
 
 impl IrnRenderPipeline {
@@ -42,12 +45,27 @@ impl IrnRenderPipeline {
                 .enumerate()
                 .map(|(group_index, producer)| {
                     producer.map(|producer| {
-                        connected_indexed_pin("bind_group_layout", group_index as u32, producer)
+                        connected_pin(format!("bind_group_layout_{group_index}"), producer).0
                     })
                 })
                 .collect(),
             vertex_buffer_layouts: Vec::new(),
         }
+    }
+
+    /// Add a vertex-buffer layout (auto-named `vertex_buffer_layout_N`; the
+    /// position is the `@location` base the buffer binds at). Same return
+    /// convention as `InputPin::connect`.
+    pub fn add_vertex_buffer_layout<P: ConnectInto<DtyVertexBufferLayout>>(
+        &mut self,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(
+            format!("vertex_buffer_layout_{}", self.vertex_buffer_layouts.len()),
+            producer,
+        );
+        self.vertex_buffer_layouts.push(pin);
+        result
     }
 }
 

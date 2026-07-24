@@ -1,0 +1,3 @@
+// Four square (height x height) strips side by side, so width = 4 * default
+// height (96).
+[{ width: 384, height: 96 }]

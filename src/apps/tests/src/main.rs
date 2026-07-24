@@ -173,9 +173,7 @@ fn run() -> Result<ExitCode> {
     // created: a file that gets recreated every run keeps existing on disk
     // the whole time, so e.g. a VSCode tab pinned on it survives across runs.
     // See `123-Test Runner Tmp Cleanup.md`.
-    remove_files_if(&tmp_dir, |file_name| {
-        !tmp_files_created.contains(file_name)
-    });
+    remove_files_if(&tmp_dir, |file_name| !tmp_files_created.contains(file_name));
 
     // Print summary
     match args.run_mode {

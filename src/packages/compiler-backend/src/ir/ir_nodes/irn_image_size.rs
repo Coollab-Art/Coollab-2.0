@@ -1,16 +1,26 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
-use ir_derive::IrInputPins;
+use crate::ir::{
+    InputPin, InputPinView, IntoOutputPin, IrNodeView, IrOutputPin, TypedAtConstruction,
+    impl_ir_node,
+};
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone, Default)]
+/// Reads the pixel size of a texture. The input is a `TypedAtConstruction` pin so
+/// it accepts either a color image or a depth texture (both are `Data::Image` at
+/// runtime, and `.size()` is format-agnostic); `lower` validates it is one of
+/// those. Built via `new`, which types the pin from its producer.
+#[derive(Debug, Clone)]
 pub struct IrnImageSize {
     pub label: Option<String>,
-    pub input_pins: ImageSizePins,
+    pub image: InputPin<TypedAtConstruction>,
 }
 
-#[derive(Debug, Clone, IrInputPins)]
-pub struct ImageSizePins {
-    pub image: InputPin<DtyImage>,
+impl IrnImageSize {
+    pub fn new(producer: impl IntoOutputPin) -> Self {
+        Self {
+            label: None,
+            image: InputPin::new_connected("image", producer),
+        }
+    }
 }
 
 impl IrNodeView for IrnImageSize {
@@ -18,10 +28,10 @@ impl IrNodeView for IrnImageSize {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        vec![&self.image]
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        vec![&mut self.image]
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
         Self::output_pins_impl()

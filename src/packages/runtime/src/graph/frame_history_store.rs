@@ -102,7 +102,6 @@ mod tests {
         ImageData::from_cpu(
             CpuImage(std::sync::Arc::new(image::DynamicImage::new_rgba8(1, 1))),
             ColorSpace::Srgb,
-            DataOwnership::WontChange,
         )
     }
 

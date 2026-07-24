@@ -16,7 +16,7 @@ use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut main = IrnGraph::default();
+    let mut main = IrnGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
     let moving_disk = main
@@ -78,8 +78,8 @@ void main() {
 }
 
 fn transparent_fallback() -> IrNode {
-    let mut graph = IrnGraph::default();
-    let mut flat_color = IrnFlatColor::default();
+    let mut graph = IrnGraph::new();
+    let mut flat_color = IrnFlatColor::new();
     flat_color
         .input_pins
         .color

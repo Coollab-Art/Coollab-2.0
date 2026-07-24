@@ -28,9 +28,9 @@ impl Operation for OpFrameHistoryWrite {
         "FrameHistoryWrite" // TODO(Feedback) maybe nice to show the history_id in the label?
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let (mut image, content_version) = ctx.resolve_image_with_version(self.image.from)?;
+        let (image, content_version) = ctx.resolve_image_with_version(self.image.from)?;
         ctx.frame_histories.write(
             self.history_id,
             self.max_frames_ago,
@@ -38,10 +38,10 @@ impl Operation for OpFrameHistoryWrite {
             image.clone(),
             content_version,
         );
-        // Pass the image through; the transient render-pass texture it came from
-        // won't be mutated, so downstream may keep reading it.
-        image.ownership = DataOwnership::WontChange;
-        Ok(Data::Image(image))
+        // Pass the image through (the ring retains it; that's safe because no op
+        // ever mutates its input - the render pass deep-copies any attachment
+        // input before writing, see `126-In-Place Attachment Mutation and Copy Insertion.md`).
+        Ok(vec![Data::Image(image)])
     }
 
     fn kind(&self) -> OpKind {

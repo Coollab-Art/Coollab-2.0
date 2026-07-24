@@ -45,7 +45,7 @@ impl Operation for OpLoadImage {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Value::Path(path) = ctx.resolve_value(self.desc.path.from)? else {
             return Err("LoadImage path pin must resolve to a Path".into());
         };
@@ -53,11 +53,11 @@ impl Operation for OpLoadImage {
         if let Some((cached_path, image_data)) = &self.cached_image
             && *cached_path == canonical_path
         {
-            return Ok(Data::Image(image_data.clone()));
+            return Ok(vec![Data::Image(image_data.clone())]);
         }
         let image_data = ctx.image_library.get_from_file(&canonical_path)?;
         self.cached_image = Some((canonical_path, image_data.clone()));
-        Ok(Data::Image(image_data))
+        Ok(vec![Data::Image(image_data)])
     }
 
     fn preload(&mut self, ctx: &mut PreloadContext) {

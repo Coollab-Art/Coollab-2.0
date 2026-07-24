@@ -16,8 +16,9 @@ pub struct OpSequence {
     graph: DiGraph<Box<dyn Operation>, ()>,
     /// Precomputed topological execution order (dependencies come first).
     execution_order: Vec<NodeIndex>,
-    /// Per-operation cached output, indexed by `OpIndex` (== graph node index).
-    op_caches: Vec<Option<VersionedData>>,
+    /// Per-operation cached outputs, indexed by `OpIndex` (== graph node index).
+    /// `Arc` so the per-frame gather clones a pointer, not the outputs.
+    op_caches: Vec<Option<Arc<VersionedOutputs>>>,
     /// Per-operation upstream operations it depends on (gathered before execute).
     op_inputs: Vec<Vec<OpIndex>>,
     /// Resolved-on-reference pool, indexed by `SourceIndex`.
@@ -112,9 +113,9 @@ impl OpSequence {
             let node_idx = self.execution_order[i];
             let op_index = OpIndex(node_idx.index());
 
-            // Gather this op's upstream operation outputs (owned clones release
-            // the borrow on op_caches before the &mut self phases below).
-            let mut operation_outputs: HashMap<OpIndex, VersionedData> = HashMap::new();
+            // Gather this op's upstream operation outputs (owned Arc clones
+            // release the borrow on op_caches before the &mut self phases below).
+            let mut operation_outputs: HashMap<OpIndex, Arc<VersionedOutputs>> = HashMap::new();
             for dep in &self.op_inputs[op_index.0] {
                 let cached = self.op_caches[dep.0].as_ref().cloned().ok_or_else(|| {
                     format!("operation {dep:?} has no cached output (toposort invariant violated)")
@@ -184,7 +185,7 @@ impl OpSequence {
             let node = &mut *self.graph[node_idx];
             let mut ctx = GpuContext::new(shared.reborrow(), &mut self.frame_histories, op_inputs);
 
-            let data = node
+            let outputs = node
                 .execute(&mut ctx)
                 .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?;
             let version = match current_version {
@@ -192,7 +193,7 @@ impl OpSequence {
                 OpVersion::DependsOn(v) => v,
                 OpVersion::AlwaysChanges => previous_version + 1,
             };
-            self.op_caches[op_index.0] = Some(VersionedData { data, version });
+            self.op_caches[op_index.0] = Some(Arc::new(VersionedOutputs { outputs, version }));
         }
 
         Ok(())
@@ -200,9 +201,9 @@ impl OpSequence {
 
     pub(crate) fn output_data(&self) -> Option<Data> {
         match self.output? {
-            OutputPinRef::Operation { op, .. } => {
-                self.op_caches[op.0].as_ref().map(|o| o.data.clone())
-            }
+            OutputPinRef::Operation { op, output } => self.op_caches[op.0]
+                .as_ref()
+                .and_then(|o| o.outputs.get(output).cloned()),
             // A sequence's output is always an operation; a bare source output is degenerate.
             OutputPinRef::Source(_) => None,
         }
@@ -232,6 +233,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::InitDepth(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
+        OperationDesc::DepthAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),

@@ -1,4 +1,4 @@
-﻿use crate::prelude::*;
+use crate::prelude::*;
 use derivative::Derivative;
 use realfft::RealFftPlanner;
 
@@ -39,24 +39,24 @@ impl Operation for OpFFT {
         self.desc.label.as_deref().unwrap_or("FFT")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::Buffer(samples) = ctx.resolve_data(self.desc.audio.from)? else {
             return Err("FFT node expects Buffer input".into());
         };
 
         if samples.is_empty() {
-            return Ok(Data::Buffer(Arc::new(vec![
+            return Ok(vec![Data::Buffer(Arc::new(vec![
                 0.0;
                 self.desc.output_sample_count
                     as usize
-            ])));
+            ]))]);
         }
 
         let fft = self.planner.plan_fft_forward(samples.len());
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft);
         let result = max_downsample(&magnitudes, self.desc.output_sample_count as usize);
 
-        Ok(Data::Buffer(Arc::new(result)))
+        Ok(vec![Data::Buffer(Arc::new(result))])
     }
 
     fn kind(&self) -> OpKind {

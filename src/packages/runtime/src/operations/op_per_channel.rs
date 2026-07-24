@@ -54,7 +54,7 @@ impl Operation for OpPerChannel {
         self.inner.on_before_frame(variables);
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let channels: Vec<Arc<Vec<f32>>> = match ctx.resolve_data(self.audio.from)? {
             Data::MultiChannelBuffer(buffer) => buffer.into_channels(),
             other => {
@@ -87,9 +87,9 @@ impl Operation for OpPerChannel {
             }
         }
 
-        Ok(Data::MultiChannelBuffer(MultiChannelBufferData::new(
+        Ok(vec![Data::MultiChannelBuffer(MultiChannelBufferData::new(
             result_channels,
-        )))
+        ))])
     }
 
     fn kind(&self) -> OpKind {

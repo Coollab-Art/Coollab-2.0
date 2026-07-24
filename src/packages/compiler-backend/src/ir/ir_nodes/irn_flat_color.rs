@@ -13,6 +13,12 @@ pub struct IrnFlatColor {
     pub input_pins: FlatColorPins,
 }
 
+impl IrnFlatColor {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 #[derive(Debug, Clone, IrInputPins)]
 pub struct FlatColorPins {
     pub color: InputPin<DtyColor>,

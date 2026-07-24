@@ -40,4 +40,4 @@ impl IrNodeView for IrnInitDepth {
         Self::output_pins_impl()
     }
 }
-impl_ir_node!(IrnInitDepth => Image, InitDepth);
+impl_ir_node!(IrnInitDepth => Depth, InitDepth);

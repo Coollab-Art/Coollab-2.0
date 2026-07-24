@@ -36,7 +36,7 @@ impl Operation for OpBindGroup {
         self.label.as_deref().unwrap_or("BindGroup")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx.resolve_bind_group_layout(self.layout.from)?;
 
         // Phase 1: resolve every binding's resource into owned values that outlive
@@ -89,7 +89,7 @@ impl Operation for OpBindGroup {
                 label: self.label.as_deref(),
             });
 
-        Ok(Data::BindGroup(BindGroupData { bind_group }))
+        Ok(vec![Data::BindGroup(BindGroupData { bind_group })])
     }
 
     fn kind(&self) -> OpKind {

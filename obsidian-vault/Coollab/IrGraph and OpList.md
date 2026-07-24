@@ -7,7 +7,6 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Open questions
 - Full subgraph `Signature` model: the nominal-kind taxonomy (Filter / Transition / Generator / Modifier / BlendMode / Custom?), composition / matching rules, and the wrapper-graph machinery. `85-IrGraph and OpList.md` commits only to `Signature` being a desc-level, runtime-invisible, nominal tag over the main `GraphInput`s.
 - The `IrGraph` name is provisional - revisit if several distinct intermediate graphs appear (it sits between a future [[UiGraph]] and the OpList).
-- Multi-output caching: the `Operation` trait allows 0 / 1 / many outputs, but the cache stays single-output until a real multi-output producer needs it.
 
 - Would be cool if from the UI graph, when we put a ISF node, we can still zoom into the ISF node and see the low-level graph : maybe each node of the low-level graph is also usable from the UI : this makes the UI graph a strict superset of the low-level graph, so the user has a single UI to view the two seemlessly
 - For low-level graph two colors of nodes : Operations and Sources (both dimmmed colors, so when seen inside a UI graph we can identify them as the scary low-level stuff (though a GraphInput or Variable node is not that low-level, not is a LoadImage node) Maybe not a good idea actually) This is an important point : the nodes of the low-level graph will mostly also appear in the UI graph. Maybe one exception is like RenderPass / BindGroup nodes which are complex low-level GPU stuff that a user will never want to write (though advanced users could). Maybe it's still good if the UI graph wraps all of the low-level nodes so it can filter which ones it exposes or not, and maybe change their params a bit to make it nicer for users, add utility helpers, hide complex low-level stuff etc.
@@ -31,7 +30,7 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Construction-model redesign shipped (2026 July 1, see `105-Graph as Node and Ir Wrapper.md`)
 
 - Typed `.output::<T>("name")` accessor on the graph-node handle (single-output graphs use `NodeHandle`'s first-output producer); only matters once multi-output graph *consumption* exists.
-- Cut by the adversarial pass: leaf-op multi-output (one op, two textures - graph multi-output covers the real case for free; prefer a "3D image" `Data` type), and the render-pass fluent builder (no consumer; write a throwaway 3D pass-chain first). `wgsl_shader`/`uniform_buffer().field()` authoring helpers wait on the planned API rework.
+- Cut by the adversarial pass: the render-pass fluent builder (no consumer; write a throwaway 3D pass-chain first). `wgsl_shader`/`uniform_buffer().field()` authoring helpers wait on the planned API rework.
 
 ## Pin-model overhaul follow-ups (see `108-Pin-Model Overhaul.md`)
 

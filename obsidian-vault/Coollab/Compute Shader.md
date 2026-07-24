@@ -1,1 +1,3 @@
 [Nice interview](https://youtu.be/b6bzhFImXtM) about the [[POP]] implementation in [[TouchDesigner]]
+- First concrete motivation on the horizon: the depth-range reduction (min/max over the depth buffer) for auto near/far normalization in [[Texture Type]]'s depth->image conversion. A parallel reduction (workgroup-shared min/max, log-step) is exactly what compute is good at, versus an awkward multi-pass mip-style fragment reduction. Note the final depth->color *write* stays a trivial fragment pass either way - only the reduction wants compute.
+- The depth->image debug helper (`convert_depth_to_image`) deliberately uses a fragment fullscreen pass, NOT compute => the per-pixel copy is embarrassingly parallel with no compute advantage.

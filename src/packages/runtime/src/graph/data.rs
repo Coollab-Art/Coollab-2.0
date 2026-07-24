@@ -5,16 +5,6 @@ use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::Arc;
 use values::prelude::Value;
 
-/// Whether this data might be modified in the future.
-/// Used e.g. by Feedback nodes to decide whether to hold or blit.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DataOwnership {
-    /// This data has already been produced and will/should never be modified again. It's safe to keep that handle and read from it at any time
-    WontChange,
-    /// This data might be modified again on the next frame. If you want to read from it on the next frame, you should make a deep copy
-    MightChange,
-}
-
 /// The universal data type that flows between operations.
 /// Most variants are cheap to clone (images and buffers are
 /// `Arc`-backed); the exception is `Value::String` / `Value::Path`, whose clone
@@ -34,6 +24,7 @@ pub enum Data {
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
     ColorAttachment(ColorAttachmentData),
+    DepthAttachment(DepthAttachmentData),
 }
 
 #[derive(Clone, Debug)]
@@ -77,7 +68,22 @@ pub struct ColorAttachmentData {
 }
 
 #[derive(Clone, Debug)]
+pub struct DepthAttachmentData {
+    pub image: ImageData,
+    pub ops: wgpu::Operations<f32>,
+}
+
+#[derive(Clone, Debug)]
 pub struct VersionedData {
     pub data: Data,
+    pub version: u64,
+}
+
+/// An operation's cached outputs (one `Data` per output pin, in `output_pins()`
+/// order) plus the version they were produced at. All outputs of an op are
+/// produced together and cache-gated by the one version.
+#[derive(Clone, Debug)]
+pub struct VersionedOutputs {
+    pub outputs: Vec<Data>,
     pub version: u64,
 }

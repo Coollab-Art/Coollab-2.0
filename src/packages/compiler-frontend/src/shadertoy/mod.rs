@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant,
-    IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
-    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin, IrnUninitializedImage, IrnColorAttachment,
+    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnColorAttachment,
+    IrnConstant, IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
+    IrnShaderModule, IrnUniformBuffer, IrnUninitializedImage, IrnVariable, OutputPin,
 };
 use runtime::operations::{
     prelude::{
@@ -28,7 +28,7 @@ const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 
 pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
 
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
@@ -338,8 +338,11 @@ pub(super) fn create_render_pass_node(
         vec![InputPin::new_connected(UBO_NAME, ubo_node)],
     )?;
     layouts.verify_all_bind_groups_created()?;
-    let mut pipeline =
-        IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, layouts.pins());
+    let mut pipeline = IrnRenderPipeline::new(
+        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
+        None,
+        layouts.pins(),
+    );
     pipeline.label = Some(format!("{label} pipeline"));
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
@@ -351,17 +354,17 @@ pub(super) fn create_render_pass_node(
     uninit_image.input_pins.size.connect(render_size_node);
     let uninit_image_node = graph.add_node(uninit_image);
 
-    let mut color_attachment = IrnColorAttachment::default();
+    let mut color_attachment = IrnColorAttachment::new();
     color_attachment.input_pins.image.connect(uninit_image_node);
     let color_attachment_node = graph.add_node(color_attachment);
 
     let mut render_pass = IrnRenderPass::new(Some(label), vec![bind_group], 3);
     render_pass.pipeline.connect(pipeline_node);
     render_pass.render_size.connect(render_size_node);
+    render_pass.add_color_attachment("color", color_attachment_node);
 
-    let mut ca_pin = InputPin::new("Color Attachment 0");
-    ca_pin.connect(color_attachment_node);
-    render_pass.color_attachments.push(ca_pin);
-
-    Ok(graph.add_node(render_pass).output_pin())
+    graph
+        .add_node(render_pass)
+        .output_pin_named("color")?
+        .try_typed::<DtyImage>()
 }

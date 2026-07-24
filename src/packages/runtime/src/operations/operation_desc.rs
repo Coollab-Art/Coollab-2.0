@@ -16,14 +16,15 @@ pub struct UniformDesc {
 }
 
 pub use super::op_color_attachment::OpColorAttachmentDesc;
+pub use super::op_depth_attachment::OpDepthAttachmentDesc;
 pub use super::op_index_buffer::OpIndexBufferDesc;
 pub use super::op_init_depth::OpInitDepthDesc;
-pub use super::op_uninitialized_image::OpUninitializedImageDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
 pub use super::op_render_size::OpRenderSizeDesc;
 pub use super::op_resize_image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
+pub use super::op_uninitialized_image::OpUninitializedImageDesc;
 pub use super::op_vertex_buffer::OpVertexBufferDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
@@ -47,6 +48,7 @@ pub enum OperationDesc {
     IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
     ColorAttachment(OpColorAttachmentDesc),
+    DepthAttachment(OpDepthAttachmentDesc),
     RenderSize(OpRenderSizeDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
@@ -79,6 +81,7 @@ impl OperationDesc {
             OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
             OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
+            OperationDesc::DepthAttachment(desc) => desc.label.as_deref(),
             OperationDesc::RenderSize(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
@@ -116,6 +119,7 @@ impl OperationDesc {
             OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
             OperationDesc::ColorAttachment(desc) => desc.inputs(),
+            OperationDesc::DepthAttachment(desc) => desc.inputs(),
             OperationDesc::RenderSize(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),

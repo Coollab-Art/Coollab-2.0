@@ -16,6 +16,10 @@ pub struct AudioVolumePins {
 }
 
 impl IrnAudioVolume {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn labeled(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

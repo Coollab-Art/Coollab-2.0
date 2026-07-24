@@ -113,7 +113,7 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     )
     .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    let mut parent = IrnGraph::default();
+    let mut parent = IrnGraph::new();
     if !node.input_pins().is_empty() {
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");

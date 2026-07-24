@@ -15,7 +15,7 @@ const FRAMES_AGO: i32 = 10;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut main = IrnGraph::default();
+    let mut main = IrnGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
     let image = main
@@ -43,14 +43,14 @@ pub fn test() -> Result<Ir> {
 }
 
 fn magenta_fallback() -> IrNode {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let color = graph.add_node(IrnConstant::new(ColorValue {
         r: 1.,
         g: 0.,
         b: 1.,
         a: 1.,
     }));
-    let mut flat_color = IrnFlatColor::default();
+    let mut flat_color = IrnFlatColor::new();
     flat_color.input_pins.color.connect(color);
     flat_color
         .input_pins

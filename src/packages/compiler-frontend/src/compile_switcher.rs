@@ -50,7 +50,7 @@ pub struct CompiledSwitcher {
 }
 
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
-    let mut top_graph = IrnGraph::default();
+    let mut top_graph = IrnGraph::new();
     let mut all_variables = Vec::new();
 
     // Compile each scene into its own subgraph.
@@ -149,7 +149,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
         ))
     ));
 
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     ctx.register_variable(
         time_variable_id.clone(),
         NamedVariable {

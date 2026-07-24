@@ -67,7 +67,7 @@ impl Operation for OpVideoPlayer {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Playback time (seconds) flows in through the time pin.
         let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
             Value::Float(seconds) => seconds.0 as f64,
@@ -107,7 +107,7 @@ impl Operation for OpVideoPlayer {
             if let Some(cached) = cache.as_ref()
                 && cached.frame_index == target_frame
             {
-                return Ok(Data::Image(cached.image_data.clone()));
+                return Ok(vec![Data::Image(cached.image_data.clone())]);
             }
         }
 
@@ -143,7 +143,6 @@ impl Operation for OpVideoPlayer {
         let image_data = ImageData::from_cpu(
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
             ColorSpace::Srgb,
-            DataOwnership::MightChange,
         );
 
         // Update cache
@@ -158,7 +157,7 @@ impl Operation for OpVideoPlayer {
             });
         }
 
-        Ok(Data::Image(image_data))
+        Ok(vec![Data::Image(image_data)])
     }
 
     fn kind(&self) -> OpKind {

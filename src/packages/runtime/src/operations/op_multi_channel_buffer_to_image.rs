@@ -26,7 +26,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         self.label.as_deref().unwrap_or("MultiChannelBufferToImage")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::MultiChannelBuffer(buffer) = ctx.resolve_data(self.buffer.from)? else {
             return Err(
                 "MultiChannelBufferToImage: input is not a multi-channel buffer (compiler bug)"
@@ -87,11 +87,10 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         // is a model wart; LinearRgb is the least-wrong choice (no sRGB encode/decode
         // intent). Part of the broader ColorSpace refactor (ImageData should carry
         // raw/non-color formats without asserting a color space).
-        Ok(Data::Image(ImageData::from_gpu(
+        Ok(vec![Data::Image(ImageData::from_gpu(
             texture,
             ColorSpace::LinearRgb,
-            DataOwnership::WontChange,
-        )))
+        ))])
     }
 
     fn kind(&self) -> OpKind {

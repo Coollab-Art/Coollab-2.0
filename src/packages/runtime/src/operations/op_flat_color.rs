@@ -23,7 +23,7 @@ impl Operation for OpFlatColorDesc {
         self.label.as_deref().unwrap_or("FlatColor")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.color.from)?;
         let Value::Color(color) = value else {
             return Err(format!(
@@ -41,10 +41,10 @@ impl Operation for OpFlatColorDesc {
             };
             size.0
         };
-        Ok(Data::Image(
+        Ok(vec![Data::Image(
             ctx.image_library
                 .get_flat_color(color.r, color.g, color.b, color.a, size),
-        ))
+        )])
     }
 
     fn kind(&self) -> OpKind {

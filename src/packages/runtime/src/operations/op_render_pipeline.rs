@@ -51,7 +51,7 @@ impl Operation for OpRenderPipeline {
         self.label.as_deref().unwrap_or("RenderPipeline")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.wgpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
@@ -84,10 +84,10 @@ impl Operation for OpRenderPipeline {
             &bind_group_layouts,
             &vertex_buffer_layouts,
         )?;
-        Ok(Data::RenderPipeline(Arc::new(RenderPipelineData {
+        Ok(vec![Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,
             color_targets: self.color_targets.clone(),
-        })))
+        }))])
     }
 
     fn kind(&self) -> OpKind {

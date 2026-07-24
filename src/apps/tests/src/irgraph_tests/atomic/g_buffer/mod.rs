@@ -1,15 +1,19 @@
 use crate::Result;
 use compiler_backend::ir::*;
+use compiler_frontend::{
+    convert_depth_to_image, initial_color_attachment, initial_depth_attachment, side_by_side,
+};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut ctx = IrConstructionCtx::default();
+    let mut graph = IrnGraph::new();
 
     // Cube mesh generator
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
     // Where (X, Y, Z) is position and (Nx, Ny, Nz) is the surface normal.
-    let mut vertices = vec![
+    let vertices = vec![
         // Front face (+Z) -> Normal points straight forward
         -0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 0
         0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 1
@@ -42,7 +46,7 @@ pub fn test() -> Result<Ir> {
         -0.5, -0.5, 0.5, 0.0, -1.0, 0.0, // 23
     ];
 
-    let mut indices = vec![
+    let indices = vec![
         0, 1, 2, 2, 3, 0, // Front face
         4, 5, 6, 6, 7, 4, // Back face
         8, 9, 10, 10, 11, 8, // Right face
@@ -50,20 +54,6 @@ pub fn test() -> Result<Ir> {
         16, 17, 18, 18, 19, 16, // Top face
         20, 21, 22, 22, 23, 20, // Bottom face
     ];
-
-    let mut vertices2 = vertices.clone();
-    for i in (0..vertices2.len()).step_by(6) {
-        vertices2[i] += 0.5; // Offset X
-        vertices2[i + 1] += 0.5; // Offset Y
-        vertices2[i + 2] -= 0.5; // Offset Z (further away)
-    }
-    vertices.extend(vertices2);
-
-    let mut indices2 = indices.clone();
-    for idx in &mut indices2 {
-        *idx += 24; // 24 vertices per cube
-    }
-    indices.extend(indices2);
 
     let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         6 * 4, // array_stride: 6 floats (X,Y,Z, Nx,Ny,Nz) * 4 bytes each
@@ -104,60 +94,58 @@ pub fn test() -> Result<Ir> {
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
 
-    let mut vbl_pin = InputPin::new("Layout 0");
-    vbl_pin.connect(v_buffer_layout);
-    pipeline.vertex_buffer_layouts.push(vbl_pin);
+    pipeline.add_vertex_buffer_layout(v_buffer_layout);
 
     let pipeline_node = graph.add_node(pipeline);
 
-    let render_size = graph.add_node(IrnRenderSize);
+    // The g-buffer and lit-composite passes render into squares (height x height)
+    // so each cube reads undistorted; the four side-by-side strips then fill the
+    // 4*height-wide render size (set in `g_buffer.json5`).
+    let square_size = {
+        let mut render_size_pin = InputPin::new("render_size");
+        render_size_pin.connect(graph.add_node(IrnRenderSize));
+        graph.add_node(IrnRenderSizeExpression {
+            label: Some("Square (height x height)".into()),
+            render_size: IrRenderSize {
+                width: Some("$HEIGHT".to_string()),
+                height: Some("$HEIGHT".to_string()),
+                render_size: Some(render_size_pin),
+                variables: vec![],
+            },
+        })
+    };
 
-    let mut init_depth = IrnInitDepth::new(wgpu::TextureFormat::Depth32Float);
-    init_depth.input_pins.size.connect(render_size);
-    let init_depth_node = graph.add_node(init_depth);
+    let depth_attachment_node =
+        initial_depth_attachment(&mut graph, square_size, wgpu::TextureFormat::Depth32Float);
 
-    let mut init_albedo = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    init_albedo.input_pins.size.connect(render_size);
-    let init_albedo_node = graph.add_node(init_albedo);
-
-    let mut init_normal = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    init_normal.input_pins.size.connect(render_size);
-    let init_normal_node = graph.add_node(init_normal);
-
-    let mut color_attachment_albedo = IrnColorAttachment::default();
-    color_attachment_albedo
-        .input_pins
-        .image
-        .connect(init_albedo_node);
-    let color_attachment_albedo_node = graph.add_node(color_attachment_albedo);
-
-    let mut color_attachment_normal = IrnColorAttachment::default();
-    color_attachment_normal
-        .input_pins
-        .image
-        .connect(init_normal_node);
-    let color_attachment_normal_node = graph.add_node(color_attachment_normal);
+    let transparent = ColorValue {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.0,
+    };
+    let color_attachment_albedo_node = initial_color_attachment(
+        &mut graph,
+        square_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        transparent,
+    );
+    let color_attachment_normal_node = initial_color_attachment(
+        &mut graph,
+        square_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        transparent,
+    );
 
     let mut render_pass = IrnRenderPass::new(Some("G-Buffer Pass".into()), vec![], 3);
     render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    let mut depth_pin = InputPin::new("depth");
-    depth_pin.connect(init_depth_node);
-    render_pass.depth_texture = Some(depth_pin);
-
-    let mut albedo_pin = InputPin::new("albedo");
-    albedo_pin.connect(color_attachment_albedo_node);
-    render_pass.color_attachments.push(albedo_pin);
-
-    let mut normal_pin = InputPin::new("normal");
-    normal_pin.connect(color_attachment_normal_node);
-    render_pass.color_attachments.push(normal_pin);
-
-    let mut vb_pin = InputPin::new("Vertex Buffer 0");
-    vb_pin.connect(v_buffer);
-    render_pass.vertex_buffers.push(vb_pin);
+    render_pass.render_size.connect(square_size);
+    render_pass.set_depth_attachment(depth_attachment_node);
+    render_pass.add_color_attachment("albedo", color_attachment_albedo_node);
+    render_pass.add_color_attachment("normal", color_attachment_normal_node);
+    render_pass.add_vertex_buffer(v_buffer);
     render_pass.index_buffer.connect(i_buffer);
-    let _gbuffer_pass = graph.add_node(render_pass);
+    let gbuffer_pass = graph.add_node(render_pass);
 
     // Final full-screen pass
     let final_vertex = graph.add_node(IrnShaderModule::wgsl(
@@ -225,28 +213,19 @@ pub fn test() -> Result<Ir> {
         value: runtime::operations::prelude::InterpolationFilter::Linear.to_value(),
     }));
 
-    let mut init_final = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    init_final.input_pins.size.connect(render_size);
-    let init_final_node = graph.add_node(init_final);
-
-    let mut color_attachment_final = IrnColorAttachment::default();
-    color_attachment_final
-        .input_pins
-        .image
-        .connect(init_final_node);
-    let color_attachment_final_node = graph.add_node(color_attachment_final);
-
-    // TODO: the final pass reads the same textures the g-buffer pass wrote to,
-    // but there's no explicit dependency edge yet (the bind group connects to
-    // the IrnUninitializedImage nodes, not the g-buffer render pass output).
-    // The user has a planned solution for this image-alias ordering problem.
+    let color_attachment_final_node = initial_color_attachment(
+        &mut graph,
+        square_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        transparent,
+    );
 
     let bind_group_node_final = graph.add_node(IrnBindGroup::new(
         None,
         layout_node.output_pin(),
         vec![
-            InputPin::new_connected("albedo_texture", init_albedo_node),
-            InputPin::new_connected("normal_texture", init_normal_node),
+            InputPin::new_connected("albedo_texture", gbuffer_pass.output_pin_named("albedo")?),
+            InputPin::new_connected("normal_texture", gbuffer_pass.output_pin_named("normal")?),
             InputPin::new_connected("samp", sampler.output_pin().unwrap()),
         ],
     ));
@@ -257,14 +236,33 @@ pub fn test() -> Result<Ir> {
         3,
     );
     final_pass.pipeline.connect(final_pipeline_node);
-    final_pass.render_size.connect(render_size);
+    final_pass.render_size.connect(square_size);
+    final_pass.add_color_attachment("Final Color Attachment", color_attachment_final_node);
+    let final_pass_node = graph.add_node(final_pass);
 
-    let mut ca_final_pin = InputPin::new("Final Color Attachment");
-    ca_final_pin.connect(color_attachment_final_node);
-    final_pass.color_attachments.push(ca_final_pin);
+    let mut depth_vis = convert_depth_to_image()?;
+    depth_vis
+        .input_pin("depth")?
+        .connect(gbuffer_pass.output_pin_named("depth")?)?;
+    let depth_vis_node = graph.add_node(depth_vis);
 
-    let output = graph.add_node(final_pass);
+    // Show every g-buffer texture in the snapshot, next to the final composite:
+    // four strips, `final | albedo | normal | depth`.
+    let mut side_by_side_node = side_by_side(&mut ctx, 4)?;
+    side_by_side_node
+        .input_pin("image_0")?
+        .connect(final_pass_node.output_pin_named("Final Color Attachment")?)?;
+    side_by_side_node
+        .input_pin("image_1")?
+        .connect(gbuffer_pass.output_pin_named("albedo")?)?;
+    side_by_side_node
+        .input_pin("image_2")?
+        .connect(gbuffer_pass.output_pin_named("normal")?)?;
+    side_by_side_node
+        .input_pin("image_3")?
+        .connect(depth_vis_node.output_pin()?)?;
+    let output = graph.add_node(side_by_side_node).output_pin()?;
     graph.set_output(output);
 
-    Ok(Ir::from_node(graph))
+    Ok(ctx.finish(graph))
 }

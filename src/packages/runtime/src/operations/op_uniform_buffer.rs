@@ -55,7 +55,7 @@ impl Operation for OpUniformBuffer {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let resolve = ResolveContext::from(ctx);
         let current_versions: Vec<u64> = self
             .uniforms
@@ -98,9 +98,9 @@ impl Operation for OpUniformBuffer {
 
         self.uniforms_versions_during_last_update = current_versions;
 
-        Ok(Data::UniformBuffer(UniformBufferData {
+        Ok(vec![Data::UniformBuffer(UniformBufferData {
             buffer: self.cached_buffer.as_ref().unwrap().clone(), // unwrap() is safe because we just constructed the cached buffer
-        }))
+        })])
     }
 
     fn kind(&self) -> OpKind {

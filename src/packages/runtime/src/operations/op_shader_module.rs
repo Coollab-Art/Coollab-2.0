@@ -30,7 +30,7 @@ impl Operation for OpShaderModule {
         self.label.as_deref().unwrap_or("ShaderModule")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let source = match self.language {
             ShaderLanguage::Wgsl => wgpu::ShaderSource::Wgsl(Cow::Borrowed(&self.code)),
             // TODO(Shader) Wire Vulkan-GLSL: compile GLSL -> naga -> ShaderSource
@@ -45,10 +45,10 @@ impl Operation for OpShaderModule {
         };
 
         let module = make_shader_module(ctx.wgpu, source)?;
-        Ok(Data::Shader(Arc::new(CompiledShader {
+        Ok(vec![Data::Shader(Arc::new(CompiledShader {
             module,
             entry_point: self.entry_point.clone(),
-        })))
+        }))])
     }
 
     fn kind(&self) -> OpKind {

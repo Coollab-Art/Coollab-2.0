@@ -11,7 +11,7 @@ use variables::prelude::*;
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let source_id = VariableId("source".to_owned());
@@ -56,7 +56,7 @@ pub fn test() -> Result<Ir> {
         width: 32,
         height: 24,
     })));
-    let mut resize = IrnResizeImage::default();
+    let mut resize = IrnResizeImage::new();
     resize.input_pins.image.connect(load_image);
     resize.input_pins.placement.connect(placement);
     resize.input_pins.filter.connect(filter);

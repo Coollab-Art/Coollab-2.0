@@ -5,13 +5,16 @@
 //! `#[derive(IrInputPins)]` `input_pins` sub-struct (fixed-arity ops) or a typed
 //! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
 //! a node (`IrNode::Graph`, its pins the inner graph's boundary ports); sources
-//! have no inputs and one typed output. `add_node` returns a `NodeRef` to the added
-//! node; a producer is always a typed `OutputPin` handle (the bare
-//! `OutputPinAddress` is only the stored edge address); `lower` turns a root
-//! node into a runnable `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
+//! have no inputs and one typed output. `add_node` returns a handle to the added
+//! node - `NodeRef<T>` for a single-output node, `NodeHandle` (explicit output
+//! selection) for a multi-output node or graph, `()` for a sink; a producer is
+//! always a typed `OutputPin` handle (the bare `OutputPinAddress` is only the
+//! stored edge address); `lower` turns a root node into a runnable
+//! `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model),
-//! and `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`).
+//! `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`), and
+//! `125-Multi-Output Operations.md`.
 
 mod bind_group_layout;
 mod ir_nodes;
@@ -21,7 +24,7 @@ mod ubo_layout;
 pub use bind_group_layout::*;
 pub use ir_nodes::*;
 pub use lower::lower;
-pub(crate) use pin::connected_indexed_pin;
+pub(crate) use pin::connected_pin;
 pub use pin::{
     ConnectInto, InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     StaticPinKind, TypedAtConstruction,
@@ -33,8 +36,8 @@ use std::marker::PhantomData;
 use utils::Result;
 use variables::prelude::{NamedVariable, VariableId};
 
-/// A producer's output, for the editor to enumerate. Operations are
-/// single-output today; the data type lets the UI color/validate the pin.
+/// A producer's output, for the editor to enumerate; the data type lets the UI
+/// color/validate the pin.
 #[derive(Debug, Clone)]
 pub struct IrOutputPin {
     pub name: String,
@@ -91,6 +94,7 @@ pub enum IrNode {
     InitDepth(IrnInitDepth),
     UninitializedImage(IrnUninitializedImage),
     ColorAttachment(IrnColorAttachment),
+    DepthAttachment(IrnDepthAttachment),
     LoadImage(IrnLoadImage),
     VertexBuffer(IrnVertexBuffer),
     VertexBufferLayout(IrnVertexBufferLayout),
@@ -136,6 +140,7 @@ macro_rules! with_node {
             IrNode::InitDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,
             IrNode::ColorAttachment($node) => $body,
+            IrNode::DepthAttachment($node) => $body,
             IrNode::LoadImage($node) => $body,
             IrNode::VertexBuffer($node) => $body,
             IrNode::VertexBufferLayout($node) => $body,
@@ -358,7 +363,7 @@ impl NodeHandle {
     /// there is exactly one.
     pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.outputs.as_slice() {
-            [output] => Ok(self.producer(output)),
+            [_] => Ok(self.producer(0)),
             outputs => Err(format!(
                 "output_pin() needs exactly one output but the node has {}; select one with output_pin_named",
                 outputs.len()
@@ -369,14 +374,20 @@ impl NodeHandle {
 
     /// A named output as a runtime-typed producer. Errs if no output has `name`.
     pub fn output_pin_named(&self, name: &str) -> Result<OutputPin<TypedAtConstruction>> {
-        let Some(output) = self.outputs.iter().find(|output| output.name == name) else {
+        let Some(index) = self.outputs.iter().position(|output| output.name == name) else {
             return Err(format!("no output named '{name}'").into());
         };
-        Ok(self.producer(output))
+        Ok(self.producer(index))
     }
 
-    fn producer(&self, output: &IrOutputPin) -> OutputPin<TypedAtConstruction> {
-        OutputPin::new_typed(OutputPinAddress::new(self.node), output.data_type)
+    fn producer(&self, output: usize) -> OutputPin<TypedAtConstruction> {
+        OutputPin::new_typed(
+            OutputPinAddress {
+                node: self.node,
+                output,
+            },
+            self.outputs[output].data_type,
+        )
     }
 }
 
@@ -422,6 +433,12 @@ impl PinConnector<'_> {
 }
 
 impl IrnGraph {
+    /// A fresh, empty graph. Populate it with `add_node` / `set_output` / etc.
+    /// (Prefer `new()` over `default()` at call sites; see guidelines.)
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// Add a node, returning the handle to the added *node*: a `NodeRef<DataType>`
     /// for a single-output node, `()` for an output-less sink (e.g.
     /// `IrnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a

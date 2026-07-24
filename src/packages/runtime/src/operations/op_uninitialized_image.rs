@@ -1,4 +1,4 @@
-use crate::gpu::texture_pool::TextureSpec;
+use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use values::prelude::Value;
 
@@ -22,7 +22,7 @@ impl Operation for OpUninitializedImageDesc {
         self.label.as_deref().unwrap_or("UninitializedImage")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = {
             let value = ctx.resolve_value(self.size.from)?;
             let Value::ImageSize(size) = value else {
@@ -43,15 +43,17 @@ impl Operation for OpUninitializedImageDesc {
                     | wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::COPY_DST,
-                mip_level_count: 1,
+                // Mipmapped so downstream passes that sample this image (after a
+                // render pass wrote into it and regenerated the mips) get proper
+                // filtering.
+                mip_level_count: max_mip_levels(size),
             },
         );
 
-        Ok(Data::Image(ImageData::from_gpu(
+        Ok(vec![Data::Image(ImageData::from_gpu(
             texture,
             ColorSpace::LinearRgb,
-            DataOwnership::WontChange,
-        )))
+        ))])
     }
 
     fn kind(&self) -> OpKind {

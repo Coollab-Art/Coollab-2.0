@@ -23,7 +23,7 @@ impl Operation for OpAudioVolumeDesc {
         self.label.as_deref().unwrap_or("Audio Volume")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::Buffer(samples) = ctx.resolve_data(self.audio.from)? else {
             return Err("Audio Volume node expects Buffer input".into());
         };
@@ -35,7 +35,7 @@ impl Operation for OpAudioVolumeDesc {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(Data::Value(Value::Float(FloatValue(rms))))
+        Ok(vec![Data::Value(Value::Float(FloatValue(rms)))])
     }
 
     fn kind(&self) -> OpKind {

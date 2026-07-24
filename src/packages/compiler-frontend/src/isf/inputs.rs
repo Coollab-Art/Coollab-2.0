@@ -282,7 +282,7 @@ fn add_audio_node(
                 graph,
                 capture,
                 IrNode::AudioVolume(
-                    IrnAudioVolume::default().labeled(format!("Audio Volume for '{name}'")),
+                    IrnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
                 ),
             )
         }

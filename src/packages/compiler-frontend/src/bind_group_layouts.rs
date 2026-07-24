@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn build_bind_group_for_an_undeclared_group_errors() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(
             layouts
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn verify_errs_until_every_group_got_a_bind_group() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(layouts.verify_all_bind_groups_created().is_err());
         layouts
@@ -178,7 +178,7 @@ mod tests {
     /// building a bind group there errors, and verify needs nothing for it.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
         let mut layouts = BindGroupLayouts::add_to_graph(
             &mut graph,

@@ -31,7 +31,7 @@ impl Operation for OpIndexBuffer {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx
             .wgpu
             .device
@@ -41,10 +41,10 @@ impl Operation for OpIndexBuffer {
                 usage: wgpu::BufferUsages::INDEX,
             });
 
-        Ok(Data::IndexBuffer(IndexBufferData {
+        Ok(vec![Data::IndexBuffer(IndexBufferData {
             buffer,
             index_count: self.desc.data.len() as u32,
-        }))
+        })])
     }
 
     fn kind(&self) -> OpKind {

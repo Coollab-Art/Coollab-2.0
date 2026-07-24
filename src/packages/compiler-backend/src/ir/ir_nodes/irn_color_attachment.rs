@@ -1,11 +1,28 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{
+    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, connected_pin, impl_ir_node,
+};
 use runtime::operations::prelude::*;
 
-/// A color attachment that binds an image and an optional clear color.
+/// A color attachment that binds an image and an optional clear color (no clear
+/// color -> the pass loads/preserves the incoming image).
 #[derive(Debug, Clone, Default)]
 pub struct IrnColorAttachment {
     pub label: Option<String>,
     pub input_pins: ColorAttachmentPins,
+}
+
+impl IrnColorAttachment {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Clear the image to `producer`'s color at the pass's start (otherwise the
+    /// pass loads/preserves the incoming image).
+    pub fn set_clear_color<P: ConnectInto<DtyColor>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin("clear_color", producer);
+        self.input_pins.clear_color = Some(pin);
+        result
+    }
 }
 
 #[derive(Debug, Clone)]

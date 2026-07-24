@@ -87,7 +87,7 @@ mod tests {
     /// any other node's pins.
     #[test]
     fn field_pin_connects_by_name() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
         let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
@@ -101,7 +101,7 @@ mod tests {
     /// (`connect_uniforms`).
     #[test]
     fn mismatched_type_is_rejected() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
         let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Image)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());

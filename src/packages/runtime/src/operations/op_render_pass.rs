@@ -16,7 +16,7 @@ pub struct OpRenderPassDesc {
     /// from the first buffer.
     pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
-    pub depth_texture: Option<InputPin<DtyImage>>,
+    pub depth_attachment: Option<InputPin<DtyDepthAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
@@ -30,7 +30,7 @@ impl OpRenderPassDesc {
         inputs.push(self.pipeline.from);
         inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
         inputs.push(self.render_size.from);
-        if let Some(dt) = &self.depth_texture {
+        if let Some(dt) = &self.depth_attachment {
             inputs.push(dt.from);
         }
         for ca in &self.color_attachments {
@@ -57,7 +57,17 @@ impl OpRenderPassDesc {
 pub type OpRenderPass = OpRenderPassDesc;
 
 impl OpRenderPassDesc {
-    fn render(&self, ctx: &mut GpuContext) -> Result<PooledTexture> {
+    /// Runs the pass and returns the written-to images: one per color attachment
+    /// (in pin order), then the depth image if present. Each is a private deep
+    /// copy of the image that arrived through the attachment pin - the pass
+    /// renders into the copy, never into the producer's image, so shared /
+    /// retained / cached producers stay intact (copy-on-consume; see
+    /// `126-In-Place Attachment Mutation and Copy Insertion.md`).
+    fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
+        if self.color_attachments.is_empty() && self.depth_attachment.is_none() {
+            return Err("RenderPass requires at least one attachment (color or depth)".into());
+        }
+
         // The pipeline carries the output format we allocate the target with.
         // Bind groups arrive already built, each tagged with the `@group(N)` it
         // is set at (lowering verified it matches the pipeline's layout there).
@@ -96,23 +106,16 @@ impl OpRenderPassDesc {
             )
             .into());
         };
-        let mut color_attachment_textures = Vec::new();
+        let mut color_attachment_images = Vec::new();
         let mut color_attachment_views = Vec::new();
         let mut color_attachment_ops = Vec::new();
         for ca in &self.color_attachments {
             match ctx.resolve_data(ca.from)? {
                 Data::ColorAttachment(attachment) => {
-                    let texture = attachment
-                        .image
-                        .as_gpu_texture(&mut ctx.texture_context())?;
-                    let view = texture.create_view(&wgpu::TextureViewDescriptor {
-                        base_mip_level: 0,
-                        mip_level_count: Some(1),
-                        ..Default::default()
-                    });
+                    let (image, view) = consume_attachment(&attachment.image, ctx)?;
                     color_attachment_views.push(view);
-                    color_attachment_textures.push(texture);
                     color_attachment_ops.push(attachment.ops);
+                    color_attachment_images.push(image);
                 }
                 other => {
                     return Err(
@@ -122,22 +125,21 @@ impl OpRenderPassDesc {
             }
         }
 
-        let depth_texture_view = if let Some(dt) = &self.depth_texture {
+        let (depth_image, depth_texture_view, depth_ops) = if let Some(dt) = &self.depth_attachment
+        {
             match ctx.resolve_data(dt.from)? {
-                Data::Image(image_data) => {
-                    let texture = image_data.as_gpu_texture(&mut ctx.texture_context())?;
-                    Some(texture.create_view(&wgpu::TextureViewDescriptor {
-                        base_mip_level: 0,
-                        mip_level_count: Some(1),
-                        ..Default::default()
-                    }))
+                Data::DepthAttachment(attachment) => {
+                    let (image, view) = consume_attachment(&attachment.image, ctx)?;
+                    (Some(image), Some(view), Some(attachment.ops))
                 }
                 other => {
-                    return Err(format!("depth_texture pin fed by {other:?} (compiler bug)").into());
+                    return Err(
+                        format!("depth_attachment pin fed by {other:?} (compiler bug)").into(),
+                    );
                 }
             }
         } else {
-            None
+            (None, None, None)
         };
 
         let instance_end = if let Some(ic_pin) = &self.instance_end {
@@ -189,10 +191,7 @@ impl OpRenderPassDesc {
                 depth_stencil_attachment: depth_texture_view.as_ref().map(|view| {
                     wgpu::RenderPassDepthStencilAttachment {
                         view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
+                        depth_ops,
                         stencil_ops: None,
                     }
                 }),
@@ -226,14 +225,38 @@ impl OpRenderPassDesc {
         }
 
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
-        for texture in &color_attachment_textures {
-            ctx.generate_mipmaps(texture)?;
+        for image in &color_attachment_images {
+            let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+            ctx.generate_mipmaps(&texture)?;
         }
 
-        color_attachment_textures.into_iter().next().ok_or_else(|| {
-            "RenderPass requires at least one color attachment to produce an output (until multi-output pins are supported)".into()
-        })
+        Ok(color_attachment_images
+            .into_iter()
+            .chain(depth_image)
+            .collect())
     }
+}
+
+/// Copy-on-consume: deep-copy the incoming attachment image (the pass renders
+/// into the private copy, never into the producer's image - see
+/// `126-In-Place Attachment Mutation and Copy Insertion.md`) and build the
+/// mip-0 target view on the copy.
+// TODO(GPU) when the attachment's LoadOp is Clear (always true for depth today),
+// the copied content is provably dead - acquire a fresh texture of the same spec
+// instead of copying. See [[Change-Group Caching]].
+fn consume_attachment(
+    image: &ImageData,
+    ctx: &mut GpuContext,
+) -> Result<(ImageData, wgpu::TextureView)> {
+    let (mut texture_ctx, encoder) = ctx.texture_context_and_encoder()?;
+    let copy = image.deep_copy(encoder, &mut texture_ctx)?;
+    let texture = copy.as_gpu_texture(&mut texture_ctx)?;
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        base_mip_level: 0,
+        mip_level_count: Some(1),
+        ..Default::default()
+    });
+    Ok((copy, view))
 }
 
 impl Operation for OpRenderPass {
@@ -242,14 +265,8 @@ impl Operation for OpRenderPass {
     }
 
     #[instrument(skip(ctx))]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
-        let texture = self.render(ctx)?;
-        // TODO(GPU) color space should come from the descriptor, not be hardcoded, once we have per-node color space tracking (see `59-Surface Color Space Handling.md`)
-        Ok(Data::Image(ImageData::from_gpu(
-            texture,
-            ColorSpace::Srgb,
-            DataOwnership::WontChange,
-        )))
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        Ok(self.render(ctx)?.into_iter().map(Data::Image).collect())
     }
 
     fn kind(&self) -> OpKind {

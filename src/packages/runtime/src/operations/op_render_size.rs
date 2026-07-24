@@ -37,10 +37,10 @@ impl Operation for OpRenderSize {
         self.desc.label.as_deref().unwrap_or("RenderSize")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let (render_size, variables) = resolve_render_size_inputs(ctx, &self.desc.render_size)?;
         let size = self.evaluator.evaluate(render_size, &variables)?;
-        Ok(Data::Value(Value::ImageSize(ImageSizeValue(size))))
+        Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }
 
     fn kind(&self) -> OpKind {

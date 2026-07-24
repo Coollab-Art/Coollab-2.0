@@ -5,6 +5,7 @@
 use crate::irgraph_tests;
 
 irgraph_tests!(
+    aliased_image_copy,
     flat_color,
     load_image,
     load_image_from_variable,
@@ -13,7 +14,9 @@ irgraph_tests!(
     frame_history_delay,
     frame_history_difference,
     cube_mesh,
-    depth_sorting,
+    depth_buffer,
+    depth_only,
     g_buffer,
     instancing,
+    shared_depth_buffer,
 );

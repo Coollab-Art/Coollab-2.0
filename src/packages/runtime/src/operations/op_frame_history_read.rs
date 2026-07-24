@@ -46,7 +46,7 @@ impl Operation for OpFrameHistoryRead {
         self.fallback.preload(ctx);
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
         let frames_ago = frames_ago_value(ctx.resolve_value(self.frames_ago.from)?)?;
 
@@ -60,14 +60,16 @@ impl Operation for OpFrameHistoryRead {
                 .get(self.history_id)
                 .and_then(|history| history.sample(frame_index - frames_ago))
         {
-            return Ok(Data::Image(entry.image.clone()));
+            return Ok(vec![Data::Image(entry.image.clone())]);
         }
 
         // Miss (warmup, out of range, or frames_ago < 1): run the fallback generator.
         self.fallback.execute(&[], &mut ctx.shared_context())?;
-        self.fallback
+        let data = self
+            .fallback
             .output_data()
-            .ok_or_else(|| "FrameHistoryRead fallback produced no output".into())
+            .ok_or("FrameHistoryRead fallback produced no output")?;
+        Ok(vec![data])
     }
 
     fn kind(&self) -> OpKind {
