@@ -1,13 +1,33 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::initial_color_attachment;
-use runtime::operations::{prelude::ShaderStage, wgpu};
+use runtime::operations::{
+    prelude::{DtyUint, ShaderStage},
+    wgpu,
+};
 use values::prelude::*;
+use variables::prelude::*;
 
-/// Tests instanced rendering by drawing the same 2D triangle 3 times with a
-/// different offset per instance (a per-instance vertex buffer + `instance_end`).
 pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::new();
+    let mut ctx = IrConstructionCtx::default();
+
+    let start_id = VariableId("instance_start".to_owned());
+    ctx.register_variable(
+        start_id.clone(),
+        NamedVariable {
+            name: "instance_start".to_owned(),
+            value: ValueWithMetadata::Uint(UintValue(0), UintMetadata::default()),
+        },
+    );
+    let end_id = VariableId("instance_end".to_owned());
+    ctx.register_variable(
+        end_id.clone(),
+        NamedVariable {
+            name: "instance_end".to_owned(),
+            value: ValueWithMetadata::Uint(UintValue(3), UintMetadata::default()),
+        },
+    );
 
     let vertices = vec![
         0.0f32, 0.2, 0.0, // top
@@ -99,10 +119,11 @@ fn main() -> @location(0) vec4f {
     render_pass.add_color_attachment("color", color_attachment_node);
     render_pass.add_vertex_buffer(buf_pos);
     render_pass.add_vertex_buffer(buf_inst);
-    render_pass.set_instance_end(graph.add_node(IrnConstant::new(UintValue(3))));
+    render_pass.set_instance_start(graph.add_node(IrnVariable::<DtyUint>::new(start_id)));
+    render_pass.set_instance_end(graph.add_node(IrnVariable::<DtyUint>::new(end_id)));
 
     let output = graph.add_node(render_pass).output_pin_named("color")?;
     graph.set_output(output);
 
-    Ok(Ir::from_node(graph))
+    Ok(ctx.finish(graph))
 }
