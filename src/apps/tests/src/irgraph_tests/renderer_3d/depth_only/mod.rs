@@ -76,7 +76,7 @@ pub fn test() -> Result<Ir> {
     render_pass.render_size.connect(render_size);
     render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
     render_pass.add_vertex_buffer(v_buffer);
-    render_pass.index_buffer.connect(i_buffer);
+    render_pass.set_index_buffer(i_buffer);
     let depth_pass = graph.add_node(render_pass);
 
     // Visualize the depth-only pass's depth output as grayscale for the snapshot.

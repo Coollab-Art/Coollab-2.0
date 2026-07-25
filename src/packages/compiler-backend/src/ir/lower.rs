@@ -192,12 +192,8 @@ impl Lowering {
                     .iter()
                     .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
                     .collect::<Result<Vec<_>>>()?;
-                let index_buffer = match render_pass.index_buffer.from {
-                    Some(_) => Some(InputPin::new(self.resolve_pin(
-                        view,
-                        memo,
-                        &render_pass.index_buffer,
-                    )?)),
+                let index_buffer = match &render_pass.index_buffer {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
                 };
                 let instance_end = match &render_pass.instance_end {
@@ -1198,13 +1194,11 @@ mod tests {
         assert_eq!(read_desc.history_id, history_id);
         // The fallback is a self-contained sub-sequence with its own output.
         assert!(read_desc.fallback.output.is_some());
-        assert!(
-            read_desc
-                .fallback
-                .operations
-                .iter()
-                .any(|op| matches!(op, OperationDesc::FlatColor(_)))
-        );
+        assert!(read_desc
+            .fallback
+            .operations
+            .iter()
+            .any(|op| matches!(op, OperationDesc::FlatColor(_))));
     }
 
     /// Frame-history ids allocated from one construction ctx stay distinct after a

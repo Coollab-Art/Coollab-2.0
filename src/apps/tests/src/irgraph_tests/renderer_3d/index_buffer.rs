@@ -85,7 +85,7 @@ fn main() -> @location(0) vec4f {
     render_pass.render_size.connect(render_size);
     render_pass.add_color_attachment("color", color_attachment_node);
     render_pass.add_vertex_buffer(v_buffer);
-    render_pass.index_buffer.connect(i_buffer);
+    render_pass.set_index_buffer(i_buffer);
 
     let output = graph.add_node(render_pass).output_pin_named("color")?;
     graph.set_output(output);

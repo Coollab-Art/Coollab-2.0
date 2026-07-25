@@ -148,7 +148,7 @@ pub fn test() -> Result<Ir> {
     render_pass.add_color_attachment("albedo", color_attachment_albedo_node);
     render_pass.add_color_attachment("normal", color_attachment_normal_node);
     render_pass.add_vertex_buffer(v_buffer);
-    render_pass.index_buffer.connect(i_buffer);
+    render_pass.set_index_buffer(i_buffer);
     let gbuffer_pass = graph.add_node(render_pass);
 
     // Final full-screen pass

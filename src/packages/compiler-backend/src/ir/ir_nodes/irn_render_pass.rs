@@ -1,26 +1,26 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeHandle,
-    NodeIndex, OutputPin, connected_pin,
+    connected_pin, ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView,
+    IrOutputPin, NodeHandle, NodeIndex, OutputPin,
 };
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
-    pub pipeline: InputPin<DtyRenderPipeline>,
-    /// Each bind group paired with the `@group(N)` index it is set at.
-    /// Order-independent. An empty group simply has no entry.
-    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
     /// Number of vertices drawn when no vertex buffer is plugged (fullscreen
     /// triangle / ISF custom-vertex quad); with vertex buffers the count comes
     /// from the first buffer.
     pub vertex_count: u32,
+    pub pipeline: InputPin<DtyRenderPipeline>,
     pub render_size: InputPin<DtyImageSize>,
+    /// Each bind group paired with the `@group(N)` index it is set at.
+    /// Order-independent. An empty group simply has no entry.
+    pub(crate) bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// Each attachment's name becomes the matching output pin's name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
-    pub index_buffer: InputPin<DtyIndexBuffer>,
+    pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     pub(crate) instance_start: Option<InputPin<DtyUint>>,
     pub(crate) instance_end: Option<InputPin<DtyUint>>,
 }
@@ -51,7 +51,7 @@ impl IrnRenderPass {
             depth_stencil_attachment: None,
             color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
-            index_buffer: InputPin::new("index_buffer"),
+            index_buffer: None,
             instance_end: None,
             instance_start: None,
         }
@@ -90,6 +90,14 @@ impl IrnRenderPass {
             producer,
         );
         self.vertex_buffers.push(pin);
+        result
+    }
+
+    /// Set the index buffer, switching the pass to an indexed draw. Without it
+    /// the pass draws non-indexed (`vertex_count` / the first vertex buffer).
+    pub fn set_index_buffer<P: ConnectInto<DtyIndexBuffer>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin("index_buffer", producer);
+        self.index_buffer = Some(pin);
         result
     }
 
@@ -133,7 +141,9 @@ impl IrNodeView for IrnRenderPass {
                 .iter()
                 .map(|pin| pin as &dyn InputPinView),
         );
-        pins.push(&self.index_buffer);
+        if let Some(pin) = &self.index_buffer {
+            pins.push(pin as &dyn InputPinView);
+        }
         if let Some(pin) = &self.instance_end {
             pins.push(pin as &dyn InputPinView);
         }
@@ -163,7 +173,9 @@ impl IrNodeView for IrnRenderPass {
                 .iter_mut()
                 .map(|pin| pin as &mut dyn InputPinView),
         );
-        pins.push(&mut self.index_buffer);
+        if let Some(pin) = &mut self.index_buffer {
+            pins.push(pin as &mut dyn InputPinView);
+        }
         if let Some(pin) = &mut self.instance_end {
             pins.push(pin as &mut dyn InputPinView);
         }

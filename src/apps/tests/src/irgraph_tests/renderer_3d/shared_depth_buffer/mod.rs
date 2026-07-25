@@ -86,7 +86,7 @@ pub fn test() -> Result<Ir> {
     pass_1.set_depth_stencil_attachment(depth_stencil_attachment_1);
     pass_1.add_color_attachment("color", color_attachment_1_node);
     pass_1.add_vertex_buffer(v_buffer_yellow);
-    pass_1.index_buffer.connect(i_buffer_yellow);
+    pass_1.set_index_buffer(i_buffer_yellow);
     let pass_1_node = graph.add_node(pass_1);
 
     // Pass 2: farther blue quad over the whole screen, LOADING pass 1's depth and
@@ -114,7 +114,7 @@ pub fn test() -> Result<Ir> {
     pass_2.set_depth_stencil_attachment(depth_stencil_attachment_2_node);
     pass_2.add_color_attachment("color", color_attachment_2_node);
     pass_2.add_vertex_buffer(v_buffer_blue);
-    pass_2.index_buffer.connect(i_buffer_blue);
+    pass_2.set_index_buffer(i_buffer_blue);
     let pass_2_node = graph.add_node(pass_2);
 
     graph.set_output(pass_2_node.output_pin_named("color")?);
