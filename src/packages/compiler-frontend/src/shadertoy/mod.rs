@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    InputPin, IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant,
-    IrnConvertTimeToFloat, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize,
-    IrnShaderModule, IrnUniformBuffer, IrnVariable, OutputPin,
+    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant, IrnConvertTimeToFloat,
+    IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
+    IrnVariable, OutputPin,
 };
 use runtime::operations::{
     prelude::{
@@ -9,20 +9,20 @@ use runtime::operations::{
     },
     wgpu,
 };
-use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
+use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
 use values::prelude::{
-    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata,
-    Vec4Value,
+    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
+    ValueWithMetadata, Vec4Value,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl,
+    reflect_bind_group_layouts, reflect_ubo_layout, ForeignGlslFixes, VaryingRewrite,
 };
 use crate::initial_color_attachment;
-use crate::uniforms::{UniformProducers, connect_uniforms};
+use crate::uniforms::{connect_uniforms, UniformProducers};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).
@@ -58,11 +58,11 @@ pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode>
         naga::ShaderStage::Fragment,
         Default::default(),
     )?;
-    let ubo_node = create_ubo_node(isf_name, uniforms, &fragment_module, &mut graph)?;
+    let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, &mut graph)?;
 
-    let output_node = create_render_pass_node(isf_name, &fragment_module, ubo_node, &mut graph)?;
+    let output = create_render_pass_node(isf_name, &fragment_module, ubo, &mut graph)?;
 
-    graph.set_output(output_node);
+    graph.set_output(output);
     graph.label = Some("Shadertoy".to_owned());
 
     // TODO(ISF) debug option to print the graph and surface the output
@@ -303,7 +303,8 @@ fn create_ubo_node(
     graph: &mut IrnGraph,
 ) -> Result<OutputPin<DtyUniformBuffer>> {
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
-    let mut ubo = IrnUniformBuffer::new(Some(format!("Uniforms ({isf_name})")), layout);
+    let mut ubo = IrnUniformBuffer::new(layout);
+    ubo.label = Some(format!("Uniforms ({isf_name})"));
     connect_uniforms(graph, &mut ubo, uniforms)?;
     Ok(graph.add_node(ubo).output_pin())
 }
@@ -311,7 +312,7 @@ fn create_ubo_node(
 pub(super) fn create_render_pass_node(
     isf_name: &str,
     fragment_module: &naga::Module,
-    ubo_node: OutputPin<DtyUniformBuffer>,
+    ubo: OutputPin<DtyUniformBuffer>,
     graph: &mut IrnGraph,
 ) -> Result<OutputPin<DtyImage>> {
     // Create the shader node
@@ -337,24 +338,24 @@ pub(super) fn create_render_pass_node(
         graph,
         BIND_GROUP_INDEX,
         Some(format!("{label} bind group")),
-        vec![InputPin::new_connected(UBO_NAME, ubo_node)],
+        vec![(UBO_NAME.to_owned(), ubo.into_output_pin())],
     )?;
     layouts.verify_all_bind_groups_created()?;
-    let mut pipeline = IrnRenderPipeline::new(
-        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-        None,
-        layouts.pins(),
-    );
-    pipeline.label = Some(format!("{label} pipeline"));
-    pipeline.vertex_shader.connect(vertex_shader);
-    pipeline.fragment_shader.connect(fragment_shader);
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.label = Some(format!("{label} pipeline"));
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
+        layouts.add_to_pipeline(&mut pipeline);
+        graph.add_node(pipeline)
+    };
 
-    let render_size_node = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(IrnRenderSize);
 
-    let color_attachment_node = initial_color_attachment(
+    let color_attachment = initial_color_attachment(
         graph,
-        render_size_node,
+        render_size,
         wgpu::TextureFormat::Rgba8Unorm,
         ColorValue {
             r: 0.0,
@@ -364,13 +365,20 @@ pub(super) fn create_render_pass_node(
         },
     );
 
-    let mut render_pass = IrnRenderPass::new(Some(label), vec![bind_group], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size_node);
-    render_pass.add_color_attachment("color", color_attachment_node);
-
-    graph
-        .add_node(render_pass)
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.label = Some(label);
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        // Bufferless fullscreen triangle.
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        render_pass.add_bind_group(BIND_GROUP_INDEX, bind_group);
+        render_pass.add_color_attachment("color", color_attachment);
+        graph.add_node(render_pass)
+    };
+    render_pass
         .output_pin_named("color")?
         .try_typed::<DtyImage>()
 }

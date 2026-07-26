@@ -2,6 +2,7 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{convert_depth_to_image, initial_depth_stencil_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
+use values::prelude::UintValue;
 
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
@@ -43,6 +44,7 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let index_count = indices.len() as u32;
     let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
@@ -55,37 +57,47 @@ pub fn test() -> Result<Ir> {
     ));
 
     // Depth-only pipeline: no color targets.
-    let mut pipeline =
-        IrnRenderPipeline::new(vec![], Some(wgpu::TextureFormat::Depth32Float), vec![]);
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-    pipeline.add_vertex_buffer_layout(v_buffer_layout);
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.depth_format = Some(wgpu::TextureFormat::Depth32Float);
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        graph.add_node(pipeline)
+    };
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let depth_stencil_attachment_node = initial_depth_stencil_attachment(
+    let depth_stencil_attachment = initial_depth_stencil_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Depth32Float,
     );
 
     // The pass under test: a depth attachment and no color attachments.
-    let mut render_pass = IrnRenderPass::new(Some("Depth-Only Pass".into()), vec![], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
-    render_pass.add_vertex_buffer(v_buffer);
-    render_pass.set_index_buffer(i_buffer);
-    let depth_pass = graph.add_node(render_pass);
+    let depth_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.label = Some("Depth-Only Pass".into());
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
+        render_pass.add_vertex_buffer(v_buffer);
+        render_pass.set_index_buffer(i_buffer);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
+        graph.add_node(render_pass)
+    };
 
     // Visualize the depth-only pass's depth output as grayscale for the snapshot.
-    let mut depth_vis = convert_depth_to_image()?;
-    depth_vis
-        .input_pin("depth")?
-        .connect(depth_pass.output_pin_named("depth")?)?;
-    let output = graph.add_node(depth_vis).output_pin()?;
-    graph.set_output(output);
+    let depth_vis = {
+        let mut depth_vis = convert_depth_to_image()?;
+        depth_vis
+            .input_pin("depth")?
+            .connect(depth_pass.output_pin_named("depth")?)?;
+        graph.add_node(depth_vis)
+    };
+    graph.set_output(depth_vis.output_pin()?);
 
     Ok(Ir::from_node(graph))
 }

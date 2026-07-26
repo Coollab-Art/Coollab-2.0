@@ -30,7 +30,7 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Construction-model redesign shipped (2026 July 1, see `105-Graph as Node and Ir Wrapper.md`)
 
 - Typed `.output::<T>("name")` accessor on the graph-node handle (single-output graphs use `NodeHandle`'s first-output producer); only matters once multi-output graph *consumption* exists.
-- Cut by the adversarial pass: the render-pass fluent builder (no consumer; write a throwaway 3D pass-chain first). `wgsl_shader`/`uniform_buffer().field()` authoring helpers wait on the planned API rework.
+- `wgsl_shader`/`uniform_buffer().field()` authoring helpers: still unbuilt. Fluent/builder-style APIs are now off the table (`130-Node Construction API.md` - can't propagate `connect`'s `Result`), so if these land they must be plain functions/methods, not chained builders.
 
 ## Pin-model overhaul follow-ups (see `108-Pin-Model Overhaul.md`)
 

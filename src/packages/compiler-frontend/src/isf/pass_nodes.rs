@@ -1,14 +1,14 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
 use super::compile::{
-    CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
-    sampler_binding_name, size_field_name, texture_binding_name,
+    sampler_binding_name, size_field_name, texture_binding_name, CompiledPasses, NamedBuffer,
+    SharedImageEntry, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP,
 };
 use super::parse as isf;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::initial_color_attachment;
-use crate::uniforms::{UniformProducers, connect_uniforms};
+use crate::uniforms::{connect_uniforms, UniformProducers};
 use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -143,7 +143,8 @@ pub(super) fn create_shared_ubo_node(
         return Ok(None);
     }
     let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
-    let mut ubo = IrnUniformBuffer::new(Some(format!("Shared UBO ({isf_name})")), layout);
+    let mut ubo = IrnUniformBuffer::new(layout);
+    ubo.label = Some(format!("Shared UBO ({isf_name})"));
     connect_uniforms(graph, &mut ubo, uniforms)?;
     Ok(Some(graph.add_node(ubo).output_pin()))
 }
@@ -248,7 +249,7 @@ pub(super) fn create_pass_nodes(
     vertex_count: u32,
     named_buffers: &[NamedBuffer],
     shared_image_entries: &[SharedImageEntry],
-    shared_ubo_node: Option<OutputPin<DtyUniformBuffer>>,
+    shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
     render_size_expressions: &RenderSizeExpressions,
     graph: &mut IrnGraph,
 ) -> Result<OutputPin<DtyImage>> {
@@ -319,29 +320,32 @@ pub(super) fn create_pass_nodes(
             break 'shared None;
         }
         let mut entries = Vec::new();
-        if let Some(shared_ubo_node) = shared_ubo_node {
-            entries.push(InputPin::new_connected(SHARED_UBO_NAME, shared_ubo_node));
+        if let Some(shared_ubo) = shared_ubo {
+            entries.push((SHARED_UBO_NAME.to_owned(), shared_ubo.into_output_pin()));
         }
         for (entry, sampler) in shared_image_entries.iter().zip(&shared_image_samplers) {
-            entries.push(InputPin::new_connected(
+            entries.push((
                 texture_binding_name(&entry.name),
-                entry.producer,
+                entry.producer.into_output_pin(),
             ));
-            entries.push(InputPin::new_connected(
-                sampler_binding_name(&entry.name),
-                *sampler,
-            ));
+            entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
         }
-        Some(layouts.build_bind_group(
-            graph,
+        Some((
             SHARED_BIND_GROUP,
-            Some(format!("'{isf_name}' shared bind group")),
-            entries,
-        )?)
+            layouts.build_bind_group(
+                graph,
+                SHARED_BIND_GROUP,
+                Some(format!("'{isf_name}' shared bind group")),
+                entries,
+            )?,
+        ))
     };
 
     let is_multi_pass = passes.len() > 1;
-    let mut output_node: Option<OutputPin<DtyImage>> = None;
+    // Bufferless fullscreen passes: every pass draws the same vertex count
+    // (a triangle, or the custom-vertex quad), shared as one constant node.
+    let vertex_end = graph.add_node(IrnConstant::new(UintValue(vertex_count)));
+    let mut output: Option<OutputPin<DtyImage>> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
         .zip(compiled_passes.fragment_modules)
@@ -402,21 +406,24 @@ pub(super) fn create_pass_nodes(
                         graph.add_node(flat_color).output_pin()
                     }),
                 };
-                entries.push(InputPin::new_connected(
+                entries.push((
                     texture_binding_name(&buffer.name),
-                    producer,
+                    producer.into_output_pin(),
                 ));
-                entries.push(InputPin::new_connected(
+                entries.push((
                     sampler_binding_name(&buffer.name),
-                    *sampler,
+                    sampler.into_output_pin(),
                 ));
             }
-            bind_groups.push(layouts.build_bind_group(
-                graph,
+            bind_groups.push((
                 PER_PASS_BIND_GROUP,
-                Some(format!("{label} bind group")),
-                entries,
-            )?);
+                layouts.build_bind_group(
+                    graph,
+                    PER_PASS_BIND_GROUP,
+                    Some(format!("{label} bind group")),
+                    entries,
+                )?,
+            ));
         }
 
         // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
@@ -430,13 +437,17 @@ pub(super) fn create_pass_nodes(
             naga_module_to_wgsl(&fragment_module)?,
             ShaderStage::Fragment,
         ));
-        let mut pipeline = IrnRenderPipeline::new(vec![output_format.into()], None, layouts.pins());
-        pipeline.label = Some(format!("{label} pipeline"));
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
-        let pipeline_node = graph.add_node(pipeline);
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.label = Some(format!("{label} pipeline"));
+            pipeline.color_targets = vec![output_format.into()];
+            pipeline.vertex_shader.connect(vertex_shader);
+            pipeline.fragment_shader.connect(fragment_shader);
+            layouts.add_to_pipeline(&mut pipeline);
+            graph.add_node(pipeline)
+        };
 
-        let color_attachment_node = initial_color_attachment(
+        let color_attachment = initial_color_attachment(
             graph,
             render_size_producer,
             output_format,
@@ -448,18 +459,24 @@ pub(super) fn create_pass_nodes(
             },
         );
 
-        let mut render_pass = IrnRenderPass::new(Some(label), bind_groups, vertex_count);
-        render_pass.pipeline.connect(pipeline_node);
-        // The render size is fed by the same `IrnRenderSizeExpression` that feeds
-        // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
-        render_pass.render_size.connect(render_size_producer);
-        render_pass.add_color_attachment("color", color_attachment_node);
-
         // The pass's sole output (one color attachment, no depth).
-        let node = graph
-            .add_node(render_pass)
-            .output_pin_named("color")?
-            .try_typed::<DtyImage>()?;
+        let node = {
+            let mut render_pass = IrnRenderPass::new();
+            render_pass.label = Some(label);
+            render_pass.vertex_end.connect(vertex_end);
+            render_pass.pipeline.connect(pipeline);
+            // The render size is fed by the same `IrnRenderSizeExpression` that feeds
+            // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
+            render_pass.render_size.connect(render_size_producer);
+            render_pass.add_color_attachment("color", color_attachment);
+            for (group_index, bind_group) in bind_groups {
+                render_pass.add_bind_group(group_index, bind_group);
+            }
+            graph
+                .add_node(render_pass)
+                .output_pin_named("color")?
+                .try_typed::<DtyImage>()?
+        };
 
         // A persistent buffer captures this pass's output into its frame history,
         // read back as last frame next frame.
@@ -469,7 +486,8 @@ pub(super) fn create_pass_nodes(
                 .find(|b| b.name == *target)
                 .and_then(|b| b.persistent_history_id)
         }) {
-            let mut write = IrnFrameHistoryWrite::new(history_id, 1); // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
+            // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
+            let mut write = IrnFrameHistoryWrite::new(history_id, 1);
             write.input_pins.image.connect(node);
             graph.add_node(write);
         }
@@ -482,17 +500,17 @@ pub(super) fn create_pass_nodes(
             named_buffer_sources.insert(target.clone(), node);
         }
 
-        output_node = Some(node);
+        output = Some(node);
     }
     layouts.verify_all_bind_groups_created()?;
 
-    let output_node = output_node.ok_or("ISF must have at least one pass")?;
+    let output = output.ok_or("ISF must have at least one pass")?;
 
     // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
     // fits the graph output to the requested render_size at the output boundary
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is injected here.
-    Ok(output_node)
+    Ok(output)
 }
 
 fn transparent_fallback_graph() -> IrNode {

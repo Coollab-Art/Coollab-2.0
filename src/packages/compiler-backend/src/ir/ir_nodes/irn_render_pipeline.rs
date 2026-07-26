@@ -1,15 +1,13 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, connected_pin,
-    impl_ir_node,
+    connected_pin, impl_ir_node, ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
 /// Links a vertex + fragment shader module into a render pipeline, against the
-/// bind-group layouts arriving through pins (position = group index, a wgpu
-/// requirement; a `None` slot is an empty `@group(N)` needing no bind group) -
-/// the same `IrnBindGroupLayout` nodes the bind groups are built from, so the
-/// layout is shared by identity. Outputs a `RenderPipeline`.
+/// bind-group layouts arriving through pins - the same `IrnBindGroupLayout`
+/// nodes the bind groups are built from, so the layout is shared by identity.
+/// Outputs a `RenderPipeline`.
 /// See `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone)]
 pub struct IrnRenderPipeline {
@@ -18,39 +16,44 @@ pub struct IrnRenderPipeline {
     pub depth_format: Option<wgpu::TextureFormat>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
-    /// Dynamic-arity: one slot per `@group(N)`, position = group index; `None`
-    /// is an empty group.
-    pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
+    /// Each layout paired with the `@group(N)` index it is linked at.
+    /// Order-independent. An empty group simply has no entry. Lowering rebuilds
+    /// the positional array wgpu wants. See `130-Node Construction API.md`.
+    pub(crate) bind_group_layouts: Vec<(u32, InputPin<DtyBindGroupLayout>)>,
     /// Built via `add_vertex_buffer_layout` so the node owns each pin's name
     /// (see the "node owns its pins' metadata" rule in `1-ir-architecture.md`).
     pub(crate) vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
 }
 
-impl IrnRenderPipeline {
-    /// The dynamic-arity layout pins are wired here from their producers
-    /// (see `89-Operation Pin Constructors.md`).
-    pub fn new(
-        color_targets: Vec<wgpu::ColorTargetState>,
-        depth_format: Option<wgpu::TextureFormat>,
-        bind_group_layouts: Vec<Option<OutputPin<DtyBindGroupLayout>>>,
-    ) -> Self {
+impl Default for IrnRenderPipeline {
+    fn default() -> Self {
         Self {
             label: None,
-            color_targets,
-            depth_format,
+            color_targets: Vec::new(),
+            depth_format: None,
             vertex_shader: InputPin::new("vertex_shader"),
             fragment_shader: InputPin::new("fragment_shader"),
-            bind_group_layouts: bind_group_layouts
-                .into_iter()
-                .enumerate()
-                .map(|(group_index, producer)| {
-                    producer.map(|producer| {
-                        connected_pin(format!("bind_group_layout_{group_index}"), producer).0
-                    })
-                })
-                .collect(),
+            bind_group_layouts: Vec::new(),
             vertex_buffer_layouts: Vec::new(),
         }
+    }
+}
+
+impl IrnRenderPipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Link a bind-group layout at its `@group(N)` index. Order-independent;
+    /// an empty group simply has no entry.
+    pub fn add_bind_group_layout<P: ConnectInto<DtyBindGroupLayout>>(
+        &mut self,
+        group_index: u32,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(format!("bind_group_layout_{group_index}"), producer);
+        self.bind_group_layouts.push((group_index, pin));
+        result
     }
 
     /// Add a vertex-buffer layout (auto-named `vertex_buffer_layout_N`; the
@@ -78,8 +81,7 @@ impl IrNodeView for IrnRenderPipeline {
         pins.extend(
             self.bind_group_layouts
                 .iter()
-                .flatten()
-                .map(|pin| pin as &dyn InputPinView),
+                .map(|(_, pin)| pin as &dyn InputPinView),
         );
         pins.extend(
             self.vertex_buffer_layouts
@@ -94,8 +96,7 @@ impl IrNodeView for IrnRenderPipeline {
         pins.extend(
             self.bind_group_layouts
                 .iter_mut()
-                .flatten()
-                .map(|pin| pin as &mut dyn InputPinView),
+                .map(|(_, pin)| pin as &mut dyn InputPinView),
         );
         pins.extend(
             self.vertex_buffer_layouts

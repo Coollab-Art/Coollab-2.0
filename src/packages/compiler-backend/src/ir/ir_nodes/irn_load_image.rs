@@ -1,6 +1,6 @@
 // See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -19,13 +19,20 @@ pub struct LoadImagePins {
     pub path: InputPin<DtyPath>,
 }
 
-impl IrnLoadImage {
-    pub fn new(is_hot_reloaded: bool) -> Self {
+#[allow(clippy::derivable_impls)]
+impl Default for IrnLoadImage {
+    fn default() -> Self {
         Self {
             label: None,
-            is_hot_reloaded,
+            is_hot_reloaded: false,
             input_pins: LoadImagePins::default(),
         }
+    }
+}
+
+impl IrnLoadImage {
+    pub fn new() -> Self {
+        Self::default()
     }
 }
 

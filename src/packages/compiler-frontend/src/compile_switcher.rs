@@ -73,10 +73,10 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
             .clone(),
     };
 
-    let switcher_node_id = top_graph.add_node(switcher);
+    let switcher = top_graph.add_node(switcher);
 
     if source.post_layers.is_empty() {
-        top_graph.set_output(switcher_node_id);
+        top_graph.set_output(switcher);
     } else {
         // The first post-layer is conventionally a Modifier consuming the
         // switcher's output (which contradicts link_chain's "leading
@@ -85,8 +85,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         // which we fold into `all_variables` below.
         let mut post_ctx = IrConstructionCtx::default();
         let post_modules = compile_layers(&source.post_layers, nodes_base, &mut post_ctx)?;
-        let final_output =
-            link_modifier_chain_onto(&mut top_graph, switcher_node_id, post_modules)?;
+        let final_output = link_modifier_chain_onto(&mut top_graph, switcher, post_modules)?;
         top_graph.set_output(final_output);
         all_variables.extend(post_ctx.variables().iter().cloned());
     }
@@ -170,11 +169,13 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // fits the graph output to the requested render_size at the output boundary
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is needed here.
-    let mut video = IrnVideoPlayer::new(video_path.to_path_buf());
-    video.label = Some(file_name.to_owned());
-    video.input_pins.time.connect(time_source);
-    let video_node = graph.add_node(video);
-    graph.set_output(video_node);
+    let video = {
+        let mut video = IrnVideoPlayer::new(video_path.to_path_buf());
+        video.label = Some(file_name.to_owned());
+        video.input_pins.time.connect(time_source);
+        graph.add_node(video)
+    };
+    graph.set_output(video);
     graph.label = Some(file_name.to_owned());
 
     Ok(graph.into_node())

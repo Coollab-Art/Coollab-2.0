@@ -59,30 +59,43 @@ fn main() -> @location(0) vec4f {
 }",
         ShaderStage::Fragment,
     ));
-    let mut pipeline =
-        IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, vec![]);
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
 
-    let mut color_attachment = IrnColorAttachment::new();
-    color_attachment.input_pins.image.connect(blue);
-    let color_attachment_node = graph.add_node(color_attachment);
+    let color_attachment = {
+        let mut color_attachment = IrnColorAttachment::new();
+        color_attachment.input_pins.image.connect(blue);
+        graph.add_node(color_attachment)
+    };
 
-    let mut render_pass = IrnRenderPass::new(Some("triangle over blue".into()), vec![], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    render_pass.add_color_attachment("color", color_attachment_node);
-    let pass = graph.add_node(render_pass);
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.label = Some("triangle over blue".into());
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        // Bufferless triangle (positions hardcoded in the vertex shader).
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        render_pass.add_color_attachment("color", color_attachment);
+        graph.add_node(render_pass)
+    };
 
     // Left: the blue image read directly (borrowed - must stay pristine).
     // Right: the pass's output (blue with the triangle drawn over).
-    let mut side_by_side_node = side_by_side(&mut ctx, 2)?;
-    side_by_side_node.input_pin("image_0")?.connect(blue)?;
-    side_by_side_node
-        .input_pin("image_1")?
-        .connect(pass.output_pin_named("color")?)?;
-    let output = graph.add_node(side_by_side_node).output_pin()?;
+    let output = {
+        let mut side_by_side = side_by_side(&mut ctx, 2)?;
+        side_by_side.input_pin("image_0")?.connect(blue)?;
+        side_by_side
+            .input_pin("image_1")?
+            .connect(render_pass.output_pin_named("color")?)?;
+        graph.add_node(side_by_side).output_pin()?
+    };
     graph.set_output(output);
 
     Ok(ctx.finish(graph))

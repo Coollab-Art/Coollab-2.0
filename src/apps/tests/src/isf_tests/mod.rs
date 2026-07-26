@@ -1,7 +1,7 @@
-use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
+use crate::Result;
 use compiler_backend::ir::{
     Ir, IrConstructionCtx, IrNodeView, IrnConstant, IrnGraph, IrnLoadImage,
 };
@@ -117,12 +117,14 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     if !node.input_pins().is_empty() {
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
-        let mut load = IrnLoadImage::new(false);
-        load.label = Some("ISF test image)".to_owned());
-        load.input_pins
-            .path
-            .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
-        let shared_load = parent.add_node(load);
+        let shared_load = {
+            let mut load = IrnLoadImage::new();
+            load.label = Some("ISF test image".to_owned());
+            load.input_pins
+                .path
+                .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
+            parent.add_node(load)
+        };
         for pin in node.input_pins_mut() {
             pin.connect(shared_load)?;
         }

@@ -83,6 +83,7 @@ pub fn test() -> Result<Ir> {
         ],
     ));
     let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let index_count = indices.len() as u32;
     let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
@@ -94,27 +95,25 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(
-        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-        Some(wgpu::TextureFormat::Depth32Float),
-        vec![],
-    );
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-
-    pipeline.add_vertex_buffer_layout(v_buffer_layout);
-
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.depth_format = Some(wgpu::TextureFormat::Depth32Float);
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        graph.add_node(pipeline)
+    };
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let depth_stencil_attachment_node = initial_depth_stencil_attachment(
+    let depth_stencil_attachment = initial_depth_stencil_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Depth32Float,
     );
 
-    let color_attachment_node = initial_color_attachment(
+    let color_attachment = initial_color_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
@@ -127,13 +126,16 @@ pub fn test() -> Result<Ir> {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
-        render_pass.set_depth_stencil_attachment(depth_stencil_attachment_node);
-        render_pass.add_color_attachment("color", color_attachment_node);
+        render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
+        render_pass.add_color_attachment("color", color_attachment);
         render_pass.add_vertex_buffer(v_buffer);
         render_pass.set_index_buffer(i_buffer);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
         graph.add_node(render_pass)
     };
 

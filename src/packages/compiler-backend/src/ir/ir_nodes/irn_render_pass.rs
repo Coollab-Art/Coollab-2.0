@@ -1,16 +1,12 @@
 use crate::ir::{
     connected_pin, ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView,
-    IrOutputPin, NodeHandle, NodeIndex, OutputPin,
+    IrOutputPin, NodeHandle, NodeIndex,
 };
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct IrnRenderPass {
     pub label: Option<String>,
-    /// Number of vertices drawn when no vertex buffer is plugged (fullscreen
-    /// triangle / ISF custom-vertex quad); with vertex buffers the count comes
-    /// from the first buffer.
-    pub vertex_count: u32,
     pub pipeline: InputPin<DtyRenderPipeline>,
     pub render_size: InputPin<DtyImageSize>,
     /// Each bind group paired with the `@group(N)` index it is set at.
@@ -21,40 +17,49 @@ pub struct IrnRenderPass {
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
+    /// The (inclusive) lower bound of the drawn range. Unset = 0.
+    pub(crate) vertex_start: Option<InputPin<DtyUint>>,
+    /// The (exclusive) upper bound of the drawn range.
+    /// When vertex_start is not set or set to 0, this corresponds to the number of vertices drawn.
+    pub vertex_end: InputPin<DtyUint>,
     pub(crate) instance_start: Option<InputPin<DtyUint>>,
     pub(crate) instance_end: Option<InputPin<DtyUint>>,
 }
 
-impl IrnRenderPass {
-    /// The dynamic-arity bind-group pins are wired here from their producers
-    /// (see `89-Operation Pin Constructors.md`), each tagged with its
-    /// `@group(N)` index.
-    pub fn new(
-        label: Option<String>,
-        bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)>,
-        vertex_count: u32,
-    ) -> Self {
+impl Default for IrnRenderPass {
+    fn default() -> Self {
         Self {
-            label,
+            label: None,
             pipeline: InputPin::new("pipeline"),
-            bind_groups: bind_groups
-                .into_iter()
-                .map(|(group_index, producer)| {
-                    (
-                        group_index,
-                        connected_pin(format!("bind_group_{group_index}"), producer).0,
-                    )
-                })
-                .collect(),
-            vertex_count,
             render_size: InputPin::new("render_size"),
+            bind_groups: Vec::new(),
             depth_stencil_attachment: None,
             color_attachments: Vec::new(),
             vertex_buffers: Vec::new(),
             index_buffer: None,
-            instance_end: None,
+            vertex_end: InputPin::new("vertex_end"),
+            vertex_start: None,
             instance_start: None,
+            instance_end: None,
         }
+    }
+}
+
+impl IrnRenderPass {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set a bind group at its `@group(N)` index. Order-independent; an empty
+    /// group simply has no entry.
+    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(
+        &mut self,
+        group_index: u32,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(format!("bind_group_{group_index}"), producer);
+        self.bind_groups.push((group_index, pin));
+        result
     }
 
     /// Add a color attachment the pass renders into. `name` also names the
@@ -94,10 +99,18 @@ impl IrnRenderPass {
     }
 
     /// Set the index buffer, switching the pass to an indexed draw. Without it
-    /// the pass draws non-indexed (`vertex_count` / the first vertex buffer).
+    /// the pass draws non-indexed.
     pub fn set_index_buffer<P: ConnectInto<DtyIndexBuffer>>(&mut self, producer: P) -> P::Output {
         let (pin, result) = connected_pin("index_buffer", producer);
         self.index_buffer = Some(pin);
+        result
+    }
+
+    /// Set the (inclusive) lower bound of the drawn range (vertices for a
+    /// non-indexed draw, indices for an indexed one). Unset = 0.
+    pub fn set_vertex_start<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin("vertex_start", producer);
+        self.vertex_start = Some(pin);
         result
     }
 
@@ -128,6 +141,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &dyn InputPinView),
         );
         pins.push(&self.render_size);
+        pins.push(&self.vertex_end);
         if let Some(pin) = &self.depth_stencil_attachment {
             pins.push(pin as &dyn InputPinView);
         }
@@ -142,6 +156,9 @@ impl IrNodeView for IrnRenderPass {
                 .map(|pin| pin as &dyn InputPinView),
         );
         if let Some(pin) = &self.index_buffer {
+            pins.push(pin as &dyn InputPinView);
+        }
+        if let Some(pin) = &self.vertex_start {
             pins.push(pin as &dyn InputPinView);
         }
         if let Some(pin) = &self.instance_end {
@@ -160,6 +177,7 @@ impl IrNodeView for IrnRenderPass {
                 .map(|(_, pin)| pin as &mut dyn InputPinView),
         );
         pins.push(&mut self.render_size);
+        pins.push(&mut self.vertex_end);
         if let Some(pin) = &mut self.depth_stencil_attachment {
             pins.push(pin as &mut dyn InputPinView);
         }
@@ -174,6 +192,9 @@ impl IrNodeView for IrnRenderPass {
                 .map(|pin| pin as &mut dyn InputPinView),
         );
         if let Some(pin) = &mut self.index_buffer {
+            pins.push(pin as &mut dyn InputPinView);
+        }
+        if let Some(pin) = &mut self.vertex_start {
             pins.push(pin as &mut dyn InputPinView);
         }
         if let Some(pin) = &mut self.instance_end {

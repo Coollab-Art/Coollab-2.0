@@ -1,5 +1,6 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, OutputPin, TypedAtConstruction, impl_ir_node,
+    impl_ir_node, InputPin, InputPinView, IntoOutputPin, IrNodeView, IrOutputPin,
+    TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
 
@@ -11,28 +12,32 @@ use runtime::operations::prelude::*;
 pub struct IrnBindGroup {
     pub label: Option<String>,
     pub layout: InputPin<DtyBindGroupLayout>,
-    /// The allowed producer types are `UniformBuffer` (a buffer binding),
-    /// `Image` (a texture binding), and `Enum` (a sampler binding, its config an
-    /// `InterpolationFilter` value).
-    /// Build entries with `InputPin::new_connected(binding_name, producer)`.
-    pub entries: Vec<InputPin<TypedAtConstruction>>,
+    /// Built via `add_entry` so the node owns each pin's name.
+    pub(crate) entries: Vec<InputPin<TypedAtConstruction>>,
+}
+
+impl Default for IrnBindGroup {
+    fn default() -> Self {
+        Self {
+            label: None,
+            layout: InputPin::new("layout"),
+            entries: Vec::new(),
+        }
+    }
 }
 
 impl IrnBindGroup {
-    /// The entry pins are passed in already wired (see
-    /// `89-Operation Pin Constructors.md`); the `layout` pin is wired here.
-    pub fn new(
-        label: Option<String>,
-        layout: impl Into<OutputPin<DtyBindGroupLayout>>,
-        entries: Vec<InputPin<TypedAtConstruction>>,
-    ) -> Self {
-        let mut layout_pin = InputPin::new("layout");
-        layout_pin.connect(layout.into());
-        Self {
-            label,
-            layout: layout_pin,
-            entries,
-        }
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add an entry filling the shader binding named `binding_name`. The
+    /// allowed producer types are `UniformBuffer` (a buffer binding), `Image`
+    /// (a texture binding), and `Enum` (a sampler binding, its config an
+    /// `InterpolationFilter` value).
+    pub fn add_entry(&mut self, binding_name: impl Into<String>, producer: impl IntoOutputPin) {
+        self.entries
+            .push(InputPin::new_connected(binding_name, producer));
     }
 }
 

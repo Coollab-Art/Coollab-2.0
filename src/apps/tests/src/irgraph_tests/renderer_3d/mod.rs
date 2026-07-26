@@ -12,6 +12,7 @@ irgraph_tests!(
     instancing,
     shared_depth_buffer,
     vertex_buffer,
+    vertex_range,
     index_buffer,
     multiple_vertex_buffers,
     bind_group_uniform,

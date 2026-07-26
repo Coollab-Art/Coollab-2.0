@@ -11,17 +11,15 @@ pub struct OpRenderPassDesc {
     /// is set at. Order-independent. An empty group (a `None` pipeline-layout
     /// slot) simply has no entry. See `121-Render Pass Bind Group Indices.md`.
     pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
-    /// Number of vertices drawn when no vertex buffer is plugged (fullscreen
-    /// triangle / ISF custom-vertex quad); with vertex buffers the count comes
-    /// from the first buffer.
-    pub vertex_count: u32,
     pub render_size: InputPin<DtyImageSize>,
     pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
-    pub instance_end: Option<InputPin<DtyUint>>,
+    pub vertex_start: Option<InputPin<DtyUint>>,
+    pub vertex_end: InputPin<DtyUint>,
     pub instance_start: Option<InputPin<DtyUint>>,
+    pub instance_end: Option<InputPin<DtyUint>>,
 }
 
 impl OpRenderPassDesc {
@@ -41,6 +39,10 @@ impl OpRenderPassDesc {
         }
         if let Some(ib) = &self.index_buffer {
             inputs.push(ib.from);
+        }
+        inputs.push(self.vertex_end.from);
+        if let Some(vs) = &self.vertex_start {
+            inputs.push(vs.from);
         }
         if let Some(ic) = &self.instance_end {
             inputs.push(ic.from);
@@ -143,29 +145,14 @@ impl OpRenderPassDesc {
                 (None, None, None)
             };
 
-        let instance_end = if let Some(ic_pin) = &self.instance_end {
-            match ctx.resolve_value(ic_pin.from)? {
-                Value::Uint(v) => v.0,
-                other => {
-                    return Err(format!("instance_end pin fed by {other:?} (compiler bug)").into());
-                }
-            }
-        } else {
-            1
-        };
-
-        let instance_start = if let Some(is_pin) = &self.instance_start {
-            match ctx.resolve_value(is_pin.from)? {
-                Value::Uint(v) => v.0,
-                other => {
-                    return Err(
-                        format!("instance_start pin fed by {other:?} (compiler bug)").into(),
-                    );
-                }
-            }
-        } else {
-            0
-        };
+        let vertex_end = resolve_uint(ctx, &self.vertex_end, "vertex_end")?;
+        let vertex_start =
+            resolve_optional_uint(ctx, &self.vertex_start, "vertex_start")?.unwrap_or(0);
+        // No pin = the identity range: a single, non-instanced draw.
+        let instance_start =
+            resolve_optional_uint(ctx, &self.instance_start, "instance_start")?.unwrap_or(0);
+        let instance_end =
+            resolve_optional_uint(ctx, &self.instance_end, "instance_end")?.unwrap_or(1);
 
         // Render pass + mipmap generation
         {
@@ -211,17 +198,9 @@ impl OpRenderPassDesc {
             if let Some(index_buffer) = index_buffer_data {
                 render_pass
                     .set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(
-                    0..index_buffer.index_count,
-                    0,
-                    instance_start..instance_end,
-                );
+                render_pass.draw_indexed(vertex_start..vertex_end, 0, instance_start..instance_end);
             } else {
-                let vertex_count = vertex_buffers_data
-                    .first()
-                    .map(|vb| vb.vertex_count)
-                    .unwrap_or(self.vertex_count);
-                render_pass.draw(0..vertex_count, instance_start..instance_end);
+                render_pass.draw(vertex_start..vertex_end, instance_start..instance_end);
             }
         }
 
@@ -235,6 +214,24 @@ impl OpRenderPassDesc {
             .into_iter()
             .chain(depth_image)
             .collect())
+    }
+}
+
+fn resolve_uint(ctx: &mut GpuContext, pin: &InputPin<DtyUint>, pin_name: &str) -> Result<u32> {
+    match ctx.resolve_value(pin.from)? {
+        Value::Uint(v) => Ok(v.0),
+        other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+    }
+}
+
+fn resolve_optional_uint(
+    ctx: &mut GpuContext,
+    pin: &Option<InputPin<DtyUint>>,
+    pin_name: &str,
+) -> Result<Option<u32>> {
+    match pin {
+        Some(pin) => resolve_uint(ctx, pin, pin_name).map(Some),
+        None => Ok(None),
     }
 }
 

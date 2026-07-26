@@ -41,12 +41,13 @@ pub fn test() -> Result<Ir> {
     );
 
     let load_image = {
-        let mut load = IrnLoadImage::new(false);
-        load.label = Some("test pattern".to_owned());
-        load.input_pins
+        let mut load_image = IrnLoadImage::new();
+        load_image.label = Some("test pattern".to_owned());
+        load_image
+            .input_pins
             .path
             .connect(graph.add_node(IrnVariable::<DtyPath>::new(source_id)));
-        graph.add_node(load)
+        graph.add_node(load_image)
     };
 
     let resize = {

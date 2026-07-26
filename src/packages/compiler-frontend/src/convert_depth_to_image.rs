@@ -2,6 +2,7 @@ use compiler_backend::ir::*;
 use runtime::operations::prelude::{DtyDepth, ShaderStage};
 use runtime::operations::wgpu;
 use utils::Result;
+use values::prelude::UintValue;
 
 /// A helper node that visualizes a depth texture as a grayscale color image, so
 /// depth can be inspected / snapshot-tested / fed into an image consumer (a depth
@@ -42,38 +43,47 @@ pub fn convert_depth_to_image() -> Result<IrNode> {
         },
     });
 
-    let mut pipeline = IrnRenderPipeline::new(
-        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-        None,
-        vec![Some(layout.output_pin())],
-    );
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-    let pipeline = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        pipeline.add_bind_group_layout(0, layout.output_pin());
+        graph.add_node(pipeline)
+    };
 
-    let bind_group = graph.add_node(IrnBindGroup::new(
-        None,
-        layout.output_pin(),
-        vec![InputPin::new_connected("depth_texture", depth)],
-    ));
+    let bind_group = {
+        let mut bind_group = IrnBindGroup::new();
+        bind_group.layout.connect(layout);
+        bind_group.add_entry("depth_texture", depth);
+        graph.add_node(bind_group)
+    };
 
-    let mut init_image = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    init_image.input_pins.size.connect(depth_size);
-    let init_image = graph.add_node(init_image);
+    let init_image = {
+        let mut init_image = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        init_image.input_pins.size.connect(depth_size);
+        graph.add_node(init_image)
+    };
 
-    let mut color_attachment = IrnColorAttachment::new();
-    color_attachment.input_pins.image.connect(init_image);
-    let color_attachment = graph.add_node(color_attachment);
+    let color_attachment = {
+        let mut color_attachment = IrnColorAttachment::new();
+        color_attachment.input_pins.image.connect(init_image);
+        graph.add_node(color_attachment)
+    };
 
-    let mut render_pass = IrnRenderPass::new(
-        Some("Depth Visualization".into()),
-        vec![(0, bind_group.output_pin())],
-        3,
-    );
-    render_pass.pipeline.connect(pipeline);
-    render_pass.render_size.connect(depth_size);
-    render_pass.add_color_attachment("color", color_attachment);
-    let render_pass = graph.add_node(render_pass);
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.label = Some("Depth Visualization".into());
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(depth_size);
+        // Bufferless fullscreen triangle.
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        render_pass.add_bind_group(0, bind_group);
+        render_pass.add_color_attachment("color", color_attachment);
+        graph.add_node(render_pass)
+    };
 
     graph.set_output(render_pass.output_pin_named("color")?);
     Ok(graph.into_node())

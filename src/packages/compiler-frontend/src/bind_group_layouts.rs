@@ -5,19 +5,20 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, IrnBindGroup, IrnBindGroupLayout, IrnGraph, NodeRef, OutputPin, TypedAtConstruction,
+    self, IrnBindGroup, IrnBindGroupLayout, IrnGraph, IrnRenderPipeline, NodeRef, OutputPin,
+    TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
 use utils::Result;
 
 /// A shader's bind-group interface as added `IrnBindGroupLayout` nodes (one per
-/// non-empty group index; an empty group is a `None` hole - it stays a slot in
-/// the pipeline's index-aligned layout array but needs no layout node and no
-/// bind group). The single source both the pipeline (`pins`) and the bind
-/// groups (`build_bind_group`) draw from, so a bind group and the pipeline
-/// linking against it share the *same* layout node by identity. Tracks which
-/// groups got a bind group; `verify_all_bind_groups_created` catches a
-/// non-empty group the frontend forgot to fill.
+/// non-empty group index; an empty group has no layout node, no bind group, and
+/// no pipeline link). The single source both the pipeline
+/// (`add_to_pipeline`) and the bind groups (`build_bind_group`) draw from,
+/// so a bind group and the pipeline linking against it share the *same* layout
+/// node by identity. Tracks which groups got a bind group;
+/// `verify_all_bind_groups_created` catches a non-empty group the frontend
+/// forgot to fill.
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
@@ -54,13 +55,14 @@ impl BindGroupLayouts {
         }
     }
 
-    /// The dense, group-indexed layout slots the pipeline links against
-    /// (`None` = empty group).
-    pub fn pins(&self) -> Vec<Option<OutputPin<DtyBindGroupLayout>>> {
-        self.layout_nodes
-            .iter()
-            .map(|node| node.map(|node| node.output_pin()))
-            .collect()
+    /// Link every non-empty group's layout into the pipeline, at its group
+    /// index (an empty group needs no link).
+    pub fn add_to_pipeline(&self, pipeline: &mut IrnRenderPipeline) {
+        for (group_index, node) in self.layout_nodes.iter().enumerate() {
+            if let Some(node) = node {
+                pipeline.add_bind_group_layout(group_index as u32, node.output_pin());
+            }
+        }
     }
 
     /// Whether the shader declares any binding in this group.
@@ -69,17 +71,18 @@ impl BindGroupLayouts {
     }
 
     /// Add the `IrnBindGroup` for one group index, on that group's shared layout
-    /// node, returning the `(group_index, producer)` pair an `IrnRenderPass`
-    /// takes. The entry `Vec`'s order is irrelevant - lowering matches each
-    /// entry by name against the layout. Errs if the shader declares no binding
-    /// in `group_index` (nothing to build a bind group for).
+    /// node, returning the producer to feed `IrnRenderPass::add_bind_group`.
+    /// Each entry is `(binding_name, producer)`; the `Vec`'s order is
+    /// irrelevant - lowering matches each entry by name against the layout.
+    /// Errs if the shader declares no binding in `group_index` (nothing to
+    /// build a bind group for).
     pub fn build_bind_group(
         &mut self,
         graph: &mut IrnGraph,
         group_index: u32,
         label: Option<String>,
-        entries: Vec<ir::InputPin<TypedAtConstruction>>,
-    ) -> Result<(u32, OutputPin<DtyBindGroup>)> {
+        entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
+    ) -> Result<OutputPin<DtyBindGroup>> {
         let Some(Some(layout_node)) = self.layout_nodes.get(group_index as usize) else {
             return Err(format!(
                 "cannot build a bind group for group {group_index}: the shader declares no binding there"
@@ -87,12 +90,13 @@ impl BindGroupLayouts {
             .into());
         };
         self.built[group_index as usize] = true;
-        Ok((
-            group_index,
-            graph
-                .add_node(IrnBindGroup::new(label, *layout_node, entries))
-                .output_pin(),
-        ))
+        let mut bind_group = IrnBindGroup::new();
+        bind_group.label = label;
+        bind_group.layout.connect(*layout_node);
+        for (binding_name, producer) in entries {
+            bind_group.add_entry(binding_name, producer);
+        }
+        Ok(graph.add_node(bind_group).output_pin())
     }
 
     /// Errs listing any non-empty group that never got a bind group - wgpu
@@ -152,11 +156,9 @@ mod tests {
     fn build_bind_group_for_an_undeclared_group_errors() {
         let mut graph = IrnGraph::new();
         let mut layouts = two_groups(&mut graph);
-        assert!(
-            layouts
-                .build_bind_group(&mut graph, 2, None, vec![])
-                .is_err()
-        );
+        assert!(layouts
+            .build_bind_group(&mut graph, 2, None, vec![])
+            .is_err());
     }
 
     #[test]
@@ -192,13 +194,19 @@ mod tests {
         assert!(layouts.has_group(0));
         assert!(!layouts.has_group(1));
         assert!(layouts.has_group(2));
-        assert_eq!(layouts.pins().len(), 3);
-        assert!(layouts.pins()[1].is_none());
-        assert!(
-            layouts
-                .build_bind_group(&mut graph, 1, None, vec![])
-                .is_err()
-        );
+        {
+            // The pipeline gets a layout pin at groups 0 and 2, none at the hole.
+            let mut pipeline = IrnRenderPipeline::new();
+            layouts.add_to_pipeline(&mut pipeline);
+            use compiler_backend::ir::IrNodeView;
+            let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
+            assert!(pin_names.contains(&"bind_group_layout_0"));
+            assert!(!pin_names.contains(&"bind_group_layout_1"));
+            assert!(pin_names.contains(&"bind_group_layout_2"));
+        }
+        assert!(layouts
+            .build_bind_group(&mut graph, 1, None, vec![])
+            .is_err());
         layouts
             .build_bind_group(&mut graph, 0, None, vec![])
             .unwrap();

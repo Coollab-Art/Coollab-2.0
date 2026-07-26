@@ -112,7 +112,7 @@ mod tests {
         let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
         let node_count = graph.nodes.len();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Float)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
         assert_eq!(
@@ -131,7 +131,7 @@ mod tests {
                 height: 1,
             }))
             .into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Vec2)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         let from = ubo.uniforms[0].from.expect("field should be connected");
         assert_ne!(
@@ -144,7 +144,7 @@ mod tests {
     fn inconvertible_type_errors() {
         let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Image)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).is_err());
     }
 

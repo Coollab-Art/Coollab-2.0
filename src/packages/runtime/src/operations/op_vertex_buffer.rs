@@ -41,18 +41,7 @@ impl Operation for OpVertexBuffer {
                 usage: wgpu::BufferUsages::VERTEX,
             });
 
-        // Hardcoded default layout for now
-        let layout = wgpu::VertexBufferLayout {
-            array_stride: (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-        };
-
-        Ok(vec![Data::VertexBuffer(VertexBufferData {
-            buffer,
-            layout,
-            vertex_count: (self.desc.data.len() / 3) as u32,
-        })])
+        Ok(vec![Data::VertexBuffer(VertexBufferData { buffer })])
     }
 
     fn kind(&self) -> OpKind {

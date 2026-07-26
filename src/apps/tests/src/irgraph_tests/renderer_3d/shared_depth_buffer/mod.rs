@@ -44,11 +44,9 @@ pub fn test() -> Result<Ir> {
 
     let make_pipeline = |graph: &mut IrnGraph, fragment_src: &str| {
         let fragment = graph.add_node(IrnShaderModule::wgsl(fragment_src, ShaderStage::Fragment));
-        let mut pipeline = IrnRenderPipeline::new(
-            vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-            Some(wgpu::TextureFormat::Depth32Float),
-            vec![],
-        );
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.depth_format = Some(wgpu::TextureFormat::Depth32Float);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         pipeline.add_vertex_buffer_layout(v_buffer_layout);
@@ -61,6 +59,7 @@ pub fn test() -> Result<Ir> {
 
     // Pass 1: near yellow triangle, clearing depth (to 1.0) and color.
     let v_buffer_yellow = graph.add_node(IrnVertexBuffer::new(triangle_near));
+    let triangle_index_count = triangle_indices.len() as u32;
     let i_buffer_yellow = graph.add_node(IrnIndexBuffer::new(triangle_indices));
 
     let depth_stencil_attachment_1 = initial_depth_stencil_attachment(
@@ -68,7 +67,7 @@ pub fn test() -> Result<Ir> {
         render_size,
         wgpu::TextureFormat::Depth32Float,
     );
-    let color_attachment_1_node = initial_color_attachment(
+    let color_attachment_1 = initial_color_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
@@ -80,43 +79,60 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let mut pass_1 = IrnRenderPass::new(Some("Near yellow triangle".into()), vec![], 3);
-    pass_1.pipeline.connect(pipeline_yellow);
-    pass_1.render_size.connect(render_size);
-    pass_1.set_depth_stencil_attachment(depth_stencil_attachment_1);
-    pass_1.add_color_attachment("color", color_attachment_1_node);
-    pass_1.add_vertex_buffer(v_buffer_yellow);
-    pass_1.set_index_buffer(i_buffer_yellow);
-    let pass_1_node = graph.add_node(pass_1);
+    let pass_1 = {
+        let mut pass_1 = IrnRenderPass::new();
+        pass_1.label = Some("Near yellow triangle".into());
+        pass_1.pipeline.connect(pipeline_yellow);
+        pass_1.render_size.connect(render_size);
+        pass_1.set_depth_stencil_attachment(depth_stencil_attachment_1);
+        pass_1.add_color_attachment("color", color_attachment_1);
+        pass_1.add_vertex_buffer(v_buffer_yellow);
+        pass_1.set_index_buffer(i_buffer_yellow);
+        pass_1
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(triangle_index_count))));
+        graph.add_node(pass_1)
+    };
 
     // Pass 2: farther blue quad over the whole screen, LOADING pass 1's depth and
     // color (no clear) - so the depth test rejects blue where the triangle is nearer.
     let v_buffer_blue = graph.add_node(IrnVertexBuffer::new(quad_far));
+    let quad_index_count = quad_indices.len() as u32;
     let i_buffer_blue = graph.add_node(IrnIndexBuffer::new(quad_indices));
 
-    let mut depth_stencil_attachment_2 = IrnDepthStencilAttachment::new();
-    depth_stencil_attachment_2
-        .input_pins
-        .depth
-        .connect(pass_1_node.output_pin_named("depth")?)?;
-    let depth_stencil_attachment_2_node = graph.add_node(depth_stencil_attachment_2);
+    let depth_stencil_attachment_2 = {
+        let mut depth_stencil_attachment_2 = IrnDepthStencilAttachment::new();
+        depth_stencil_attachment_2
+            .input_pins
+            .depth
+            .connect(pass_1.output_pin_named("depth")?)?;
+        graph.add_node(depth_stencil_attachment_2)
+    };
 
-    let mut color_attachment_2 = IrnColorAttachment::new();
-    color_attachment_2
-        .input_pins
-        .image
-        .connect(pass_1_node.output_pin_named("color")?)?;
-    let color_attachment_2_node = graph.add_node(color_attachment_2);
+    let color_attachment_2 = {
+        let mut color_attachment_2 = IrnColorAttachment::new();
+        color_attachment_2
+            .input_pins
+            .image
+            .connect(pass_1.output_pin_named("color")?)?;
+        graph.add_node(color_attachment_2)
+    };
 
-    let mut pass_2 = IrnRenderPass::new(Some("Far blue quad".into()), vec![], 3);
-    pass_2.pipeline.connect(pipeline_blue);
-    pass_2.render_size.connect(render_size);
-    pass_2.set_depth_stencil_attachment(depth_stencil_attachment_2_node);
-    pass_2.add_color_attachment("color", color_attachment_2_node);
-    pass_2.add_vertex_buffer(v_buffer_blue);
-    pass_2.set_index_buffer(i_buffer_blue);
-    let pass_2_node = graph.add_node(pass_2);
+    let pass_2 = {
+        let mut pass_2 = IrnRenderPass::new();
+        pass_2.label = Some("Far blue quad".into());
+        pass_2.pipeline.connect(pipeline_blue);
+        pass_2.render_size.connect(render_size);
+        pass_2.set_depth_stencil_attachment(depth_stencil_attachment_2);
+        pass_2.add_color_attachment("color", color_attachment_2);
+        pass_2.add_vertex_buffer(v_buffer_blue);
+        pass_2.set_index_buffer(i_buffer_blue);
+        pass_2
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(quad_index_count))));
+        graph.add_node(pass_2)
+    };
 
-    graph.set_output(pass_2_node.output_pin_named("color")?);
+    graph.set_output(pass_2.output_pin_named("color")?);
     Ok(Ir::from_node(graph))
 }

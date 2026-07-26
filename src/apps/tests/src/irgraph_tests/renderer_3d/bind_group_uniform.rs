@@ -10,20 +10,21 @@ pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::new();
 
     let vertices = vec![
-        0.0f32, 0.5, 0.0, // top
-        -0.5, -0.5, 0.0, // bottom left
-        0.5, -0.5, 0.0, // bottom right
+        0.0f32, 0.5, // top
+        -0.5, -0.5, // bottom left
+        0.5, -0.5, // bottom right
     ];
 
     let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
-        3 * 4,
+        2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
+            format: wgpu::VertexFormat::Float32x2,
             offset: 0,
             shader_location: 0,
         }],
     ));
+    let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y)
     let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
 
     // Uniform buffer setup
@@ -35,16 +36,19 @@ pub fn test() -> Result<Ir> {
             data_type: DataType::Vec4,
         }],
     };
-    let mut ubo = IrnUniformBuffer::new(Some("Color UBO".into()), ubo_layout);
-    let color_val_node = graph.add_node(IrnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into())));
-    ubo.input_pin("u_color")
-        .unwrap()
-        .connect(color_val_node)
-        .unwrap();
-    let ubo_node = graph.add_node(ubo);
+    let color_val = graph.add_node(IrnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into())));
+    let ubo = {
+        let mut ubo = IrnUniformBuffer::new(ubo_layout);
+        ubo.label = Some("Color UBO".into());
+        ubo.input_pin("u_color")
+            .unwrap()
+            .connect(color_val)
+            .unwrap();
+        graph.add_node(ubo)
+    };
 
     // Bind group setup
-    let layout_node = graph.add_node(IrnBindGroupLayout {
+    let layout = graph.add_node(IrnBindGroupLayout {
         label: Some("UBO Bind Group Layout".into()),
         layout: BindGroupLayout {
             entries: vec![BindGroupLayoutEntry {
@@ -63,11 +67,13 @@ pub fn test() -> Result<Ir> {
         },
     });
 
-    let bind_group = graph.add_node(IrnBindGroup::new(
-        Some("UBO Bind Group".into()),
-        layout_node.output_pin(),
-        vec![InputPin::new_connected("u_color_block", ubo_node)],
-    ));
+    let bind_group = {
+        let mut bind_group = IrnBindGroup::new();
+        bind_group.label = Some("UBO Bind Group".into());
+        bind_group.layout.connect(layout.output_pin());
+        bind_group.add_entry("u_color_block", ubo);
+        graph.add_node(bind_group)
+    };
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
         r#"
@@ -76,10 +82,10 @@ struct VertexOutput {
 };
 @vertex
 fn main(
-    @location(0) position: vec3f,
+    @location(0) position: vec2f,
 ) -> VertexOutput {
     var out: VertexOutput;
-    out.clip_position = vec4f(position, 1.0);
+    out.clip_position = vec4f(position, 0.0, 1.0);
     return out;
 }
         "#,
@@ -101,19 +107,19 @@ fn main() -> @location(0) vec4f {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new(
-        vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-        None,
-        vec![Some(layout_node.output_pin())],
-    );
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-    pipeline.add_vertex_buffer_layout(v_buffer_layout);
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.add_bind_group_layout(0, layout.output_pin());
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        graph.add_node(pipeline)
+    };
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let color_attachment_node = initial_color_attachment(
+    let color_attachment = initial_color_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
@@ -125,14 +131,20 @@ fn main() -> @location(0) vec4f {
         },
     );
 
-    let mut render_pass = IrnRenderPass::new(None, vec![(0, bind_group.output_pin())], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    render_pass.add_color_attachment("color", color_attachment_node);
-    render_pass.add_vertex_buffer(v_buffer);
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.add_bind_group(0, bind_group.output_pin());
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        render_pass.add_color_attachment("color", color_attachment);
+        render_pass.add_vertex_buffer(v_buffer);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
+        graph.add_node(render_pass)
+    };
 
-    let output = graph.add_node(render_pass).output_pin_named("color")?;
-    graph.set_output(output);
+    graph.set_output(render_pass.output_pin_named("color")?);
 
     Ok(Ir::from_node(graph))
 }

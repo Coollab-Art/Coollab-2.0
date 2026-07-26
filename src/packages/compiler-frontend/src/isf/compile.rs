@@ -8,12 +8,12 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{
-    SHARED_UBO_NAME, compute_render_size_fields, create_pass_nodes, create_render_size_expressions,
-    create_shared_ubo_node,
+    compute_render_size_fields, create_pass_nodes, create_render_size_expressions,
+    create_shared_ubo_node, SHARED_UBO_NAME,
 };
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    has_varying_declarations,
+    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, has_varying_declarations, ForeignGlslFixes,
+    VaryingRewrite,
 };
 use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
@@ -139,7 +139,7 @@ pub fn compile(
     );
 
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
-    let shared_ubo_node = create_shared_ubo_node(
+    let shared_ubo = create_shared_ubo_node(
         isf_name,
         uniforms,
         &shared_image_entries,
@@ -150,19 +150,19 @@ pub fn compile(
         &mut graph,
     )?;
 
-    let output_node = create_pass_nodes(
+    let output = create_pass_nodes(
         isf_name,
         &passes,
         compiled_passes,
         shader_code.vertex_count,
         &named_buffers,
         &shared_image_entries,
-        shared_ubo_node,
+        shared_ubo,
         &render_size_expressions,
         &mut graph,
     )?;
 
-    graph.set_output(output_node);
+    graph.set_output(output);
     graph.label = Some(base_name.to_owned());
 
     // TODO(ISF) debug option to print the graph and surface the output

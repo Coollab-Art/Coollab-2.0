@@ -196,6 +196,12 @@ impl Lowering {
                     Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
                 };
+                let vertex_end =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
+                let vertex_start = match &render_pass.vertex_start {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
                 let instance_end = match &render_pass.instance_end {
                     Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
                     None => None,
@@ -209,12 +215,13 @@ impl Lowering {
                         label: render_pass.label.clone(),
                         pipeline,
                         bind_groups,
-                        vertex_count: render_pass.vertex_count,
                         render_size,
                         depth_stencil_attachment,
                         color_attachments,
                         vertex_buffers,
                         index_buffer,
+                        vertex_start,
+                        vertex_end,
                         instance_end,
                         instance_start,
                     },
@@ -278,15 +285,25 @@ impl Lowering {
             IrNode::RenderPipeline(node) => {
                 let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
                 let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
-                let bind_group_layouts = node
-                    .bind_group_layouts
-                    .iter()
-                    .map(|slot| {
-                        slot.as_ref()
-                            .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
-                            .transpose()
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                // The desc's layout array is positional (index = `@group(N)`, a
+                // wgpu requirement; `None` is an empty group), rebuilt here from
+                // the node's order-independent `(group_index, pin)` pairs.
+                // See `130-Node Construction API.md`.
+                let mut bind_group_layouts = Vec::new();
+                for (group_index, pin) in &node.bind_group_layouts {
+                    let slot = *group_index as usize;
+                    if slot >= bind_group_layouts.len() {
+                        bind_group_layouts.resize(slot + 1, None);
+                    }
+                    if bind_group_layouts[slot].is_some() {
+                        return Err(format!(
+                            "the pipeline links two bind group layouts at group {group_index}"
+                        )
+                        .into());
+                    }
+                    bind_group_layouts[slot] =
+                        Some(InputPin::new(self.resolve_pin(view, memo, pin)?));
+                }
                 let mut vertex_buffer_layouts =
                     Vec::with_capacity(node.vertex_buffer_layouts.len());
                 for pin in &node.vertex_buffer_layouts {
@@ -936,7 +953,7 @@ fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::{ColorValue, IntValue, PathValue};
+    use values::prelude::{ColorValue, IntValue, PathValue, UintValue};
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
@@ -948,23 +965,25 @@ mod tests {
     ) -> NodeHandle {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-        let mut pipeline = IrnRenderPipeline::new(
-            attachment_images
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = attachment_images
                 .iter()
                 .map(|_| wgpu::TextureFormat::Rgba8Unorm.into())
-                .collect(),
-            None,
-            vec![],
-        );
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        let pipeline_node = graph.add_node(pipeline);
+                .collect();
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
 
-        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
         render_pass
             .render_size
             .connect(graph.add_node(IrnRenderSize));
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = IrnColorAttachment::new();
             color_attachment.input_pins.image.connect(image).unwrap();
@@ -992,6 +1011,31 @@ mod tests {
         let mut color_attachment = IrnColorAttachment::new();
         color_attachment.input_pins.image.connect(image).unwrap();
         render_pass.add_color_attachment("color", graph.add_node(color_attachment));
+    }
+
+    /// `vertex_end` is a required pin, so leaving it unplugged is a lowering
+    /// error (nothing tells the pass how many elements to draw).
+    #[test]
+    fn render_pass_without_vertex_end_errors() {
+        let mut graph = IrnGraph::new();
+        let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(IrnRenderSize));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
+        assert!(lower(&graph.into_node()).is_err());
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
@@ -1144,11 +1188,13 @@ mod tests {
         let mut graph = IrnGraph::new();
         let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
-        let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
-        read.input_pins
-            .frames_ago
-            .connect(graph.add_node(IrnConstant::new(IntValue(1))));
-        let read_node = graph.add_node(read);
+        let read = {
+            let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
+            read.input_pins
+                .frames_ago
+                .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
 
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 1.,
@@ -1168,7 +1214,7 @@ mod tests {
         write.input_pins.image.connect(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
-        graph.set_output(read_node);
+        graph.set_output(read);
 
         let seq = lower(&graph.into_node()).unwrap();
 
@@ -1262,10 +1308,12 @@ mod tests {
     fn lowers_a_constant_fed_load_image() {
         let mut graph = IrnGraph::new();
         let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
-        let mut load_image = IrnLoadImage::new(false);
-        load_image.label = Some("load".to_owned());
-        load_image.input_pins.path.connect(path);
-        let load = graph.add_node(load_image);
+        let load = {
+            let mut load_image = IrnLoadImage::new();
+            load_image.label = Some("load".to_owned());
+            load_image.input_pins.path.connect(path);
+            graph.add_node(load_image)
+        };
         graph.set_output(load);
 
         let seq = lower(&graph.into_node()).unwrap();
@@ -1288,7 +1336,7 @@ mod tests {
     #[test]
     fn unplugged_pin_is_an_error() {
         let mut graph = IrnGraph::new();
-        let load = graph.add_node(IrnLoadImage::new(false));
+        let load = graph.add_node(IrnLoadImage::new());
         graph.set_output(load);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -1305,16 +1353,21 @@ mod tests {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
-        let mut pipeline =
-            IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, vec![]);
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        let pipeline_node = graph.add_node(pipeline);
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
 
         let render_size = graph.add_node(IrnRenderSize);
-        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1390,14 +1443,10 @@ mod tests {
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
     fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<DtyUniformBuffer> {
-        graph.add_node(IrnUniformBuffer {
-            label: None,
-            layout: UboLayoutDesc {
-                size: 16,
-                fields: vec![],
-            },
-            uniforms: vec![],
-        })
+        graph.add_node(IrnUniformBuffer::new(UboLayoutDesc {
+            size: 16,
+            fields: vec![],
+        }))
     }
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
@@ -1425,7 +1474,7 @@ mod tests {
         use runtime::operations::prelude::ShaderStage;
 
         let mut graph = IrnGraph::new();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0), texture_layout_entry("tex", 1)],
@@ -1434,32 +1483,35 @@ mod tests {
 
         let ubo = empty_ubo(&mut graph);
         let texture = flat_color(&mut graph);
-        let bind_group_node = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
             // Reverse of the layout order; the layout drives the output.
-            vec![
-                ir::InputPin::new_connected("tex", texture),
-                ir::InputPin::new_connected("ubo", ubo),
-            ],
-        ));
+            bind_group.add_entry("tex", texture);
+            bind_group.add_entry("ubo", ubo);
+            graph.add_node(bind_group)
+        };
 
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-        let mut pipeline = IrnRenderPipeline::new(
-            vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-            None,
-            vec![Some(layout_node.output_pin())],
-        );
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        let pipeline_node = graph.add_node(pipeline);
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.add_bind_group_layout(0, layout);
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
 
-        let mut render_pass = IrnRenderPass::new(None, vec![(0, bind_group_node.output_pin())], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.add_bind_group(0, bind_group);
+        render_pass.pipeline.connect(pipeline);
         render_pass
             .render_size
             .connect(graph.add_node(IrnRenderSize));
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1557,36 +1609,41 @@ mod tests {
                 },
             });
             let ubo = empty_ubo(&mut graph);
-            let group0 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout0,
-                vec![ir::InputPin::new_connected("ubo0", ubo)],
-            ));
-            let group1 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout1,
-                vec![ir::InputPin::new_connected("ubo1", ubo)],
-            ));
+            let group0 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout0);
+                group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            let group1 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout1);
+                group.add_entry("ubo1", ubo);
+                graph.add_node(group)
+            };
             let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            let mut pipeline = IrnRenderPipeline::new(
-                vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-                None,
-                vec![Some(layout0.output_pin()), Some(layout1.output_pin())],
-            );
-            pipeline.vertex_shader.connect(vertex);
-            pipeline.fragment_shader.connect(fragment);
-            let pipeline_node = graph.add_node(pipeline);
-            let groups = [group0.output_pin(), group1.output_pin()];
-            let bind_groups = bind_groups
-                .iter()
-                .map(|&(group_index, which)| (group_index, groups[which]))
-                .collect();
-            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
-            render_pass.pipeline.connect(pipeline_node);
+            let pipeline = {
+                let mut pipeline = IrnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                pipeline.add_bind_group_layout(0, layout0);
+                pipeline.add_bind_group_layout(1, layout1);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let groups = [group0, group1];
+            let mut render_pass = IrnRenderPass::new();
+            for &(group_index, which) in bind_groups {
+                render_pass.add_bind_group(group_index, groups[which]);
+            }
+            render_pass.pipeline.connect(pipeline);
             render_pass
                 .render_size
                 .connect(graph.add_node(IrnRenderSize));
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -1623,36 +1680,43 @@ mod tests {
                 },
             });
             let ubo = empty_ubo(&mut graph);
-            let group0 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout0,
-                vec![ir::InputPin::new_connected("ubo0", ubo)],
-            ));
-            let group2 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout2,
-                vec![ir::InputPin::new_connected("ubo2", ubo)],
-            ));
+            let group0 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout0);
+                group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            let group2 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout2);
+                group.add_entry("ubo2", ubo);
+                graph.add_node(group)
+            };
             let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            // Group 1 is an empty hole.
-            let mut pipeline = IrnRenderPipeline::new(
-                vec![wgpu::TextureFormat::Rgba8Unorm.into()],
-                None,
-                vec![Some(layout0.output_pin()), None, Some(layout2.output_pin())],
-            );
-            pipeline.vertex_shader.connect(vertex);
-            pipeline.fragment_shader.connect(fragment);
-            let pipeline_node = graph.add_node(pipeline);
-            let mut bind_groups = vec![(0, group0.output_pin()), (2, group2.output_pin())];
+            let pipeline = {
+                let mut pipeline = IrnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                // Group 1 is an empty hole.
+                pipeline.add_bind_group_layout(0, layout0);
+                pipeline.add_bind_group_layout(2, layout2);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let mut render_pass = IrnRenderPass::new();
+            render_pass.add_bind_group(0, group0);
+            render_pass.add_bind_group(2, group2);
             if bind_at_hole {
-                bind_groups.push((1, group0.output_pin()));
+                render_pass.add_bind_group(1, group0);
             }
-            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
-            render_pass.pipeline.connect(pipeline_node);
+            render_pass.pipeline.connect(pipeline);
             render_pass
                 .render_size
                 .connect(graph.add_node(IrnRenderSize));
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -1681,13 +1745,17 @@ mod tests {
     #[test]
     fn bind_group_missing_entry_pin_errors() {
         let mut graph = IrnGraph::new();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
         });
-        let bind_group = graph.add_node(IrnBindGroup::new(None, layout_node, vec![]));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -1695,21 +1763,20 @@ mod tests {
     #[test]
     fn bind_group_leftover_entry_pin_errors() {
         let mut graph = IrnGraph::new();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
         });
         let ubo = empty_ubo(&mut graph);
-        let bind_group = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
-            vec![
-                ir::InputPin::new_connected("ubo", ubo),
-                ir::InputPin::new_connected("typo", ubo),
-            ],
-        ));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("ubo", ubo);
+            bind_group.add_entry("typo", ubo);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -1717,18 +1784,19 @@ mod tests {
     #[test]
     fn bind_group_kind_mismatch_errors() {
         let mut graph = IrnGraph::new();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![texture_layout_entry("tex", 0)],
             },
         });
         let ubo = empty_ubo(&mut graph);
-        let bind_group = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
-            vec![ir::InputPin::new_connected("tex", ubo)],
-        ));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("tex", ubo);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -1763,11 +1831,12 @@ mod tests {
                 },
             ],
         };
-        let ubo = graph.add_node(IrnUniformBuffer {
-            label: Some("ubo".to_owned()),
-            layout,
-            uniforms: vec![vec4_pin, float_pin], // reverse of the field order
-        });
+        let ubo = {
+            let mut ubo = IrnUniformBuffer::new(layout);
+            ubo.label = Some("ubo".to_owned());
+            ubo.uniforms = vec![vec4_pin, float_pin]; // reverse of the field order
+            graph.add_node(ubo)
+        };
         graph.set_output(ubo);
 
         let seq = lower(&graph.into_node()).unwrap();
@@ -1800,18 +1869,18 @@ mod tests {
         let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
         pin.connect(float_var).unwrap();
 
-        let ubo = graph.add_node(IrnUniformBuffer {
-            label: None,
-            layout: UboLayoutDesc {
+        let ubo = {
+            let mut ubo = IrnUniformBuffer::new(UboLayoutDesc {
                 size: 4,
                 fields: vec![UboFieldDesc {
                     name: "a".to_owned(),
                     offset: 0,
                     data_type: DataType::Float,
                 }],
-            },
-            uniforms: vec![pin],
-        });
+            });
+            ubo.uniforms = vec![pin];
+            graph.add_node(ubo)
+        };
         graph.set_output(ubo);
 
         assert!(lower(&graph.into_node()).is_err());

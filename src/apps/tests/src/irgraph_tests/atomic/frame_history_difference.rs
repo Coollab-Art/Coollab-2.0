@@ -79,22 +79,23 @@ void main() {
 
 fn transparent_fallback() -> IrNode {
     let mut graph = IrnGraph::new();
-    let mut flat_color = IrnFlatColor::new();
-    flat_color
-        .input_pins
-        .color
-        .connect(graph.add_node(IrnConstant::new(ColorValue {
-            r: 0.,
-            g: 0.,
-            b: 0.,
-            a: 0.,
-        })));
-    flat_color
-        .input_pins
-        .size
-        .connect(graph.add_node(IrnRenderSize));
-
-    let output = graph.add_node(flat_color);
+    let output = {
+        let mut flat_color = IrnFlatColor::new();
+        flat_color
+            .input_pins
+            .color
+            .connect(graph.add_node(IrnConstant::new(ColorValue {
+                r: 0.,
+                g: 0.,
+                b: 0.,
+                a: 0.,
+            })));
+        flat_color
+            .input_pins
+            .size
+            .connect(graph.add_node(IrnRenderSize));
+        graph.add_node(flat_color)
+    };
     graph.set_output(output);
     graph.into_node()
 }

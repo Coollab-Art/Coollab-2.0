@@ -30,33 +30,34 @@ pub fn test() -> Result<Ir> {
     );
 
     let vertices = vec![
-        0.0f32, 0.2, 0.0, // top
-        -0.2, -0.2, 0.0, // bottom left
-        0.2, -0.2, 0.0, // bottom right
+        0.0f32, 0.2, // top
+        -0.2, -0.2, // bottom left
+        0.2, -0.2, // bottom right
     ];
 
     let instances = vec![
-        -0.5f32, 0.0, 0.0, // instance 0: left
-        0.0, 0.0, 0.0, // instance 1: center
-        0.5, 0.0, 0.0, // instance 2: right
+        -0.5f32, 0.0, // instance 0: left
+        0.0, 0.0, // instance 1: center
+        0.5, 0.0, // instance 2: right
     ];
 
     let layout_pos = graph.add_node(IrnVertexBufferLayout::new(
-        3 * 4,
+        2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
+            format: wgpu::VertexFormat::Float32x2,
             offset: 0,
             shader_location: 0,
         }],
     ));
+    let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y); per-instance buffer does not affect this
     let buf_pos = graph.add_node(IrnVertexBuffer::new(vertices));
 
     let layout_inst = graph.add_node(IrnVertexBufferLayout::new(
-        3 * 4,
+        2 * 4,
         wgpu::VertexStepMode::Instance,
         vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
+            format: wgpu::VertexFormat::Float32x2,
             offset: 0,
             shader_location: 1,
         }],
@@ -71,11 +72,11 @@ struct VertexOutput {
 
 @vertex
 fn main(
-    @location(0) position: vec3f,
-    @location(1) offset: vec3f,
+    @location(0) position: vec2f,
+    @location(1) offset: vec2f,
 ) -> VertexOutput {
     var out: VertexOutput;
-    out.clip_position = vec4f(position + offset, 1.0);
+    out.clip_position = vec4f(position + offset, 0.0, 1.0);
     return out;
 }
         "#,
@@ -91,17 +92,19 @@ fn main() -> @location(0) vec4f {
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline =
-        IrnRenderPipeline::new(vec![wgpu::TextureFormat::Rgba8Unorm.into()], None, vec![]);
-    pipeline.vertex_shader.connect(vertex);
-    pipeline.fragment_shader.connect(fragment);
-    pipeline.add_vertex_buffer_layout(layout_pos);
-    pipeline.add_vertex_buffer_layout(layout_inst);
-    let pipeline_node = graph.add_node(pipeline);
+    let pipeline = {
+        let mut pipeline = IrnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        pipeline.add_vertex_buffer_layout(layout_pos);
+        pipeline.add_vertex_buffer_layout(layout_inst);
+        graph.add_node(pipeline)
+    };
 
     let render_size = graph.add_node(IrnRenderSize);
 
-    let color_attachment_node = initial_color_attachment(
+    let color_attachment = initial_color_attachment(
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
@@ -113,17 +116,22 @@ fn main() -> @location(0) vec4f {
         },
     );
 
-    let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-    render_pass.pipeline.connect(pipeline_node);
-    render_pass.render_size.connect(render_size);
-    render_pass.add_color_attachment("color", color_attachment_node);
-    render_pass.add_vertex_buffer(buf_pos);
-    render_pass.add_vertex_buffer(buf_inst);
-    render_pass.set_instance_start(graph.add_node(IrnVariable::<DtyUint>::new(start_id)));
-    render_pass.set_instance_end(graph.add_node(IrnVariable::<DtyUint>::new(end_id)));
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        render_pass.add_color_attachment("color", color_attachment);
+        render_pass.add_vertex_buffer(buf_pos);
+        render_pass.add_vertex_buffer(buf_inst);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
+        render_pass.set_instance_start(graph.add_node(IrnVariable::<DtyUint>::new(start_id)));
+        render_pass.set_instance_end(graph.add_node(IrnVariable::<DtyUint>::new(end_id)));
+        graph.add_node(render_pass)
+    };
 
-    let output = graph.add_node(render_pass).output_pin_named("color")?;
-    graph.set_output(output);
+    graph.set_output(render_pass.output_pin_named("color")?);
 
     Ok(ctx.finish(graph))
 }

@@ -25,7 +25,7 @@
 	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
 	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
 
-- How to do "multipin" eg a Mesh can take any number of VertexBuffer as input. Do we do a vec<VertexBufferPin>, or a multipin<VertexBuffer>, or a pin<list<vertexbuffer>> ? IrnUniformBuffer has the same problem (and also it can have any type of pins, not just one fixed vertexbuffer type). One problem with Vec<pin> is that the node can't decide the name/description/metadata of the pin anymore, it's the user that creates the node that will add pins, which is not great
+- How to do "multipin" eg a Mesh can take any number of VertexBuffer as input. Do we do a vec<VertexBufferPin>, or a multipin<VertexBuffer>, or a pin<list<vertexbuffer>> ? IrnUniformBuffer has the same problem (and also it can have any type of pins, not just one fixed vertexbuffer type). (The "who names the pins" concern is solved: the node's `add_*`/`entry` methods stamp the metadata, callers only pass producers - see guidelines `1-ir-architecture.md` and `130-Node Construction API.md`.)
   - Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
 
 - the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
@@ -50,8 +50,6 @@
 - ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
 
 - on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
-
-- nodes with dyamic number of pins (renderpass)
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 

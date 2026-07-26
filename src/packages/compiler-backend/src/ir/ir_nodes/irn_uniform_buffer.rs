@@ -1,6 +1,6 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction, UboLayoutDesc,
-    impl_ir_node,
+    impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction,
+    UboLayoutDesc,
 };
 use runtime::operations::prelude::*;
 
@@ -27,14 +27,14 @@ impl IrnUniformBuffer {
     /// Derives one unconnected value pin per shader-block field, each typed from
     /// the *reflected layout* (not its future producer), so wiring type-checks
     /// against the shader's declared uniforms.
-    pub fn new(label: Option<String>, layout: UboLayoutDesc) -> Self {
+    pub fn new(layout: UboLayoutDesc) -> Self {
         let pins = layout
             .fields
             .iter()
             .map(|field| InputPin::new_typed(field.name.clone(), field.data_type))
             .collect();
         Self {
-            label,
+            label: None,
             layout,
             uniforms: pins,
         }
@@ -89,7 +89,7 @@ mod tests {
     fn field_pin_connects_by_name() {
         let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Float)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.data_type(), DataType::Float);
         pin.connect(producer).unwrap();
@@ -103,14 +103,14 @@ mod tests {
     fn mismatched_type_is_rejected() {
         let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Image)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
 
     /// An unknown field name is rejected at lookup.
     #[test]
     fn unknown_field_is_rejected() {
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Float)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         assert!(ubo.input_pin("missing").is_err());
     }
 }

@@ -27,16 +27,20 @@ pub fn test() -> Result<Ir> {
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
     let history_id = ctx.allocate_frame_history_id();
-    let mut write = IrnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-    write.input_pins.image.connect(image)?;
-    main.add_node(write);
+    {
+        let mut write = IrnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
+        write.input_pins.image.connect(image)?;
+        main.add_node(write);
+    }
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
-    let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback());
-    read.input_pins
-        .frames_ago
-        .connect(main.add_node(IrnConstant::new(IntValue(FRAMES_AGO))));
-    let read = main.add_node(read);
+    let read = {
+        let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback());
+        read.input_pins
+            .frames_ago
+            .connect(main.add_node(IrnConstant::new(IntValue(FRAMES_AGO))));
+        main.add_node(read)
+    };
     main.set_output(read);
 
     Ok(ctx.finish(main))
@@ -50,13 +54,15 @@ fn magenta_fallback() -> IrNode {
         b: 1.,
         a: 1.,
     }));
-    let mut flat_color = IrnFlatColor::new();
-    flat_color.input_pins.color.connect(color);
-    flat_color
-        .input_pins
-        .size
-        .connect(graph.add_node(IrnRenderSize));
-    let output = graph.add_node(flat_color);
+    let output = {
+        let mut flat_color = IrnFlatColor::new();
+        flat_color.input_pins.color.connect(color);
+        flat_color
+            .input_pins
+            .size
+            .connect(graph.add_node(IrnRenderSize));
+        graph.add_node(flat_color)
+    };
     graph.set_output(output);
     graph.into_node()
 }
