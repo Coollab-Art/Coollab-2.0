@@ -98,7 +98,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
         // Selection
         selection: Selection {
             bg_fill: with_alpha(palette.accent, 0.4),
-            stroke: Stroke::new(1.0, palette.accent),
+            stroke: Stroke::new(1.0_f32, palette.accent),
         },
 
         hyperlink_color: palette.accent,
@@ -113,7 +113,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
             spread: 0,
             color: Color32::from_black_alpha(if is_dark { 96 } else { 32 }),
         },
-        window_stroke: Stroke::new(1.0, palette.bright),
+        window_stroke: Stroke::new(1.0_f32, palette.bright),
         menu_corner_radius: 1.0.into(), // v1: PopupRounding = 1
         popup_shadow: Shadow {
             offset: [0, 2],
@@ -123,7 +123,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
         },
 
         text_cursor: egui::style::TextCursorStyle {
-            stroke: Stroke::new(2.0, palette.text),
+            stroke: Stroke::new(2.0_f32, palette.text),
             ..Default::default()
         },
 
@@ -139,8 +139,8 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
             noninteractive: WidgetVisuals {
                 bg_fill: palette.medium,
                 weak_bg_fill: palette.medium,
-                bg_stroke: Stroke::new(1.0, palette.bright),
-                fg_stroke: Stroke::new(1.0, palette.text),
+                bg_stroke: Stroke::new(1.0_f32, palette.bright),
+                fg_stroke: Stroke::new(1.0_f32, palette.text),
                 corner_radius: corner_radius.into(),
                 expansion: 0.0,
             },
@@ -148,31 +148,31 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
                 bg_fill: palette.medium,
                 weak_bg_fill: palette.bright,
                 bg_stroke: Stroke::NONE, // v1: FrameBorderSize = 0
-                fg_stroke: Stroke::new(1.0, palette.text),
+                fg_stroke: Stroke::new(1.0_f32, palette.text),
                 corner_radius: corner_radius.into(),
                 expansion: 0.0,
             },
             hovered: WidgetVisuals {
                 bg_fill: medium_brighter,
                 weak_bg_fill: bright_brighter,
-                bg_stroke: Stroke::new(1.0, bright_brighter),
-                fg_stroke: Stroke::new(1.5, palette.text),
+                bg_stroke: Stroke::new(1.0_f32, bright_brighter),
+                fg_stroke: Stroke::new(1.5_f32, palette.text),
                 corner_radius: corner_radius.into(),
                 expansion: 1.0,
             },
             active: WidgetVisuals {
                 bg_fill: medium_darker,
                 weak_bg_fill: palette.accent,
-                bg_stroke: Stroke::new(1.0, palette.accent),
-                fg_stroke: Stroke::new(2.0, palette.text),
+                bg_stroke: Stroke::new(1.0_f32, palette.accent),
+                fg_stroke: Stroke::new(2.0_f32, palette.text),
                 corner_radius: corner_radius.into(),
                 expansion: 1.0,
             },
             open: WidgetVisuals {
                 bg_fill: palette.medium,
                 weak_bg_fill: palette.medium,
-                bg_stroke: Stroke::new(1.0, palette.bright),
-                fg_stroke: Stroke::new(1.0, palette.text),
+                bg_stroke: Stroke::new(1.0_f32, palette.bright),
+                fg_stroke: Stroke::new(1.0_f32, palette.text),
                 corner_radius: corner_radius.into(),
                 expansion: 0.0,
             },

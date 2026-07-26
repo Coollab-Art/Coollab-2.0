@@ -1,10 +1,10 @@
 // See `62-Output System.md`
 
+use crate::executor::Runtime;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::image_data::ImageData;
 use crate::operations::output_configuration::SizeConstraint;
 use crate::operations::prelude::ResizePlacement;
-use crate::runtime::Runtime;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::{ImageSize, Rect};

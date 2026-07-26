@@ -23,7 +23,7 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let path = graph.add_node(IrnVariable::<dtype::Path>::new(path_id));
+    let path = graph.add_node(IrnVariable::<DtyPath>::new(path_id));
     let mut load = IrnLoadImage::new(false);
     load.input_pins.path.connect(path);
     let load_image = graph.add_node(load);

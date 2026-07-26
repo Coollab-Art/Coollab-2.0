@@ -1,6 +1,6 @@
 // See `66-Video Playback Node.md`
 
-use crate::ir::{impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -16,7 +16,7 @@ pub struct IrnVideoPlayer {
 
 #[derive(Debug, Clone, IrInputPins)]
 pub struct VideoPlayerPins {
-    pub time: InputPin<dtype::Float>,
+    pub time: InputPin<DtyFloat>,
 }
 
 impl IrnVideoPlayer {

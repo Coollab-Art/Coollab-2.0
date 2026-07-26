@@ -1,6 +1,6 @@
 use crate::ir::{
-    impl_ir_node, InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction,
-    UboLayoutDesc,
+    InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction, UboLayoutDesc,
+    impl_ir_node,
 };
 use runtime::operations::prelude::*;
 

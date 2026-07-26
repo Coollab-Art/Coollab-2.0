@@ -1,4 +1,4 @@
-use crate::gpu::texture_pool::{max_mip_levels, TextureSpec};
+use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use values::prelude::*;
 
@@ -7,12 +7,12 @@ pub struct OpRenderPassDesc {
     pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format. See
     /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
-    pub pipeline: InputPin<dtype::RenderPipeline>,
+    pub pipeline: InputPin<DtyRenderPipeline>,
     /// The already-built bind groups, each paired with the `@group(N)` index it
     /// is set at. Order-independent. An empty group (a `None` pipeline-layout
     /// slot) simply has no entry. See `121-Render Pass Bind Group Indices.md`.
-    pub bind_groups: Vec<(u32, InputPin<dtype::BindGroup>)>,
-    pub render_size: InputPin<dtype::ImageSize>,
+    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
+    pub render_size: InputPin<DtyImageSize>,
     pub vertex_count: u32,
 }
 

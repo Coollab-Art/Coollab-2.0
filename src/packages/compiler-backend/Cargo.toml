@@ -9,3 +9,5 @@ runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
+# External
+pastey = {workspace = true}

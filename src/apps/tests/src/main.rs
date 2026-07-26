@@ -10,6 +10,7 @@
 mod all_tests_to_run;
 mod apply_variable_overrides;
 mod compare_images;
+mod fs;
 mod irgraph_tests;
 mod isf_tests;
 mod load_test_cases;
@@ -58,8 +59,10 @@ pub type Result<T> = std::result::Result<T, TestError>;
 
 use all_tests_to_run::all_tests_to_run;
 use colored::Colorize;
+use fs::remove_files_if;
 use run_tests::{TestRunConfig, run_tests};
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Instant;
 use utils::ImageSize;
 
@@ -69,10 +72,9 @@ use crate::parse_cli_args::parse_cli_args;
 pub enum RunMode {
     /// Run tests and compare against existing references. Error if a reference is missing.
     Compare,
-    /// Overwrite all reference images with current output.
-    UpdateAll,
-    /// Only process tests whose reference images are missing. Skip tests that already have references.
-    CreateMissing,
+    /// Overwrite reference images with current output.
+    UpdateRefs,
+    CreateMissingRefs,
     /// Render at a custom size and dump to `tmp/` for eyeballing while developing -
     /// no comparison, no reference I/O. Drop the flag to return to normal testing.
     Preview(PreviewSize),
@@ -85,7 +87,17 @@ pub enum PreviewSize {
     Unspecified, // Render at normal resolution, or not at all for String tests
 }
 
-fn main() {
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{}", format!("ERROR: {e}").red());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<ExitCode> {
     let total_start = Instant::now();
 
     // Pin the working directory to the crate root so test data referenced by a
@@ -94,12 +106,10 @@ fn main() {
     // launched - from `src/`, the repo root, or CI. The runner's own paths are
     // already crate-root-relative (see `reference_dir`/`tmp_dir` below), so this
     // only fixes up CWD-relative paths that flow in through test data.
-    if let Err(e) = std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")) {
-        eprintln!("Failed to set the working directory to the crate root: {e}");
-        std::process::exit(1);
-    }
+    std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
+        .map_err(|e| format!("Failed to set the working directory to the crate root: {e}"))?;
 
-    let args = parse_cli_args();
+    let args = parse_cli_args()?;
 
     // Resolve paths relative to the crate root (where Cargo.toml is). CLI paths
     // are resolved relative to the crate root too, so callers can use short names
@@ -115,23 +125,13 @@ fn main() {
         .map(|path| crate_dir.join(path));
     let tmp_dir = crate_dir.join("tmp");
 
-    // Clean the tmp directory on start, except in UpdateAll mode where the user
-    // walks through tmp images one by one and promotes the okay ones to refs.
-    if args.run_mode != RunMode::UpdateAll
-        && tmp_dir.exists()
-        && let Err(e) = std::fs::remove_dir_all(&tmp_dir)
-    {
-        eprintln!("Warning: failed to clean tmp directory: {e}");
-    }
-    if let Err(e) = std::fs::create_dir_all(&tmp_dir) {
-        eprintln!("Failed to create tmp directory: {e}");
-        std::process::exit(1);
-    }
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|e| format!("Failed to create tmp directory: {e}"))?;
 
-    let tests = all_tests_to_run(&args.filters);
+    let tests = all_tests_to_run(&args.filters)?;
     if tests.is_empty() {
         println!("No test files found.");
-        return;
+        return Ok(ExitCode::SUCCESS);
     }
 
     let plural = if tests.len() == 1 { "" } else { "s" };
@@ -152,10 +152,10 @@ fn main() {
         );
     }
     match args.run_mode {
-        RunMode::UpdateAll => println!("Mode: updating all reference images"),
-        RunMode::CreateMissing => println!("Mode: creating missing reference images"),
-        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
         RunMode::Compare => {}
+        RunMode::UpdateRefs => println!("Mode: updating all reference images"),
+        RunMode::CreateMissingRefs => println!("Mode: creating missing reference images"),
+        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
     }
 
     let config = TestRunConfig {
@@ -167,11 +167,19 @@ fn main() {
         benchmark: args.benchmark,
         tolerance: args.tolerance,
     };
-    let summary = run_tests(&tests, &config);
+    let (summary, tmp_files_created) = run_tests(&tests, &config);
+
+    // Clean the tmp directory *after* the run, keeping only the files this run
+    // created: a file that gets recreated every run keeps existing on disk
+    // the whole time, so e.g. a VSCode tab pinned on it survives across runs.
+    // See `123-Test Runner Tmp Cleanup.md`.
+    remove_files_if(&tmp_dir, |file_name| {
+        !tmp_files_created.contains(file_name)
+    });
 
     // Print summary
     match args.run_mode {
-        RunMode::UpdateAll | RunMode::CreateMissing => {
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
             let references = format!(
                 "{} reference{} created",
                 summary.references_created,
@@ -239,13 +247,15 @@ fn main() {
                 .bold()
                 .to_string()
         }),
-        RunMode::UpdateAll | RunMode::CreateMissing => None,
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs => None,
     };
     if let Some(message) = tmp_message {
         println!("{message}");
     }
 
     if summary.failed > 0 || summary.missing_references > 0 {
-        std::process::exit(1);
+        return Ok(ExitCode::FAILURE);
     }
+
+    Ok(ExitCode::SUCCESS)
 }

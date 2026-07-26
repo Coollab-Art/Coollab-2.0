@@ -1,6 +1,8 @@
 use crate::operations::wgpu;
+use runtime_derive::EnumDataType;
+use values::EnumValueBridge;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, values::EnumValueBridge)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
 pub enum InterpolationFilter {
     Linear,
     Nearest,

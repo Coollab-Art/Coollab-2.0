@@ -7,7 +7,7 @@
 use compiler_backend::ir::{
     self, IrnBindGroup, IrnBindGroupLayout, IrnGraph, NodeRef, OutputPin, TypedAtConstruction,
 };
-use runtime::operations::prelude::dtype;
+use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
 use utils::Result;
 
 /// A shader's bind-group interface as added `IrnBindGroupLayout` nodes (one per
@@ -21,7 +21,7 @@ use utils::Result;
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
-    layout_nodes: Vec<Option<NodeRef<dtype::BindGroupLayout>>>,
+    layout_nodes: Vec<Option<NodeRef<DtyBindGroupLayout>>>,
     /// Parallel to `layout_nodes`; set by `build_bind_group`.
     built: Vec<bool>,
 }
@@ -56,7 +56,7 @@ impl BindGroupLayouts {
 
     /// The dense, group-indexed layout slots the pipeline links against
     /// (`None` = empty group).
-    pub fn pins(&self) -> Vec<Option<OutputPin<dtype::BindGroupLayout>>> {
+    pub fn pins(&self) -> Vec<Option<OutputPin<DtyBindGroupLayout>>> {
         self.layout_nodes
             .iter()
             .map(|node| node.map(|node| node.output_pin()))
@@ -79,7 +79,7 @@ impl BindGroupLayouts {
         group_index: u32,
         label: Option<String>,
         entries: Vec<ir::InputPin<TypedAtConstruction>>,
-    ) -> Result<(u32, OutputPin<dtype::BindGroup>)> {
+    ) -> Result<(u32, OutputPin<DtyBindGroup>)> {
         let Some(Some(layout_node)) = self.layout_nodes.get(group_index as usize) else {
             return Err(format!(
                 "cannot build a bind group for group {group_index}: the shader declares no binding there"
@@ -152,9 +152,11 @@ mod tests {
     fn build_bind_group_for_an_undeclared_group_errors() {
         let mut graph = IrnGraph::default();
         let mut layouts = two_groups(&mut graph);
-        assert!(layouts
-            .build_bind_group(&mut graph, 2, None, vec![])
-            .is_err());
+        assert!(
+            layouts
+                .build_bind_group(&mut graph, 2, None, vec![])
+                .is_err()
+        );
     }
 
     #[test]
@@ -192,9 +194,11 @@ mod tests {
         assert!(layouts.has_group(2));
         assert_eq!(layouts.pins().len(), 3);
         assert!(layouts.pins()[1].is_none());
-        assert!(layouts
-            .build_bind_group(&mut graph, 1, None, vec![])
-            .is_err());
+        assert!(
+            layouts
+                .build_bind_group(&mut graph, 1, None, vec![])
+                .is_err()
+        );
         layouts
             .build_bind_group(&mut graph, 0, None, vec![])
             .unwrap();

@@ -1,4 +1,4 @@
-use crate::ir::{impl_ir_node, InputPinView, IrNodeView, IrOutputPin};
+use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 use std::time::Duration;
 

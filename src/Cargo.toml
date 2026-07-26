@@ -9,6 +9,7 @@ members = [
   "packages/ffmpeg-prebuilt",
   "packages/ir_derive",
   "packages/runtime",
+  "packages/runtime_derive",
   "packages/utils",
   "packages/values",
   "packages/values_derive",
@@ -39,9 +40,11 @@ naga = {path = "../src-external/wgpu/naga"}# TODO switch back to using the offic
 nokhwa = "0.10"
 notify = "8.2"
 num-traits = "0.2"
+pastey = "0.2"
 petgraph = "0.8"
 pollster = "0.4.0"
 quote = "1"
+rapidfuzz = "0.5"
 raw-window-handle = "0.6"
 realfft = "3"
 rfd = "0.17"

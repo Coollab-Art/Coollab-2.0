@@ -40,6 +40,9 @@
 
 - on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
 
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+
+- When [[ISF]] INPUTs become first-class input pins, a dynamic enum (`long`) pin in a *runtime* desc needs `InputPin<TypedAtConstruction>` - which requires moving `TypedAtConstruction` from `compiler-backend` down to `runtime` (plain marker, movable). See `124-Typed Enum Pins.md`.
 - Crate rename runtime_desc → operation_desc
 - rename OpLoadImageDesc -> OpDesc_LoadImage
 - rename OpSequence -> Executable / ByteCode ?

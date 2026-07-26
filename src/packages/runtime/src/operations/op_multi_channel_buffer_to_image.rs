@@ -10,7 +10,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpMultiChannelBufferToImageDesc {
     pub label: Option<String>,
-    pub buffer: InputPin<dtype::Image>,
+    pub buffer: InputPin<DtyImage>,
 }
 
 impl OpMultiChannelBufferToImageDesc {
