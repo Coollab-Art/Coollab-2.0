@@ -2,7 +2,7 @@
 
 <table>
   <tr>
-    <td><img alt="logo" src="./src-tauri/icons/Square107x107Logo.png" height = 100px/></td>
+    <td><img alt="logo" src="./communication/brand/assets/logo_512x512.png" height = 100px/></td>
     <td><img alt="banner" src="https://coollab-art.com/img/page-hero.png" height = 200px/></td>
   </tr>
 </table>
