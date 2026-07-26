@@ -1,0 +1,52 @@
+.wrapper {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 7rem 1.5rem 4.5rem;
+  text-align: center;
+}
+
+/* 4 columns is coprime with the 3-color cycle, so the brand colors stagger
+   across rows/columns instead of each column landing on one color. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  text-align: left;
+}
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1rem 1.2rem;
+  border-radius: var(--radius-mid);
+  border: 1px solid rgb(var(--card-brand-rgb));
+  background: var(--coollab-secondary-color, #1b1b24);
+  color: white;
+}
+
+.card:hover {
+  border-color: rgb(var(--card-brand-rgb));
+  color: rgb(var(--card-brand-rgb));
+}
+
+.icon {
+  display: inline-flex;
+  font-size: 1.5rem;
+}
+
+.label {
+  font-weight: 600;
+}

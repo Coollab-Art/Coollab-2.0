@@ -18,10 +18,8 @@ Tell your friends or community about Coollab!<br/>
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/share-your-stuff.webp" alignRight accentColor={BRAND.purple}>
-<span className="move-title-anchor-to-the-left">
 
 ## Share what you do with Coollab
-</span>
 
 Share the artworks / installations / shows you make with Coollab. On [Discord](https://discord.gg/SBS4fEPHbm), or on your own social media. To tag us: [@coollab_art](https://www.instagram.com/coollab_art/) on Instagram, [@Coollab](https://mastodon.social/@Coollab) on Mastodon.<Spacer height="8px"/>
 If you don't mind also sharing the project file, this is very cool to serve as examples for others to learn from!
@@ -42,10 +40,8 @@ Via [Discord](https://discord.gg/SBS4fEPHbm), [GitHub](https://github.com/Coolla
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/tutorial.webp" alignRight accentColor={BRAND.peach}>
-<span className="move-title-anchor-to-the-left">
 
 ## Make tutorials
-</span>
 
 Videos are cool, but you can also write a text-based tutorial if you prefer that! Or maybe make *Quick Tip* videos of about 1 minute? Feel free to [share them in the Discord](https://discord.gg/Y4KHAZEwMt), or on [GitHub](https://github.com/Coollab-Art/Coollab/issues/new), or via [email](mailto:coollab.lib@gmail.com).
 

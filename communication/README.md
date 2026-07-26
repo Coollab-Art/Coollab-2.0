@@ -1,16 +1,17 @@
 # communication/
 
-Announcements, open-call submissions, press kits, and the shared brand assets / wording behind them.
+## brand/
+
+The single source of truth for how we describe Coollab - wording, taglines, links, hashtags, bios, assets. Read it before writing copy.
+
+## blog-posts.md
+
+How to write a website blog post - content conventions (voice, structure) and the Docusaurus mechanics. Read it before writing a post; the blog is what everything else cross-posts from.
 
 ## deliverables/
 
-Each subfolder is one discrete piece of communication work — a residency / call-for-projects submission, a public announcement, a press kit, etc. `node_modules/` inside them is gitignored (reinstalled fresh per folder).
+One subfolder per discrete piece of work (a submission, an announcement, a cross-post pack...). Two double as reusable templates: `communale-2026-application/` (submission / residency HTML + PDF) and `Coollab-2-0-Announcement/` (social-cards layout).
 
-Two subfolders double as reusable references:
+## Workflows & automation
 
-- **`communale-2026-application/`** — a working submission template: HTML + CSS + a `puppeteer-core` PDF export script. The starting point for a new call-for-projects / residency submission.
-- **`Coollab-2-0-Announcement/`** — an example of the lighter HTML-cards layout, for announcements that ship in multiple format variants (Instagram, Steam, blog).
-
-## Starting a new submission
-
-Use the `/new-submission` skill — it clones `communale-2026-application/`, reinstalls dependencies, and starts a live preview. It also carries the editorial conventions (brand colors, typography, PDF-export gotchas) to follow while writing.
+Slash-commands (in `.claude/commands/`): `/cross-post` (news -> per-platform post pack), `/new-submission` (clone a submission template), `/update-link` (sync a link change across every place it lives). Posting is manual for now - see `automation.md` for the tool comparison and the path to automate.

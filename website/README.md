@@ -10,13 +10,17 @@ npm run start    # dev server at http://localhost:3000 (HMR; no _redirects)
 npm run build    # production build into website/build/
 ```
 
+## Server-side endpoints (Cloudflare Pages Functions)
+
+`functions/` holds server-side endpoints deployed alongside the static site (wrangler picks the folder up because the deploy workflow runs from `website/`). They exist to keep secrets out of the browser - e.g. `functions/api/playlist.js` serves the tutorials playlist using the `YOUTUBE_API_KEY` secret. These endpoints don't run under `npm run start`/`serve` - components that call them must degrade gracefully (the playlist falls back to the plain YouTube embed).
+
 ## Page metadata
 
 Frontmatter `image:` doubles as the social-share preview AND the card thumbnail wherever this page is listed. Ideally set on every doc, but in practice we only require it on:
 
 - **Main pages** (top-level sections like `/Examples`, `/Contribute`, `/Download`, `/Gallery`, `/Tutorials`) — use a **fullscreen screenshot of the page itself**, saved at `/img/page-<name>.webp`. Captures what the visitor will actually see when they land.
 - **Example project pages** — use the project's thumbnail (auto-handled by `example-projects-plugin.js`, which reads from `/img/example-project-thumbnails/<slug>.<ext>`).
-- **Blog posts** — use the post's cover image (the one shown at the top of the article or featured in its hero block), saved next to other blog assets under `/img/blog/<slug>/`.
+- **Blog posts** — use the post's cover image (the one shown at the top of the article or featured in its hero block), saved next to other blog assets under `/img/blog/<slug>/`. For writing the post itself (content conventions + Docusaurus mechanics), see [communication/blog-posts.md](../communication/blog-posts.md).
 
 For deeper docs (individual tutorial steps, sub-pages) it's nice-to-have but skip if no good image is handy — they inherit the parent section's screenshot via Docusaurus defaults.
 
@@ -110,10 +114,12 @@ The global `.markdown img { border-radius: var(--radius-mid) }` rule adds rounde
 `TextBlock` has three independent visual props — keep them that way rather than overloading one to mean multiple things:
 
 - `large` — image dimensions only (320px vs 150px height).
-- `featured` — "this block is the hero / announcement variant". Colors the h2 in the brand accent and bumps the image border to 3px so it reads against bright overlay images.
+- `featured` — "this block is the hero / announcement variant". Colors the title in the brand accent and bumps the image border to 3px so it reads against bright overlay images.
 - `bare` — render the raw image without the hover wrapper. For non-square / transparent logos.
 
 The announcement post passes `large featured` together; Contribute pages pass neither. They could be used separately if a future page wants only one effect.
+
+**The first child of a TextBlock must be the section heading** (a markdown `##`). The component splits it out of the children into its own CSS grid area so the layout can reorder per breakpoint (desktop: image beside title-over-body; mobile: title, then image, then body). It must stay a *markdown* heading — not a prop — so it keeps feeding the right-sidebar TOC, gets a real anchor, and stays visible to Docusaurus's broken-anchor check.
 
 ### CSS modules vs custom.css
 

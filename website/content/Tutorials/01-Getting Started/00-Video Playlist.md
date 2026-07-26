@@ -5,6 +5,7 @@ image: /img/page-tutorials.webp
 description: Beginner tutorials
 pagination_next: null
 pagination_prev: null
+hide_table_of_contents: true
 ---
 
 import YoutubePlaylist from "@site/src/components/YoutubePlaylist"

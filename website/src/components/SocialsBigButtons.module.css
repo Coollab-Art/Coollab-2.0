@@ -5,6 +5,11 @@
   flex-wrap: wrap;
 }
 
+.seeAll {
+  text-align: center;
+  margin-top: 1.5rem;
+}
+
 /* === Responsive === */
 @media (max-width: 768px) {
   .buttonsRow {

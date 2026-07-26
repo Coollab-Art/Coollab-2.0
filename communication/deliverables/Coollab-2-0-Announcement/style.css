@@ -1,6 +1,7 @@
 /* ============================================================
-   Coollab 360 — Candidature Communale Saint-Ouen
-   Stylesheet for paged.js A4 rendering
+   Coollab 2.0 Announcement — Instagram carousel + social card styles
+   (Base/color tokens were copied from the submission template; the
+   Instagram-cards block at the bottom is what this deliverable uses.)
    ============================================================ */
 
 :root {
@@ -464,8 +465,9 @@ ul.people li:last-child {
 
 /* ============================================================
    Instagram cards — 1080x1080 social posts.
-   Used by instagram.html (body.cards-page). The candidature
-   body width rule above is overridden here.
+   Used by instagram.html (body.cards-page). The document
+   body width rule above (copied from the submission template)
+   is overridden here.
    ============================================================ */
 body.cards-page {
   width: auto;

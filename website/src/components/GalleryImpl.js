@@ -135,9 +135,11 @@ class GalleryImpl extends React.Component {
             <p className={styles.galleryAuthor}>
               by{" "}
               {image.author_link ? (
-                <LinkExternal to={image.author_link}>
-                  {image.author_name || "Unknown"}
-                </LinkExternal>
+                <span onClick={(event) => event.stopPropagation()}>
+                  <LinkExternal to={image.author_link}>
+                    {image.author_name || "Unknown"}
+                  </LinkExternal>
+                </span>
               ) : (
                 image.author_name || "Unknown"
               )}
