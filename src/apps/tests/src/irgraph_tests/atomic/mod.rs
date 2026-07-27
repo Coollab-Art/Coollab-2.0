@@ -23,4 +23,8 @@ irgraph_tests!(
     text_letter_spacing_justified,
     text_line_height_double,
     text_line_height_tight,
+    text_word_wrap,
+    text_empty,
+    text_letter_spacing_negative,
+    text_word_overflow,
 );
