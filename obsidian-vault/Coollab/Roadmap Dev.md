@@ -27,6 +27,11 @@
 	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
 	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
 
+- How to do "multipin" eg a Mesh can take any number of VertexBuffer as input. Do we do a vec<VertexBufferPin>, or a multipin<VertexBuffer>, or a pin<list<vertexbuffer>> ? IrnUniformBuffer has the same problem (and also it can have any type of pins, not just one fixed vertexbuffer type). (The "who names the pins" concern is solved: the node's `add_*`/`entry` methods stamp the metadata, callers only pass producers - see guidelines `1-ir-architecture.md` and `130-Node Construction API.md`.)
+  - Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
+
+- the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
+- When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json)
 - When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json, or just pass them as arguments to the RtFunction)
 - rename input_pins as inpin ? and outpin ?
 - rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
@@ -34,6 +39,7 @@
 
 - rename OpSequence to Function (or RtFunction? to make the distinction with Ir stuff which are pure description / source code) (or what is the compiled-side name for a function ? Because a function is usually the source code thing, but i think it's also the name of the actual thing in the assembly) (or ExecutableFunction, but too verbose ? more confusing than clarifying ? but that's what it is : an actual concrete object you can execute, with inputs and outputs) : this is what a IrNode compiles down to : an executable function, that has inputs and outputs. Each snapshot test produces an IrNode (either RenderSize->Image or ()->String), which then gets compiled to a function, then we execute that function with the right parameters
 - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+- [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
 
 - ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
 

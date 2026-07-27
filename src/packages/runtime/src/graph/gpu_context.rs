@@ -79,22 +79,41 @@ impl<'a> PreloadContext<'a> {
     }
 }
 
-/// This operation's gathered inputs: the cached output of each producing
+/// This operation's gathered inputs: the cached outputs of each producing
 /// operation it depends on, keyed by `OpIndex`, plus the enclosing sequence's
 /// source pool and external (`GraphInput`) inputs. An operation resolves its own
 /// typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
-    pub operation_outputs: &'a HashMap<OpIndex, VersionedData>,
+    pub operation_outputs: &'a HashMap<OpIndex, Arc<VersionedOutputs>>,
     pub sources: &'a [Source],
     pub graph_inputs: &'a [&'a VersionedData],
 }
 
 impl<'a> OpInputs<'a> {
-    pub fn operation_output(&self, op: OpIndex) -> Result<&VersionedData> {
+    fn operation_outputs(&self, op: OpIndex) -> Result<&VersionedOutputs> {
         self.operation_outputs
             .get(&op)
-            .ok_or_else(|| format!("operation output {op:?} was not gathered").into())
+            .map(Arc::as_ref)
+            .ok_or_else(|| format!("operation outputs {op:?} were not gathered").into())
+    }
+
+    /// One specific output of a producing operation.
+    pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<&Data> {
+        let outputs = self.operation_outputs(op)?;
+        outputs.outputs.get(output).ok_or_else(|| {
+            format!(
+                "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
+                outputs.outputs.len()
+            )
+            .into()
+        })
+    }
+
+    /// The version a producing operation's outputs were produced at (one version
+    /// per op - all its outputs are produced together).
+    pub fn operation_version(&self, op: OpIndex) -> Result<u64> {
+        Ok(self.operation_outputs(op)?.version)
     }
 
     pub fn source(&self, index: SourceIndex) -> Result<Source> {
@@ -120,7 +139,7 @@ impl<'a> OpInputs<'a> {
         variables: &dyn VariableStore,
     ) -> Result<Value> {
         match from {
-            OutputPinRef::Operation { op, .. } => match &self.operation_output(op)?.data {
+            OutputPinRef::Operation { op, output } => match self.operation_output(op, output)? {
                 Data::Value(value) => Ok(value.clone()),
                 other => Err(format!("value pin fed by non-value data {other:?}").into()),
             },
@@ -191,6 +210,26 @@ impl<'a> GpuContext<'a> {
         }
     }
 
+    /// `texture_context` plus the frame encoder, for texture work that also
+    /// records GPU commands. Errors when no encoder is active (only GPU ops get one).
+    pub fn texture_context_and_encoder(
+        &mut self,
+    ) -> Result<(TextureContext<'_>, &mut wgpu::CommandEncoder)> {
+        let encoder = self
+            .encoder
+            .as_mut()
+            .ok_or("texture_context_and_encoder called without an encoder")?;
+        Ok((
+            TextureContext {
+                wgpu: self.wgpu,
+                texture_pool: self.texture_pool,
+                mipmap_generator: self.mipmap_generator,
+                blitter_cache: self.blitter_cache,
+            },
+            encoder,
+        ))
+    }
+
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
         let device = &self.wgpu.device;
         let encoder = self
@@ -221,7 +260,9 @@ impl<'a> GpuContext<'a> {
     /// Resolve an image-category pin to a GPU texture.
     pub fn resolve_image(&mut self, from: OutputPinRef) -> Result<PooledTexture> {
         let data = match from {
-            OutputPinRef::Operation { op, .. } => self.inputs.operation_output(op)?.data.clone(),
+            OutputPinRef::Operation { op, output } => {
+                self.inputs.operation_output(op, output)?.clone()
+            }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::GraphInput { slot } => self.inputs.graph_input(slot)?.data.clone(),
                 source @ (Source::Constant(_)
@@ -251,14 +292,23 @@ impl<'a> GpuContext<'a> {
     /// - It needs the producer's output version to tag the stored frame, so
     ///   `OpFrameHistoryRead::version()` can tell distinct frames apart. The typed
     ///   `resolve_*` helpers throw that version away; here we read it off the
-    ///   gathered `VersionedData` directly.
+    ///   gathered `VersionedOutputs` directly.
     ///
     /// Only an operation output or subgraph `GraphInput` can feed an image pin.
     pub fn resolve_image_with_version(&self, from: OutputPinRef) -> Result<(ImageData, u64)> {
-        let versioned = match from {
-            OutputPinRef::Operation { op, .. } => self.inputs.operation_output(op)?,
+        let (data, version) = match from {
+            OutputPinRef::Operation { op, output } => {
+                let outputs = self.inputs.operation_outputs(op)?;
+                let data = outputs.outputs.get(output).ok_or_else(|| {
+                    format!("operation {op:?} has no output {output} (compiler bug)")
+                })?;
+                (data, outputs.version)
+            }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::GraphInput { slot } => self.inputs.graph_input(slot)?,
+                Source::GraphInput { slot } => {
+                    let versioned = self.inputs.graph_input(slot)?;
+                    (&versioned.data, versioned.version)
+                }
                 other => {
                     return Err(format!(
                         "frame-history image pin fed by source {other:?} (compiler bug)"
@@ -267,8 +317,8 @@ impl<'a> GpuContext<'a> {
                 }
             },
         };
-        match &versioned.data {
-            Data::Image(image) => Ok((image.clone(), versioned.version)),
+        match data {
+            Data::Image(image) => Ok((image.clone(), version)),
             other => Err(format!(
                 "frame-history image pin fed by non-image data {other:?} (compiler bug)"
             )
@@ -329,12 +379,12 @@ impl<'a> GpuContext<'a> {
         pin_kind: &str,
         extract: impl FnOnce(&Data) -> Option<T>,
     ) -> Result<T> {
-        let OutputPinRef::Operation { op, .. } = from else {
+        let OutputPinRef::Operation { op, output } = from else {
             return Err(
                 format!("{pin_kind} pin must be fed by an operation (compiler bug)").into(),
             );
         };
-        let data = &self.inputs.operation_output(op)?.data;
+        let data = self.inputs.operation_output(op, output)?;
         extract(data).ok_or_else(|| format!("{pin_kind} pin fed by {data:?} (compiler bug)").into())
     }
 
@@ -361,8 +411,8 @@ impl<'a> GpuContext<'a> {
     /// (used for audio buffers and CPU-side image access).
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
         match from {
-            OutputPinRef::Operation { op, .. } => {
-                Ok(self.inputs.operation_output(op)?.data.clone())
+            OutputPinRef::Operation { op, output } => {
+                Ok(self.inputs.operation_output(op, output)?.clone())
             }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::GraphInput { slot } => Ok(self.inputs.graph_input(slot)?.data.clone()),

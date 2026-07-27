@@ -179,6 +179,18 @@ fn reflect_global(
             // creation.
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
         },
+        (
+            naga::AddressSpace::Handle,
+            naga::ir::TypeInner::Image {
+                dim: naga::ir::ImageDimension::D2,
+                arrayed: false,
+                class: naga::ir::ImageClass::Depth { multi: false },
+            },
+        ) => wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: wgpu::TextureSampleType::Depth,
+        },
         (naga::AddressSpace::Handle, naga::ir::TypeInner::Sampler { comparison: false }) => {
             wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
         }

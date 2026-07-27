@@ -3,7 +3,6 @@
 
 ## Followups from [2-TexturePool](../../post-mortems/2-TexturePool.md)
 
-- **Feedback node** ([[Performance]]): Hold `PooledTexture` across frames. Check `DataOwnership` to decide blit vs claim. Need to solve `Operation::execute(&self)` mutability (currently immutable).
 - **Pre-allocation** ([[Performance]]): `pool.preallocate(specs)` called at graph creation. Compiler computes budgets.
 - **Per-frame linear scan** ([[Performance]]): `TexturePool::acquire()` is O(pool_size), called many times per frame. Fine for tens of textures; flag for later. Fix: bucket by `(width, height, format)` into `HashMap<TextureKey, Vec<PooledTexture>>` if profiling shows it matters.
 

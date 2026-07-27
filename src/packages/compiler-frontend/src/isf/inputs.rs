@@ -231,7 +231,7 @@ fn add_image_node(
 ) {
     let path_source = graph.add_node(IrnConstant::new(PathValue::new(path)));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
-    let mut load_image = IrnLoadImage::new(false);
+    let mut load_image = IrnLoadImage::new();
     load_image.label = Some(label);
     load_image.input_pins.path.connect(path_source);
     let node = graph.add_node(load_image);
@@ -262,7 +262,7 @@ fn add_audio_node(
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
 
-    let audio_node = match kind {
+    let audio = match kind {
         AudioNodeKind::Fft => {
             // For FFT: AudioInput passes through the full input window (no downsampling).
             // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
@@ -282,7 +282,7 @@ fn add_audio_node(
                 graph,
                 capture,
                 IrNode::AudioVolume(
-                    IrnAudioVolume::default().labeled(format!("Audio Volume for '{name}'")),
+                    IrnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
                 ),
             )
         }
@@ -300,7 +300,7 @@ fn add_audio_node(
         label: Some(format!("Audio texture for '{name}'")),
         ..Default::default()
     };
-    to_image.input_pins.buffer.connect(audio_node);
+    to_image.input_pins.buffer.connect(audio);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image).output_pin(),

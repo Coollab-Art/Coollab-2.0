@@ -43,11 +43,25 @@ struct GraphView<'a> {
     input_refs: &'a [OutputPinRef],
 }
 
-/// IR `NodeIndex` -> lowered base `OutputPinRef` (operation output 0, source
-/// ref, or an inlined subgraph's inner output), per graph instance.
+/// How an IR node lowered; decides how a requested output index on it is
+/// addressed. An operation's outputs live on the one lowered op (indexed by
+/// `output`); an inlined subgraph's named outputs each map to a *different*
+/// inner producer, so grafting an index onto one ref would be wrong.
+/// See `125-Multi-Output Operations.md`.
+#[derive(Clone)]
+enum LoweredNode {
+    Operation(OpIndex),
+    /// A single-output producer whose ref is used as-is: a source, or a
+    /// `GraphInput` fed by the parent.
+    Single(OutputPinRef),
+    /// An inlined subgraph: one inner producer per named graph output.
+    InlinedGraph(Vec<OutputPinRef>),
+}
+
+/// IR `NodeIndex` -> its lowered form, per graph instance.
 #[derive(Default)]
 struct Memo {
-    nodes: HashMap<NodeIndex, OutputPinRef>,
+    nodes: HashMap<NodeIndex, LoweredNode>,
 }
 
 impl Lowering {
@@ -62,29 +76,41 @@ impl Lowering {
     ) -> Result<OutputPinRef> {
         let view = GraphView { nodes, input_refs };
         let mut memo = Memo::default();
-
-        // Force-resolve every operation node (preserves side-effecting / unreferenced
-        // ones), in node order; sources are added lazily when first referenced.
-        for (i, node) in nodes.iter().enumerate() {
-            if is_operation(node) {
-                self.resolve_node(&view, &mut memo, NodeIndex(i))?;
-            }
-        }
+        self.flatten_nodes(&view, &mut memo)?;
         self.resolve_pin_ref(&view, &mut memo, output)
     }
 
-    /// Flatten a whole graph, using its first named output as the primary. (The
-    /// runtime sequence has a single output today; multiple graph outputs are a
-    /// deferred consumer.)
+    /// Force-resolve every operation node (preserves side-effecting / unreferenced
+    /// ones), in node order; sources are added lazily when first referenced.
+    fn flatten_nodes(&mut self, view: &GraphView, memo: &mut Memo) -> Result<()> {
+        for (i, node) in view.nodes.iter().enumerate() {
+            if is_operation(node) {
+                self.resolve_node(view, memo, NodeIndex(i))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Flatten a whole graph, returning one resolved producer per named output.
     fn flatten_graph(
         &mut self,
         graph: &IrnGraph,
         input_refs: &[OutputPinRef],
-    ) -> Result<OutputPinRef> {
-        let output = graph
-            .output()
-            .ok_or_else(|| "graph has no output".to_string())?;
-        self.flatten(&graph.nodes, output, input_refs)
+    ) -> Result<Vec<OutputPinRef>> {
+        if graph.outputs.is_empty() {
+            return Err("graph has no output".into());
+        }
+        let view = GraphView {
+            nodes: &graph.nodes,
+            input_refs,
+        };
+        let mut memo = Memo::default();
+        self.flatten_nodes(&view, &mut memo)?;
+        graph
+            .outputs
+            .iter()
+            .map(|(_, address)| self.resolve_pin_ref(&view, &mut memo, *address))
+            .collect()
     }
 
     /// Resolve an IR pin address (node + output index) to its lowered producer.
@@ -94,20 +120,34 @@ impl Lowering {
         memo: &mut Memo,
         pin: OutputPinAddress,
     ) -> Result<OutputPinRef> {
-        let base = self.resolve_node(view, memo, pin.node)?;
-        // Carry the requested output index through (operations are single-output
-        // today; a source / inlined-subgraph output ignores it).
-        Ok(match base {
-            OutputPinRef::Operation { op, .. } => OutputPinRef::Operation {
+        match self.resolve_node(view, memo, pin.node)? {
+            LoweredNode::Operation(op) => Ok(OutputPinRef::Operation {
                 op,
                 output: pin.output,
-            },
-            other => other,
-        })
+            }),
+            LoweredNode::Single(reference) => {
+                debug_assert!(
+                    pin.output == 0,
+                    "single-output producer addressed at output {} (compiler bug)",
+                    pin.output
+                );
+                Ok(reference)
+            }
+            LoweredNode::InlinedGraph(outputs) => {
+                outputs.get(pin.output).copied().ok_or_else(|| {
+                    format!(
+                        "graph output {} requested but the graph exposes {} outputs",
+                        pin.output,
+                        outputs.len()
+                    )
+                    .into()
+                })
+            }
+        }
     }
 
-    /// Resolve a node (by index) to its lowered base `OutputPinRef`: append the
-    /// lowered operation (or inline a subgraph), or add the source to the pool.
+    /// Resolve a node (by index) to its lowered form: append the lowered
+    /// operation (or inline a subgraph), or add the source to the pool.
     /// This is where lowering hardcodes what to do with each kind of node, and
     /// where the operation/source distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`. Memoized per graph instance.
@@ -116,11 +156,11 @@ impl Lowering {
         view: &GraphView,
         memo: &mut Memo,
         index: NodeIndex,
-    ) -> Result<OutputPinRef> {
-        if let Some(reference) = memo.nodes.get(&index) {
-            return Ok(*reference);
+    ) -> Result<LoweredNode> {
+        if let Some(lowered) = memo.nodes.get(&index) {
+            return Ok(lowered.clone());
         }
-        let reference = match &view.nodes[index.0] {
+        let lowered = match &view.nodes[index.0] {
             // --- Operations: appended to the ordered execution list ---
             IrNode::RenderPass(render_pass) => {
                 let pipeline =
@@ -138,13 +178,52 @@ impl Lowering {
                 self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
                 let render_size =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
+                let depth_stencil_attachment = match &render_pass.depth_stencil_attachment {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let color_attachments = render_pass
+                    .color_attachments
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let vertex_buffers = render_pass
+                    .vertex_buffers
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let index_buffer = match &render_pass.index_buffer {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let vertex_end =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
+                let vertex_start = match &render_pass.vertex_start {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let instance_end = match &render_pass.instance_end {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                let instance_start = match &render_pass.instance_start {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
                 op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
                     OpRenderPassDesc {
                         label: render_pass.label.clone(),
                         pipeline,
                         bind_groups,
                         render_size,
-                        vertex_count: render_pass.vertex_count,
+                        depth_stencil_attachment,
+                        color_attachments,
+                        vertex_buffers,
+                        index_buffer,
+                        vertex_start,
+                        vertex_end,
+                        instance_end,
+                        instance_start,
                     },
                 ))))
             }
@@ -206,22 +285,52 @@ impl Lowering {
             IrNode::RenderPipeline(node) => {
                 let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
                 let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
-                let bind_group_layouts = node
-                    .bind_group_layouts
-                    .iter()
-                    .map(|slot| {
-                        slot.as_ref()
-                            .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
-                            .transpose()
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                // The desc's layout array is positional (index = `@group(N)`, a
+                // wgpu requirement; `None` is an empty group), rebuilt here from
+                // the node's order-independent `(group_index, pin)` pairs.
+                // See `130-Node Construction API.md`.
+                let mut bind_group_layouts = Vec::new();
+                for (group_index, pin) in &node.bind_group_layouts {
+                    let slot = *group_index as usize;
+                    if slot >= bind_group_layouts.len() {
+                        bind_group_layouts.resize(slot + 1, None);
+                    }
+                    if bind_group_layouts[slot].is_some() {
+                        return Err(format!(
+                            "the pipeline links two bind group layouts at group {group_index}"
+                        )
+                        .into());
+                    }
+                    bind_group_layouts[slot] =
+                        Some(InputPin::new(self.resolve_pin(view, memo, pin)?));
+                }
+                let mut vertex_buffer_layouts =
+                    Vec::with_capacity(node.vertex_buffer_layouts.len());
+                for pin in &node.vertex_buffer_layouts {
+                    let from = pin
+                        .from
+                        .ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
+                    let layout_node = &view.nodes[from.node.0];
+                    if let IrNode::VertexBufferLayout(vbl) = layout_node {
+                        vertex_buffer_layouts.push(VertexBufferLayoutDesc {
+                            array_stride: vbl.array_stride,
+                            step_mode: vbl.step_mode,
+                            attributes: vbl.attributes.clone(),
+                        });
+                    } else {
+                        return Err("expected VertexBufferLayout node".into());
+                    }
+                }
                 op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
                     OpRenderPipelineDesc {
                         label: node.label.clone(),
                         vertex_shader: InputPin::new(vertex_shader),
                         fragment_shader: InputPin::new(fragment_shader),
-                        output_format: node.output_format,
+                        primitive: node.primitive,
+                        color_targets: node.color_targets.clone(),
+                        depth_stencil: node.depth_stencil_state.clone(),
                         bind_group_layouts,
+                        vertex_buffer_layouts,
                     },
                 )))
             }
@@ -237,6 +346,57 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::UninitializedDepth(op) => {
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                op_ref(self.out.add_operation(OperationDesc::UninitializedDepth(
+                    OpUninitializedDepthDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::UninitializedImage(op) => {
+                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                op_ref(self.out.add_operation(OperationDesc::UninitializedImage(
+                    OpUninitializedImageDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::ColorAttachment(op) => {
+                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                let clear_color = match op.input_pins.clear_color.as_ref() {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
+                    OpColorAttachmentDesc {
+                        label: op.label.clone(),
+                        image: InputPin::new(image),
+                        clear_color,
+                    },
+                )))
+            }
+            IrNode::DepthStencilAttachment(op) => {
+                let depth = self.resolve_pin(view, memo, &op.input_pins.depth)?;
+                let clear_depth = match op.input_pins.clear_depth.as_ref() {
+                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+                    None => None,
+                };
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::DepthStencilAttachment(
+                            OpDepthStencilAttachmentDesc {
+                                label: op.label.clone(),
+                                depth: InputPin::new(depth),
+                                clear_depth,
+                            },
+                        )),
+                )
+            }
             IrNode::LoadImage(op) => {
                 let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
                 op_ref(
@@ -248,6 +408,18 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
+                OperationDesc::VertexBuffer(OpVertexBufferDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                }),
+            )),
+            IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
+                OpIndexBufferDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                },
+            ))),
             IrNode::UniformBuffer(op) => {
                 // Each value pin fills the shader-block field of the same name.
                 if op.uniforms.len() != op.layout.fields.len() {
@@ -315,7 +487,14 @@ impl Lowering {
                 )
             }
             IrNode::ImageSize(op) => {
-                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                if !matches!(op.image.data_type(), DataType::Image | DataType::Depth) {
+                    return Err(format!(
+                        "ImageSize expects an image or depth texture, got {:?}",
+                        op.image.data_type()
+                    )
+                    .into());
+                }
+                let image = self.resolve_pin(view, memo, &op.image)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::ImageSize(OpImageSizeDesc {
@@ -381,7 +560,7 @@ impl Lowering {
                 for port in &inner.inputs {
                     inner_input_refs.push(self.resolve_pin(view, memo, port)?);
                 }
-                self.flatten_graph(inner, &inner_input_refs)?
+                LoweredNode::InlinedGraph(self.flatten_graph(inner, &inner_input_refs)?)
             }
             IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
                 OpAudioInputDesc {
@@ -442,22 +621,32 @@ impl Lowering {
                 )
             }
             // --- Sources: added to the resolved-on-reference pool ---
-            IrNode::Constant(source) => {
-                OutputPinRef::Source(self.out.add_source(Source::Constant(source.value.clone())))
+            IrNode::Constant(source) => LoweredNode::Single(OutputPinRef::Source(
+                self.out.add_source(Source::Constant(source.value.clone())),
+            )),
+            IrNode::Variable(source) => LoweredNode::Single(OutputPinRef::Source(
+                self.out.add_source(Source::Variable(source.id.clone())),
+            )),
+            IrNode::RenderSize(_) => LoweredNode::Single(OutputPinRef::Source(
+                self.out.add_source(Source::RenderSize),
+            )),
+            IrNode::CurrentDate(_) => {
+                LoweredNode::Single(OutputPinRef::Source(self.out.add_source(Source::Date)))
             }
-            IrNode::Variable(source) => {
-                OutputPinRef::Source(self.out.add_source(Source::Variable(source.id.clone())))
+            IrNode::VertexBufferLayout(_) => {
+                return Err(
+                    "VertexBufferLayout node should only be evaluated via RenderPipeline".into(),
+                );
             }
-            IrNode::RenderSize(_) => OutputPinRef::Source(self.out.add_source(Source::RenderSize)),
-            IrNode::CurrentDate(_) => OutputPinRef::Source(self.out.add_source(Source::Date)),
             // GraphInput is fed by the enclosing context (the parent's producer).
-            IrNode::GraphInput(source) => *view
-                .input_refs
-                .get(source.slot)
-                .ok_or_else(|| format!("GraphInput slot {} has no supplied input", source.slot))?,
+            IrNode::GraphInput(source) => {
+                LoweredNode::Single(*view.input_refs.get(source.slot).ok_or_else(|| {
+                    format!("GraphInput slot {} has no supplied input", source.slot)
+                })?)
+            }
         };
-        memo.nodes.insert(index, reference);
-        Ok(reference)
+        memo.nodes.insert(index, lowered.clone());
+        Ok(lowered)
     }
 
     /// Resolve a single input pin to its lowered producer reference, erroring if
@@ -556,7 +745,20 @@ impl Lowering {
                 (wgpu::BindingType::Buffer { .. }, DataType::UniformBuffer) => {
                     BindingResourceDesc::UniformBuffer(InputPin::new(from))
                 }
-                (wgpu::BindingType::Texture { .. }, DataType::Image) => {
+                (
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        ..
+                    },
+                    DataType::Depth,
+                ) => BindingResourceDesc::Texture(InputPin::new(from)),
+                // Any non-depth texture binding takes a color `Image` producer;
+                // the guard keeps a color image out of a depth binding (and the
+                // arm above keeps depth out of a color binding). See
+                // `127-Depth Texture Type.md`.
+                (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
+                    if *sample_type != wgpu::TextureSampleType::Depth =>
+                {
                     BindingResourceDesc::Texture(InputPin::new(from))
                 }
                 (wgpu::BindingType::Sampler(_), DataType::Enum) => {
@@ -664,8 +866,15 @@ impl Lowering {
     }
 }
 
-/// The output reference of a freshly-added lowered operation (single output).
-fn op_ref(op: OpIndex) -> OutputPinRef {
+/// The lowered form of a freshly-added operation (its outputs are addressed by
+/// index on the one `OpIndex`).
+fn op_ref(op: OpIndex) -> LoweredNode {
+    LoweredNode::Operation(op)
+}
+
+/// The primary-output reference of a lowered operation - for the few places
+/// that build a sequence output directly (not through `resolve_pin_ref`).
+fn op_output_ref(op: OpIndex) -> OutputPinRef {
     OutputPinRef::Operation { op, output: 0 }
 }
 
@@ -682,7 +891,13 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::BindGroup(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
+        | IrNode::UninitializedDepth(_)
+        | IrNode::UninitializedImage(_)
+        | IrNode::ColorAttachment(_)
+        | IrNode::DepthStencilAttachment(_)
         | IrNode::LoadImage(_)
+        | IrNode::VertexBuffer(_)
+        | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)
         | IrNode::RenderSizeExpression(_)
         | IrNode::ResizeImage(_)
@@ -701,6 +916,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Variable(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
+        | IrNode::VertexBufferLayout(_)
         | IrNode::GraphInput(_) => false,
     }
 }
@@ -731,21 +947,172 @@ fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
             .into());
         }
     };
-    seq.output = Some(op_ref(op));
+    seq.output = Some(op_output_ref(op));
     Ok(seq)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::{ColorValue, IntValue, PathValue};
+    use values::prelude::{ColorValue, IntValue, PathValue, UintValue};
     use variables::prelude::VariableId;
+
+    /// A minimal render pass writing into `attachment_images` (one color
+    /// attachment per producer, in order), returning its `NodeHandle`. Shader
+    /// source is never compiled by `lower`, so a placeholder suffices.
+    fn add_render_pass(
+        graph: &mut IrnGraph,
+        attachment_images: Vec<OutputPin<TypedAtConstruction>>,
+    ) -> NodeHandle {
+        let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = attachment_images
+                .iter()
+                .map(|_| wgpu::TextureFormat::Rgba8Unorm.into())
+                .collect();
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(IrnRenderSize));
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        for (index, image) in attachment_images.into_iter().enumerate() {
+            let mut color_attachment = IrnColorAttachment::new();
+            color_attachment.input_pins.image.connect(image).unwrap();
+            render_pass.add_color_attachment(
+                format!("attachment_{index}"),
+                graph.add_node(color_attachment),
+            );
+        }
+        graph.add_node(render_pass)
+    }
+
+    fn add_uninitialized_image(graph: &mut IrnGraph) -> OutputPin<TypedAtConstruction> {
+        let mut uninit = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        uninit
+            .input_pins
+            .size
+            .connect(graph.add_node(IrnRenderSize));
+        graph.add_node(uninit).into_output_pin()
+    }
+
+    /// Give a hand-built test pass one color attachment (a scratch image) so it
+    /// has an output to expose.
+    fn attach_color_attachment(graph: &mut IrnGraph, render_pass: &mut IrnRenderPass) {
+        let image = add_uninitialized_image(graph);
+        let mut color_attachment = IrnColorAttachment::new();
+        color_attachment.input_pins.image.connect(image).unwrap();
+        render_pass.add_color_attachment("color", graph.add_node(color_attachment));
+    }
+
+    /// `vertex_end` is a required pin, so leaving it unplugged is a lowering
+    /// error (nothing tells the pass how many elements to draw).
+    #[test]
+    fn render_pass_without_vertex_end_errors() {
+        let mut graph = IrnGraph::new();
+        let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(IrnRenderSize));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
+        assert!(lower(&graph.into_node()).is_err());
+    }
+
+    /// Index of the single operation matching `matches`; panics on 0 or 2+.
+    fn op_index_where(seq: &OpSequenceDesc, matches: impl Fn(&OperationDesc) -> bool) -> usize {
+        let indices: Vec<usize> = seq
+            .operations
+            .iter()
+            .enumerate()
+            .filter_map(|(index, op)| matches(op).then_some(index))
+            .collect();
+        assert_eq!(indices.len(), 1, "expected exactly one matching operation");
+        indices[0]
+    }
+
+    /// Consuming a multi-output node's second output resolves to the lowered
+    /// op's output index 1 (guards `NodeHandle::producer` + `resolve_pin_ref`).
+    #[test]
+    fn consuming_a_second_output_addresses_output_index_1() {
+        let mut graph = IrnGraph::new();
+        let image_a = add_uninitialized_image(&mut graph);
+        let image_b = add_uninitialized_image(&mut graph);
+        let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
+        graph.set_output(pass.output_pin_named("attachment_1").unwrap());
+
+        let seq = lower(&graph.into_node()).unwrap();
+
+        let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
+        assert_eq!(
+            seq.output,
+            Some(OutputPinRef::Operation {
+                op: OpIndex(pass_op),
+                output: 1
+            })
+        );
+    }
+
+    /// Lowering never rewrites the wiring for in-place mutation: a producer
+    /// shared between a render pass's attachment and another reader lowers with
+    /// both consumers referencing it directly. Correctness is the runtime's job:
+    /// the pass renders into a private deep copy of each attachment
+    /// (copy-on-consume; see `126-In-Place Attachment Mutation and Copy Insertion.md`).
+    #[test]
+    fn shared_producer_feeds_all_consumers_directly() {
+        let mut graph = IrnGraph::new();
+        let image = add_uninitialized_image(&mut graph);
+        let pass = add_render_pass(&mut graph, vec![image]);
+        // Another reader of the same image.
+        graph.add_node(IrnImageSize::new(image));
+        graph.set_output(pass.output_pin_named("attachment_0").unwrap());
+
+        let seq = lower(&graph.into_node()).unwrap();
+
+        let uninit = op_index_where(&seq, |op| {
+            matches!(op, OperationDesc::UninitializedImage(_))
+        });
+        let uninit_ref = OutputPinRef::Operation {
+            op: OpIndex(uninit),
+            output: 0,
+        };
+        let attachment = op_index_where(&seq, |op| matches!(op, OperationDesc::ColorAttachment(_)));
+        let OperationDesc::ColorAttachment(attachment_desc) = &seq.operations[attachment] else {
+            unreachable!()
+        };
+        assert_eq!(attachment_desc.image.from, uninit_ref);
+        let image_size = op_index_where(&seq, |op| matches!(op, OperationDesc::ImageSize(_)));
+        let OperationDesc::ImageSize(image_size_desc) = &seq.operations[image_size] else {
+            unreachable!()
+        };
+        assert_eq!(image_size_desc.image.from, uninit_ref);
+    }
 
     /// The typed convert builder returns a statically-typed handle and lowers
     /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
     #[test]
     fn convert_node_lowers_with_its_target_type() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
         let mut convert = IrnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
@@ -767,7 +1134,7 @@ mod tests {
     /// its lowered desc.
     #[test]
     fn convert_time_to_float_lowers_with_its_config() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
         let mut node = IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
         node.input_pins.time.connect(time).unwrap();
@@ -789,7 +1156,7 @@ mod tests {
     /// An unsupported `from -> to` pair is rejected at lower time.
     #[test]
     fn unsupported_conversion_fails_to_lower() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
         let mut convert = IrnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
@@ -799,14 +1166,14 @@ mod tests {
     }
 
     fn transparent_generator() -> IrNode {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 0.,
             g: 0.,
             b: 0.,
             a: 0.,
         }));
-        let mut flat = IrnFlatColor::default();
+        let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
         let out = graph.add_node(flat);
@@ -819,14 +1186,16 @@ mod tests {
     /// fallback lowers to its own nested sub-sequence.
     #[test]
     fn lowers_frame_history_read_and_write() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
-        let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
-        read.input_pins
-            .frames_ago
-            .connect(graph.add_node(IrnConstant::new(IntValue(1))));
-        let read_node = graph.add_node(read);
+        let read = {
+            let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
+            read.input_pins
+                .frames_ago
+                .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
 
         let color = graph.add_node(IrnConstant::new(ColorValue {
             r: 1.,
@@ -834,7 +1203,7 @@ mod tests {
             b: 0.,
             a: 1.,
         }));
-        let mut produced = IrnFlatColor::default();
+        let mut produced = IrnFlatColor::new();
         produced.input_pins.color.connect(color);
         produced
             .input_pins
@@ -846,7 +1215,7 @@ mod tests {
         write.input_pins.image.connect(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
-        graph.set_output(read_node);
+        graph.set_output(read);
 
         let seq = lower(&graph.into_node()).unwrap();
 
@@ -891,7 +1260,7 @@ mod tests {
 
         // Inner generator: allocates a buffer id and writes to it.
         let inner_id = ctx.allocate_frame_history_id();
-        let mut inner = IrnGraph::default();
+        let mut inner = IrnGraph::new();
         let mut inner_read = IrnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
             .input_pins
@@ -906,7 +1275,7 @@ mod tests {
         // Parent: allocates a distinct id from the same ctx, writes to it, and inlines `inner`.
         let parent_id = ctx.allocate_frame_history_id();
         assert_ne!(inner_id, parent_id);
-        let mut parent = IrnGraph::default();
+        let mut parent = IrnGraph::new();
         let mut parent_read = IrnFrameHistoryRead::new(parent_id, transparent_generator());
         parent_read
             .input_pins
@@ -940,12 +1309,14 @@ mod tests {
     /// the LoadImage operation is the sequence output.
     #[test]
     fn lowers_a_constant_fed_load_image() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
-        let mut load_image = IrnLoadImage::new(false);
-        load_image.label = Some("load".to_owned());
-        load_image.input_pins.path.connect(path);
-        let load = graph.add_node(load_image);
+        let load = {
+            let mut load_image = IrnLoadImage::new();
+            load_image.label = Some("load".to_owned());
+            load_image.input_pins.path.connect(path);
+            graph.add_node(load_image)
+        };
         graph.set_output(load);
 
         let seq = lower(&graph.into_node()).unwrap();
@@ -967,8 +1338,8 @@ mod tests {
 
     #[test]
     fn unplugged_pin_is_an_error() {
-        let mut graph = IrnGraph::default();
-        let load = graph.add_node(IrnLoadImage::new(false));
+        let mut graph = IrnGraph::new();
+        let load = graph.add_node(IrnLoadImage::new());
         graph.set_output(load);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -981,21 +1352,28 @@ mod tests {
         use runtime::operations::prelude::ShaderStage;
         use runtime::operations::wgpu;
 
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
-        let mut pipeline = IrnRenderPipeline::new(wgpu::TextureFormat::Rgba8Unorm, vec![]);
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        let pipeline_node = graph.add_node(pipeline);
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
 
         let render_size = graph.add_node(IrnRenderSize);
-        let mut render_pass = IrnRenderPass::new(None, vec![], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
-        let output = graph.add_node(render_pass);
-        graph.set_output(output);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
 
         let seq = lower(&graph.into_node()).unwrap();
 
@@ -1068,14 +1446,10 @@ mod tests {
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
     fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<DtyUniformBuffer> {
-        graph.add_node(IrnUniformBuffer {
-            label: None,
-            layout: UboLayoutDesc {
-                size: 16,
-                fields: vec![],
-            },
-            uniforms: vec![],
-        })
+        graph.add_node(IrnUniformBuffer::new(UboLayoutDesc {
+            size: 16,
+            fields: vec![],
+        }))
     }
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
@@ -1086,7 +1460,7 @@ mod tests {
             b: 0.,
             a: 1.,
         }));
-        let mut flat = IrnFlatColor::default();
+        let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
         graph.add_node(flat)
@@ -1102,8 +1476,8 @@ mod tests {
     fn lowers_bind_group_layout_and_bind_group_chain() {
         use runtime::operations::prelude::ShaderStage;
 
-        let mut graph = IrnGraph::default();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let mut graph = IrnGraph::new();
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0), texture_layout_entry("tex", 1)],
@@ -1112,33 +1486,38 @@ mod tests {
 
         let ubo = empty_ubo(&mut graph);
         let texture = flat_color(&mut graph);
-        let bind_group_node = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
             // Reverse of the layout order; the layout drives the output.
-            vec![
-                ir::InputPin::new_connected("tex", texture),
-                ir::InputPin::new_connected("ubo", ubo),
-            ],
-        ));
+            bind_group.add_entry("tex", texture);
+            bind_group.add_entry("ubo", ubo);
+            graph.add_node(bind_group)
+        };
 
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-        let mut pipeline = IrnRenderPipeline::new(
-            wgpu::TextureFormat::Rgba8Unorm,
-            vec![Some(layout_node.output_pin())],
-        );
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        let pipeline_node = graph.add_node(pipeline);
+        let pipeline = {
+            let mut pipeline = IrnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.add_bind_group_layout(0, layout);
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
 
-        let mut render_pass = IrnRenderPass::new(None, vec![(0, bind_group_node.output_pin())], 3);
-        render_pass.pipeline.connect(pipeline_node);
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.add_bind_group(0, bind_group);
+        render_pass.pipeline.connect(pipeline);
         render_pass
             .render_size
             .connect(graph.add_node(IrnRenderSize));
-        let output = graph.add_node(render_pass);
-        graph.set_output(output);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
 
         let seq = lower(&graph.into_node()).unwrap();
 
@@ -1219,7 +1598,7 @@ mod tests {
 
         // Each entry is (claimed group index, which of the two bind groups).
         let build = |bind_groups: &[(u32, usize)]| {
-            let mut graph = IrnGraph::default();
+            let mut graph = IrnGraph::new();
             let layout0 = graph.add_node(IrnBindGroupLayout {
                 label: None,
                 layout: BindGroupLayout {
@@ -1233,37 +1612,44 @@ mod tests {
                 },
             });
             let ubo = empty_ubo(&mut graph);
-            let group0 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout0,
-                vec![ir::InputPin::new_connected("ubo0", ubo)],
-            ));
-            let group1 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout1,
-                vec![ir::InputPin::new_connected("ubo1", ubo)],
-            ));
+            let group0 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout0);
+                group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            let group1 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout1);
+                group.add_entry("ubo1", ubo);
+                graph.add_node(group)
+            };
             let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            let mut pipeline = IrnRenderPipeline::new(
-                wgpu::TextureFormat::Rgba8Unorm,
-                vec![Some(layout0.output_pin()), Some(layout1.output_pin())],
-            );
-            pipeline.vertex_shader.connect(vertex);
-            pipeline.fragment_shader.connect(fragment);
-            let pipeline_node = graph.add_node(pipeline);
-            let groups = [group0.output_pin(), group1.output_pin()];
-            let bind_groups = bind_groups
-                .iter()
-                .map(|&(group_index, which)| (group_index, groups[which]))
-                .collect();
-            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
-            render_pass.pipeline.connect(pipeline_node);
+            let pipeline = {
+                let mut pipeline = IrnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                pipeline.add_bind_group_layout(0, layout0);
+                pipeline.add_bind_group_layout(1, layout1);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let groups = [group0, group1];
+            let mut render_pass = IrnRenderPass::new();
+            for &(group_index, which) in bind_groups {
+                render_pass.add_bind_group(group_index, groups[which]);
+            }
+            render_pass.pipeline.connect(pipeline);
             render_pass
                 .render_size
                 .connect(graph.add_node(IrnRenderSize));
-            let output = graph.add_node(render_pass);
-            graph.set_output(output);
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            attach_color_attachment(&mut graph, &mut render_pass);
+            let pass = graph.add_node(render_pass);
+            graph.set_output(pass.output_pin().unwrap());
             lower(&graph.into_node())
         };
 
@@ -1283,7 +1669,7 @@ mod tests {
         use runtime::operations::prelude::ShaderStage;
 
         let build = |bind_at_hole: bool| {
-            let mut graph = IrnGraph::default();
+            let mut graph = IrnGraph::new();
             let layout0 = graph.add_node(IrnBindGroupLayout {
                 label: None,
                 layout: BindGroupLayout {
@@ -1297,37 +1683,46 @@ mod tests {
                 },
             });
             let ubo = empty_ubo(&mut graph);
-            let group0 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout0,
-                vec![ir::InputPin::new_connected("ubo0", ubo)],
-            ));
-            let group2 = graph.add_node(IrnBindGroup::new(
-                None,
-                layout2,
-                vec![ir::InputPin::new_connected("ubo2", ubo)],
-            ));
+            let group0 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout0);
+                group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            let group2 = {
+                let mut group = IrnBindGroup::new();
+                group.layout.connect(layout2);
+                group.add_entry("ubo2", ubo);
+                graph.add_node(group)
+            };
             let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            // Group 1 is an empty hole.
-            let mut pipeline = IrnRenderPipeline::new(
-                wgpu::TextureFormat::Rgba8Unorm,
-                vec![Some(layout0.output_pin()), None, Some(layout2.output_pin())],
-            );
-            pipeline.vertex_shader.connect(vertex);
-            pipeline.fragment_shader.connect(fragment);
-            let pipeline_node = graph.add_node(pipeline);
-            let mut bind_groups = vec![(0, group0.output_pin()), (2, group2.output_pin())];
+            let pipeline = {
+                let mut pipeline = IrnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                // Group 1 is an empty hole.
+                pipeline.add_bind_group_layout(0, layout0);
+                pipeline.add_bind_group_layout(2, layout2);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let mut render_pass = IrnRenderPass::new();
+            render_pass.add_bind_group(0, group0);
+            render_pass.add_bind_group(2, group2);
             if bind_at_hole {
-                bind_groups.push((1, group0.output_pin()));
+                render_pass.add_bind_group(1, group0);
             }
-            let mut render_pass = IrnRenderPass::new(None, bind_groups, 3);
-            render_pass.pipeline.connect(pipeline_node);
+            render_pass.pipeline.connect(pipeline);
             render_pass
                 .render_size
                 .connect(graph.add_node(IrnRenderSize));
-            let output = graph.add_node(render_pass);
-            graph.set_output(output);
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            attach_color_attachment(&mut graph, &mut render_pass);
+            let pass = graph.add_node(render_pass);
+            graph.set_output(pass.output_pin().unwrap());
             lower(&graph.into_node())
         };
 
@@ -1352,55 +1747,59 @@ mod tests {
 
     #[test]
     fn bind_group_missing_entry_pin_errors() {
-        let mut graph = IrnGraph::default();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let mut graph = IrnGraph::new();
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
         });
-        let bind_group = graph.add_node(IrnBindGroup::new(None, layout_node, vec![]));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
 
     #[test]
     fn bind_group_leftover_entry_pin_errors() {
-        let mut graph = IrnGraph::default();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let mut graph = IrnGraph::new();
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
         });
         let ubo = empty_ubo(&mut graph);
-        let bind_group = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
-            vec![
-                ir::InputPin::new_connected("ubo", ubo),
-                ir::InputPin::new_connected("typo", ubo),
-            ],
-        ));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("ubo", ubo);
+            bind_group.add_entry("typo", ubo);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
 
     #[test]
     fn bind_group_kind_mismatch_errors() {
-        let mut graph = IrnGraph::default();
-        let layout_node = graph.add_node(IrnBindGroupLayout {
+        let mut graph = IrnGraph::new();
+        let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
                 entries: vec![texture_layout_entry("tex", 0)],
             },
         });
         let ubo = empty_ubo(&mut graph);
-        let bind_group = graph.add_node(IrnBindGroup::new(
-            None,
-            layout_node,
-            vec![ir::InputPin::new_connected("tex", ubo)],
-        ));
+        let bind_group = {
+            let mut bind_group = IrnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("tex", ubo);
+            graph.add_node(bind_group)
+        };
         graph.set_output(bind_group);
         assert!(lower(&graph.into_node()).is_err());
     }
@@ -1411,7 +1810,7 @@ mod tests {
     fn lowers_uniform_buffer_matching_fields_by_name() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
 
@@ -1435,11 +1834,12 @@ mod tests {
                 },
             ],
         };
-        let ubo = graph.add_node(IrnUniformBuffer {
-            label: Some("ubo".to_owned()),
-            layout,
-            uniforms: vec![vec4_pin, float_pin], // reverse of the field order
-        });
+        let ubo = {
+            let mut ubo = IrnUniformBuffer::new(layout);
+            ubo.label = Some("ubo".to_owned());
+            ubo.uniforms = vec![vec4_pin, float_pin]; // reverse of the field order
+            graph.add_node(ubo)
+        };
         graph.set_output(ubo);
 
         let seq = lower(&graph.into_node()).unwrap();
@@ -1467,23 +1867,23 @@ mod tests {
     fn uniform_buffer_pin_with_no_matching_field_errors() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
         pin.connect(float_var).unwrap();
 
-        let ubo = graph.add_node(IrnUniformBuffer {
-            label: None,
-            layout: UboLayoutDesc {
+        let ubo = {
+            let mut ubo = IrnUniformBuffer::new(UboLayoutDesc {
                 size: 4,
                 fields: vec![UboFieldDesc {
                     name: "a".to_owned(),
                     offset: 0,
                     data_type: DataType::Float,
                 }],
-            },
-            uniforms: vec![pin],
-        });
+            });
+            ubo.uniforms = vec![pin];
+            graph.add_node(ubo)
+        };
         graph.set_output(ubo);
 
         assert!(lower(&graph.into_node()).is_err());
@@ -1495,7 +1895,7 @@ mod tests {
     fn lowers_render_size_expression_to_source_fed_pins() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
 
         let render_size_source = graph.add_node(IrnRenderSize);
         let mut render_size_pin = ir::InputPin::new("render_size");

@@ -1,17 +1,9 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
+use crate::index_buffer_data::IndexBufferData;
+use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::Arc;
 use values::prelude::Value;
-
-/// Whether this data might be modified in the future.
-/// Used e.g. by Feedback nodes to decide whether to hold or blit.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DataOwnership {
-    /// This data has already been produced and will/should never be modified again. It's safe to keep that handle and read from it at any time
-    WontChange,
-    /// This data might be modified again on the next frame. If you want to read from it on the next frame, you should make a deep copy
-    MightChange,
-}
 
 /// The universal data type that flows between operations.
 /// Most variants are cheap to clone (images and buffers are
@@ -23,12 +15,16 @@ pub enum Data {
     Value(Value),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    Buffer(Arc<Vec<f32>>),
+    Buffer(Arc<Vec<f32>>), // TODO rename as AudioBuffer ?
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
     BindGroupLayout(BindGroupLayoutData),
     BindGroup(BindGroupData),
+    VertexBuffer(VertexBufferData),
+    IndexBuffer(IndexBufferData),
+    ColorAttachment(ColorAttachmentData),
+    DepthStencilAttachment(DepthStencilAttachmentData),
 }
 
 #[derive(Clone, Debug)]
@@ -57,16 +53,39 @@ pub struct CompiledShader {
     pub entry_point: String,
 }
 
-/// A linked render pipeline produced by `OpRenderPipeline`. Carries the output
-/// format so `OpRenderPass` allocates its target texture to match.
+/// A linked render pipeline produced by `OpRenderPipeline`.
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
-    pub output_format: wgpu::TextureFormat,
+    // TODO(Runtime) nothing reads this (dead-code warning). It used to let
+    // `OpRenderPass` allocate its target texture to match the output format;
+    // that reader is gone. Drop the field, or restore a reader for it.
+    pub color_targets: Vec<wgpu::ColorTargetState>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ColorAttachmentData {
+    pub image: ImageData,
+    pub ops: wgpu::Operations<wgpu::Color>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DepthStencilAttachmentData {
+    pub image: ImageData,
+    pub depth_ops: wgpu::Operations<f32>,
 }
 
 #[derive(Clone, Debug)]
 pub struct VersionedData {
     pub data: Data,
+    pub version: u64,
+}
+
+/// An operation's cached outputs (one `Data` per output pin, in `output_pins()`
+/// order) plus the version they were produced at. All outputs of an op are
+/// produced together and cache-gated by the one version.
+#[derive(Clone, Debug)]
+pub struct VersionedOutputs {
+    pub outputs: Vec<Data>,
     pub version: u64,
 }

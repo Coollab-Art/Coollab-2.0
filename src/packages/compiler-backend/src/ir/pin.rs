@@ -13,7 +13,7 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
-use runtime::operations::prelude::{DataType, PinKind};
+use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::Result;
 use values::prelude::ValueMetadata;
 
@@ -94,6 +94,20 @@ impl OutputPin<TypedAtConstruction> {
             address,
             stored: data_type,
         }
+    }
+
+    /// Recover a statically-typed producer from an erased one.
+    /// Errs if the data type isn't `T`.
+    pub fn try_typed<T: StaticPinKind + WithDataType>(self) -> Result<OutputPin<T>> {
+        if self.data_type() != T::DATA_TYPE {
+            return Err(format!(
+                "cannot view a {:?} producer as {:?}",
+                self.data_type(),
+                T::DATA_TYPE
+            )
+            .into());
+        }
+        Ok(OutputPin::new(self.address))
     }
 }
 
@@ -254,17 +268,16 @@ impl InputPin<TypedAtConstruction> {
     }
 }
 
-/// A connected pin named `{prefix}_{index}` - the dynamic-arity naming
-/// convention for group-indexed pins (a render pass's bind groups / a
-/// pipeline's layouts).
-pub(crate) fn connected_indexed_pin<K: StaticPinKind>(
-    prefix: &str,
-    index: u32,
-    producer: OutputPin<K>,
-) -> InputPin<K> {
-    let mut pin = InputPin::new(format!("{prefix}_{index}"));
-    pin.connect(producer);
-    pin
+/// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
+/// connect result (`()` for a static producer, `Result<()>` for a
+/// runtime-typed one - see `ConnectInto`).
+pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
+    name: impl Into<String>,
+    producer: P,
+) -> (InputPin<K>, P::Output) {
+    let mut pin = InputPin::new(name);
+    let result = pin.connect(producer);
+    (pin, result)
 }
 
 /// Object-safe view of an IR input pin, so the editor can iterate a node's pins

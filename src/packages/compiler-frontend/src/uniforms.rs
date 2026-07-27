@@ -64,13 +64,19 @@ macro_rules! define_convert_to {
                     }},
                 )*
                 DataType::Image
+                | DataType::Depth
                 | DataType::UniformBuffer
                 | DataType::Buffer
                 | DataType::MultiChannelBuffer
                 | DataType::Shader
                 | DataType::RenderPipeline
                 | DataType::BindGroupLayout
-                | DataType::BindGroup => {
+                | DataType::BindGroup
+                | DataType::IndexBuffer
+                | DataType::VertexBuffer
+                | DataType::VertexBufferLayout
+                | DataType::ColorAttachment
+                | DataType::DepthStencilAttachment => {
                     return Err(format!("cannot convert a value to {to:?}").into());
                 }
             })
@@ -103,10 +109,10 @@ mod tests {
     /// A producer whose type matches the field is wired straight in - no Convert.
     #[test]
     fn matching_type_connects_directly() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
         let node_count = graph.nodes.len();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Float)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
         assert_eq!(
@@ -118,14 +124,14 @@ mod tests {
 
     #[test]
     fn convertible_type_inserts_a_convert() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph
             .add_node_constant(ImageSizeValue(ImageSize {
                 width: 1,
                 height: 1,
             }))
             .into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Vec2)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         let from = ubo.uniforms[0].from.expect("field should be connected");
         assert_ne!(
@@ -136,9 +142,9 @@ mod tests {
 
     #[test]
     fn inconvertible_type_errors() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(None, layout(vec![("a", DataType::Image)]));
+        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).is_err());
     }
 
@@ -147,7 +153,7 @@ mod tests {
     /// time.
     #[test]
     fn convert_to_reifies_the_runtime_data_type() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph
             .add_node_constant(ImageSizeValue(ImageSize {
                 width: 1,
@@ -161,7 +167,7 @@ mod tests {
 
     #[test]
     fn convert_to_a_non_value_type_errors() {
-        let mut graph = IrnGraph::default();
+        let mut graph = IrnGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
         assert!(convert_to(&mut graph, producer, DataType::Image).is_err());
     }

@@ -63,7 +63,7 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    use compiler_backend::ir::*;
 
    pub fn test() -> Result<Ir> {
-       let mut graph = IrnGraph::default();
+       let mut graph = IrnGraph::new();
        // …add operations (graph.add_node(...)), set output…
        Ok(Ir::from_node(graph))
    }
@@ -87,7 +87,7 @@ into an `IrConstructionCtx` (not the graph), which `finish`es into the `Ir`.
 
 ```rust
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let mut ctx = IrConstructionCtx::default();
     let placement_id = VariableId("placement".to_owned());
     ctx.register_variable(placement_id.clone(), NamedVariable {
