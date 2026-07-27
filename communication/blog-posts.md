@@ -9,7 +9,8 @@ The blog is the primary channel for dev news and announcements; everything else 
 
 ## Mechanics (Docusaurus)
 
-- **Frontmatter**: `title`, `description`, `authors`, `tags`, `image`. See an existing post for the exact shape; authors are defined in `website/blog/authors.yml`.
+- **Frontmatter**: `title`, `slug`, `description`, `authors`, `tags`, `image`. See an existing post for the exact shape; authors are defined in `website/blog/authors.yml`.
+- **Always set a `slug`.** Without it Docusaurus derives a date-based URL (`/blog/2026/07/26/coollab-2-0`); a `slug: coollab-2-0` gives the shareable `/blog/coollab-2-0`. Pick it once and don't change it afterwards - the URL goes out in every cross-post.
 - **`description`** is the one-liner shown on the blog *card* (the grid on `/blog`) and as the SEO/share preview. Keep it to a single line. The card deliberately shows only the title, image, and this line.
 - **No `<!-- truncate -->` marker.** We don't split posts into an excerpt + rest.
 - **Cover image and social preview**: `image: /img/blog/<slug>/<name>`

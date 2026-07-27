@@ -10,7 +10,11 @@ How to write a website blog post - content conventions (voice, structure) and th
 
 ## deliverables/
 
-One subfolder per discrete piece of work (a submission, an announcement, a cross-post pack...). Two double as reusable templates: `communale-2026-application/` (submission / residency HTML + PDF) and `Coollab-2-0-Announcement/` (social-cards layout).
+One subfolder per discrete piece of work (a submission, an announcement, a cross-post pack...).
+
+**Folders are numbered in chronological order** - `1-communale-2026-application/`, `2-Coollab-2-0-Announcement/`, ... - so the most recent work is always the last one alphabetically. Give a new deliverable the next free number.
+
+Two double as reusable templates: `1-communale-2026-application/` (submission / residency HTML + PDF) and `2-Coollab-2-0-Announcement/` (social cards + post pack).
 
 ## Workflows & automation
 

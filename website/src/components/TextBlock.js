@@ -1,6 +1,6 @@
 import React from "react"
 import style from "./TextBlock.module.css"
-import { hexToRgbTriplet } from "./brandColor"
+import { hexToRgbTriplet, textSafe } from "./brandColor"
 
 export default function ({
   imgSrc,
@@ -14,7 +14,11 @@ export default function ({
   featured,
 }) {
   const imgHeight = large ? "320px" : "150px"
-  const blockStyle = accentColor ? { "--accent-color": accentColor } : undefined
+  // `--accent-color` only ever colors the title text, so it takes the
+  // text-safe variant; the image border below uses the true brand color.
+  const blockStyle = accentColor
+    ? { "--accent-color": textSafe(accentColor) }
+    : undefined
   // The first child must be the section heading (a markdown `##`). It gets its
   // own grid area so mobile can reorder to title / image / body, while staying
   // a real markdown heading (right-sidebar TOC + anchor links).

@@ -42,6 +42,33 @@ The `*-rgb` variants give the bare `r, g, b` triplet (no `rgb()` wrapper) so the
 
 The full Coollab signature is the gradient peach → purple → blue: `var(--coollab-gradient)` (90deg) or `var(--coollab-gradient-vertical)` (180deg).
 
+### Color contrast and inclusive color (IMPORTANT)
+
+Two rules, both non-negotiable. They apply to the website *and* to communication deliverables (social cards, submissions).
+
+**1. Never use the brand purple for text or icons — use the text-safe variant.**
+
+On our dark backgrounds the three brand colors are wildly unequal: peach is **7.9:1**, blue **5.7:1**, and purple only **3.1:1** — which fails WCAG AA (4.5:1) for normal text. So purple is split in two:
+
+| Use | CSS | JS |
+| --- | --- | --- |
+| **Graphics** — borders, shadows, gradients, fills, stripes | `--brand-purple` / `--brand-purple-rgb`, `--card-brand-rgb` | `BRAND.purple` |
+| **Text and icons** — anything with `color:` | `--brand-purple-text` / `--brand-purple-text-rgb`, `--card-brand-text-rgb` | `BRAND_TEXT.purple`, or `textSafe(hex)` |
+
+`textSafe()` maps the brand purple to its accessible variant and passes any other color through, so components that receive an arbitrary `accentColor` prop can call it unconditionally (see `TextBlock`, `LiveVisualsCards`). Peach and blue already pass, so their variants are identical — the three still read as a set.
+
+This includes **inline colors in MDX content** — write `<b style={{color: BRAND_TEXT.peach}}>`, never `BRAND.peach`, in `content/` and `blog/` pages. Always `BRAND_TEXT` for `color:`, so a stray `BRAND.` inside a `style` is greppable as a bug. (Careful: WCAG counts bold text ≥18.66px as "large" and lets it pass at 3:1, so an automated contrast check alone will *not* catch purple in a `<b>` — the rule is what catches it.)
+
+`coollab-card-cycle` sets both `--card-brand-rgb` and `--card-brand-text-rgb` together. If you instead set `--card-brand-rgb` **inline** on an element whose text uses the accent, set the text var too — otherwise it falls back to the purple default and a peach card gets purple text.
+
+**Don't "fix" this by lightening the brand purple globally.** Counter-intuitively, lightening it makes things *worse* for color-blind viewers: at `#AF90E5` the purple becomes near-identical to our blue under protanopia (Lab ΔE 4.7, i.e. indistinguishable). Purple and blue are adjacent hues and red-green color blindness collapses them at any lightness. And lightening the purple inside the gradient would flatten the whole Coollab signature.
+
+**2. Never let color be the only carrier of meaning.**
+
+Because purple and blue *do* converge for red-green color blindness (~8% of men), anything colored must also be distinguishable without color — a number, a label, an icon, or a position. The announcement cards are the model: each pillar has a `01 / 02 / 03` prefix and a title, so the color is pure decoration and its confusability costs nothing.
+
+**Checking it:** don't eyeball contrast. Compute it, and judge "large text" by the size the reader actually sees — a 1080px social card is displayed ~390pt wide on a phone, so multiply by ~0.36 first. `--coollab-accent-color` (blue, used for links) and `--color-ink-mute`-style muted grays are the other values worth re-checking whenever they change.
+
 ### Hover effect (the universal pattern)
 
 Most interactive elements on the site share the same hover behavior:
@@ -137,4 +164,4 @@ The announcement post passes `large featured` together; Contribute pages pass ne
 - **`box-shadow` desyncs from transforms** - `box-shadow` is rendered from the layout box, not the visual transformed box. When an element is scaled or translated on hover, the shadow stays at the original position/size. Use `filter: drop-shadow()` instead — it follows the visual.
 - **`.markdown img { border-radius }` leaks into card images** - the global rule from `custom.css` rounds every `<img>` inside markdown content. If you wrap an image in a clipped/rounded card wrapper, also reset the image's own `border-radius: 0` via a 2-class selector to outrank `.markdown img`.
 - **CSS modules override shared transitions** - the `transition` property doesn't merge across rules — last wins. CSS modules load after `custom.css`, so a module rule declaring `transition` on the same element kills the shared `.coollab-card-fancy` transition. Either include the full transition list in the module, or don't declare `transition` locally at all.
-- **Announcement image overlay is baked in** - the three pillar images at `static/img/blog/coollab-2-announcement/{vjing,outputs,effects}.jpg` have the Coollab gradient + color-dodge blend pre-applied via [bake_overlay.py](../communication/deliverables/Coollab-2-0-Announcement/bake_overlay.py). Source PNGs sit next to the script under `images/` (shared with the Instagram carousel); the raw full-size originals live on the team Drive. Re-run the script (changing `OPACITY` or `TARGET_WIDTH`) to regenerate. Don't apply the CSS `gradientOverlay` prop on top of these or the effect will double up.
+- **Announcement image overlay is baked in** - the three pillar images at `static/img/blog/coollab-2-announcement/{vjing,outputs,effects}.jpg` have the Coollab gradient + color-dodge blend pre-applied via [bake_overlay.py](../communication/deliverables/2-Coollab-2-0-Announcement/bake_overlay.py). Source PNGs sit next to the script under `images/` (shared with the Instagram carousel); the raw full-size originals live on the team Drive. Re-run the script (changing `OPACITY` or `TARGET_WIDTH`) to regenerate. Don't apply the CSS `gradientOverlay` prop on top of these or the effect will double up.

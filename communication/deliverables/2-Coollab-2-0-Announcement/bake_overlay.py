@@ -12,7 +12,7 @@ OPACITY pre-applied so the cover image used by the blog index card matches
 the in-post images.
 
 Run from the repo root:
-    python communication/deliverables/Coollab-2-0-Announcement/bake_overlay.py
+    python communication/deliverables/2-Coollab-2-0-Announcement/bake_overlay.py
 
 Tunables: TARGET_WIDTH, OPACITY, JPEG_QUALITY below.
 """

@@ -10,7 +10,7 @@ Canonical visual assets for communication work. The full image/video dump lives 
 
 ## Elsewhere in the repo (reference in place, not duplicated)
 
-- **Photos** (VJ sets, workshops): `communication/deliverables/communale-2026-application/images/` (`v1-coollab.jpg`, `v2-workshop.jpg`, `v3-club.jpg`).
+- **Photos** (VJ sets, workshops): `communication/deliverables/1-communale-2026-application/images/` (`v1-coollab.jpg`, `v2-workshop.jpg`, `v3-club.jpg`).
 
 ## On the drive
 

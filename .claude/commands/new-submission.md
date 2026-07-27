@@ -8,7 +8,7 @@ description: Start a new call-for-projects / residency submission by cloning the
    - **Target name** — used as the new folder name. Recommend lowercase kebab-case (e.g. `lille-vj-fest`, `sat-dome-2027`).
    - **Brief context**: venue (size, equipment), deadline, what they want to pitch, language of the submission.
 
-2. Copy `communication/deliverables/communale-2026-application/` to `communication/deliverables/<target-name>/`. Exclude `node_modules/` (reinstall fresh) and `coollab-360.pdf` (old export). Then rename the template's `coollab-360.html` to `<target-name>.html` and update the `HTML_PATH` / `PDF_PATH` constants at the top of `export-pdf.js` to match — the Communale-specific name shouldn't carry into a new submission.
+2. Copy `communication/deliverables/1-communale-2026-application/` to `communication/deliverables/<n>-<target-name>/`, where `<n>` is the next free number (deliverables are numbered chronologically so the latest is easy to find). Exclude `node_modules/` (reinstall fresh) and `coollab-360.pdf` (old export). Then rename the template's `coollab-360.html` to `<target-name>.html` and update the `HTML_PATH` / `PDF_PATH` constants at the top of `export-pdf.js` to match — the Communale-specific name shouldn't carry into a new submission.
 
 3. Run `npm install` in the new folder to refetch `puppeteer-core`.
 

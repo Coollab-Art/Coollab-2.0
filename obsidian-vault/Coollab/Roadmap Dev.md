@@ -12,7 +12,6 @@
 
 ### Cleanups
 
-
 - should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
 
 - should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
@@ -152,8 +151,6 @@
 ## Comm
 
 - update alternatives.to wording
-- review instagram posts for 2.0 announcement
-- cross-post 2.0 announcement !
 - Announce our new Bluesky and Twitter accounts!
 
 - Mettre le trailer de Lou plus haut dans le site

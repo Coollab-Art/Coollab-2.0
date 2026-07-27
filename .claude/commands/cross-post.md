@@ -10,26 +10,85 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
    - **The news** - a blog post (`website/blog/*.md`) or a short description.
    - **The canonical link** to point to (usually the blog URL).
    - **The asset(s)** to attach (from `communication/brand/assets/` or a deliverable). If none exists, say what's needed and ask - don't invent.
-   - **Which platforms** (default: Mastodon, Bluesky, Twitter, Instagram, LinkedIn, Discord; add YouTube / Patreon when relevant; Steam / Product Hunt for launches).
+   - **Which platforms** (default: Mastodon, Bluesky, Twitter, Instagram + Story, LinkedIn, Discord, Patreon).
+     **Don't include YouTube** - that channel is for videos; only add it on the rare occasion the news is itself
+     video-shaped. Steam / Product Hunt are launch moments only, and neither page exists yet.
 
-2. **Create the pack** under `communication/deliverables/<slug>/` (kebab-case) - one file per platform. Make each **self-contained**: which asset to attach, the image alt-text to add, and any ordering dependency (e.g. "post after the blog is live"). Pull hashtags and the call-to-action from `wording.md`.
+2. **Always build the image cards.** Every cross-post gets a set of 1080x1080 cards: a cover slide (kicker, big
+   gradient title, tagline, one chip per pillar) plus one card per pillar (number, title, ~3 bullets,
+   illustration). Copy `cards.html` + `cards.css` from `2-Coollab-2-0-Announcement/` as the starting point and
+   rewrite the content. Rules:
+   - **No catch phrase / tagline under the title.** A card is read in about a second, and title + ~3 bullets is
+     already the whole message; a subtitle becomes a fourth text layer that competes with it and almost always just
+     restates the title ("New rendering engine" / *"A reworked engine, opening the door to new effects"*). **If a
+     title feels too vague to stand on its own, fix the title - don't patch it with a subtitle.** (The cover card
+     is the exception: there the tagline *is* the message.)
+   - **Keep the cards platform-neutral.** No "Swipe ->", no "link in bio" - the same cards get posted to Mastodon,
+     Bluesky and Twitter, where 4 images render as a *grid*, not a swipeable carousel. The numbered pillar chips on
+     the cover already tell the viewer there is more than one slide.
+   - **Nothing may overflow** - the cards are fixed 1080x1080 with `overflow: hidden`, so text that doesn't fit is
+     silently cut. Check every card in the browser before exporting.
+   - **Body text must be >= ~36px, and never shrink it to stop a line wrapping.** A 1080px card is displayed about
+     390pt wide in a phone feed, so multiply by ~0.36 to get the real size: 30px is a ~11pt whisper, 42px is a
+     comfortable ~15pt (iOS body text is 17pt). A bullet wrapping onto a second line is cosmetic; unreadable text
+     is a real failure. Keep bullets to 1-2 lines by **shortening the words**, not the type.
+   - **Colour must be accessible and never carry meaning on its own.** Read the "Color contrast and inclusive
+     color" section of `website/README.md` - the same rules apply here. In short: the brand purple fails AA as
+     text (3.5:1 on the dark card, vs peach 9.1 and blue 6.5), so text takes the lightened variant while borders
+     and stripes keep the true brand colour; and every colour-coded pillar also carries its `01/02/03` number, so
+     the purple/blue convergence under colour blindness costs nothing. Compute contrast, don't eyeball it, and
+     scale card px by ~0.36 first to get the size a phone actually shows.
+   - **Show illustrations uncropped.** Don't force them into a fixed square with `object-fit: cover` - our
+     illustrations are not all the same shape. Cap the width and let the height follow the aspect ratio.
+   - **Use images that already have the color overlay baked in** (e.g. `website/static/img/blog/<slug>/*.jpg`,
+     produced by `bake_overlay.py`), not the raw source art.
+   - **Footer is just `coollab-art.com`** - no product name, no other chrome.
+   - **Export with the shared script**, don't screenshot by hand. Give each `.card-square` a `data-name`
+     (`01-cover`, `02-vjing`, ...), then from the repo root:
+     `node communication/deliverables/export-cards.js <n>-<slug>`
+     It writes 1080x1080 PNGs into the deliverable's `cards/` and **exits non-zero if any card is clipped**.
+     (One-time setup: `npm install` in `communication/deliverables/`.)
 
-3. **Report** the folder path and the recommended posting order.
+3. **Create the pack** under `communication/deliverables/<n>-<slug>/`, where `<n>` is the next free number
+   (deliverables are numbered chronologically so the latest is easy to find - check the folder first):
+   - **`POST.md` - one file that is the whole post** (capitalised so it stands out from the per-platform files).
+     We use the same text on every platform (see the "One text for every platform" section of `brand/voice.md`),
+     so write it once, with these sections:
+     - `## Platforms` - a **checkbox list of every platform to post on**. `POST.md` exists to make posting fast,
+       so **be terse**: a platform that takes the post as-is gets nothing but its name. Only platforms needing a
+       change get a note, and that note says just what to change (a different handle, an inserted clause, a link
+       moved to the first comment, "see `discord.md`"). No character counts, no explanations of why - the
+       constraints table below is where that lives.
+     - `## Content` - the text itself, as plain paragraphs.
+     - `## Images` - just where they are ("The `cards` folder."). Not the export command, not the filenames.
+     - `## Alt text` - the alt texts as plain paragraphs, in card order, nothing else.
 
-## Per-platform format
+     **Nothing in `POST.md` but what gets pasted.** No code fences, no tables, no labels, no commentary, no
+     restating what the order or the folder obviously is - every extra word slows down the person posting.
+   - **Only add a separate file when the whole body genuinely differs** - `discord.md` (richer, with bullets),
+     `instagram-story.md` (different format). Markdown too, named after the platform,
+     and **just the text** - at most one line at the top if the platform needs a format note. The reason it
+     deviates is already in the `## Platforms` checklist; don't repeat it. A one-line tweak needs no file at all.
+   - **Don't include a posting order, a "don't change the slug" warning, or notes about which platforms lack an
+     API.** That's all either obvious or lives in `AUTOMATION.md`.
 
-- **`mastodon.txt`** - <=500 chars. Link inline is fine (no penalty).
-- **`bluesky.txt`** - <=300 chars (the link counts toward it); it renders as a preview card.
-- **`twitter.txt`** - <=280 chars; link renders as a preview card. If it needs more room, write a numbered thread (one block per tweet).
-- **Instagram** - for a small announcement (e.g. a new blog post), a **Story alone** is usually best:
-  - **`instagram-story.txt`** - short 9:16 Story text; add a **link sticker** (clickable) to the target URL.
-  - **`instagram-post.txt`** (feed post, bigger news only) - caption up to 2200 chars; **links aren't clickable**, so write the URL as plain text (don't touch the bio link). Note the aspect (4:5 or 1:1).
-- **`linkedin.txt`** - professional but warm; up to ~3000 chars. External links get less reach - put the link in a first comment (write it at the bottom of the file).
-- **`youtube-community.txt`** - short text + image, or a pointer to the video. Only when there's something visual to anchor it.
-- **`discord.txt`** - casual, markdown OK; more behind-the-scenes. A pasted link auto-embeds.
-- **`patreon.md`** - long-form markdown, the richest version (deep dev news, backer detail).
-- **`steam.txt`** - launches / betas / big updates only. Title + body, Steam BBCode, wishlist CTA.
-- **`product-hunt.txt`** - big-moment launches only. Tagline, description, first maker comment, gallery images.
+4. **Report** the folder path, and verify the text fits the tightest limits below by counting - don't estimate.
+
+## Platform constraints
+
+Reference for writing the `## Platforms` notes - don't paste this table into a deliverable.
+
+| Platform | Limit | Images | Quirks |
+| --- | --- | --- | --- |
+| Mastodon | 500 chars | 4 max | Link inline, no penalty. Capitalize multi-word hashtags if any are used. |
+| Bluesky | 300 chars (link included) | 4 max | Images and a link-preview card are mutually exclusive - pick one. |
+| Twitter/X | 280 chars (any link counts as 23) | 4, shown 2x2 | Attaching images suppresses the link preview. Thread only if unavoidable. |
+| Instagram | 2200 chars | 20 (carousel) | Links **not** clickable - write the URL anyway. 1:1 or 4:5. Story is 9:16 with a link sticker. |
+| LinkedIn | ~3000 chars | multi-image, or a PDF "document" carousel | External links cost reach - repeat the link in the first comment. |
+| YouTube | short | **1** image | Community tab only; optional. |
+| Discord | - | any | Markdown renders; a pasted link auto-embeds. Can be richer than the rest. |
+| Patreon | - | inline | Same post as everywhere else - don't write a longer backers-only version. No posting API. |
+| Steam / Product Hunt | - | - | Launch moments only, and neither page exists yet. See `AUTOMATION.md`. |
 
 ## Notes
 

@@ -39,7 +39,8 @@
 
 .card:hover {
   border-color: rgb(var(--card-brand-rgb));
-  color: rgb(var(--card-brand-rgb));
+  /* Text variant: this colors the label + icon, not just the border. */
+  color: rgb(var(--card-brand-text-rgb));
 }
 
 .icon {

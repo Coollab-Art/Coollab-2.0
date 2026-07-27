@@ -20,6 +20,14 @@
   --brand-peach-rgb: 244, 173, 127;
   --brand-purple-rgb: 134, 86, 215;
   --brand-blue-rgb: 48, 167, 245;
+
+  /* Text-safe purple. The brand purple only reaches ~3.1:1 on our dark
+     backgrounds, which fails WCAG AA for normal text (peach is 7.9:1, blue
+     5.7:1), so text and icons use this lighter variant. Graphics - borders,
+     shadows, gradients, fills - keep the true `--brand-purple`. See the
+     "Color contrast and inclusive color" section of website/README.md. */
+  --brand-purple-text: #9e77df;
+  --brand-purple-text-rgb: 158, 119, 223;
   /* ==== COLORS ==== */
   --coollab-gradient: linear-gradient(
     90deg,
@@ -390,9 +398,15 @@ aside[class*="sidebarContainer"] {
    "r, g, b" triplet, no parens) on the element — either inline
    via React from a hex-to-RGB conversion, or via :nth-child for
    pure-CSS cycling. Defaults to the purple brand color.
+
+   `--card-brand-text-rgb` is the same color made safe for *text
+   and icons* (the purple is lightened; see the contrast section
+   of website/README.md). Use it for `color:`, and the plain
+   `--card-brand-rgb` for borders / shadows / fills.
    ============================================================ */
 .coollab-card-fancy {
   --card-brand-rgb: var(--brand-purple-rgb);
+  --card-brand-text-rgb: var(--brand-purple-text-rgb);
   transition:
     transform 180ms ease,
     filter 180ms ease,
@@ -414,12 +428,15 @@ aside[class*="sidebarContainer"] {
    container. Peach -> purple -> blue. */
 .coollab-card-cycle:nth-child(3n + 1) {
   --card-brand-rgb: var(--brand-peach-rgb);
+  --card-brand-text-rgb: var(--brand-peach-rgb);
 }
 .coollab-card-cycle:nth-child(3n + 2) {
   --card-brand-rgb: var(--brand-purple-rgb);
+  --card-brand-text-rgb: var(--brand-purple-text-rgb);
 }
 .coollab-card-cycle:nth-child(3n + 3) {
   --card-brand-rgb: var(--brand-blue-rgb);
+  --card-brand-text-rgb: var(--brand-blue-rgb);
 }
 
 /* Opt-in zoom effect on card images. Apply `coollab-card-img-zoom` to any
