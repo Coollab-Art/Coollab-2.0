@@ -52,12 +52,12 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
 3. **Create the pack** under `communication/deliverables/<n>-<slug>/`, where `<n>` is the next free number
    (deliverables are numbered chronologically so the latest is easy to find - check the folder first):
    - **`POST.md` - one file that is the whole post** (capitalised so it stands out from the per-platform files).
-     We use the same text on every platform (see the "One text for every platform" section of `brand/voice.md`),
-     so write it once, with these sections:
+     This is the short version, used as-is by the feed platforms (see "Two texts, not one per platform" in
+     `brand/voice.md`). Sections:
      - `## Platforms` - a **checkbox list of every platform to post on**. `POST.md` exists to make posting fast,
        so **be terse**: a platform that takes the post as-is gets nothing but its name. Only platforms needing a
        change get a note, and that note says just what to change (a different handle, an inserted clause, a link
-       moved to the first comment, "see `discord.md`"). No character counts, no explanations of why - the
+       moved to the first comment, "`post-long.md`"). No character counts, no explanations of why - the
        constraints table below is where that lives.
      - `## Content` - the text itself, as plain paragraphs.
      - `## Images` - just where they are ("The `cards` folder."). Not the export command, not the filenames.
@@ -65,10 +65,13 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
 
      **Nothing in `POST.md` but what gets pasted.** No code fences, no tables, no labels, no commentary, no
      restating what the order or the folder obviously is - every extra word slows down the person posting.
-   - **Only add a separate file when the whole body genuinely differs** - `discord.md` (richer, with bullets),
-     `instagram-story.md` (different format). Markdown too, named after the platform,
-     and **just the text** - at most one line at the top if the platform needs a format note. The reason it
-     deviates is already in the `## Platforms` checklist; don't repeat it. A one-line tweak needs no file at all.
+   - **`post-long.md`** - the same pitch plus the ~3 feature bullets, for the text-first platforms (Discord,
+     LinkedIn, Patreon). See "Two texts, not one per platform" in `brand/voice.md`. Skip this file only if the
+     news has nothing worth bulleting.
+   - **Any other file only when a platform's whole body genuinely differs** - e.g. `instagram-story.md` (a Story
+     is a different format). Markdown, named after the platform, and **just the text** - at most one line at the
+     top for a format note. The reason it deviates is already in the `## Platforms` checklist; don't repeat it.
+     A one-line tweak needs no file at all.
    - **Don't include a posting order, a "don't change the slug" warning, or notes about which platforms lack an
      API.** That's all either obvious or lives in `AUTOMATION.md`.
 
@@ -84,10 +87,10 @@ Reference for writing the `## Platforms` notes - don't paste this table into a d
 | Bluesky | 300 chars (link included) | 4 max | Images and a link-preview card are mutually exclusive - pick one. |
 | Twitter/X | 280 chars (any link counts as 23) | 4, shown 2x2 | Attaching images suppresses the link preview. Thread only if unavoidable. |
 | Instagram | 2200 chars | 20 (carousel) | Links **not** clickable - write the URL anyway. 1:1 or 4:5. Story is 9:16 with a link sticker. |
-| LinkedIn | ~3000 chars | multi-image, or a PDF "document" carousel | External links cost reach - repeat the link in the first comment. |
-| YouTube | short | **1** image | Community tab only; optional. |
-| Discord | - | any | Markdown renders; a pasted link auto-embeds. Can be richer than the rest. |
-| Patreon | - | inline | Same post as everywhere else - don't write a longer backers-only version. No posting API. |
+| LinkedIn | ~3000 chars | multi-image, or a PDF "document" carousel | Takes `post-long.md`, but **renders no markdown** - strip `##` and `**`. External links cost reach - repeat the link in the first comment. |
+| YouTube | short | **1** image | Community tab only; not a cross-post target (see step 1). |
+| Discord | - | any | Takes `post-long.md` as-is; markdown renders and a pasted link auto-embeds. |
+| Patreon | - | inline | Takes `post-long.md`, with the title in Patreon's own title field. No backers-only extra content. No posting API. |
 | Steam / Product Hunt | - | - | Launch moments only, and neither page exists yet. See `AUTOMATION.md`. |
 
 ## Notes

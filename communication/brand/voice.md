@@ -1,6 +1,6 @@
 # Coollab - voice
 
-Worked example: the 2.0 announcement pack, `deliverables/2-Coollab-2-0-Announcement/` (`POST.md` and `discord.md`).
+Worked example: the 2.0 announcement pack, `deliverables/2-Coollab-2-0-Announcement/` (`POST.md` and `post-long.md`).
 
 ## Rules
 
@@ -15,11 +15,17 @@ Worked example: the 2.0 announcement pack, `deliverables/2-Coollab-2-0-Announcem
 - **Dates and schedules stay in the article.** Never put a release window in a social post - point at the article and let the link promise it ("More details, and the release schedule, in the dedicated article!").
 - **Links get an inviting label that promises something specific**, not a bare URL and not "Read the full post". On platforms without link markup, put the sentence on the line above the URL.
 
-## One text for every platform
+## Two texts, not one per platform
 
-Write the post **once** and paste the same words everywhere. Don't re-tailor the copy per platform - only adapt when a hard constraint forces it (a character limit, a handle that doesn't exist there, LinkedIn's link-in-first-comment). A cross-post pack should look repetitive; that's correct.
+There are exactly **two** versions of any post, and every platform takes one of them unchanged:
+
+- **Short** (`POST.md`) - the pitch, the link, the credit. For the feed platforms, where the cards carry the detail: Mastodon, Bluesky, Twitter, Instagram.
+- **Long** (`post-long.md`) - the same pitch plus the ~3 feature bullets. For the text-first platforms, which have no character pressure and an audience that came to read: Discord, LinkedIn, Patreon.
+
+Don't re-tailor beyond that - only adapt when a hard constraint forces it (a character limit, a handle that doesn't exist there, a platform that can't render markdown). A cross-post pack should look repetitive; that's correct.
 
 - **No headline line when the cards carry it.** Don't repeat "Coollab 2.0 🥳" in the text if the cover card already says it - open straight on the pitch.
 - **No hashtags.** We don't use them, even on Instagram. (The sets in `wording.md` are there if we ever change our minds.)
 - **The link goes inline, introduced with a colon**: `More details, and the release schedule, in the dedicated article: <url>`. Not a separate "read more!" line.
 - **Credit line is plain**, at the end, no emoji: `Illustrations by 1m1`. Use the `@handle` form only on the platform that handle belongs to - elsewhere it fails to resolve or, worse, tags a stranger.
+- **Markdown is not universal.** Discord and Patreon render it; **LinkedIn renders none**, so `##` and `**` would show up as literal characters there - strip them. Instagram captions have no formatting at all.
