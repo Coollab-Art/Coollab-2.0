@@ -11,3 +11,4 @@
 - [[String concatenation / manipulation]]
 - [[String Formatting node]]
 - Support rich text, with color
+- Do text transformations (uppercase, trim, replace, ...) get one dedicated IrNode each, or do we always route them through a script node ([[CPU Nodes]], Rhai)? One node per transformation could mean *many* IrNodes; a single script node covers all of them but is less discoverable and less friendly for a user who just wants uppercase. Maybe both: a handful of common ones as nodes, the long tail via script?

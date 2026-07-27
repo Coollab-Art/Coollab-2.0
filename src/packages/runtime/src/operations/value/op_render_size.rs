@@ -1,19 +1,107 @@
 use crate::prelude::*;
-use utils::ImageSize;
 use values::prelude::*;
+
+/// ISF render size with math expressions for width and/or height.
+/// Expressions use ISF convention: `$WIDTH`, `$HEIGHT`, `$inputVarName`.
+/// (cf the ISF spec for more details)
+///
+/// The values the expressions reference flow in through pins, resolved on
+/// reference - the op reads no ambient render-size/variable state. See
+/// `97-ImageSize Value and Conversions.md`.
+#[derive(Debug, Clone)]
+pub struct RenderSizeDesc {
+    /// Raw ISF expression with $ (e.g. "floor($WIDTH/2.0)"). None = use the `render_size` pin's width.
+    pub width: Option<String>,
+    /// Raw ISF expression with $ (e.g. "floor($HEIGHT/2.0)"). None = use the `render_size` pin's height.
+    pub height: Option<String>,
+    /// Feeds `$WIDTH`/`$HEIGHT`. `Some` iff an expression references them, or a
+    /// dimension is `None` (None means "use this render size for that dimension").
+    pub render_size: Option<OutputPinRef>,
+    /// One pin per `$name` referenced in an expression, keyed by that name.
+    pub variables: Vec<RenderSizeVariable>,
+}
+
+/// A variable referenced in a render-size expression, fed by a pin.
+#[derive(Debug, Clone)]
+pub struct RenderSizeVariable {
+    /// Name used in the ISF expression (e.g. "blurAmount" from `$blurAmount`).
+    pub name_in_expression: String,
+    pub from: OutputPinRef,
+}
+
+impl RenderSizeDesc {
+    /// Every pin this expression reads: the render-size pin (if any) then each variable pin.
+    pub fn inputs(&self) -> Vec<OutputPinRef> {
+        self.render_size
+            .iter()
+            .copied()
+            .chain(self.variables.iter().map(|variable| variable.from))
+            .collect()
+    }
+}
+
+/// Evaluates an ISF render-size expression (`$WIDTH/2`, etc.) to an `ImageSize`
+/// each frame. The render size and referenced variables flow in through pins (a
+/// pure op); convert to `Vec2` via an `IrnConvert` node where a float is wanted.
+#[derive(Debug, Clone)]
+pub struct OpRenderSizeDesc {
+    pub label: Option<String>,
+    pub render_size: RenderSizeDesc,
+}
+
+impl OpRenderSizeDesc {
+    pub fn inputs(&self) -> Vec<OutputPinRef> {
+        self.render_size.inputs()
+    }
+}
+
+#[derive(Debug)]
+pub struct OpRenderSize {
+    desc: OpRenderSizeDesc,
+    evaluator: RenderSizeEvaluator,
+}
+
+impl OpRenderSize {
+    pub fn new(desc: &OpRenderSizeDesc) -> Result<Self> {
+        Ok(Self {
+            desc: desc.clone(),
+            evaluator: RenderSizeEvaluator::new(&desc.render_size)?,
+        })
+    }
+}
+
+impl Operation for OpRenderSize {
+    fn label(&self) -> &str {
+        self.desc.label.as_deref().unwrap_or("RenderSize")
+    }
+
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let (render_size, variables) = resolve_render_size_inputs(ctx, &self.desc.render_size)?;
+        let size = self.evaluator.evaluate(render_size, &variables)?;
+        Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
+    }
+
+    fn kind(&self) -> OpKind {
+        OpKind::Cpu
+    }
+
+    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
+        ctx.version_from_inputs(&self.desc.inputs())
+    }
+}
 
 /// Evaluates ISF `WIDTH`/`HEIGHT` expressions. The values the expressions
 /// reference are supplied by the caller (resolved from pins) - the evaluator
 /// reads no ambient state. See `97-ImageSize Value and Conversions.md` and
 /// `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug)]
-pub struct RenderSizeEvaluator {
+struct RenderSizeEvaluator {
     width: Option<String>,
     height: Option<String>,
 }
 
 impl RenderSizeEvaluator {
-    pub fn new(desc: &RenderSizeDesc) -> Result<Self> {
+    fn new(desc: &RenderSizeDesc) -> Result<Self> {
         let preprocess_expression = |raw: &str| raw.replace('$', VARIABLE_PREFIX);
         let width = desc.width.as_deref().map(preprocess_expression);
         let height = desc.height.as_deref().map(preprocess_expression);
@@ -29,7 +117,7 @@ impl RenderSizeEvaluator {
 
     /// `render_size` feeds `$WIDTH`/`$HEIGHT` and the fallback for a `None`
     /// dimension; `variables` supplies each `$name` already coerced to `f64`.
-    pub fn evaluate(
+    fn evaluate(
         &self,
         render_size: Option<ImageSize>,
         variables: &[(String, f64)],
@@ -82,14 +170,11 @@ fn evaluate_expression(expr: &str, context: &meval::Context) -> Result<f64> {
 
 /// Resolved render-size expression inputs: the render size (when its pin is
 /// present) and each `$name` coerced to `f64`.
-pub type RenderSizeInputs = (Option<ImageSize>, Vec<(String, f64)>);
+type RenderSizeInputs = (Option<ImageSize>, Vec<(String, f64)>);
 
 /// Resolve a `RenderSizeDesc`'s pins to the values `RenderSizeEvaluator::evaluate`
 /// needs.
-pub fn resolve_render_size_inputs(
-    ctx: &GpuContext,
-    desc: &RenderSizeDesc,
-) -> Result<RenderSizeInputs> {
+fn resolve_render_size_inputs(ctx: &GpuContext, desc: &RenderSizeDesc) -> Result<RenderSizeInputs> {
     let render_size = match desc.render_size {
         Some(from) => match ctx.resolve_value(from)? {
             Value::ImageSize(size) => Some(size.0),
@@ -106,41 +191,13 @@ pub fn resolve_render_size_inputs(
         .variables
         .iter()
         .map(|variable| {
-            // TODO(GPU) error if using e.g. a Vec2 as a single number in the size expression
-            let value = value_as_f64(&ctx.resolve_value(variable.from)?).unwrap_or(0.0);
-            Ok((variable.name_in_expression.clone(), value))
+            let name = &variable.name_in_expression;
+            // A size expression only does arithmetic on single numbers, so a
+            // `$name` fed anything else is an error, not a silent zero.
+            let as_f64 = value_as_f64(&ctx.resolve_value(variable.from)?)
+                .map_err(|why| format!("Size expression variable \"${name}\": {why}."))?;
+            Ok((name.clone(), as_f64))
         })
         .collect::<Result<Vec<_>>>()?;
     Ok((render_size, variables))
-}
-
-/// Coerces a render-size expression variable's value to a scalar. Returns `None`
-/// for types that can't be a single scalar (e.g. Color, Vec2).
-pub fn value_as_f64(value: &Value) -> Option<f64> {
-    match value {
-        Value::Float(value) => Some(value.0 as f64),
-        Value::Int(value) => Some(value.0 as f64),
-        Value::Uint(value) => Some(value.0 as f64),
-        Value::Enum(value) => value.as_int().map(|as_int| as_int as f64),
-        Value::Bool(value) => Some(if value.0 { 1.0 } else { 0.0 }),
-        Value::Event(value) => Some(if value.triggered() { 1.0 } else { 0.0 }),
-        Value::Vec2(_) => None,
-        Value::Vec3(_) => None,
-        Value::Vec4(_) => None,
-        Value::IVec2(_) => None,
-        Value::IVec3(_) => None,
-        Value::IVec4(_) => None,
-        Value::UVec2(_) => None,
-        Value::UVec3(_) => None,
-        Value::UVec4(_) => None,
-        Value::Mat3(_) => None,
-        Value::Mat4(_) => None,
-        Value::Color(_) => None,
-        Value::Date(_) => None,
-        Value::Time(value) => Some(value.time_in_seconds_f64()),
-        Value::FrameIndex(value) => Some(value.frame_index() as f64),
-        Value::String(_) => None,
-        Value::Path(_) => None,
-        Value::ImageSize(_) => None,
-    }
 }

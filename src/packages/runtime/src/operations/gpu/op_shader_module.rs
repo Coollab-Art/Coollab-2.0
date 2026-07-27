@@ -1,5 +1,4 @@
-use crate::gpu::render_pipeline::make_shader_module;
-use crate::operations::shader::{ShaderLanguage, ShaderStage};
+use crate::operations::gpu::shader::{ShaderLanguage, ShaderStage};
 use crate::prelude::*;
 use std::borrow::Cow;
 
@@ -60,4 +59,20 @@ impl Operation for OpShaderModule {
         // op instance's lifetime.
         Ok(OpVersion::NeverChanges)
     }
+}
+
+/// Captures wgpu's async validation errors, which `create_shader_module` alone
+/// would not surface (see `27-Wgpu Error Handling.md`).
+fn make_shader_module(ctx: &WgpuContext, source: wgpu::ShaderSource) -> Result<wgpu::ShaderModule> {
+    let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = ctx
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source,
+        });
+    if let Some(error) = pollster::block_on(error_scope.pop()) {
+        return Err(format!("GPU failed to compile shader: {error}").into());
+    }
+    Ok(module)
 }

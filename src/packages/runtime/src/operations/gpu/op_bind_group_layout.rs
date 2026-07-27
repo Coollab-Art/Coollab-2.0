@@ -1,5 +1,14 @@
 use crate::prelude::*;
 
+/// One bind group's layout shape, baked as config on `OpBindGroupLayoutDesc`.
+/// Name-free: the shader-side names were consumed at graph build (lowering
+/// `IrnBindGroup`) and the runtime binds positionally. See
+/// `114-Positional Runtime Bind Groups.md`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BindGroupLayoutDesc {
+    pub entries: Vec<wgpu::BindGroupLayoutEntry>,
+}
+
 /// Builds one `wgpu::BindGroupLayout` from its baked descriptor. All fields are
 /// build-time config, so the layout is created exactly once per sequence; it
 /// flows out as `Data::BindGroupLayout`, shared *by identity* between the

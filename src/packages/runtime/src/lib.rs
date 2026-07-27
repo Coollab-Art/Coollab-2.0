@@ -20,6 +20,7 @@ pub mod midi;
 pub mod ndi;
 pub mod operations;
 mod output;
+pub mod output_configuration;
 mod prelude;
 pub mod render_loop;
 mod system_variables;

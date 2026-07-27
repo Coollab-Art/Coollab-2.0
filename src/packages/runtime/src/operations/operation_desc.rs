@@ -6,26 +6,14 @@
 
 use crate::operations::prelude::*;
 
-/// One field of a uniform buffer: where its value comes from (`from`) and the
-/// byte offset the backend computed for it. See `6-Uniform Buffer as Operation.md`.
-#[derive(Debug, Clone)]
-pub struct UniformDesc {
-    /// Byte offset inside the buffer.
-    pub offset: u32,
-    pub from: OutputPinRef,
-}
-
-pub use super::op_color_attachment::OpColorAttachmentDesc;
-pub use super::op_depth_stencil_attachment::OpDepthStencilAttachmentDesc;
-pub use super::op_index_buffer::OpIndexBufferDesc;
-pub use super::op_per_channel::OpPerChannelDesc;
-pub use super::op_render_pass::OpRenderPassDesc;
-pub use super::op_render_size::OpRenderSizeDesc;
-pub use super::op_resize_image::OpResizeImageDesc;
+pub use super::audio::OpPerChannelDesc;
+pub use super::gpu::{
+    OpColorAttachmentDesc, OpDepthStencilAttachmentDesc, OpIndexBufferDesc, OpRenderPassDesc,
+    OpUninitializedDepthDesc, OpUninitializedImageDesc, OpVertexBufferDesc,
+};
+pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
-pub use super::op_uninitialized_depth::OpUninitializedDepthDesc;
-pub use super::op_uninitialized_image::OpUninitializedImageDesc;
-pub use super::op_vertex_buffer::OpVertexBufferDesc;
+pub use super::value::OpRenderSizeDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `lower` (no variant). Each variant

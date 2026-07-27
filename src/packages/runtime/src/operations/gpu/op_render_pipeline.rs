@@ -1,4 +1,3 @@
-use crate::gpu::render_pipeline::link_render_pipeline;
 use crate::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -97,4 +96,73 @@ impl Operation for OpRenderPipeline {
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
         ctx.version_from_inputs(&self.inputs())
     }
+}
+
+/// A `None` entry in `bind_group_layouts` is an empty `@group(N)` slot: it keeps
+/// the array index-aligned (slot N is `@group(N)`, a wgpu requirement) without
+/// demanding a bind group be set at draw. Captures wgpu's async validation
+/// errors (see `27-Wgpu Error Handling.md`); see
+/// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
+fn link_render_pipeline(
+    ctx: &WgpuContext,
+    color_targets: &[wgpu::ColorTargetState],
+    depth_format: Option<wgpu::TextureFormat>,
+    vertex: &CompiledShader,
+    fragment: &CompiledShader,
+    bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
+    vertex_buffer_layouts: &[wgpu::VertexBufferLayout],
+) -> Result<wgpu::RenderPipeline> {
+    let error_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+    let bind_group_layouts_refs = bind_group_layouts
+        .iter()
+        .map(|layout| layout.as_ref())
+        .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
+
+    let pipeline_layout = ctx
+        .device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &bind_group_layouts_refs,
+            immediate_size: 0,
+        });
+
+    let targets: Vec<Option<wgpu::ColorTargetState>> =
+        color_targets.iter().map(|t| Some(t.clone())).collect();
+
+    let pipeline = ctx
+        .device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None, // TODO(GPU) add Label param, and reuse it as the frag and vert label (with suffix)
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &vertex.module,
+                entry_point: Some(&vertex.entry_point),
+                buffers: vertex_buffer_layouts,
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &fragment.module,
+                entry_point: Some(&fragment.entry_point),
+                targets: &targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth_format.map(|format| wgpu::DepthStencilState {
+                format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    if let Some(error) = pollster::block_on(error_scope.pop()) {
+        return Err(format!("GPU failed to link render pipeline: {error}").into());
+    }
+
+    Ok(pipeline)
 }

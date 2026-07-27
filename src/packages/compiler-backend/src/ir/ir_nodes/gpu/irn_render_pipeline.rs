@@ -1,5 +1,5 @@
 use crate::ir::{
-    connected_pin, impl_ir_node, ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin,
+    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, connected_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;

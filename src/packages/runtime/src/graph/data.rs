@@ -53,11 +53,13 @@ pub struct CompiledShader {
     pub entry_point: String,
 }
 
-/// A linked render pipeline produced by `OpRenderPipeline`. Carries the output
-/// format so `OpRenderPass` allocates its target texture to match.
+/// A linked render pipeline produced by `OpRenderPipeline`.
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
+    // TODO(Runtime) nothing reads this (dead-code warning). It used to let
+    // `OpRenderPass` allocate its target texture to match the output format;
+    // that reader is gone. Drop the field, or restore a reader for it.
     pub color_targets: Vec<wgpu::ColorTargetState>,
 }
 
