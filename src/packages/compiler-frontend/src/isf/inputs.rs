@@ -1,7 +1,7 @@
 //! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
 //! ShaderCodeBuilder declarations.
 
-use super::compile::{ShaderCodeBuilder, SharedImageEntry, SHARED_BIND_GROUP};
+use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
 use crate::glsl::{glsl_type, ubo_type_override};
 use crate::uniforms::UniformProducers;

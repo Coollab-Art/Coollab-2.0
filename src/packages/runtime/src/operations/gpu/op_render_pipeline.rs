@@ -27,8 +27,9 @@ pub struct OpRenderPipelineDesc {
     pub label: Option<String>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
+    pub primitive: wgpu::PrimitiveState,
     pub color_targets: Vec<wgpu::ColorTargetState>,
-    pub depth_format: Option<wgpu::TextureFormat>,
+    pub depth_stencil: Option<wgpu::DepthStencilState>,
     pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
@@ -76,8 +77,9 @@ impl Operation for OpRenderPipeline {
             .collect();
         let pipeline = link_render_pipeline(
             ctx.wgpu,
+            self.primitive,
             &self.color_targets,
-            self.depth_format,
+            self.depth_stencil.clone(),
             &vertex,
             &fragment,
             &bind_group_layouts,
@@ -105,8 +107,9 @@ impl Operation for OpRenderPipeline {
 /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
 fn link_render_pipeline(
     ctx: &WgpuContext,
+    primitive: wgpu::PrimitiveState,
     color_targets: &[wgpu::ColorTargetState],
-    depth_format: Option<wgpu::TextureFormat>,
+    depth_stencil: Option<wgpu::DepthStencilState>,
     vertex: &CompiledShader,
     fragment: &CompiledShader,
     bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
@@ -147,14 +150,8 @@ fn link_render_pipeline(
                 targets: &targets,
                 compilation_options: Default::default(),
             }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: depth_format.map(|format| wgpu::DepthStencilState {
-                format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
+            primitive,
+            depth_stencil,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,

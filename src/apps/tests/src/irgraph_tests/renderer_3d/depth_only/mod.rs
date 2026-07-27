@@ -59,7 +59,9 @@ pub fn test() -> Result<Ir> {
     // Depth-only pipeline: no color targets.
     let pipeline = {
         let mut pipeline = IrnRenderPipeline::new();
-        pipeline.depth_format = Some(wgpu::TextureFormat::Depth32Float);
+        pipeline.depth_stencil_state = Some(default_depth_stencil_state(
+            wgpu::TextureFormat::Depth32Float,
+        ));
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         pipeline.add_vertex_buffer_layout(v_buffer_layout);

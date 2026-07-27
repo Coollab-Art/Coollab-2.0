@@ -156,9 +156,11 @@ mod tests {
     fn build_bind_group_for_an_undeclared_group_errors() {
         let mut graph = IrnGraph::new();
         let mut layouts = two_groups(&mut graph);
-        assert!(layouts
-            .build_bind_group(&mut graph, 2, None, vec![])
-            .is_err());
+        assert!(
+            layouts
+                .build_bind_group(&mut graph, 2, None, vec![])
+                .is_err()
+        );
     }
 
     #[test]
@@ -204,9 +206,11 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(layouts
-            .build_bind_group(&mut graph, 1, None, vec![])
-            .is_err());
+        assert!(
+            layouts
+                .build_bind_group(&mut graph, 1, None, vec![])
+                .is_err()
+        );
         layouts
             .build_bind_group(&mut graph, 0, None, vec![])
             .unwrap();

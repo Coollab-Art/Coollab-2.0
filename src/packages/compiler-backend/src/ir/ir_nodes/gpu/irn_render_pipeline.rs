@@ -12,8 +12,9 @@ use runtime::operations::wgpu;
 #[derive(Debug, Clone)]
 pub struct IrnRenderPipeline {
     pub label: Option<String>,
+    pub primitive: wgpu::PrimitiveState,
     pub color_targets: Vec<wgpu::ColorTargetState>,
-    pub depth_format: Option<wgpu::TextureFormat>,
+    pub depth_stencil_state: Option<wgpu::DepthStencilState>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
     /// Each layout paired with the `@group(N)` index it is linked at.
@@ -29,8 +30,9 @@ impl Default for IrnRenderPipeline {
     fn default() -> Self {
         Self {
             label: None,
+            primitive: wgpu::PrimitiveState::default(),
             color_targets: Vec::new(),
-            depth_format: None,
+            depth_stencil_state: None,
             vertex_shader: InputPin::new("vertex_shader"),
             fragment_shader: InputPin::new("fragment_shader"),
             bind_group_layouts: Vec::new(),
@@ -69,6 +71,18 @@ impl IrnRenderPipeline {
         );
         self.vertex_buffer_layouts.push(pin);
         result
+    }
+}
+
+/// Returns a `wgpu::DepthStencilState` initialized with standard 3D rendering defaults
+/// (depth write enabled, compare Less, default stencil/bias).
+pub fn default_depth_stencil_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
     }
 }
 

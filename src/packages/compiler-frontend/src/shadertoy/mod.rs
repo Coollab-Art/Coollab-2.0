@@ -9,7 +9,7 @@ use runtime::operations::{
     },
     wgpu,
 };
-use utils::{contains_keyword, format_base36, stable_hash_two_strings, Error, Result};
+use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
 use values::prelude::{
     ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
     ValueWithMetadata, Vec4Value,
@@ -18,11 +18,11 @@ use variables::prelude::{NamedVariable, VariableId};
 
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
-    apply_foreign_glsl_fixes, ast, glsl_to_naga_module, naga_module_to_wgsl,
-    reflect_bind_group_layouts, reflect_ubo_layout, ForeignGlslFixes, VaryingRewrite,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
 use crate::initial_color_attachment;
-use crate::uniforms::{connect_uniforms, UniformProducers};
+use crate::uniforms::{UniformProducers, connect_uniforms};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).

@@ -19,4 +19,6 @@ irgraph_tests!(
     bind_group_texture,
     blending,
     missing_clear_color,
+    depth_write_off,
+    line_topology,
 );
