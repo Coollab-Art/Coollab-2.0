@@ -62,6 +62,8 @@
 
 ### Pin semantic
 
+- maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
+
 - Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
 - Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
 
@@ -149,7 +151,7 @@
 
 ## Comm
 
-- Check all links to make sure they are up to date with the final wording
+- update alternatives.to wording
 - review instagram posts for 2.0 announcement
 - cross-post 2.0 announcement !
 - Announce our new Bluesky and Twitter accounts!
