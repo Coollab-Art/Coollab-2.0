@@ -43,18 +43,23 @@ in vec2 rightb_coord;
 
 float gray(vec4 n) { return (n.r + n.g + n.b) / 3.0; }
 
+vec4 get_pixel(vec2 coord) {
+    vec2 snapped = (floor(coord * RENDERSIZE) + 0.5) / RENDERSIZE;
+    return IMG_NORM_PIXEL(inputImage, snapped);
+}
+
 void main() {
 
   vec4 color = IMG_THIS_PIXEL(inputImage);
-  float colorL = gray(IMG_NORM_PIXEL(inputImage, left_coord));
-  float colorR = gray(IMG_NORM_PIXEL(inputImage, right_coord));
-  float colorA = gray(IMG_NORM_PIXEL(inputImage, above_coord));
-  float colorB = gray(IMG_NORM_PIXEL(inputImage, below_coord));
+  float colorL = gray(get_pixel(left_coord));
+  float colorR = gray(get_pixel(right_coord));
+  float colorA = gray(get_pixel(above_coord));
+  float colorB = gray(get_pixel(below_coord));
 
-  float colorLA = gray(IMG_NORM_PIXEL(inputImage, lefta_coord));
-  float colorRA = gray(IMG_NORM_PIXEL(inputImage, righta_coord));
-  float colorLB = gray(IMG_NORM_PIXEL(inputImage, leftb_coord));
-  float colorRB = gray(IMG_NORM_PIXEL(inputImage, rightb_coord));
+  float colorLA = gray(get_pixel(lefta_coord));
+  float colorRA = gray(get_pixel(righta_coord));
+  float colorLB = gray(get_pixel(leftb_coord));
+  float colorRB = gray(get_pixel(rightb_coord));
 
   vec4 final = color + color * intensity *
                            (8.0 * gray(color) - colorL - colorR - colorA -

@@ -45,13 +45,46 @@ vec3 tex3D(sampler2D tex, in vec3 p, in vec3 n) {
       .xyz;
 }
 
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+uint uint_hash_3D_to_1D(uvec3 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_2D_to_1D(seed.yz));
+}
+uvec3 uint_hash_1D_to_3D(uint seed) {
+    uint rand1 = uint_hash_1D_to_1D(seed);
+    uint rand2 = uint_hash_1D_to_1D(rand1);
+    uint rand3 = uint_hash_1D_to_1D(rand2);
+    return uvec3(rand1, rand2, rand3);
+}
+uvec3 uint_hash_3D_to_3D(uvec3 seed) {
+    return uint_hash_1D_to_3D(uint_hash_3D_to_1D(seed));
+}
+vec3 vec3_0_to_1_from_uint(uvec3 x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return vec3(x) / UINT_MAX_AS_FLOAT;
+}
+vec3 hash_0_to_1_3D_to_3D(vec3 seed) {
+    return vec3_0_to_1_from_uint(uint_hash_3D_to_3D(floatBitsToUint(seed)));
+}
+
 float bumpSurf3D(in vec3 p, in vec3 n) {
   p = abs(mod(p, 0.0225) - 0.0125);
   float x = min(p.x, max(p.y, p.z)) / 0.0325;
   x *= sin(x * phi + sin(x * phi) * phi) * 0.5 + 0.5;
-  p = sin(p * 286.57 + sin(p.yzx * 514.229));
-  float surfaceNoise = (p.x + p.y + p.z);
-  return clamp(x * 3.33 + surfaceNoise * 0.005, 0., 1.);
+  
+  // Removed hash-based surface noise (0.005 coefficient = negligible contribution)
+  // to fix non-deterministic results from floatBitsToUint across GPUs.
+  
+  return clamp(x * 3.33, 0., 1.);
 }
 
 vec3 doBumpMap(in vec3 p, in vec3 nor, float bumpfactor) {
@@ -100,8 +133,8 @@ float raymarch(vec3 ro, vec3 rd) {
 float calculateAO(vec3 p, vec3 n) {
   const float AO_SAMPLES = 5.0;
   float r = 0.0, w = 1.0, d;
-  for (float i = 1.0; i < AO_SAMPLES + 1.1; i++) {
-    d = i / AO_SAMPLES;
+  for (int i = 1; i <= 5; i++) {
+    d = float(i) / AO_SAMPLES;
     r += w * (d - map(p + n * d));
     w *= 0.5;
   }

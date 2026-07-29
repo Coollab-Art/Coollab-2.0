@@ -31,39 +31,46 @@
             "DESCRIPTION": "Pass 0",
             "HEIGHT": "floor($HEIGHT/2.0)",
             "TARGET": "halfSizeBaseRender",
-            "WIDTH": "floor($WIDTH/2.0)"
+            "WIDTH": "floor($WIDTH/2.0)",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 1",
             "HEIGHT": "floor($HEIGHT/4.0)",
             "TARGET": "quarterSizeBaseRender",
-            "WIDTH": "floor($WIDTH/4.0)"
+            "WIDTH": "floor($WIDTH/4.0)",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 2",
             "HEIGHT": "floor($HEIGHT/8.0)",
             "TARGET": "eighthSizeBaseRender",
-            "WIDTH": "floor($WIDTH/8.0)"
+            "WIDTH": "floor($WIDTH/8.0)",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 3",
             "HEIGHT": "floor($HEIGHT/4.0)",
             "TARGET": "quarterGaussA",
-            "WIDTH": "floor($WIDTH/4.0)"
+            "WIDTH": "floor($WIDTH/4.0)",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 4",
             "HEIGHT": "floor($HEIGHT/4.0)",
             "TARGET": "quarterGaussB",
-            "WIDTH": "floor($WIDTH/4.0)"
+            "WIDTH": "floor($WIDTH/4.0)",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 5",
-            "TARGET": "fullGaussA"
+            "TARGET": "fullGaussA",
+            "FLOAT": true
         },
         {
             "DESCRIPTION": "Pass 6",
-            "TARGET": "fullGaussB"
+            "TARGET": "fullGaussB",
+            "FLOAT": true
         }
     ]
 }*/
@@ -75,7 +82,7 @@ in vec2 texOffsets[5];
 #endif
 
 void main() {
-    int blurLevel = int(floor(blurAmount / 6.0));
+    int blurLevel = int(floor(blurAmount / 6.0 + 0.00001));
     float blurLevelModulus = mod(blurAmount, 6.0);
   //	first three passes are just copying the input image into the buffer at
   // varying sizes

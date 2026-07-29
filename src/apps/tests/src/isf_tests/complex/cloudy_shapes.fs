@@ -166,22 +166,55 @@
 // Volume raycasting by XT95
 // https://www.shadertoy.com/view/lss3zr
 mat3 m = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
-float hash(float n) { return fract(sin(n) * 43758.5453); }
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+uint uint_hash_3D_to_1D(uvec3 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_2D_to_1D(seed.yz));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
+float hash3D_int(uvec3 cell) {
+    return float_0_to_1_from_uint(uint_hash_3D_to_1D(cell));
+}
 
 float noise(in vec3 x) {
-  vec3 p = floor(x);
+  vec3 ip = floor(x);
   vec3 f = fract(x);
 
   f = f * f * (3.0 - 2.0 * f);
 
-  float n = p.x + p.y * 57.0 + 113.0 * p.z;
-
-  float res = mix(mix(mix(hash(n + 0.0), hash(n + 1.0), f.x),
-                      mix(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
-                  mix(mix(hash(n + 113.0), hash(n + 114.0), f.x),
-                      mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y),
-                  f.z);
-  return res;
+  uvec3 c000 = uvec3(ivec3(ip));
+  
+  float n000 = hash3D_int(c000);
+  float n100 = hash3D_int(c000 + uvec3(1,0,0));
+  float n010 = hash3D_int(c000 + uvec3(0,1,0));
+  float n110 = hash3D_int(c000 + uvec3(1,1,0));
+  float n001 = hash3D_int(c000 + uvec3(0,0,1));
+  float n101 = hash3D_int(c000 + uvec3(1,0,1));
+  float n011 = hash3D_int(c000 + uvec3(0,1,1));
+  float n111 = hash3D_int(c000 + uvec3(1,1,1));
+  
+  float n00 = mix(n000, n100, f.x);
+  float n10 = mix(n010, n110, f.x);
+  float n01 = mix(n001, n101, f.x);
+  float n11 = mix(n011, n111, f.x);
+  
+  float n0 = mix(n00, n10, f.y);
+  float n1 = mix(n01, n11, f.y);
+  
+  return mix(n0, n1, f.z);
 }
 
 float fbm(vec3 p) {
@@ -313,7 +346,7 @@ void main() {
 
   vec2 p =
       (gl_FragCoord.xy * 2.0 - RENDERSIZE.xy) / min(RENDERSIZE.x, RENDERSIZE.y);
-  jitter = hash(p.x + p.y * 57.0 + TIME);
+  jitter = float_0_to_1_from_uint(uint_hash_3D_to_1D(uvec3(uvec2(gl_FragCoord.xy), floatBitsToUint(TIME))));
   float angle = Angle * TIME * 10.0;
   vec3 ro = vec3(cos(angle) * 8.0, -Cloud8, sin(angle) * 8.0);
   vec3 ta = vec3(0.0, 1., 0.0);
@@ -327,7 +360,7 @@ void main() {
   float sundot = clamp(
       dot(vec3(0.0, 0.0, -2.0), normalize(vec3(1.0, 2.0, 1.0))), 0.0, 1.0);
   result += 0.4 * vec3(1.0, 0.7, 0.3) * pow(sundot, 4.0);
-  result = pow(result, vec3(1.0 / 2.2));
+  result = pow(max(result, 0.0), vec3(1.0 / 2.2));
 
   gl_FragColor = vec4(result, 1.0);
 }
