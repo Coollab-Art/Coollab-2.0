@@ -324,6 +324,13 @@ export default function ContributorsList({ category }) {
               roles={["Programmer (Nodes)"]}
               categories={["Code"]}
             />,
+            <Contributor
+              name="1m1"
+              pictureSrc="/img/1m1.webp"
+              link="https://www.instagram.com/hq1m1/"
+              roles={["Graphic Designer"]}
+              categories={["Design"]}
+            />,
           ])}
         />
       </div>

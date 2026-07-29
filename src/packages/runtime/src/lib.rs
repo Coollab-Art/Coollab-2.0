@@ -15,13 +15,16 @@ pub mod gpu;
 mod graph;
 mod image_data;
 mod image_library;
+mod index_buffer_data;
 pub mod midi;
 pub mod ndi;
 pub mod operations;
 mod output;
+pub mod output_configuration;
 mod prelude;
 pub mod render_loop;
 mod system_variables;
+mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
 pub use executor::Runtime;

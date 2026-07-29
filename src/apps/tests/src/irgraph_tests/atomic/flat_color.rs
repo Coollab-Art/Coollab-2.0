@@ -5,7 +5,7 @@ use values::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let color_id = VariableId("color".to_owned());
@@ -26,13 +26,15 @@ pub fn test() -> Result<Ir> {
     );
 
     let color = graph.add_node(IrnVariable::<DtyColor>::new(color_id));
-    let mut flat_color = IrnFlatColor::default();
-    flat_color.input_pins.color.connect(color);
-    flat_color
-        .input_pins
-        .size
-        .connect(graph.add_node(IrnRenderSize));
-    let flat_color = graph.add_node(flat_color);
+    let flat_color = {
+        let mut flat_color = IrnFlatColor::new();
+        flat_color.input_pins.color.connect(color);
+        flat_color
+            .input_pins
+            .size
+            .connect(graph.add_node(IrnRenderSize));
+        graph.add_node(flat_color)
+    };
     graph.set_output(flat_color);
     Ok(ctx.finish(graph))
 }

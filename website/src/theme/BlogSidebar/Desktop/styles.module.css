@@ -1,4 +1,6 @@
-/* Mirrors the doc sidebar container styling */
+/* Mirrors the doc sidebar structure (container > viewport > sidebar). The
+   pinning below the navbar and the top padding come from the shared rules in
+   custom.css, which target both the docs and blog sidebars. */
 
 .sidebarContainer {
   display: none;
@@ -8,25 +10,18 @@
   .sidebarContainer {
     display: block;
     width: var(--doc-sidebar-width);
-    margin-top: calc(-1 * var(--ifm-navbar-height));
     border-right: 1px solid var(--ifm-toc-border-color);
-    will-change: width;
-    transition: width var(--ifm-transition-fast) ease;
-    clip-path: inset(0);
   }
 
+  /* Pinned fixed below the navbar by the shared [class*="sidebarViewport"]
+     rule in custom.css. Kept (empty) so the class exists in the DOM. */
   .sidebarViewport {
-    top: 0;
-    position: sticky;
-    height: 100%;
-    max-height: 100vh;
   }
 
   .sidebar {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding-top: 2.5rem;
     width: var(--doc-sidebar-width);
     overflow-y: auto;
     padding-left: 1rem;
@@ -64,4 +59,10 @@
 .yearGroupHeading {
   margin-top: 1.6rem;
   margin-bottom: 0.4rem;
+}
+
+/* The first year heading shouldn't add its own gap on top of the sidebar
+   padding — keeps the top spacing identical to the docs sidebar. */
+.sidebar > :first-child .yearGroupHeading {
+  margin-top: 10px;
 }

@@ -1,4 +1,6 @@
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
+use utils::{Error, Result};
+
 use crate::val_bool::*;
 use crate::val_color::*;
 use crate::val_date::*;
@@ -86,6 +88,15 @@ macro_rules! define_value_types {
 
         pub enum ValueMutRef<'a> {
             $($variant(&'a mut $value),)*
+        }
+
+        impl ValueRef<'_> {
+            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
+            pub fn variant_name(&self) -> &'static str {
+                match self {
+                    $(ValueRef::$variant(..) => stringify!($variant),)*
+                }
+            }
         }
 
         impl<'a> From<&'a Value> for ValueRef<'a> {
@@ -179,10 +190,71 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
     }
 }
 
+/// Coerces a value to a scalar. The `Err` explains why the value isn't one
+/// number and how to get one, so a caller only prepends its own context (which
+/// variable, which expression).
+pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
+    let value = value.into();
+    // No article before the variant name: "an Enum"/"a Vec2" would need to vary,
+    // and the caller prepends its own context in front of this.
+    let not_a_number =
+        |detail: &str| -> Error { format!("{} {detail}", value.variant_name()).into() };
+    match value {
+        ValueRef::Float(value) => Ok(value.0 as f64),
+        ValueRef::Int(value) => Ok(value.0 as f64),
+        ValueRef::Uint(value) => Ok(value.0 as f64),
+        ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
+        ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
+        ValueRef::FrameIndex(value) => Ok(value.frame_index() as f64),
+        ValueRef::Enum(value) => value.as_int().map(|as_int| as_int as f64).ok_or_else(|| {
+            not_a_number("is not one of its listed options, so it has no underlying number")
+        }),
+        // Not "can't be a number" but "must not be one implicitly": the unit is
+        // the caller's to choose, via the dedicated time-to-float conversion.
+        ValueRef::Time(_) => Err(not_a_number(
+            "carries a unit - convert it with a time-to-float node first, to choose the component and the unit",
+        )),
+        ValueRef::Vec2(_)
+        | ValueRef::Vec3(_)
+        | ValueRef::Vec4(_)
+        | ValueRef::IVec2(_)
+        | ValueRef::IVec3(_)
+        | ValueRef::IVec4(_)
+        | ValueRef::UVec2(_)
+        | ValueRef::UVec3(_)
+        | ValueRef::UVec4(_)
+        | ValueRef::Mat3(_)
+        | ValueRef::Mat4(_)
+        | ValueRef::Color(_)
+        | ValueRef::ImageSize(_) => Err(not_a_number(
+            "holds several numbers - pick a single component out of it first",
+        )),
+        ValueRef::Date(_) | ValueRef::String(_) | ValueRef::Path(_) => {
+            Err(not_a_number("is not a number"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::hash::DefaultHasher;
+
+    /// `Time` carries a unit, so it must never coerce implicitly - callers have
+    /// to pick a component and unit via the time-to-float conversion. It is a
+    /// deliberate exclusion, not a missing arm, hence the contrast with `Float`.
+    #[test]
+    fn time_does_not_coerce_to_scalar() {
+        let mut time = TimeValue::ZERO;
+        time.set_time_in_nanoseconds_i64(5_000_000_000);
+        let error = value_as_f64(&Value::Time(time))
+            .expect_err("Time must not coerce - the unit is the caller's to choose")
+            .to_string();
+        // The message is a clause a caller prefixes with its own context, so it
+        // has to lead with the type name and stay grammatical after a colon.
+        assert!(error.starts_with("Time "), "{error}");
+        assert_eq!(value_as_f64(&Value::Float(FloatValue(5.0))).ok(), Some(5.0));
+    }
 
     #[test]
     fn enum_hash_uses_underlying_int() {

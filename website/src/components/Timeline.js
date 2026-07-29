@@ -1,7 +1,7 @@
 import React from "react"
 import styles from "./Timeline.module.css"
 import Image from "./Image"
-import { hexToRgbTriplet, BRAND } from "./brandColor"
+import { hexToRgbTriplet, BRAND, textSafe } from "./brandColor"
 
 export default function () {
   return (
@@ -47,7 +47,7 @@ function Dot({ accentColor }) {
 function Number({ stepNumber, accentColor }) {
   return (
     <CenterInCell>
-      <div className={styles.number} style={{ color: accentColor }}>
+      <div className={styles.number} style={{ color: textSafe(accentColor) }}>
         {stepNumber}
       </div>
     </CenterInCell>
@@ -62,7 +62,8 @@ function Text({ children, accentColor }) {
         {React.Children.map(children, (child) => {
           if (child.type === "b") {
             return React.cloneElement(child, {
-              style: { ...child.props.style, color: accentColor },
+              // Text-safe variant - the raw brand purple fails AA here.
+              style: { ...child.props.style, color: textSafe(accentColor) },
             })
           }
           return child

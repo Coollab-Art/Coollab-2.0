@@ -141,15 +141,15 @@ impl Operation for OpSwitcher {
         Ok(OpVersion::AlwaysChanges)
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
-            return Ok(Data::Image(ctx.image_library.get_flat_color(
+            return Ok(vec![Data::Image(ctx.image_library.get_flat_color(
                 0.,
                 0.,
                 0.,
                 0.,
                 ctx.render_size,
-            )));
+            ))]);
         }
 
         let index = self.active_subgraph_index(ctx.variables);
@@ -158,8 +158,9 @@ impl Operation for OpSwitcher {
         // Switcher's scene subgraphs are generators (no parent inputs).
         subgraph.execute(&[], &mut ctx.shared_context())?;
 
-        subgraph
+        let data = subgraph
             .output_data()
-            .ok_or_else(|| "Switcher subgraph has no output".into())
+            .ok_or("Switcher subgraph has no output")?;
+        Ok(vec![data])
     }
 }

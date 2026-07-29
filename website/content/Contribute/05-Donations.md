@@ -18,10 +18,8 @@ We are on [Patreon](https://patreon.com/Coollab) and [GitHub Sponsor](https://gi
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/merch.jpg" alignRight accentColor={BRAND.purple}>
-<span className="move-title-anchor-to-the-left">
 
 ## Buy merch
-</span>
 
 We have a few cool t-shirts, hoodies and sweatshirts for sale on [Etsy](https://www.etsy.com/shop/CoollabArt)!
 

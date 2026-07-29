@@ -1,5 +1,6 @@
 use crate::{
-    PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind,
+    PreviewSize, Result, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
+    test_kind::Kind,
 };
 use colored::Colorize;
 use std::path::PathBuf;
@@ -49,7 +50,10 @@ pub fn parse_cli_args() -> Result<Args> {
                 let kind = Kind::from_arg(&value).map_err(|e| format!("--ignore-kind: {e}"))?;
                 args.filters.ignore_kinds.push(kind);
             }
-            "--folder" => args.filters.folders.push(next_value(&mut iter, "--folder")?),
+            "--folder" => args
+                .filters
+                .folders
+                .push(next_value(&mut iter, "--folder")?),
             "--ignore-folder" => args
                 .filters
                 .ignore_folders
@@ -222,10 +226,10 @@ fn set_run_mode(
     flag: &'static str,
 ) -> Result<()> {
     if let Some((_, existing)) = slot {
-        return Err(
-            format!("{flag} conflicts with {existing}: you can only set one run mode at a time")
-                .into(),
-        );
+        return Err(format!(
+            "{flag} conflicts with {existing}: you can only set one run mode at a time"
+        )
+        .into());
     }
     *slot = Some((mode, flag));
     Ok(())

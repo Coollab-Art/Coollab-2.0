@@ -56,6 +56,12 @@ macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
         // Data types that are not CPU `Value`s.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyImage;
+        // A depth texture. Distinct from `DtyImage` because it can't be sampled
+        // as a filterable-float image (needs `texture_depth_2d`) - typing it
+        // turns a wgpu validation crash into a connect-time error. Runtime still
+        // carries it as `Data::Image` (the format distinguishes it). See
+        // `127-Depth Texture Type.md`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepth;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
@@ -63,6 +69,11 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroupLayout;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroup;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyIndexBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBufferLayout;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyColorAttachment;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthStencilAttachment;
         // One marker per `Value` kind.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -73,6 +84,7 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum DataType {
             Image,
+            Depth,
             UniformBuffer,
             Buffer,
             MultiChannelBuffer,
@@ -80,6 +92,11 @@ macro_rules! define_pin_data_types {
             RenderPipeline,
             BindGroupLayout,
             BindGroup,
+            IndexBuffer,
+            VertexBuffer,
+            VertexBufferLayout,
+            ColorAttachment,
+            DepthStencilAttachment,
             $( $variant, )*
         }
 
@@ -88,7 +105,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup);
+        impl_static_pin_kind!(Image, Depth, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, IndexBuffer, VertexBuffer, VertexBufferLayout, ColorAttachment, DepthStencilAttachment);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {

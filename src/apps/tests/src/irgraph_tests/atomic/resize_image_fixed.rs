@@ -11,7 +11,7 @@ use variables::prelude::*;
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
+    let mut graph = IrnGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let source_id = VariableId("source".to_owned());
@@ -45,10 +45,12 @@ pub fn test() -> Result<Ir> {
     );
 
     let source = graph.add_node(IrnVariable::<DtyPath>::new(source_id));
-    let mut load = IrnLoadImage::new(false);
-    load.label = Some("test pattern".to_owned());
-    load.input_pins.path.connect(source);
-    let load_image = graph.add_node(load);
+    let load_image = {
+        let mut load_image = IrnLoadImage::new();
+        load_image.label = Some("test pattern".to_owned());
+        load_image.input_pins.path.connect(source);
+        graph.add_node(load_image)
+    };
 
     let placement = graph.add_node(IrnVariable::<DtyResizePlacement>::new(placement_id));
     let filter = graph.add_node(IrnVariable::<DtyInterpolationFilter>::new(filter_id));
@@ -56,12 +58,14 @@ pub fn test() -> Result<Ir> {
         width: 32,
         height: 24,
     })));
-    let mut resize = IrnResizeImage::default();
-    resize.input_pins.image.connect(load_image);
-    resize.input_pins.placement.connect(placement);
-    resize.input_pins.filter.connect(filter);
-    resize.input_pins.target_size.connect(target_size);
-    let resize = graph.add_node(resize);
+    let resize = {
+        let mut resize = IrnResizeImage::new();
+        resize.input_pins.image.connect(load_image);
+        resize.input_pins.placement.connect(placement);
+        resize.input_pins.filter.connect(filter);
+        resize.input_pins.target_size.connect(target_size);
+        graph.add_node(resize)
+    };
     graph.set_output(resize);
     Ok(ctx.finish(graph))
 }

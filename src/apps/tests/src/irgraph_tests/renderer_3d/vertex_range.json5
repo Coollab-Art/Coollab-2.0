@@ -1,0 +1,7 @@
+// `vertex_end` is exclusive, so the drawn vertices are `[start, end)`.
+// The buffer holds three triangles: [0,3) = left, [3,6) = center, [6,9) = right.
+[
+    { name: "all",      variables: { vertex_start: 0, vertex_end: 9 } }, // left, center, right
+    { name: "first",    variables: { vertex_start: 0, vertex_end: 3 } }, // left
+    { name: "last_two", variables: { vertex_start: 3, vertex_end: 9 } }, // center, right
+]

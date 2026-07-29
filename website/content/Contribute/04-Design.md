@@ -20,10 +20,8 @@ Please contact us on [Discord](https://discord.gg/p8DGTZQnmW), [GitHub](https://
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/illustrations.svg" alignRight accentColor={BRAND.purple}>
-<span className="move-title-anchor-to-the-left">
 
 ## Illustrations
-</span>
 
 It's always good to have illustrations to make parts of the UI prettier and friendlier! We currently need one for the recovery screen after a crash, and in an upcoming future we will need some for the thumbnails of some nodes, and for the scene-creation menu in Coollab 2.0<Spacer height="8px"/>
 It would also be nice to design a mascot that we could reuse in all our illustrations! I had this idea to take the Coollab logo and give it small arms and legs and cute eyes, but let's discuss this together!<Spacer height="8px"/>

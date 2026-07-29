@@ -1,0 +1,121 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1rem;
+  animation: modalFadeIn 0.18s ease;
+}
+
+.overlay.closing {
+  animation: modalFadeOut 0.18s ease forwards;
+}
+
+.card {
+  position: relative;
+  background: var(--coollab-secondary-color, #1b1b24);
+  border: 1px solid var(--coollab-border-subtle);
+  border-radius: var(--radius-mid);
+  padding: 2.6rem 2.4rem 2.2rem;
+  width: 520px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  color: white;
+  text-align: center;
+  box-shadow:
+    0 16px 48px rgba(134, 86, 215, 0.28),
+    0 12px 40px rgba(0, 0, 0, 0.5);
+  animation: modalPopIn 0.18s ease;
+}
+
+.card.closing {
+  animation: modalPopOut 0.18s ease forwards;
+}
+
+/* Brand gradient accent strips along the top and bottom edges */
+.card::before/* ,
+.card::after  */ {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+.card::before {
+  background: var(--coollab-gradient);
+}
+/* .card::after {
+  background: var(--coollab-gradient-reverse);
+} */
+
+.card::before {
+  top: 0;
+}
+
+.card::after {
+  bottom: 0;
+}
+
+.close {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.9rem;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.7rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.15s ease;
+}
+
+.close:hover {
+  opacity: 1;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalPopOut {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
