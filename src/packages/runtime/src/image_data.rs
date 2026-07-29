@@ -163,9 +163,9 @@ impl ImageData {
             },
         );
 
-        let blitter =
-            ctx.blitter_cache
-                .get_or_create(&ctx.wgpu.device, source.format(), filter.to_wgpu());
+        let blitter = ctx
+            .blitter_cache
+            .get_or_create(&ctx.wgpu.device, source.format());
 
         let mut encoder = ctx
             .wgpu
@@ -208,7 +208,8 @@ impl ImageData {
             &mut encoder,
             &source.create_view(&Default::default()),
             &dst_view,
-            Some(dst_rect),
+            dst_rect,
+            filter.to_wgpu(),
             false,
         );
 
@@ -415,23 +416,23 @@ fn submit_gpu_readback(
         },
     );
 
-    let blitter = ctx.blitter_cache.get_or_create(
-        &ctx.wgpu.device,
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::FilterMode::Linear,
-    );
+    let blitter = ctx
+        .blitter_cache
+        .get_or_create(&ctx.wgpu.device, wgpu::TextureFormat::Rgba8Unorm);
     let mut encoder = ctx
         .wgpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("submit_gpu_readback"),
         });
+    // Same-size blit: Nearest copies texels exactly.
     blitter.blit(
         &ctx.wgpu.device,
         &mut encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
-        None,
+        Rect::from_size(ImageSize { width, height }),
+        wgpu::FilterMode::Nearest,
         false,
     );
 

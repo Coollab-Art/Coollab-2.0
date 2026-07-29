@@ -1,13 +1,18 @@
-// Copied from wgpu::util::texture_blitter, so that we can choose the part of the destination texture that we copy to
+// Originally copied from wgpu::util::texture_blitter, heavily modified since:
+// filtering is done manually in the shader (see blit.wgsl) so that blits are
+// deterministic across platforms - hardware samplers quantize the bilinear
+// fraction with vendor-specific precision, which made renders differ between
+// e.g. macOS and Windows.
 use utils::Rect;
+use wgpu::util::DeviceExt;
 use wgpu::{
-    AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, BlendState, ColorTargetState, ColorWrites, CommandEncoder,
-    Device, FilterMode, FragmentState, FrontFace, LoadOp, MipmapFilterMode, MultisampleState,
-    PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
-    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView,
-    TextureViewDimension, VertexState, include_wgsl,
+    BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroupLayoutEntry, BindingType, BlendState, BufferBindingType, ColorTargetState,
+    ColorWrites, CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp,
+    MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState,
+    PrimitiveTopology, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
+    ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension,
+    VertexState, include_wgsl,
 };
 
 /// A builder for the [`TextureBlitter`] utility.
@@ -15,7 +20,6 @@ use wgpu::{
 pub struct TextureBlitterBuilder<'a> {
     device: &'a Device,
     format: TextureFormat,
-    sample_type: FilterMode,
     blend_state: Option<BlendState>,
 }
 
@@ -29,44 +33,24 @@ impl<'a> TextureBlitterBuilder<'a> {
         Self {
             device,
             format,
-            sample_type: FilterMode::Linear,
             blend_state: None,
         }
     }
 
-    pub fn sample_type(mut self, sample_type: FilterMode) -> Self {
-        self.sample_type = sample_type;
-        self
-    }
-
     /// Returns a new [`TextureBlitter`] with given settings.
     pub fn build(self) -> TextureBlitter {
-        let sampler = self.device.create_sampler(&SamplerDescriptor {
-            label: Some("wgpu::util::TextureBlitter::sampler"),
-            address_mode_u: AddressMode::ClampToEdge,
-            address_mode_v: AddressMode::ClampToEdge,
-            address_mode_w: AddressMode::ClampToEdge,
-            mag_filter: self.sample_type,
-            min_filter: self.sample_type,
-            mipmap_filter: match self.sample_type {
-                FilterMode::Nearest => MipmapFilterMode::Nearest,
-                FilterMode::Linear => MipmapFilterMode::Linear,
-            },
-            ..Default::default()
-        });
-
         let bind_group_layout = self
             .device
             .create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: Some("wgpu::util::TextureBlitter::bind_group_layout"),
+                label: Some("TextureBlitter::bind_group_layout"),
                 entries: &[
                     BindGroupLayoutEntry {
                         binding: 0,
                         visibility: ShaderStages::FRAGMENT,
                         ty: BindingType::Texture {
-                            sample_type: TextureSampleType::Float {
-                                filterable: self.sample_type == FilterMode::Linear,
-                            },
+                            // The shader uses `textureLoad`, which doesn't
+                            // require a filterable texture.
+                            sample_type: TextureSampleType::Float { filterable: false },
                             view_dimension: TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -75,11 +59,11 @@ impl<'a> TextureBlitterBuilder<'a> {
                     BindGroupLayoutEntry {
                         binding: 1,
                         visibility: ShaderStages::FRAGMENT,
-                        ty: BindingType::Sampler(if self.sample_type == FilterMode::Linear {
-                            SamplerBindingType::Filtering
-                        } else {
-                            SamplerBindingType::NonFiltering
-                        }),
+                        ty: BindingType::Buffer {
+                            ty: BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
                         count: None,
                     },
                 ],
@@ -88,7 +72,7 @@ impl<'a> TextureBlitterBuilder<'a> {
         let pipeline_layout = self
             .device
             .create_pipeline_layout(&PipelineLayoutDescriptor {
-                label: Some("wgpu::util::TextureBlitter::pipeline_layout"),
+                label: Some("TextureBlitter::pipeline_layout"),
                 bind_group_layouts: &[Some(&bind_group_layout)],
                 immediate_size: 0,
             });
@@ -98,7 +82,7 @@ impl<'a> TextureBlitterBuilder<'a> {
         let make_pipeline = |entry_point: &str| {
             self.device
                 .create_render_pipeline(&RenderPipelineDescriptor {
-                    label: Some("wgpu::uti::TextureBlitter::pipeline"),
+                    label: Some("TextureBlitter::pipeline"),
                     layout: Some(&pipeline_layout),
                     vertex: VertexState {
                         module: &shader,
@@ -145,9 +129,18 @@ impl<'a> TextureBlitterBuilder<'a> {
             pipeline,
             srgb_to_linear_pipeline,
             bind_group_layout,
-            sampler,
         }
     }
+}
+
+/// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> + u32,
+/// padded to a 16-byte multiple).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct BlitParams {
+    rect: [f32; 4],
+    filter_mode: u32,
+    _padding: [u32; 3],
 }
 
 /// Texture Blitting (Copying) Utility
@@ -164,7 +157,6 @@ pub struct TextureBlitter {
     /// See `59-Surface Color Space Handling.md`.
     srgb_to_linear_pipeline: Option<RenderPipeline>,
     bind_group_layout: BindGroupLayout,
-    sampler: Sampler,
 }
 
 impl TextureBlitter {
@@ -186,7 +178,8 @@ impl TextureBlitter {
     /// - `encoder` - A [`CommandEncoder`]
     /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    /// - `dst_rect` - Optional viewport rect to blit into. If `None`, blits to the entire destination.
+    /// - `dst_rect` - The rect of the destination to blit into (fragments outside it are left untouched). Pass `Rect::from_size(dst_size)` to fill the whole destination.
+    /// - `filter` - How to interpolate between source texels.
     /// - `src_is_srgb` - When true, and if the destination format is sRGB., applies sRGB->linear conversion before writing. This compensates for sRGB destination formats that apply hardware linear->sRGB encoding.
     pub fn blit(
         &self,
@@ -194,11 +187,25 @@ impl TextureBlitter {
         encoder: &mut CommandEncoder,
         src: &TextureView,
         dst: &TextureView,
-        dst_rect: Option<Rect<f32>>,
+        dst_rect: Rect<f32>,
+        filter: FilterMode,
         src_is_srgb: bool,
     ) {
+        let params = BlitParams {
+            rect: [dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h],
+            filter_mode: match filter {
+                FilterMode::Nearest => 0,
+                FilterMode::Linear => 1,
+            },
+            _padding: [0; 3],
+        };
+        let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("TextureBlitter::params"),
+            contents: bytemuck::bytes_of(&params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("wgpu::util::TextureBlitter::bind_group"),
+            label: Some("TextureBlitter::bind_group"),
             layout: &self.bind_group_layout,
             entries: &[
                 BindGroupEntry {
@@ -207,7 +214,7 @@ impl TextureBlitter {
                 },
                 BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: params_buffer.as_entire_binding(),
                 },
             ],
         });
@@ -228,9 +235,6 @@ impl TextureBlitter {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if let Some(dst_rect) = &dst_rect {
-            pass.set_viewport(dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h, 0.0, 1.0);
-        }
         let pipeline = if src_is_srgb {
             // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)
             self.srgb_to_linear_pipeline

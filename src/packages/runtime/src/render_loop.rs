@@ -247,7 +247,11 @@ fn run(
             &mut encoder,
             &src_view,
             &dst_view,
-            blit_rect,
+            blit_rect.unwrap_or(Rect::from_size(ImageSize {
+                width: surface_texture.texture.width(),
+                height: surface_texture.texture.height(),
+            })),
+            wgpu::FilterMode::Linear,
             true, // Shaders output sRGB
         );
         rt.wgpu().queue.submit([encoder.finish()]);

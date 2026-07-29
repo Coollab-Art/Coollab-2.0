@@ -14,6 +14,5 @@
         }
     ]
 }*/
-void main() {
-    gl_FragColor = IMG_PIXEL(inputImage, gl_FragCoord.xy);
-}
+
+void main() { gl_FragColor = IMG_PIXEL(inputImage, gl_FragCoord.xy); }

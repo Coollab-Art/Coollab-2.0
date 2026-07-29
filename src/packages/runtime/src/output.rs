@@ -78,7 +78,8 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            Some(preview_rect.0),
+            preview_rect.0,
+            wgpu::FilterMode::Linear,
             true, // Shaders output sRGB
         );
 
