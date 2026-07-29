@@ -174,11 +174,9 @@ impl ImageData {
                 },
             );
         } else {
-            let blitter = ctx.blitter_cache.get_or_create(
-                &ctx.wgpu.device,
-                source.format(),
-                wgpu::FilterMode::Nearest,
-            );
+            let blitter = ctx
+                .blitter_cache
+                .get_or_create(&ctx.wgpu.device, source.format());
             blitter.blit(
                 &ctx.wgpu.device,
                 encoder,
@@ -189,7 +187,8 @@ impl ImageData {
                     mip_level_count: Some(1),
                     ..Default::default()
                 }),
-                None,
+                dst_rect,
+                filter.to_wgpu(),
                 false,
             );
         }

@@ -30,19 +30,24 @@
             "TARGET": "maskBuffer",
             "WIDTH": "$WIDTH/4.0",
             "HEIGHT": "$HEIGHT/4.0",
-            "PERSISTENT": true
+            "PERSISTENT": true,
+            "FLOAT": true
         },
         {
             "TARGET": "delayBuffer",
             "WIDTH": "$WIDTH/4.0",
             "HEIGHT": "$HEIGHT/4.0",
-            "PERSISTENT": true
+            "PERSISTENT": true,
+            "FLOAT": true
         },
         {
             "TARGET": "feedbackBuffer",
-            "PERSISTENT": true
+            "PERSISTENT": true,
+            "FLOAT": true
         },
-        {}
+        {
+            "FLOAT": true
+        }
     ]
 }*/
 
@@ -97,7 +102,7 @@ void main() {
     grady += IMG_PIXEL(motionImage, texcoord0 + y1) -
              IMG_PIXEL(inputImage, texcoord0 - y1);
 
-    vec4 gradmag = sqrt((gradx * gradx) + (grady * grady));
+    vec4 gradmag = sqrt((gradx * gradx) + (grady * grady)) + 0.000001;
 
     vec4 vx = curdif * (gradx / gradmag);
     float vxd = gray(vx); // assumes greyscale

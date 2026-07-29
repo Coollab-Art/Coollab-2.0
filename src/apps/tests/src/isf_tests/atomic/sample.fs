@@ -1,4 +1,5 @@
 /*{
+  "DESCRIPTION": "Sampling currently seems broken in coollab - this test should render like this : https://editor.isf.video/shaders/6a58b341a7c27b001a6adcfa",
   "ISFVSN": "2",
   "CATEGORIES": [
     "TEST-GLSL FX"

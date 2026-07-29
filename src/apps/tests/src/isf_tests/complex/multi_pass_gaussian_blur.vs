@@ -8,7 +8,7 @@ void main(void) {
   //	load the main shader stuff
   isf_vertShaderInit();
 
-  int blurLevel = int(floor(blurAmount / 6.0));
+  int blurLevel = int(floor(blurAmount / 6.0 + 0.00001));
   float blurLevelModulus = mod(blurAmount, 6.0);
   float blurRadius = 0.0;
   float blurRadiusInPixels = 0.0;

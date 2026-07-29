@@ -1,3 +1,4 @@
+
 /*{
     "CATEGORIES": [
         "Generator"
@@ -61,13 +62,14 @@ float boxSDF(vec3 p, vec3 b) {
 // "shatter" function - subtracts a bunch of semi-random planes from the object
 float sh(vec3 p, float d, float a, float s, float o) {
   // loop for each plane
-  for (float i = 0.; i < 9.; i++) {
+  for (int i = 0; i < 9; i++) {
     // apply semi-random rotation
     p.xy *= rotate2d(a);
     p.xz *= rotate2d(a * 0.5);
     p.yz *= rotate2d(a + a);
     // pick semi-random axis for plane
-    float c = mod(i, 3.) == 0. ? p.x : mod(i, 3.) == 1. ? p.y : p.z;
+    int axis = i % 3;
+    float c = axis == 0 ? p.x : axis == 1 ? p.y : p.z;
     // subtract plane from object, using onioning and offset
     // to give the plane thickness and move it away from the centre
     c = abs(c - o) - s;
@@ -112,7 +114,7 @@ float mp(vec3 p) {
 void tr(vec3 rayOrigin, vec3 originalRayDirection, float transparencyInversion,
         out float currentDistance) {
   currentDistance = 0.;
-  for (float i = 0.; i < 222.; i++) {
+  for (int i = 0; i < 222; i++) {
     float sceneDistance =
         mp(rayOrigin + originalRayDirection * currentDistance);
     sceneDistance *= transparencyInversion;

@@ -1,7 +1,4 @@
-use crate::{
-    PreviewSize, Result, RunMode, all_tests_to_run::Filters, compare_images::ComparisonTolerance,
-    test_kind::Kind,
-};
+use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
 use colored::Colorize;
 use std::path::PathBuf;
 use utils::ImageSize;

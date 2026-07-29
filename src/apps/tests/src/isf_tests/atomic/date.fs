@@ -31,59 +31,47 @@ float bitmap(float d) {
 }
 
 float pixel(float d, float col, float row) {
-  float flipped_col = 2.0 - col;
-  return mod(floor(bitmap(d) / exp2(row * 3.0 + flipped_col)), 2.0);
+  uint flipped_col = 2u - uint(col);
+  uint bit_idx = uint(row) * 3u + flipped_col;
+  uint bits = uint(bitmap(d));
+  return float((bits >> bit_idx) & 1u);
 }
 
 // Character slot for "DD/MM/YYYY" (10 chars)
 float dateCharAt(float i) {
-  float day = DATE.z;
-  float month = DATE.y;
-  float year = DATE.x;
+  int day = int(DATE.z);
+  int month = int(DATE.y);
+  int year = int(DATE.x);
+  int char_idx = int(i);
 
-  if (i < 0.5)
-    return floor(day / 10.0);
-  if (i < 1.5)
-    return mod(floor(day), 10.0);
-  if (i < 2.5)
-    return 11.0;
-  if (i < 3.5)
-    return floor(month / 10.0);
-  if (i < 4.5)
-    return mod(floor(month), 10.0);
-  if (i < 5.5)
-    return 11.0;
-  if (i < 6.5)
-    return mod(floor(year / 1000.0), 10.0);
-  if (i < 7.5)
-    return mod(floor(year / 100.0), 10.0);
-  if (i < 8.5)
-    return mod(floor(year / 10.0), 10.0);
-  return mod(floor(year), 10.0);
+  if (char_idx == 0) return float(day / 10);
+  if (char_idx == 1) return float(day % 10);
+  if (char_idx == 2) return 11.0;
+  if (char_idx == 3) return float(month / 10);
+  if (char_idx == 4) return float(month % 10);
+  if (char_idx == 5) return 11.0;
+  if (char_idx == 6) return float((year / 1000) % 10);
+  if (char_idx == 7) return float((year / 100) % 10);
+  if (char_idx == 8) return float((year / 10) % 10);
+  return float(year % 10);
 }
 
 // Character slot for "HH:MM:SS" (8 chars)
 float timeCharAt(float i) {
-  float s = floor(DATE.w);
-  float hours = floor(s / 3600.0);
-  float minutes = floor(mod(s, 3600.0) / 60.0);
-  float secs = floor(mod(s, 60.0));
+  int s = int(DATE.w);
+  int hours = s / 3600;
+  int minutes = (s % 3600) / 60;
+  int secs = s % 60;
+  int char_idx = int(i);
 
-  if (i < 0.5)
-    return floor(hours / 10.0);
-  if (i < 1.5)
-    return mod(floor(hours), 10.0);
-  if (i < 2.5)
-    return 10.0;
-  if (i < 3.5)
-    return floor(minutes / 10.0);
-  if (i < 4.5)
-    return mod(floor(minutes), 10.0);
-  if (i < 5.5)
-    return 10.0;
-  if (i < 6.5)
-    return floor(secs / 10.0);
-  return mod(floor(secs), 10.0);
+  if (char_idx == 0) return float(hours / 10);
+  if (char_idx == 1) return float(hours % 10);
+  if (char_idx == 2) return 10.0;
+  if (char_idx == 3) return float(minutes / 10);
+  if (char_idx == 4) return float(minutes % 10);
+  if (char_idx == 5) return 10.0;
+  if (char_idx == 6) return float(secs / 10);
+  return float(secs % 10);
 }
 
 void main() {

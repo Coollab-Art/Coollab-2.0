@@ -30,8 +30,8 @@ void main() {
   above_coord = clamp(vec2(texc.xy + vec2(0, d.y)), 0.0, 1.0);
   below_coord = clamp(vec2(texc.xy + vec2(0, -d.y)), 0.0, 1.0);
 
-  lefta_coord = clamp(vec2(texc.xy + vec2(-d.x, d.x)), 0.0, 1.0);
-  righta_coord = clamp(vec2(texc.xy + vec2(d.x, d.x)), 0.0, 1.0);
-  leftb_coord = clamp(vec2(texc.xy + vec2(-d.x, -d.x)), 0.0, 1.0);
-  rightb_coord = clamp(vec2(texc.xy + vec2(d.x, -d.x)), 0.0, 1.0);
+  lefta_coord = clamp(vec2(texc.xy + vec2(-d.x, d.y)), 0.0, 1.0);
+  righta_coord = clamp(vec2(texc.xy + vec2(d.x, d.y)), 0.0, 1.0);
+  leftb_coord = clamp(vec2(texc.xy + vec2(-d.x, -d.y)), 0.0, 1.0);
+  rightb_coord = clamp(vec2(texc.xy + vec2(d.x, -d.y)), 0.0, 1.0);
 }

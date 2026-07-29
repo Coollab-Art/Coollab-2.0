@@ -62,12 +62,22 @@
         {
             "NAME": "startColor",
             "TYPE": "color",
-            "DEFAULT": [0, 1, 0.5, 1]
+            "DEFAULT": [
+                0,
+                1,
+                0.5,
+                1
+            ]
         },
         {
             "NAME": "endColor",
             "TYPE": "color",
-            "DEFAULT": [1, 0, 1, 1]
+            "DEFAULT": [
+                1,
+                0,
+                1,
+                1
+            ]
         }
     ],
     "PASSES": [
@@ -87,7 +97,8 @@
         },
         {
             "TARGET": "fb",
-            "PERSISTENT": true
+            "PERSISTENT": true,
+            "FLOAT": true
         }
     ]
 }*/
@@ -96,8 +107,34 @@
 precision mediump float;
 #endif
 
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
+uint uint_hash_1D_to_1D(uint seed)
+{
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed)
+{
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x)
+{
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+float hash_0_to_1_2D_to_1D(vec2 seed)
+{
+    // Use integer conversion instead of floatBitsToUint for cross-GPU determinism.
+    // seed components are integer-valued from floor(), so ivec2 converts exactly.
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(ivec2(seed))));
+}
+
 float h21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  return hash_0_to_1_2D_to_1D(p);
 }
 
 void main() {

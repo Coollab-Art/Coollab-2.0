@@ -113,15 +113,38 @@
 // Creative Commons Attribution-NonCommercial-ShareAlike 3.0
 ////////////////////////////////////////////////////////////
 
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+uint uint_hash_3D_to_1D(uvec3 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y ^ uint_hash_1D_to_1D(seed.z)));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
 vec3 random3(vec3 c) {
-  float j = 4096.0 * sin(dot(c, vec3(17.0, 59.4, 15.0)));
-  vec3 r;
-  r.z = fract(512.0 * j);
-  j *= .125;
-  r.x = fract(512.0 * j);
-  j *= .125;
-  r.y = fract(512.0 * j);
-  return r - 0.5;
+  // Offset to avoid negative-to-integer conversion disagreements near zero
+  // across GPUs. c is integer-valued from floor() in simplex3d.
+  c += 100000.0;
+  uvec3 u = uvec3(ivec3(c));
+  uint h1 = uint_hash_3D_to_1D(u);
+  uint h2 = uint_hash_1D_to_1D(h1);
+  uint h3 = uint_hash_1D_to_1D(h2);
+  
+  return vec3(
+    float_0_to_1_from_uint(h1),
+    float_0_to_1_from_uint(h2),
+    float_0_to_1_from_uint(h3)
+  ) - 0.5;
 }
 
 const float F3 = 0.3333333;
@@ -209,7 +232,7 @@ void main(void) {
   col += vec3(1.0) * (pow(clamp(dist + radius1, 0.0, 0.0), 8.0));
   col *= f;
   vec3 bgColor = mix(vec3(0.0, 0.0, 0.5), vec3(0.0, 0.5, 0.5), dist * detail);
-  bgColor *= vec3(1.0, 1.0, 1.0) * atan(dist, T);
+  bgColor *= vec3(1.0, 1.0, 1.0) * atan(dist, max(T, 1e-6));
   col += bgColor;
 
   gl_FragColor = vec4(col, 1.0);
