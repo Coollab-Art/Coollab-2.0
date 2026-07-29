@@ -90,12 +90,23 @@ Read the full post: (the post's link)
 Come chat with us on Discord - https://discord.com/invite/QEjqnEy4aT
 ```
 
-### Crowdfunding moment
+### Crowdfunding phase
 
-TODO(Crowdfunding) determine what the actual crowdfunding platform will be
+TODO(Crowdfunding) determine what the actual crowdfunding platform will be, and fill in the Steam URL once the page exists.
+
+**Not yet active - this becomes the default CTA once the crowdfunding phase starts.** From then on, *every* teaser / new-feature post ends on early access, not on the plain download:
+
 ```
-Support us on Patreon - https://www.patreon.com/c/Coollab
+Try it now in early access - https://www.patreon.com/c/Coollab
 ```
+
+```
+Wishlist Coollab on Steam - (Steam page URL)
+```
+
+- **The build must exist before the post goes out.** Every teaser has to be immediately testable - build and publish the new beta *first*, then post. A post about a feature nobody can touch yet burns the early-access pitch.
+- **Steam is free, and we still ask for wishlists.** Wishlists are what makes Steam surface us in its own discovery pages, so they buy visibility we can't buy otherwise. (Worth checking how Steam handles wishlists for free titles before we lean on it too hard - the mechanics differ from paid games.)
+- Pick whichever of the two CTAs fits the post; one CTA per post, as above.
 
 ## Hashtags
 
