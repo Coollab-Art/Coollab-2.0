@@ -16,8 +16,8 @@ pub fn glsl_type(value: &ValueRef) -> &'static str {
         // fields, so this is unreachable. Fail loud rather than silent: the
         // debug_assert catches it in tests, and the bogus type breaks shader
         // compilation (caught by the wgpu error scope) if it ever leaks to release.
-        ValueRef::String(_) | ValueRef::Path(_) => {
-            debug_assert!(false, "String/Path variables cannot be represented in GLSL");
+        ValueRef::String(_) | ValueRef::Path(_) | ValueRef::RichText(_) => {
+            debug_assert!(false, "String/Path/RichText variables cannot be represented in GLSL");
             "_cpu_only_not_a_gpu_type"
         }
     }
@@ -40,10 +40,10 @@ pub fn ubo_type_override(value: &ValueRef) -> Option<(&'static str, &'static str
         | ValueRef::Time(_)
         | ValueRef::FrameIndex(_) => None,
         // CPU-only, never a UBO field (see `glsl_type`).
-        ValueRef::String(_) | ValueRef::Path(_) => {
+        ValueRef::String(_) | ValueRef::Path(_) | ValueRef::RichText(_) => {
             debug_assert!(
                 false,
-                "String/Path variables cannot be represented in a UBO"
+                "String/Path/RichText variables cannot be represented in a UBO"
             );
             None
         }

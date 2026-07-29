@@ -1,4 +1,4 @@
-﻿use super::super::horizontal_pattern;
+use super::super::horizontal_pattern;
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;

@@ -333,7 +333,8 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::FrameIndex(_, _)
         | ValueWithMetadata::String(_, _)
         | ValueWithMetadata::Path(_, _)
-        | ValueWithMetadata::ImageSize(_, _) => {
+        | ValueWithMetadata::ImageSize(_, _)
+        | ValueWithMetadata::RichText(_, _) => {
             return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables".into());
         }
     }

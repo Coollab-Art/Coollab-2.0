@@ -27,4 +27,6 @@ irgraph_tests!(
     text_empty,
     text_letter_spacing_negative,
     text_word_overflow,
+    text_markdown,
+    text_markdown_font,
 );

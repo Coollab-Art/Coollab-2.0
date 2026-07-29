@@ -50,6 +50,11 @@ pub struct TextGlyph {
     pub line_y: f32,
     pub cache_key: cosmic_text::CacheKey,
     pub color_opt: Option<cosmic_text::Color>,
+    // Animation properties mapped from RichChar
+    pub translation: [f32; 2],
+    pub scale: [f32; 2],
+    pub rotation: f32,
+    pub color: [f32; 4],
 }
 
 #[derive(Clone, Debug)]

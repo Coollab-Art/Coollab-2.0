@@ -182,7 +182,7 @@ impl Operation for OpRenderText {
         // Using glyphon's formula: x = physical_x + placement.left,
         //                          y = line_y + physical_y - placement.top
         struct GlyphRect {
-            x: f32, y: f32, w: f32, h: f32,
+            corners: [(f32, f32); 4],
             uv: [f32; 4],
             color: [f32; 4],
         }
@@ -202,16 +202,43 @@ impl Operation for OpRenderText {
 
             if w <= 0.0 || h <= 0.0 { continue; }
 
-            min_x = min_x.min(gx);
-            min_y = min_y.min(gy);
-            max_x = max_x.max(gx + w);
-            max_y = max_y.max(gy + h);
+            let cx = gx + w / 2.0;
+            let cy = gy + h / 2.0;
+            let cos_r = glyph.rotation.cos();
+            let sin_r = glyph.rotation.sin();
 
-            let color = match glyph.color_opt {
+            let transform_point = |px: f32, py: f32| -> (f32, f32) {
+                // Scale around center
+                let sx = (px - cx) * glyph.scale[0];
+                let sy = (py - cy) * glyph.scale[1];
+                // Rotate around center
+                let rx = sx * cos_r - sy * sin_r;
+                let ry = sx * sin_r + sy * cos_r;
+                // Translate & un-translate center
+                (rx + cx + glyph.translation[0], ry + cy + glyph.translation[1])
+            };
+
+            let p0 = transform_point(gx, gy); // top-left
+            let p1 = transform_point(gx + w, gy); // top-right
+            let p2 = transform_point(gx + w, gy + h); // bottom-right
+            let p3 = transform_point(gx, gy + h); // bottom-left
+
+            min_x = min_x.min(p0.0).min(p1.0).min(p2.0).min(p3.0);
+            min_y = min_y.min(p0.1).min(p1.1).min(p2.1).min(p3.1);
+            max_x = max_x.max(p0.0).max(p1.0).max(p2.0).max(p3.0);
+            max_y = max_y.max(p0.1).max(p1.1).max(p2.1).max(p3.1);
+
+            let base_color = match glyph.color_opt {
                 Some(c) => [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, c.a() as f32 / 255.0],
                 None => [1.0, 1.0, 1.0, 1.0],
             };
-            rects.push(GlyphRect { x: gx, y: gy, w, h, uv: info.uv, color });
+            let color = [
+                base_color[0] * glyph.color[0],
+                base_color[1] * glyph.color[1],
+                base_color[2] * glyph.color[2],
+                base_color[3] * glyph.color[3],
+            ];
+            rects.push(GlyphRect { corners: [p0, p1, p2, p3], uv: info.uv, color });
         }
 
         if rects.is_empty() {
@@ -257,35 +284,33 @@ impl Operation for OpRenderText {
 
         for rect in &rects {
             // Shift so min corner maps to 0, then normalize to [0,1], then to [-1,1].
-            let x0 = ((rect.x - min_x) / bbox_w) * 2.0 - 1.0;
-            let x1 = ((rect.x - min_x + rect.w) / bbox_w) * 2.0 - 1.0;
+            let map_x = |px: f32| -> f32 { ((px - min_x) / bbox_w) * 2.0 - 1.0 };
             // Y is flipped in clip space (top = +1, bottom = -1).
-            let y0 = 1.0 - ((rect.y - min_y) / bbox_h) * 2.0;           // top of glyph
-            let y1 = 1.0 - ((rect.y - min_y + rect.h) / bbox_h) * 2.0;  // bottom of glyph
+            let map_y = |py: f32| -> f32 { 1.0 - ((py - min_y) / bbox_h) * 2.0 };
 
             let base_index = vertices.len() as u16;
 
-            // Top-left
+            // Top-left (p0)
             vertices.push(TextVertex {
-                position: [x0, y0],
+                position: [map_x(rect.corners[0].0), map_y(rect.corners[0].1)],
                 uv: [rect.uv[0], rect.uv[1]],
                 color: rect.color,
             });
-            // Bottom-left
+            // Bottom-left (p3)
             vertices.push(TextVertex {
-                position: [x0, y1],
+                position: [map_x(rect.corners[3].0), map_y(rect.corners[3].1)],
                 uv: [rect.uv[0], rect.uv[3]],
                 color: rect.color,
             });
-            // Bottom-right
+            // Bottom-right (p2)
             vertices.push(TextVertex {
-                position: [x1, y1],
+                position: [map_x(rect.corners[2].0), map_y(rect.corners[2].1)],
                 uv: [rect.uv[2], rect.uv[3]],
                 color: rect.color,
             });
-            // Top-right
+            // Top-right (p1)
             vertices.push(TextVertex {
-                position: [x1, y0],
+                position: [map_x(rect.corners[1].0), map_y(rect.corners[1].1)],
                 uv: [rect.uv[2], rect.uv[1]],
                 color: rect.color,
             });

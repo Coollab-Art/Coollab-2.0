@@ -15,7 +15,9 @@ pub struct UniformDesc {
     pub from: OutputPinRef,
 }
 
+pub use super::op_markdown_to_rich_text::OpMarkdownToRichTextDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
+pub use super::op_plain_text_to_rich_text::OpPlainTextToRichTextDesc;
 pub use super::op_render_pass::OpRenderPassDesc;
 pub use super::op_render_size::OpRenderSizeDesc;
 pub use super::op_resize_image::OpResizeImageDesc;
@@ -46,6 +48,8 @@ pub enum OperationDesc {
     VideoPlayer(OpVideoPlayerDesc),
 
     // Text pipeline
+    PlainTextToRichText(OpPlainTextToRichTextDesc),
+    MarkdownToRichText(OpMarkdownToRichTextDesc),
     LoadFont(OpLoadFontDesc),
     ShapeText(OpShapeTextDesc),
     GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
@@ -73,6 +77,8 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
             OperationDesc::PerChannel(desc) => desc.inner.output_label(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+            OperationDesc::PlainTextToRichText(desc) => desc.label.as_deref(),
+            OperationDesc::MarkdownToRichText(desc) => desc.label.as_deref(),
             OperationDesc::LoadFont(desc) => desc.label.as_deref(),
             OperationDesc::ShapeText(desc) => desc.label.as_deref(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
@@ -105,6 +111,8 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.inputs(),
             OperationDesc::PerChannel(desc) => desc.inputs(),
             OperationDesc::VideoPlayer(desc) => desc.inputs(),
+            OperationDesc::PlainTextToRichText(desc) => desc.inputs(),
+            OperationDesc::MarkdownToRichText(desc) => desc.inputs(),
             OperationDesc::LoadFont(desc) => desc.inputs(),
             OperationDesc::ShapeText(desc) => desc.inputs(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),

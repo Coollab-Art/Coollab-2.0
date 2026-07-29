@@ -25,8 +25,7 @@ impl TextAlign {
 pub struct OpShapeTextDesc {
     pub label: Option<String>,
     pub font_system: InputPin<crate::prelude::Data>,
-    pub text: InputPin<String>,
-    pub size: InputPin<f32>,
+    pub text: InputPin<values::prelude::RichTextValue>,
     pub line_height_multiplier: InputPin<f32>,
     pub letter_spacing: InputPin<f32>,
     pub alignment: InputPin<dtype::Enum>,
@@ -40,7 +39,6 @@ impl OpShapeTextDesc {
         vec![
             self.font_system.from,
             self.text.from,
-            self.size.from,
             self.line_height_multiplier.from,
             self.letter_spacing.from,
             self.alignment.from,
@@ -73,7 +71,6 @@ impl Operation for OpShapeText {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
         let font_system_data = ctx.resolve_data(self.desc.font_system.from)?;
         let text_value = ctx.resolve_value(self.desc.text.from)?;
-        let size_value = ctx.resolve_value(self.desc.size.from)?;
         let lh_mult_value = ctx.resolve_value(self.desc.line_height_multiplier.from)?;
         let ls_value = ctx.resolve_value(self.desc.letter_spacing.from)?;
         let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment)?;
@@ -83,13 +80,9 @@ impl Operation for OpShapeText {
             Data::FontSystem(fs) => fs,
             _ => return Err("OpShapeText: Expected FontSystem input".into()),
         };
-        let text = match text_value {
-            Value::String(s) => s.0,
-            _ => return Err("OpShapeText: Expected String input".into()),
-        };
-        let size = match size_value {
-            Value::Float(f) => f.0,
-            _ => return Err("OpShapeText: Expected Float input".into()),
+        let rich_text = match text_value {
+            Value::RichText(rt) => rt.0,
+            _ => return Err("OpShapeText: Expected RichText input".into()),
         };
         let line_height_multiplier = match lh_mult_value {
             Value::Float(f) => f.0,
@@ -104,13 +97,44 @@ impl Operation for OpShapeText {
             _ => return Err("OpShapeText: Expected Float input for max_width".into()),
         };
 
-        let mut font_system = font_system_arc.lock().unwrap(); // unwrap() is safe: no other code panics while holding this lock
-        let line_height = size * line_height_multiplier;
-        let mut buffer = cosmic_text::Buffer::new(&mut font_system, cosmic_text::Metrics::new(size, line_height));
+        // Construct full string and keep track of byte mapping
+        let mut full_text = String::with_capacity(rich_text.len() * 4);
+        let mut byte_to_char_index = Vec::new();
+        for (i, rich_char) in rich_text.iter().enumerate() {
+            let start_len = full_text.len();
+            full_text.push(rich_char.character);
+            let char_len = full_text.len() - start_len;
+            for _ in 0..char_len {
+                byte_to_char_index.push(i);
+            }
+        }
+
+        let mut font_system = font_system_arc.lock().unwrap();
+        // Use a default metrics for the buffer, each span will override it
+        let mut buffer = cosmic_text::Buffer::new(&mut font_system, cosmic_text::Metrics::new(16.0, 16.0 * line_height_multiplier));
         
         let width = if max_width > 0.0 { Some(max_width) } else { None };
         buffer.set_size(width, None);
-        buffer.set_text(&text, &cosmic_text::Attrs::new().letter_spacing(letter_spacing), cosmic_text::Shaping::Advanced, None);
+
+        // Build spans
+        let mut spans = Vec::with_capacity(rich_text.len());
+        let mut current_byte = 0;
+        for rich_char in rich_text.iter() {
+            let char_len = rich_char.character.len_utf8();
+            let span_str = &full_text[current_byte..current_byte + char_len];
+            current_byte += char_len;
+
+            let attrs = cosmic_text::Attrs::new()
+                .weight(if rich_char.bold { cosmic_text::Weight::BOLD } else { cosmic_text::Weight::NORMAL })
+                .style(if rich_char.italic { cosmic_text::Style::Italic } else { cosmic_text::Style::Normal })
+                .metrics(cosmic_text::Metrics::new(rich_char.font_size, rich_char.font_size * line_height_multiplier))
+                .letter_spacing(letter_spacing);
+            
+            spans.push((span_str, attrs));
+        }
+
+        buffer.set_rich_text(spans.into_iter(), &cosmic_text::Attrs::new(), cosmic_text::Shaping::Advanced, None);
+
         for line in buffer.lines.iter_mut() {
             line.set_align(Some(alignment.to_cosmic()));
         }
@@ -123,12 +147,26 @@ impl Operation for OpShapeText {
         for run in buffer.layout_runs() {
             for glyph in run.glyphs.iter() {
                 let physical = glyph.physical((0., 0.), 1.0);
+                
+                // Map back to RichChar for animation properties
+                let char_idx = byte_to_char_index.get(glyph.start).copied().unwrap_or(0);
+                let rich_char = rich_text.get(char_idx);
+                let (translation, scale, rotation, color) = if let Some(rc) = rich_char {
+                    (rc.translation, rc.scale, rc.rotation, rc.color)
+                } else {
+                    ([0.0, 0.0], [1.0, 1.0], 0.0, [1.0, 1.0, 1.0, 1.0])
+                };
+
                 glyphs.push(crate::prelude::TextGlyph {
                     physical_x: physical.x as f32,
                     physical_y: physical.y as f32,
                     line_y: run.line_y,
                     cache_key: physical.cache_key,
                     color_opt: glyph.color_opt,
+                    translation,
+                    scale,
+                    rotation,
+                    color,
                 });
                 max_x = max_x.max(physical.x as f32 + glyph.w);
             }

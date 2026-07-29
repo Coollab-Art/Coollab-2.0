@@ -132,5 +132,6 @@ pub fn value_as_f64(value: &Value) -> Option<f64> {
         Value::String(_) => None,
         Value::Path(_) => None,
         Value::ImageSize(_) => None,
+        Value::RichText(_) => None,
     }
 }

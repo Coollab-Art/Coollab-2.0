@@ -11,8 +11,7 @@ pub struct IrnShapeText {
 #[derive(Debug, Clone, IrInputPins)]
 pub struct ShapeTextPins {
     pub font_system: IrInputPin<dtype::FontSystem>,
-    pub text: IrInputPin<dtype::String>,
-    pub size: IrInputPin<dtype::Float>,
+    pub text: IrInputPin<dtype::RichText>,
     pub line_height_multiplier: IrInputPin<dtype::Float>,
     pub letter_spacing: IrInputPin<dtype::Float>,
     pub alignment: IrInputPin<dtype::Enum>,

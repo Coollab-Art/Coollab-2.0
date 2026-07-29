@@ -103,15 +103,36 @@ pub fn test() -> Result<Ir> {
     );
     let max_width_node = graph.add_node(IrnVariable::<dtype::Float>::new(max_width_id));
 
-    // Pipeline
+    
+    // Setup Color input
+    let color_id = VariableId("color".to_owned());
+    ctx.register_variable(
+        color_id.clone(),
+        NamedVariable {
+            name: "color".to_owned(),
+            value: ValueWithMetadata::Color(
+                ColorValue { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                ColorMetadata::default(),
+            ),
+        },
+    );
+    let color_node = graph.add_node(IrnVariable::<dtype::Color>::new(color_id));
+
+// Pipeline
     let mut load_font = IrnLoadFont::default();
     load_font.input_pins.path.connect(font_path_node);
     let load_font_node = graph.add_node(load_font);
 
+    
+    let mut to_rich_text = IrnPlainTextToRichText::default();
+    to_rich_text.input_pins.text.connect(text_node);
+    to_rich_text.input_pins.font_size.connect(size_node);
+    to_rich_text.input_pins.color.connect(color_node);
+    let to_rich_text_node = graph.add_node(to_rich_text);
+
     let mut shape_text = IrnShapeText::default();
     shape_text.input_pins.font_system.connect(load_font_node);
-    shape_text.input_pins.text.connect(text_node);
-    shape_text.input_pins.size.connect(size_node);
+    shape_text.input_pins.text.connect(to_rich_text_node);
     shape_text.input_pins.line_height_multiplier.connect(lh_mult_node);
     shape_text.input_pins.letter_spacing.connect(letter_spacing_node);
     shape_text.input_pins.alignment.connect(alignment_node);

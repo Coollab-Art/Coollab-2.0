@@ -2,7 +2,7 @@ use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
     OpFFT, OpFrameHistoryRead, OpLoadImage, OpMakeRenderPipeline, OpMakeShader,
     OpPerChannel, OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer,
-    OpVideoPlayer, OpLoadFont, OpShapeText, OpGenerateGlyphAtlas, OpExtractGlyphAtlasImage, OpRenderText,
+    OpVideoPlayer, OpLoadFont, OpShapeText, OpGenerateGlyphAtlas, OpExtractGlyphAtlasImage, OpRenderText, OpPlainTextToRichText, OpMarkdownToRichText,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -230,6 +230,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(wgpu, desc)?),
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         OperationDesc::LoadFont(desc) => Box::new(OpLoadFont::new(desc)),
+        OperationDesc::PlainTextToRichText(desc) => Box::new(OpPlainTextToRichText::new(desc)),
+        OperationDesc::MarkdownToRichText(desc) => Box::new(OpMarkdownToRichText::new(desc)),
         OperationDesc::ShapeText(desc) => Box::new(OpShapeText::new(desc)),
         OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
         OperationDesc::ExtractGlyphAtlasImage(desc) => Box::new(OpExtractGlyphAtlasImage::new(desc)),

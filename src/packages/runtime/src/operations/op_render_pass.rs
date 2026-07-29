@@ -58,7 +58,8 @@ impl OpRenderPassDesc {
             | Value::Time(_)
             | Value::FrameIndex(_)
             | Value::String(_)
-            | Value::Path(_)) => {
+            | Value::Path(_)
+            | Value::RichText(_)) => {
                 return Err(format!(
                     "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
                 )

@@ -208,6 +208,10 @@ fn apply_json_to_value(
             let height = arr[1].as_u64().ok_or("ImageSize height is not an integer")? as u32;
             value.0 = utils::ImageSize { width, height };
         }
+        ValueWithMetadata::RichText(_, _) => {
+            // Cannot be overridden by JSON yet
+            return Err("RichText variables cannot be overridden via JSON".into());
+        }
     }
 
     Ok(())

@@ -181,10 +181,37 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::PlainTextToRichText(op) => {
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let font_size = self.resolve_pin(view, memo, &op.input_pins.font_size)?;
+                let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::PlainTextToRichText(OpPlainTextToRichTextDesc {
+                            label: op.label.clone(),
+                            text: InputPin::new(text),
+                            font_size: InputPin::new(font_size),
+                            color: InputPin::new(color),
+                        })),
+                )
+            }
+            IrNode::MarkdownToRichText(op) => {
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let font_size = self.resolve_pin(view, memo, &op.input_pins.font_size)?;
+                let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::MarkdownToRichText(OpMarkdownToRichTextDesc {
+                            label: op.label.clone(),
+                            text: InputPin::new(text),
+                            font_size: InputPin::new(font_size),
+                            color: InputPin::new(color),
+                        })),
+                )
+            }
             IrNode::ShapeText(op) => {
                 let font_system = self.resolve_pin(view, memo, &op.input_pins.font_system)?;
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
-                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
                 let line_height_multiplier = self.resolve_pin(view, memo, &op.input_pins.line_height_multiplier)?;
                 let letter_spacing = self.resolve_pin(view, memo, &op.input_pins.letter_spacing)?;
                 let alignment = self.resolve_pin(view, memo, &op.input_pins.alignment)?;
@@ -195,7 +222,6 @@ impl Lowering {
                             label: op.label.clone(),
                             font_system: InputPin::new(font_system),
                             text: InputPin::new(text),
-                            size: InputPin::new(size),
                             line_height_multiplier: InputPin::new(line_height_multiplier),
                             letter_spacing: InputPin::new(letter_spacing),
                             alignment: InputPin::new(alignment),
@@ -535,6 +561,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::PerChannel(_)
         | IrNode::VideoPlayer(_)
         | IrNode::LoadFont(_)
+        | IrNode::PlainTextToRichText(_)
+        | IrNode::MarkdownToRichText(_)
         | IrNode::ShapeText(_)
         | IrNode::GenerateGlyphAtlas(_)
         | IrNode::ExtractGlyphAtlasImage(_)

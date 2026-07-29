@@ -9,6 +9,7 @@ pub use crate::val_frame_index::*;
 pub use crate::val_image_size::*;
 pub use crate::val_int::*;
 pub use crate::val_path::*;
+pub use crate::val_rich_text::*;
 pub use crate::val_string::*;
 pub use crate::val_time::*;
 pub use crate::val_vec2::*;

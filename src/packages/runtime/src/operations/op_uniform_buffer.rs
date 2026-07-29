@@ -180,7 +180,9 @@ fn write_ubo_bytes(value: ValueRef, buffer: &mut Vec<u8>) {
         // String/Path are CPU-only (text, a file path); binding one to a shader
         // uniform is a compiler bug. Writing nothing keeps the buffer sane; the
         // debug_assert catches the misuse in tests.
-        ValueRef::String(_) | ValueRef::Path(_) => {
+        values::prelude::ValueRef::String(_)
+        | values::prelude::ValueRef::Path(_)
+        | values::prelude::ValueRef::RichText(_) => {
             debug_assert!(false, "String/Path variables cannot be written to a UBO");
         }
     }

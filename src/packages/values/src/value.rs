@@ -9,6 +9,7 @@ use crate::val_frame_index::*;
 use crate::val_image_size::*;
 use crate::val_int::*;
 use crate::val_path::*;
+use crate::val_rich_text::*;
 use crate::val_string::*;
 use crate::val_time::*;
 use crate::val_vec2::*;
@@ -37,6 +38,7 @@ macro_rules! for_each_value_variant {
             Time => TimeValue, TimeMetadata;
             FrameIndex => FrameIndexValue, FrameIndexMetadata;
             String => StringValue, StringMetadata;
+            RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
             ImageSize => ImageSizeValue, ImageSizeMetadata;
         }
@@ -144,6 +146,18 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
         ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
         ValueRef::String(value) => hasher.write(value.0.as_bytes()),
+        ValueRef::RichText(value) => {
+            for char_data in &value.0 {
+                hasher.write_u32(char_data.character as u32);
+                hasher.write_u8(char_data.bold as u8);
+                hasher.write_u8(char_data.italic as u8);
+                hasher.write(bytemuck::bytes_of(&char_data.font_size));
+                hasher.write(bytemuck::bytes_of(&char_data.color));
+                hasher.write(bytemuck::bytes_of(&char_data.translation));
+                hasher.write(bytemuck::bytes_of(&char_data.scale));
+                hasher.write(bytemuck::bytes_of(&char_data.rotation));
+            }
+        },
         ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }

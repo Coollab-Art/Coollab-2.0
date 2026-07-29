@@ -15,6 +15,7 @@ mod val_frame_index;
 mod val_image_size;
 mod val_int;
 mod val_path;
+mod val_rich_text;
 mod val_string;
 mod val_time;
 mod val_vec2;
