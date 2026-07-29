@@ -45,6 +45,27 @@ export default function Home() {
         </CenterH>
         {/*  */}
         <Spacer height="5rem" />
+        {/* <CenterText>
+          <SectionTitle fontSize="2.5rem" mobileFontSize="1.7rem">
+            Trailer
+          </SectionTitle>
+        </CenterText>
+        <Spacer height="2rem" /> */}
+        <CenterH>
+          <div
+            style={{
+              borderRadius: "var(--radius-mid)",
+              overflow: "hidden",
+              border: "1px solid transparent",
+              "--card-brand-rgb": BRAND_RGB.purple,
+            }}
+            className={`${style.wideImage} ${style.brandHoverBorder} coollab-card-fancy`}
+          >
+            <YoutubeVideo /* What is Coollab? */ id="nkKj_MTBBRI" />
+          </div>
+        </CenterH>
+        {/*  */}
+        <Spacer height="5rem" />
         <CenterText>
           <SectionTitle fontSize="2.5rem" mobileFontSize="1.7rem">
             Polished user experience
@@ -87,31 +108,10 @@ export default function Home() {
           />
         </CenterH>
         {/*  */}
-        <Spacer height="5rem" />{" "}
-        <CenterText>
-          <SectionTitle fontSize="2.5rem" mobileFontSize="1.7rem">
-            Create stunning animations
-          </SectionTitle>
-        </CenterText>
-        <Spacer height="2.4rem"></Spacer>
-        <CenterH>
-          <div
-            style={{
-              borderRadius: "var(--radius-mid)",
-              overflow: "hidden",
-              border: "1px solid transparent",
-              "--card-brand-rgb": BRAND_RGB.purple,
-            }}
-            className={`${style.wideImage} ${style.brandHoverBorder} coollab-card-fancy`}
-          >
-            <YoutubeVideo /* Trailer */ id="jsjkjCQCPno" />
-          </div>
-        </CenterH>
-        {/*  */}
         <Spacer height="5rem" />
         <CenterText>
           <SectionTitle fontSize="2.5rem" mobileFontSize="1.7rem">
-            Or live visuals
+            Live visuals
           </SectionTitle>
         </CenterText>
         <DesktopOnly>
@@ -185,22 +185,7 @@ export default function Home() {
         </CenterText>
         <Spacer height="2.4rem" />
         <SocialsBigButtons />
-        {/*  */}
         <Spacer height="5rem" />
-        <CenterH>
-          <div
-            style={{
-              borderRadius: "var(--radius-mid)",
-              overflow: "hidden",
-              border: "1px solid transparent",
-              "--card-brand-rgb": BRAND_RGB.purple,
-            }}
-            className={`${style.wideImage} ${style.brandHoverBorder} coollab-card-fancy`}
-          >
-            <YoutubeVideo /* What is Coollab? */ id="nkKj_MTBBRI" />
-          </div>
-        </CenterH>
-        <Spacer height="2.4rem" />
       </main>
     </Layout>
   )
