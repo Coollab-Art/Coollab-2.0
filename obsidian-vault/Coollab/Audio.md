@@ -7,7 +7,7 @@
 
 - [Kick / snare detection based on frequency?](https://discord.com/channels/1175574986619109457/1456480492173004914/1456480492173004914)
 - Define windows on the fft and get one "average" for each window, like in [[Posh Brolly]] : ![[Pasted image 20260622100603.png]]
-
+- ARE (de sarv) (audio reaction engine)
 ## Followups from [56-ISF Audio](../../post-mortems/56-ISF%20Audio.md)
 
 - **Audio library** (like `ImageLibrary`) for deduplication when multiple ISF inputs share a source.

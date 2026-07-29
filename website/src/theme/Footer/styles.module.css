@@ -2,6 +2,10 @@
   background: var(--coollab-secondary-color);
   color: white;
   padding: 3.5rem 1.5rem 2rem;
+  /* Paint above the fixed left sidebar so the sidebar (and its scrollbar)
+     disappears behind the footer when scrolling to the bottom. */
+  position: relative;
+  z-index: 1;
 }
 
 .container {
@@ -19,10 +23,11 @@
 }
 
 .socials {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, auto);
   gap: 0.7rem;
   margin-top: 0.2rem;
+  width: fit-content;
 }
 
 .iconBtn {
@@ -39,9 +44,9 @@
 }
 
 .iconBtn:hover {
-  filter: brightness(1.15);
-  transform: translateY(-2px);
   background: rgba(255, 255, 255, 0.12);
+  color: white;
+  transform: translateY(-2px);
 }
 
 .links {

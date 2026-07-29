@@ -45,7 +45,9 @@ impl<'a> ResolveContext<'a> {
     pub fn hash_input(&self, from: OutputPinRef, hasher: &mut DefaultHasher) -> Result<()> {
         match from {
             OutputPinRef::Operation { op, .. } => {
-                self.inputs.operation_output(op)?.version.hash(hasher);
+                // Per-op version: all outputs of an op are produced together, so
+                // two pins reading different outputs of one op hash the same.
+                self.inputs.operation_version(op)?.hash(hasher);
             }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::Constant(value) => hash_value(&value, hasher),

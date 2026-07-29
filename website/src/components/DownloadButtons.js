@@ -12,7 +12,7 @@ import { BRAND } from "./brandColor"
 const RELEASE_BASE =
   "https://github.com/coollab-art/launcher/releases/latest/download"
 
-export default function () {
+export default function ({ onDownload }) {
   return (
     <>
       <div className={style.buttonsRow}>
@@ -20,6 +20,7 @@ export default function () {
         <LinkDownload
           to={`${RELEASE_BASE}/Coollab-Launcher-Windows.exe`}
           noDecoration
+          onClick={onDownload}
         >
           <BigButton icon={<FaWindows />} accentColor={BRAND.peach}>
             Windows
@@ -45,6 +46,7 @@ export default function () {
           <LinkDownload
             to={`${RELEASE_BASE}/Coollab-Launcher.AppImage`}
             noDecoration
+            onClick={onDownload}
           >
             <BigButton icon={<FaLinux />} accentColor={BRAND.purple}>
               Linux
@@ -55,6 +57,7 @@ export default function () {
         <LinkDownload
           to={`${RELEASE_BASE}/Coollab-Launcher-MacOS.zip`}
           noDecoration
+          onClick={onDownload}
         >
           <BigButton icon={<FaApple />} accentColor={BRAND.blue}>
             MacOS

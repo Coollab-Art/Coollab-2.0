@@ -26,7 +26,7 @@ impl ImageLibrary {
 
         debug!("Loading image from disk: {}", canonical_path.display());
         let image = load_image(canonical_path)?;
-        let image_data = ImageData::from_cpu(image, ColorSpace::Srgb, DataOwnership::WontChange);
+        let image_data = ImageData::from_cpu(image, ColorSpace::Srgb);
         self.entries.insert(
             canonical_path.clone(),
             ImageEntry {
@@ -56,7 +56,6 @@ impl ImageLibrary {
                         image::RgbaImage::from_pixel(size.width, size.height, pixel),
                     ))),
                     ColorSpace::Srgb,
-                    DataOwnership::WontChange,
                 )
             })
             .clone()

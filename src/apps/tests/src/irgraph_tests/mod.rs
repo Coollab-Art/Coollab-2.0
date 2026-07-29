@@ -5,11 +5,12 @@
 mod atomic;
 mod complex;
 mod failing;
+mod renderer_3d;
 
+use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use crate::Result;
 use compiler_backend::ir::Ir;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(atomic::tests());
     all.extend(complex::tests());
     all.extend(failing::tests());
+    all.extend(renderer_3d::tests());
     verify_all_files_registered(&all)?;
     Ok(all)
 }

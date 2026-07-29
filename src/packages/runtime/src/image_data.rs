@@ -33,7 +33,6 @@ pub struct ImageData {
     cpu: Option<CpuImage>,
     color_space: ColorSpace, // TODO(Image) should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
     gpu_cache: Arc<Mutex<Vec<PooledTexture>>>,
-    pub ownership: DataOwnership,
 }
 
 impl std::fmt::Debug for ImageData {
@@ -54,7 +53,7 @@ impl std::fmt::Debug for ImageData {
                 debug.field("gpu_formats", &"<locked>");
             }
         }
-        debug.field("ownership", &self.ownership).finish()
+        debug.finish()
     }
 }
 
@@ -70,26 +69,24 @@ impl std::fmt::Debug for CpuImage {
 }
 
 impl ImageData {
-    pub fn from_cpu(image: CpuImage, color_space: ColorSpace, ownership: DataOwnership) -> Self {
+    pub fn from_cpu(image: CpuImage, color_space: ColorSpace) -> Self {
         Self {
             cpu: Some(image),
             color_space,
             gpu_cache: Arc::new(Mutex::new(Vec::new())),
-            ownership,
         }
     }
 
-    pub fn from_gpu(
-        texture: PooledTexture,
-        color_space: ColorSpace,
-        ownership: DataOwnership,
-    ) -> Self {
+    pub fn from_gpu(texture: PooledTexture, color_space: ColorSpace) -> Self {
         Self {
             cpu: None,
             color_space,
             gpu_cache: Arc::new(Mutex::new(vec![texture])),
-            ownership,
         }
+    }
+
+    pub fn color_space(&self) -> ColorSpace {
+        self.color_space
     }
 
     pub fn ref_count(&self) -> usize {
@@ -134,6 +131,69 @@ impl ImageData {
             return self.resized_cpu(target_size, dst_rect, settings.filter);
         }
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
+    }
+
+    /// GPU deep copy into a freshly pooled texture with the same spec, so a
+    /// consuming op can write into the copy while the original stays intact.
+    /// Only mip 0 of the copy is written - a caller that keeps the content must
+    /// regenerate mipmaps. See `126-In-Place Attachment Mutation and Copy Insertion.md`.
+    pub fn deep_copy(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        ctx: &mut TextureContext<'_>,
+    ) -> Result<ImageData> {
+        let source = self.as_gpu_texture(ctx)?;
+        let size = ImageSize {
+            width: source.width(),
+            height: source.height(),
+        };
+        let destination = ctx.texture_pool.acquire(
+            &ctx.wgpu.device,
+            &TextureSpec {
+                size,
+                format: source.format(),
+                usage: source.usage()
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                mip_level_count: source.mip_level_count(),
+            },
+        );
+
+        // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
+        // otherwise a blit render pass (library images are uploaded without
+        // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
+        // depth formats can't blit).
+        if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+            encoder.copy_texture_to_texture(
+                source.as_image_copy(),
+                destination.as_image_copy(),
+                wgpu::Extent3d {
+                    width: size.width,
+                    height: size.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        } else {
+            let blitter = ctx.blitter_cache.get_or_create(
+                &ctx.wgpu.device,
+                source.format(),
+                wgpu::FilterMode::Nearest,
+            );
+            blitter.blit(
+                &ctx.wgpu.device,
+                encoder,
+                &source.create_view(&Default::default()),
+                &destination.create_view(&wgpu::TextureViewDescriptor {
+                    // Render attachment must target exactly one mip level
+                    base_mip_level: 0,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                }),
+                None,
+                false,
+            );
+        }
+        Ok(ImageData::from_gpu(destination, self.color_space()))
     }
 
     fn resized_gpu(
@@ -218,11 +278,7 @@ impl ImageData {
             .generate(&ctx.wgpu.device, &mut encoder, &destination);
         ctx.wgpu.queue.submit([encoder.finish()]);
 
-        Ok(ImageData::from_gpu(
-            destination,
-            self.color_space,
-            DataOwnership::WontChange,
-        ))
+        Ok(ImageData::from_gpu(destination, self.color_space))
     }
 
     fn resized_cpu(
@@ -264,7 +320,6 @@ impl ImageData {
         Ok(ImageData::from_cpu(
             CpuImage(Arc::new(target)),
             self.color_space,
-            DataOwnership::WontChange,
         ))
     }
 

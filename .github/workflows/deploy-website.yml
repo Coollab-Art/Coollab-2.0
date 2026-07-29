@@ -36,4 +36,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy website/build --project-name=coollab-2-0 --branch=main
+          # Run from website/ so wrangler picks up website/functions/ (Pages
+          # Functions, e.g. the /api/playlist endpoint).
+          workingDirectory: website
+          command: pages deploy build --project-name=coollab-2-0 --branch=main

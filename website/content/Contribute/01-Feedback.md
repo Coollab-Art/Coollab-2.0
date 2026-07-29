@@ -18,10 +18,8 @@ Via [Discord](https://discord.gg/p8DGTZQnmW), [GitHub](https://github.com/Coolla
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/idea.svg" alignRight accentColor={BRAND.purple}>
-<span className="move-title-anchor-to-the-left">
 
 ## Share your ideas and feature requests
-</span>
 
 It's always good to know what users want, which feature they care most about, and what's bothering them with the current state of Coollab. Give us feedback and share your ideas on what we could add or improve.<Spacer height="8px"/>
 Via [Discord](https://discord.gg/p8DGTZQnmW), [GitHub](https://github.com/Coollab-Art/Coollab/issues/new?template=feature-suggestion.yaml) or [email](mailto:coollab.lib@gmail.com).<Spacer height="8px"/>

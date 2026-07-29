@@ -20,6 +20,14 @@
   --brand-peach-rgb: 244, 173, 127;
   --brand-purple-rgb: 134, 86, 215;
   --brand-blue-rgb: 48, 167, 245;
+
+  /* Text-safe purple. The brand purple only reaches ~3.1:1 on our dark
+     backgrounds, which fails WCAG AA for normal text (peach is 7.9:1, blue
+     5.7:1), so text and icons use this lighter variant. Graphics - borders,
+     shadows, gradients, fills - keep the true `--brand-purple`. See the
+     "Color contrast and inclusive color" section of website/README.md. */
+  --brand-purple-text: #9e77df;
+  --brand-purple-text-rgb: 158, 119, 223;
   /* ==== COLORS ==== */
   --coollab-gradient: linear-gradient(
     90deg,
@@ -52,6 +60,9 @@
   /* ==== RADIUS ==== */
   --radius-mid: 10px;
   --radius-max: 25px;
+  /* Top clearance to sit below the floating fixed navbar (top: 25px + height).
+     Used by page content padding and the doc/blog sidebar sticky offset. */
+  --navbar-clearance: 4.5em;
 }
 
 /* For readability concerns, you should choose a lighter palette in dark mode. */
@@ -122,6 +133,11 @@ To get its classes, inspect or check Docusaurus Documentation.*/
   gap: 10px;
 }
 
+/* Tighter spacing between the left-side nav links (Tutorials, Examples, ...). */
+.navbar__items:not(.navbar__items--right) {
+  gap: 0px;
+}
+
 .navbar__brand {
   margin-left: 0;
 }
@@ -148,6 +164,13 @@ To get its classes, inspect or check Docusaurus Documentation.*/
   letter-spacing: 10%;
   padding: 0.3em 1.6em;
   transition: 0.2s ease-in;
+}
+
+/* The 1.6em side padding above is what spaces the links apart; trim it on the
+   left nav links (Download keeps its wider padding for the button shape). */
+.navbar__items:not(.navbar__items--right) .navbar__link {
+  padding-left: 1em;
+  padding-right: 1em;
 }
 
 .navbar__link:hover {
@@ -210,14 +233,51 @@ To get its classes, inspect or check Docusaurus Documentation.*/
 }
 
 .navbar .iconBtn:hover {
-  filter: brightness(1.15);
-  transform: translateY(-2px);
   background: rgba(255, 255, 255, 0.12);
+  color: white;
+  transform: translateY(-2px);
 }
 
 .navbar-socials .iconBtn svg {
   transform: translateZ(0);
   will-change: transform;
+}
+
+/* Hover tooltip for the social icon buttons (navbar + footer). Driven by a
+   data-tooltip attribute so the icons stay direct siblings (keeps the
+   coollab-card-cycle nth-child coloring working). */
+.icon-tooltip {
+  position: relative;
+}
+
+.icon-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  z-index: 20;
+}
+
+.icon-tooltip:hover::after {
+  opacity: 1;
+}
+
+/* The footer icons sit in two rows, so show the tooltip above to avoid
+   covering the row below. */
+footer .icon-tooltip::after {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 /* === Responsive === */
@@ -260,9 +320,8 @@ To get its classes, inspect or check Docusaurus Documentation.*/
 /* Docu */
 div[class*="docRoot"],
 .blog-wrapper {
-  padding-top: 6em;
+  padding-top: var(--navbar-clearance);
 }
-
 
 .breadcrumbs__item--active .breadcrumbs__link {
   color: var(--coollab-light-color);
@@ -297,22 +356,30 @@ aside {
   background-color: var(--coollab-border-subtle);
 }
 
-div[class*="docSidebarContainer"] div[class*="sidebar_"] {
-  padding-top: 5rem !important;
+/* Left sidebar containers: docs (`docSidebarContainer`, an <aside> from the
+   stock theme) and blog (`sidebarContainer`, our swizzle). */
+aside[class*="docSidebarContainer"],
+aside[class*="sidebarContainer"] {
+  margin-top: 0 !important;
+  /* Stock uses clip-path for the collapse animation; it can clip the now-fixed
+     child, so disable it. */
+  clip-path: none !important;
 }
 
-/* move-title-anchor-to-the-left */
+/* Pin EVERY left sidebar (docs + blog) below the navbar so it never scrolls
+   with the page. Docusaurus makes the "sidebarViewport" wrapper sticky; we
+   force it fixed instead, which applies automatically to any page that has one. */
+[class*="sidebarViewport"] {
+  position: fixed !important;
+  top: var(--navbar-clearance) !important;
+  width: var(--doc-sidebar-width) !important;
+  max-height: calc(100vh - var(--navbar-clearance)) !important;
+  overflow-y: auto !important;
+}
 
-@media (min-width: 769px) {
-  .move-title-anchor-to-the-left .anchor {
-    display: flex;
-    flex-direction: row-reverse;
-  }
-
-  .move-title-anchor-to-the-left .anchor a {
-    padding-right: 8px;
-    padding-left: 0;
-  }
+/* Same top padding for the sidebar content on docs (div) and blog (nav). */
+[class*="sidebarViewport"] > [class*="sidebar_"] {
+  padding-top: 1rem !important;
 }
 
 /* Images in markdown tutorials */
@@ -331,11 +398,21 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
    "r, g, b" triplet, no parens) on the element — either inline
    via React from a hex-to-RGB conversion, or via :nth-child for
    pure-CSS cycling. Defaults to the purple brand color.
+
+   `--card-brand-text-rgb` is the same color made safe for *text
+   and icons* (the purple is lightened; see the contrast section
+   of website/README.md). Use it for `color:`, and the plain
+   `--card-brand-rgb` for borders / shadows / fills.
    ============================================================ */
 .coollab-card-fancy {
   --card-brand-rgb: var(--brand-purple-rgb);
-  transition: transform 180ms ease, filter 180ms ease,
-    border-color 180ms ease, background 180ms ease, color 180ms ease;
+  --card-brand-text-rgb: var(--brand-purple-text-rgb);
+  transition:
+    transform 180ms ease,
+    filter 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease;
   filter: drop-shadow(0 0 0 rgba(0, 0, 0, 0));
 }
 
@@ -349,9 +426,18 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
 
 /* Cycle the three brand colors when applied to siblings in a flex/grid
    container. Peach -> purple -> blue. */
-.coollab-card-cycle:nth-child(3n + 1) { --card-brand-rgb: var(--brand-peach-rgb); }
-.coollab-card-cycle:nth-child(3n + 2) { --card-brand-rgb: var(--brand-purple-rgb); }
-.coollab-card-cycle:nth-child(3n + 3) { --card-brand-rgb: var(--brand-blue-rgb); }
+.coollab-card-cycle:nth-child(3n + 1) {
+  --card-brand-rgb: var(--brand-peach-rgb);
+  --card-brand-text-rgb: var(--brand-peach-rgb);
+}
+.coollab-card-cycle:nth-child(3n + 2) {
+  --card-brand-rgb: var(--brand-purple-rgb);
+  --card-brand-text-rgb: var(--brand-purple-text-rgb);
+}
+.coollab-card-cycle:nth-child(3n + 3) {
+  --card-brand-rgb: var(--brand-blue-rgb);
+  --card-brand-text-rgb: var(--brand-blue-rgb);
+}
 
 /* Opt-in zoom effect on card images. Apply `coollab-card-img-zoom` to any
    img inside a `.coollab-card-fancy` parent to get a subtle scale on hover. */
@@ -499,8 +585,8 @@ div[class*="docSidebarContainer"] div[class*="sidebar_"] {
   }
 
   .navbar-sidebar .iconBtn:hover {
-    background: var(--coollab-border-subtle);
-    filter: brightness(1.1);
+    background: rgba(255, 255, 255, 0.12);
+    color: white;
     transform: translateY(-1px);
   }
   .navbar__toggle svg path {

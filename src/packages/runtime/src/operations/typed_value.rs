@@ -6,7 +6,7 @@
 //! bare `EnumValue` - which has erased which enum it is - maps to the erased
 //! `DtyEnum`. See `94-Typed Node Creation.md` and `124-Typed Enum Pins.md`.
 
-use super::pin::WithDataType;
+use crate::operations::pin::WithDataType;
 use values::prelude::*;
 
 /// A concrete value type whose pin data type is known at compile time. Lets

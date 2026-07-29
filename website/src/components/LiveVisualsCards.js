@@ -2,7 +2,7 @@ import React from "react"
 import style from "./LiveVisualsCards.module.css"
 import Image from "./Image"
 import LinkInternal from "./LinkInternal"
-import { hexToRgbTriplet, BRAND } from "./brandColor"
+import { hexToRgbTriplet, BRAND, textSafe } from "./brandColor"
 
 function Card({ image, color, linkInternal, children }) {
   const cardStyle = {
@@ -26,7 +26,8 @@ function Card({ image, color, linkInternal, children }) {
         {React.Children.map(children, (child) => {
           if (child.type === "b") {
             return React.cloneElement(child, {
-              style: { ...child.props.style, color: color },
+              // Text-safe variant - the raw brand purple fails AA here.
+              style: { ...child.props.style, color: textSafe(color) },
             })
           }
           return child

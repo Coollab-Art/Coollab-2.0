@@ -1,0 +1,11 @@
+{
+  "name": "coollab-deliverables",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tooling shared by every deliverable: card/PDF export via headless Chrome. Run `npm install` here once.",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "puppeteer-core": "^25.0.4"
+  }
+}

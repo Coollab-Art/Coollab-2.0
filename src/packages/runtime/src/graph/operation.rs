@@ -33,8 +33,10 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 
-    /// Run one frame of this op, resolving its input pins via `ctx`.
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data>;
+    /// Run one frame of this op, resolving its input pins via `ctx`. Returns one
+    /// `Data` per output pin, in `output_pins()` order.
+    /// See `125-Multi-Output Operations.md`.
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
 
     /// Whether this op runs on the CPU or GPU.
     /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:

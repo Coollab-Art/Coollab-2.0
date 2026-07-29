@@ -1,15 +1,8 @@
 import React from "react"
 import styles from "./styles.module.css"
-import {
-  FaDiscord,
-  FaInstagram,
-  FaLinkedin,
-  FaMastodon,
-  FaGithub,
-  FaEnvelope,
-} from "react-icons/fa"
 import LinkExternal from "../../components/LinkExternal"
 import LinkInternal from "../../components/LinkInternal"
+import SocialLinks from "../../components/SocialLinks"
 
 export default function Footer() {
   const year = new Date().getFullYear()
@@ -27,44 +20,10 @@ export default function Footer() {
                 className={styles.logo}
               />
             </LinkInternal>
-            <div className={styles.socials}>
-              <LinkExternal
-                to="https://discord.com/invite/QEjqnEy4aT"
-                className={styles.iconBtn}
-              >
-                <FaDiscord />
-              </LinkExternal>
-              <LinkExternal
-                to="https://www.instagram.com/coollab_art"
-                className={styles.iconBtn}
-              >
-                <FaInstagram />
-              </LinkExternal>
-              <LinkExternal
-                to="https://mastodon.social/@Coollab"
-                className={styles.iconBtn}
-              >
-                <FaMastodon />
-              </LinkExternal>
-              <LinkExternal
-                to="https://www.linkedin.com/company/coollab-art"
-                className={styles.iconBtn}
-              >
-                <FaLinkedin />
-              </LinkExternal>
-              <LinkExternal
-                to="https://github.com/Coollab-Art/Coollab"
-                className={styles.iconBtn}
-              >
-                <FaGithub />
-              </LinkExternal>
-              <LinkExternal
-                to="mailto:coollab.lib@gmail.com"
-                className={styles.iconBtn}
-              >
-                <FaEnvelope />
-              </LinkExternal>
-            </div>
+            <SocialLinks
+              className={styles.socials}
+              itemClassName={styles.iconBtn}
+            />
           </div>
 
           {/* Links */}
