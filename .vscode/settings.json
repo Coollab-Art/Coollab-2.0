@@ -93,8 +93,10 @@
     "statusBar.background": "#1857a4",
     "statusBar.foreground": "#e7e7e7",
     "statusBarItem.hoverBackground": "#1f6fd0",
-    "statusBarItem.remoteBackground": "#1857a4",
-    "statusBarItem.remoteForeground": "#e7e7e7"
+    "statusBarItem.remoteBackground": "#530c2c",
+    "statusBarItem.remoteForeground": "#e7e7e7",
+    "statusBar.debuggingBackground": "#1857a4",
+    "statusBar.debuggingForeground": "#e7e7e7"
 },
   "peacock.color": "#1857a4"
 }

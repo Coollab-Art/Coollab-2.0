@@ -2,7 +2,7 @@
 // filtering is done manually in the shader (see blit.wgsl) so that blits are
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
-// e.g. macOS and Windows.
+// e.g. macOS and Windows. See `132-Deterministic Blit.md`.
 use utils::Rect;
 use wgpu::util::DeviceExt;
 use wgpu::{

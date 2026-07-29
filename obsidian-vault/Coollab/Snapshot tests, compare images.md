@@ -9,3 +9,10 @@ Store screenshots and ensure shaders still compile and render the same as on the
 	- [[Audio Input]] — synthetic buffer injection instead of real device (cpal stream stub?)
 	- [[NDI]] — mock receiver providing a known frame
 	- [[MIDI]] — queue injection
+
+## Cross-platform determinism (see [132-Deterministic Blit](../../post-mortems/132-Deterministic%20Blit.md))
+
+- Verify the regenerated refs on macOS — all refs were regenerated on Windows with the deterministic blit/mipmap pipeline (2026-07-29); the full suite must be run on the mac to confirm the renders now match cross-platform.
+- `slit_scan` renders *structurally* differently on macOS vs Windows (old mac ref: white background + colorful line; Windows: gray background + green line, SSIM ~0) — this is NOT sampler noise, something else diverges (persistent buffer initialization? uninitialized texture contents?). The Windows render is now the committed ref; investigate if the mac run still fails on it.
+- Remaining known nondeterminism source: ISF shaders sampling with `sampler_cache` hardware samplers (`IMG_NORM_PIXEL` etc. with Linear filter). The deterministic suite works around it with manual bilinear in the test shaders; should the ISF compiler generate deterministic sampling instead?
+

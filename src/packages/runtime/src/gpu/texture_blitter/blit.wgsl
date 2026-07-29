@@ -4,6 +4,7 @@
 // makes renders differ across platforms. The destination rect is passed as a
 // uniform and mapped from `@builtin(position)` in the fragment shader (no
 // viewport, no interpolated varyings), so all coordinate math is plain IEEE f32.
+// See `132-Deterministic Blit.md`.
 
 struct BlitParams {
     // Destination rect in pixels of the target texture: x, y, w, h.
@@ -46,8 +47,6 @@ fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
     // Blits are axis-aligned scales, so the LOD is uniform over the whole rect.
     // Magnification clamps to lod 0 and reads a single mip level; minification
     // blends the two surrounding levels like trilinear filtering would.
-    // (Mip contents themselves come from MipmapGenerator's hardware sampler:
-    // exact for even-sized levels, tiny cross-platform diffs on odd-sized ones.)
     let src_size = vec2<f32>(textureDimensions(source_texture));
     let scale = src_size / params.rect.zw;
     let max_level = f32(textureNumLevels(source_texture) - 1u);
