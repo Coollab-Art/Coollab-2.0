@@ -57,6 +57,27 @@
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
 
+## 3D renderer
+
+- JULES: is color attachment identified by order or by name ?
+- KILLIAN: names fields instead of constructor args :
+let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    2 * 4,
+    wgpu::VertexStepMode::Vertex,
+    vec![wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: 0,
+        shader_location: 0,
+    }],
+));
+- KILLIAN: and use the scope syntax to create nodes
+- KILLIAN: avoid abbreviations like v_buffer
+- JULES: reflect vertex buffer layout from shader code, and we should only have to specify the StepMode manually
+- KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
+- KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
+  - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
+- JULES: tests bind_group_texture and bind_group_uniform should use the auto-reflection of layout, not specifying it manually
+
 ### Multipin
 
 - Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.

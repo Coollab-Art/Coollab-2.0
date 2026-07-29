@@ -77,17 +77,18 @@ fn main() -> @location(0) vec4f {
         },
     );
 
-    let mut render_pass = IrnRenderPass::new();
-    render_pass.pipeline.connect(pipeline);
-    render_pass.render_size.connect(render_size);
-    render_pass.add_color_attachment("color", color_attachment_node);
-    render_pass.add_vertex_buffer(v_buffer);
-    render_pass
-        .vertex_end
-        .connect(graph.add_node(IrnConstant::new(UintValue(4))));
+    let render_pass = {
+        let mut render_pass = IrnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        render_pass.add_color_attachment("color", color_attachment_node);
+        render_pass.add_vertex_buffer(v_buffer);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(IrnConstant::new(UintValue(4))));
+        graph.add_node(render_pass).output_pin_named("color")?
+    };
 
-    let output = graph.add_node(render_pass).output_pin_named("color")?;
-    graph.set_output(output);
-
+    graph.set_output(render_pass);
     Ok(Ir::from_node(graph))
 }
