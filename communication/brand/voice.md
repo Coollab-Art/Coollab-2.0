@@ -4,7 +4,7 @@ Worked example: the 2.0 announcement pack, `deliverables/2-Coollab-2-0-Announcem
 
 ## Rules
 
-- **"We", never "I".** Coollab speaks as a team.
+- **"We" for the project, "I" for the personal.** Announcements, features, anything Coollab-the-project says is "we", even when one person did the work. But a thank-you, a behind-the-scenes note, or anything about how the work *feels* is first person - "this truly motivates me to keep going" is warmer and truer than "us", and it's where the human behind Coollab should be visible. Typically Stories and Discord.
 - **Enthusiastic, no hedging.** No "to be clear...", no caveats about what won't ship, no self-deprecation, no pre-emptive expectation management. The nuance belongs in the blog article; the post is there to excite. Exclamation marks are welcome.
 - **Short.** A hook sentence, ~3 bullets, the link. Resist adding paragraphs of context or explanation - if it needs explaining, that's what the article is for.
 - **Feature lists are lists of names, not explanations.** `3D renderer, Text, Fluid Simulation, Feedback, Gaussian Splats, and much more!` - capitalized feature names, comma-separated, closing on "and much more!". Don't expand each one into a sentence.
