@@ -1,6 +1,6 @@
 # Build Tooling / CI - Gotchas
 
-On-demand deep-dive for build tooling (cargo wrappers, build scripts, sccache) and CI. Read before touching `xtask`, `build.rs` files, or the GitHub Actions workflows. Part of the guidelines set; `guidelines/0-main-guidelines.md` holds the always-on rules.
+On-demand deep-dive for build tooling (cargo wrappers, build scripts, sccache) and CI. Read before touching `xtask`, `build.rs` files, or the GitHub Actions workflows. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
 
 ## Gotchas
 

@@ -2,7 +2,7 @@
 
 *2026 July 25*
 
-Building a node by hand meant calls like `IrnRenderPass::new(None, vec![], 3)` - three positional arguments (`label`, `bind_groups`, `vertex_count`) unreadable at the call site, and in several tests the `3` was *dead* (a vertex buffer was plugged, so `vertex_count` was ignored, yet the call site loudly asserted it). The roadmap question was "always construct nodes like this, or make a builder-style API?". Outcome: no builder - keep construct-then-mutate, but ban opaque `new()` arguments (producers wire after construction, plain config lives in `pub` fields with a meaningful `Default`), unify `IrnRenderPipeline`'s layout pins onto the render pass's `(group_index, pin)` pair shape, and codify a block-scope + plain-handle-naming construction style. Rules recorded in `guidelines/1-ir-architecture.md`.
+Building a node by hand meant calls like `IrnRenderPass::new(None, vec![], 3)` - three positional arguments (`label`, `bind_groups`, `vertex_count`) unreadable at the call site, and in several tests the `3` was *dead* (a vertex buffer was plugged, so `vertex_count` was ignored, yet the call site loudly asserted it). The roadmap question was "always construct nodes like this, or make a builder-style API?". Outcome: no builder - keep construct-then-mutate, but ban opaque `new()` arguments (producers wire after construction, plain config lives in `pub` fields with a meaningful `Default`), unify `IrnRenderPipeline`'s layout pins onto the render pass's `(group_index, pin)` pair shape, and codify a block-scope + plain-handle-naming construction style. Rules recorded in `guidelines/ir-architecture.md`.
 
 ## Alternatives considered
 

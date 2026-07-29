@@ -1,6 +1,6 @@
 # Comments - detailed quality rules
 
-Not read while writing code - the always-on core (preserve existing comments, brevity, TODO tagging) lives in `0-main-guidelines.md`. This file is applied strictly by the `/code-review` comment pass and read by `/dev-doc` before writing docs.
+Not read while writing code - the always-on core (preserve existing comments, brevity, TODO tagging) lives in `GENERAL.md`. This file is applied strictly by the `/code-review` comment pass and read by `/dev-doc` before writing docs.
 
 ## Doc comments (`///`)
 

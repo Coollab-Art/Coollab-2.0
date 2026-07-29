@@ -22,7 +22,7 @@ pub struct IrnRenderPipeline {
     /// the positional array wgpu wants. See `130-Node Construction API.md`.
     pub(crate) bind_group_layouts: Vec<(u32, InputPin<DtyBindGroupLayout>)>,
     /// Built via `add_vertex_buffer_layout` so the node owns each pin's name
-    /// (see the "node owns its pins' metadata" rule in `1-ir-architecture.md`).
+    /// (see the "node owns its pins' metadata" rule in `guidelines/ir-architecture.md`).
     pub(crate) vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
 }
 

@@ -8,7 +8,7 @@ use runtime::operations::prelude::DataType;
 pub struct UboLayoutDesc {
     /// Total buffer size in bytes. naga's struct span is the end of the last
     /// member, NOT rounded up to 16 (see the naga UBO `span` gotcha in
-    /// `guidelines/3-glsl.md`).
+    /// `guidelines/glsl.md`).
     pub size: u32,
     pub fields: Vec<UboFieldDesc>,
 }

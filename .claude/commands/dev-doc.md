@@ -10,7 +10,7 @@ description: Create or edit developer documentation. Routes content to its canon
 2. **Subsystem orientation** - same shape, for non-Rust subsystems: a paragraph at the top of `README.md` at the dir root.
 3. **Type / trait / function contract** - a `///` doc comment describing what callers can rely on.
 
-If you find yourself writing more than a paragraph in any of these, the content probably belongs in a Post-Mortem (design rationale) or the coding guidelines (coding rule). Read `guidelines/4-comments.md` in full before writing - it holds the detailed doc-comment rules (style, frequency, what earns a doc).
+If you find yourself writing more than a paragraph in any of these, the content probably belongs in a Post-Mortem (design rationale) or the coding guidelines (coding rule). Read `guidelines/comments.md` in full before writing - it holds the detailed doc-comment rules (style, frequency, what earns a doc).
 
 ## What does NOT go here
 
@@ -39,7 +39,7 @@ Walk down this list; stop at the first match:
 
 ## Style
 
-Length and contract-vs-implementation rules live in `guidelines/4-comments.md` - follow them. The conventions specific to writing docs:
+Length and contract-vs-implementation rules live in `guidelines/comments.md` - follow them. The conventions specific to writing docs:
 
 - **Cross-link to post-mortems** when an item has non-trivial design rationale - don't repeat the rationale, just point.
 - **Reference files with relative paths** (e.g. `runtime/src/midi.rs`).

@@ -21,7 +21,7 @@
 
 - only pass texture size if the ISF shader actually needs it?
 
-- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (guidelines `1-ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
+- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (`guidelines/ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
 	- Three confusingly-similar "output" concepts need distinct names: `OutputPin<T>` (typed output handle, likely keep), `IrPinRef` (untyped producer address `{node, output}` — it's an address, not a pin; `IrOutputRef` is the honest direction, NOT `IrOutputPin`), and `IrOutputPin` (the output descriptor: name + DataType)
 	- Resolve the `IrInputPin<T>` (prefixed) vs bare `OutputPin<T>` asymmetry
 	- Mind the lowered `OutputPinRef` (enum Operation/Source) so new names don't collide
@@ -57,7 +57,7 @@
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
 
-## 3D renderer
+### 3D renderer
 
 - JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
