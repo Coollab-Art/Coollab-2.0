@@ -57,7 +57,11 @@ pub fn test() -> Result<Ir> {
             shader_location: 0,
         }],
     ));
-    let vertex_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
 
     let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
         r"

@@ -27,7 +27,7 @@ pub fn test() -> Result<Ir> {
     ];
     let quad_indices = vec![0, 1, 2, 0, 2, 3];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         3 * 4, // array_stride: 3 floats (X, Y, Z) * 4 bytes each
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -51,7 +51,7 @@ pub fn test() -> Result<Ir> {
         ));
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
     let pipeline_yellow = make_pipeline(&mut graph, include_str!("./yellow.wgsl"));
@@ -60,9 +60,17 @@ pub fn test() -> Result<Ir> {
     let render_size = graph.add_node(IrnRenderSize);
 
     // Pass 1: near yellow triangle, clearing depth (to 1.0) and color.
-    let v_buffer_yellow = graph.add_node(IrnVertexBuffer::new(triangle_near));
+    let vertex_buffer_yellow = {
+        let mut vertex_buffer_yellow = IrnVertexBuffer::new();
+        vertex_buffer_yellow.data = triangle_near;
+        graph.add_node(vertex_buffer_yellow)
+    };
     let triangle_index_count = triangle_indices.len() as u32;
-    let i_buffer_yellow = graph.add_node(IrnIndexBuffer::new(triangle_indices));
+    let index_buffer_yellow = {
+        let mut index_buffer_yellow = IrnIndexBuffer::new();
+        index_buffer_yellow.data = triangle_indices;
+        graph.add_node(index_buffer_yellow)
+    };
 
     let depth_stencil_attachment_1 = initial_depth_stencil_attachment(
         &mut graph,
@@ -88,8 +96,8 @@ pub fn test() -> Result<Ir> {
         pass_1.render_size.connect(render_size);
         pass_1.set_depth_stencil_attachment(depth_stencil_attachment_1);
         pass_1.add_color_attachment("color", color_attachment_1);
-        pass_1.add_vertex_buffer(v_buffer_yellow);
-        pass_1.set_index_buffer(i_buffer_yellow);
+        pass_1.add_vertex_buffer(vertex_buffer_yellow);
+        pass_1.set_index_buffer(index_buffer_yellow);
         pass_1
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(triangle_index_count))));
@@ -98,9 +106,17 @@ pub fn test() -> Result<Ir> {
 
     // Pass 2: farther blue quad over the whole screen, LOADING pass 1's depth and
     // color (no clear) - so the depth test rejects blue where the triangle is nearer.
-    let v_buffer_blue = graph.add_node(IrnVertexBuffer::new(quad_far));
+    let vertex_buffer_blue = {
+        let mut vertex_buffer_blue = IrnVertexBuffer::new();
+        vertex_buffer_blue.data = quad_far;
+        graph.add_node(vertex_buffer_blue)
+    };
     let quad_index_count = quad_indices.len() as u32;
-    let i_buffer_blue = graph.add_node(IrnIndexBuffer::new(quad_indices));
+    let index_buffer_blue = {
+        let mut index_buffer_blue = IrnIndexBuffer::new();
+        index_buffer_blue.data = quad_indices;
+        graph.add_node(index_buffer_blue)
+    };
 
     let depth_stencil_attachment_2 = {
         let mut depth_stencil_attachment_2 = IrnDepthStencilAttachment::new();
@@ -127,8 +143,8 @@ pub fn test() -> Result<Ir> {
         pass_2.render_size.connect(render_size);
         pass_2.set_depth_stencil_attachment(depth_stencil_attachment_2);
         pass_2.add_color_attachment("color", color_attachment_2);
-        pass_2.add_vertex_buffer(v_buffer_blue);
-        pass_2.set_index_buffer(i_buffer_blue);
+        pass_2.add_vertex_buffer(vertex_buffer_blue);
+        pass_2.set_index_buffer(index_buffer_blue);
         pass_2
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(quad_index_count))));

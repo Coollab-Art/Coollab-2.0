@@ -8,8 +8,17 @@ pub struct IrnVertexBuffer {
 }
 
 impl IrnVertexBuffer {
-    pub fn new(data: Vec<f32>) -> Self {
-        Self { label: None, data }
+    pub fn new() -> Self {
+        Self {
+            label: None,
+            data: Vec::new(),
+        }
+    }
+}
+
+impl Default for IrnVertexBuffer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
