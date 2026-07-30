@@ -104,8 +104,7 @@
     "PASSES": [
         {
             "PERSISTENT": true,
-            "TARGET": "feedbackBuffer",
-            "FLOAT": true
+            "TARGET": "feedbackBuffer"
         }
     ]
 }*/
