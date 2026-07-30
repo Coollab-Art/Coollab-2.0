@@ -86,18 +86,45 @@ precision highp float;
 // based on :www.patriciogonzalezvivo.com/2015/thebookofshaders/10/ikeda-03.frag
 // from :thebookofshaders.com  by Patricio Gonzalez Vivo
 ///////////////////////////////////////////
+// The original hashes were fract(sin(x) * 1e4)-style. sin() has no specified
+// precision on GPUs, and these called it with arguments around 400000, so the
+// blocks landed at different positions on every GPU vendor. Rewritten on an
+// integer hash (Bob Jenkins' One-At-A-Time, same fix as game_of_life.fs),
+// mixing in the `seed` input so it still rerolls the pattern.
+uint uint_hash_1D_to_1D(uint x) {
+    x += (x << 10u);
+    x ^= (x >> 6u);
+    x += (x << 3u);
+    x ^= (x >> 11u);
+    x += (x << 15u);
+    return x;
+}
+uint uint_hash_2D_to_1D(uvec2 v) {
+    return uint_hash_1D_to_1D(v.x ^ uint_hash_1D_to_1D(v.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// `salt` keeps the four hash functions decorrelated (they used distinct sin
+// multipliers before).
+float seeded_hash(uvec2 v, uint salt) {
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(
+        uint_hash_2D_to_1D(v), salt ^ floatBitsToUint(seed)
+    )));
+}
 float ranf(in float x) {
-    return fract(sin(x) * 1e4);
+    return seeded_hash(uvec2(floatBitsToUint(x), 0u), 1u);
 }
 float rant(in vec2 st) {
-    return fract(sin(dot(st.xy, vec2(seed1, seed2))) * seed3);
+    return seeded_hash(uvec2(floatBitsToUint(st.x), floatBitsToUint(st.y)), 2u);
 }
 float random(in float x) {
-    return fract(sin(x) * seed);
-} // original value was 43758.5453
+    return seeded_hash(uvec2(floatBitsToUint(x), 0u), 3u);
+}
 float random(in vec2 st) {
-    return fract(sin(dot(st.xy, vec2(seed * 0.5, seed * 2.0))) * seed);
-} // 12.9898,	78.233,  & 43758.5453
+    return seeded_hash(uvec2(floatBitsToUint(st.x), floatBitsToUint(st.y)), 4u);
+}
 float pattern(vec2 st, vec2 v, float t) {
     vec2 p = floor(st + v);
     return step(t, rant(100. + p * .000001) + ranf(p.x) * 0.5);
