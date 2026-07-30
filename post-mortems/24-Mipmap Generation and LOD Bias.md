@@ -2,6 +2,8 @@
 
 *2026 March 8*
 
+*Partially superseded by [132-Texture Sampling and VVISF Parity.md](132-Texture%20Sampling%20and%20VVISF%20Parity.md): ISF sampling now reads mip 0 only and the bias argument is a deliberate no-op (matching VVISF, which never generates mipmaps), so the ISF-quality and bias rationales below no longer apply. The bias overloads remain for compilation compatibility, and mipmaps are still generated - today their consumers are the blit's minification path and the 3D renderer's `Trilinear` sampling.*
+
 ## Context
 
 ISF shaders like `lidar.fs` use `texture2D(imageName, coord, bias)` with a third LOD bias parameter, which broke compilation because our generated GLSL helpers only accepted `(vec2 coord)`. Additionally, mipmaps improve sampling quality for any pass that minifies textures (e.g. `3d_rotate.fs`).
