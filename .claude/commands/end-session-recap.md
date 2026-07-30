@@ -38,7 +38,7 @@ For every file modified this session, verify related documentation still matches
 
 ### Pass 2 - AGENTS.md, guidelines/, GETTING_STARTED.md, TDD.md sweep (broader, every recap)
 
-AGENTS.md (and the `guidelines/0-main-guidelines.md` it `@`-imports, plus the on-demand `guidelines/*.md` area files) is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
+AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `guidelines/*.md` area files) is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
 
 1. **Repo layout.** Did any top-level folder appear, disappear, or get renamed? Are the descriptions still accurate?
 2. **Apps and packages.** Is each listed app still present in `src/apps/`, with the right status (active / deprecated / local-only)? Are the listed `src/packages/` entries complete? Is the "only create a new package when..." rule still phrased correctly given current usage?

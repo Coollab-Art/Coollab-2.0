@@ -1,5 +1,6 @@
 ## Tests
 
+- make the tmp folder structure match the tests folder, instead of dumping all images in a single folder (and so maybe we don't need to have the kind and folder in the ref file name)
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 
 - setup tests for all the new features
@@ -20,18 +21,13 @@
 
 - only pass texture size if the ISF shader actually needs it?
 
-- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (guidelines `1-ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
+- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (`guidelines/ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
 	- Three confusingly-similar "output" concepts need distinct names: `OutputPin<T>` (typed output handle, likely keep), `IrPinRef` (untyped producer address `{node, output}` — it's an address, not a pin; `IrOutputRef` is the honest direction, NOT `IrOutputPin`), and `IrOutputPin` (the output descriptor: name + DataType)
 	- Resolve the `IrInputPin<T>` (prefixed) vs bare `OutputPin<T>` asymmetry
 	- Mind the lowered `OutputPinRef` (enum Operation/Source) so new names don't collide
 	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
 	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
 
-- How to do "multipin" eg a Mesh can take any number of VertexBuffer as input. Do we do a vec<VertexBufferPin>, or a multipin<VertexBuffer>, or a pin<list<vertexbuffer>> ? IrnUniformBuffer has the same problem (and also it can have any type of pins, not just one fixed vertexbuffer type). (The "who names the pins" concern is solved: the node's `add_*`/`entry` methods stamp the metadata, callers only pass producers - see guidelines `1-ir-architecture.md` and `130-Node Construction API.md`.)
-  - Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
-
-- the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
-- When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json)
 - When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json, or just pass them as arguments to the RtFunction)
 - rename input_pins as inpin ? and outpin ?
 - rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
@@ -63,6 +59,27 @@ pub filter: IrInputPin<dtype::Enum>,
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
+
+### 3D renderer
+
+- JULES: is color attachment identified by order or by name ?
+- KILLIAN: names fields instead of constructor args :
+let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    2 * 4,
+    wgpu::VertexStepMode::Vertex,
+    vec![wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: 0,
+        shader_location: 0,
+    }],
+));
+- KILLIAN: and use the scope syntax to create nodes
+- KILLIAN: avoid abbreviations like v_buffer
+- JULES: reflect vertex buffer layout from shader code, and we should only have to specify the StepMode manually
+- KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
+- KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
+  - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
+- JULES: tests bind_group_texture and bind_group_uniform should use the auto-reflection of layout, not specifying it manually
 
 ### Multipin
 
@@ -159,28 +176,18 @@ pub filter: IrInputPin<dtype::Enum>,
 
 ## Comm
 
+- instagram story 2.0 announcement (pin it)
+- Mettre le trailer de Lou plus haut dans le site
+- better trailer thumbnail
 - update alternatives.to wording
 - Announce our new Bluesky and Twitter accounts!
 
-- Mettre le trailer de Lou plus haut dans le site
-
-- mettre logo coollab dans tous les matériaux de comm ?
-- donner les accès drive coollab à Claude, pour qu'il puisse m'aider à organiser les vidéos ? Et / ou faire en sorte qu'il ait plus facilement accès aux matériau de comm, et qu'il sache qui fait quoi (où est la banière qu'on utilise partout, etc)
-  - Passer toutes les images du drive sur le monorepo Coollab ? La place devrait être ok (c'est cb de stockage git lfs gratuit ? est-ce qu'on en a même besoin ? Est-ce qu'on va atteindre la limite de taille repo github ?) Et on garde juste les vidéos sur le drive, puisque de toute façon Claude pourra pas les utiliser. En tout cas au moins faire que Claude puisse m'aider à upload les images sur le drive. Mais je pense qu'avoir tout dans un repo git est pratique pour moi
-  - chaque post teaser / new feature doit dire "Try it now in early access" et donner lier vers patreon / crowdfunding, ou lien pour wishlist sur steam (on met en gratuit sur steam, juste on dit aux gens de wishlist pour que ça fasse de la comm sur steam si ils nous mettent en avant pck on a plein de wishlist? et puis ça)
-  - Et il faut avant chaque post avoir build la nouvelle version beta pour que les gens puissent la tester immédiatement
-- voir avec claude pour décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?) avec claude ça devient réaliste de cross-post et de gérer plein de platformes. Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
+- décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?). Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
 - consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
-- maybe split AGENTS.md into a file dedicated to code, and one dedicated to comm / website ? we already have the website/README for website instructions
-
-### Launch-moment platforms: Steam + Product Hunt
-
-Neither page exists yet, and both are deliberately deferred to a launch moment (a public release / a "1.0"), not a rolling channel:
-
-- **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
-- **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
-
-When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
+- create the Steam page
+  - **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
+  - **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
+  - When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
 
 ## Cleanup
 

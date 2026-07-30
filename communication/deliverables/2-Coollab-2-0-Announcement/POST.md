@@ -6,7 +6,7 @@
 - [x] **Bluesky**
 - [x] **Twitter/X**
 - [x] **Instagram** - credit `@hq1m1` instead of `1m1`, and tag them in the post
-- [ ] **Instagram Story** - see `instagram-story.md`
+- [x] **Instagram Story** - a few days later, `instagram-story.md`
 - [x] **Discord** - `post-long.md`
 - [x] **LinkedIn** - `post-long.md`, minus the markdown (no `##`, no `**`) - LinkedIn renders none. Insert after "a complete rewrite of Coollab": `- our free and open-source node-based software for creating generative visuals in real time -`. Repeat the link in the first comment.
 - [x] **Patreon** - `post-long.md`, with the title in Patreon's own title field instead of the `##` line.

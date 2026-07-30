@@ -1,6 +1,6 @@
 # GLSL / Shader Compilation - Gotchas
 
-On-demand deep-dive for shader compilation (`compiler-frontend` `glsl`/`isf`, naga reflection, shader module creation). Read before touching GLSL transforms, UBO/bind-group reflection, or the Y-flip convention. Part of the guidelines set; `guidelines/0-main-guidelines.md` holds the always-on rules.
+On-demand deep-dive for shader compilation (`compiler-frontend` `glsl`/`isf`, naga reflection, shader module creation). Read before touching GLSL transforms, UBO/bind-group reflection, or the Y-flip convention. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
 
 ## Gotchas
 

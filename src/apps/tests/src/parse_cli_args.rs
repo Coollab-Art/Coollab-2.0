@@ -1,5 +1,5 @@
 use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
-use colored::Colorize;
+use clap::{ArgGroup, Parser};
 use utils::ImageSize;
 
 pub struct Args {
@@ -9,189 +9,106 @@ pub struct Args {
     pub benchmark: bool,
 }
 
+/// Snapshot-test runner. Run every test, or filter down to a kind/folder/file.
+#[derive(Parser)]
+#[command(
+    // --update-refs / --create-refs / --preview each pick a run mode; at most one.
+    group(ArgGroup::new("run_mode").args(["update_refs", "create_refs", "preview"]).multiple(false))
+)]
+struct Cli {
+    /// Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)
+    #[arg(long, value_parser = parse_kind)]
+    kind: Vec<Kind>,
+
+    /// Run tests in a specific folder (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    folder: Vec<String>,
+
+    /// Run a specific test by name, without extension (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    file: Vec<String>,
+
+    /// Exclude a kind from the run (repeatable)
+    #[arg(long, value_name = "KIND", value_parser = parse_kind)]
+    ignore_kind: Vec<Kind>,
+
+    /// Exclude a folder from the run (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    ignore_folder: Vec<String>,
+
+    /// Exclude a test by name (repeatable, supports * wildcards).
+    #[arg(long, value_name = "PATTERN")]
+    ignore_file: Vec<String>,
+
+    /// Overwrite all reference images with current output
+    #[arg(long)]
+    update_refs: bool,
+
+    /// Generate references only for tests that don't have one yet
+    #[arg(long)]
+    create_refs: bool,
+
+    /// Preview: render every test into tmp/, no compare, no refs update. Optionally sized as `1920x1080` or `*2`
+    #[arg(long, value_name = "WxH|*N", num_args = 0..=1, default_missing_value = "", value_parser = parse_preview)]
+    preview: Option<PreviewSize>,
+
+    /// Measure render time for each test
+    #[arg(long)]
+    benchmark: bool,
+
+    /// Print each test name as it runs
+    #[arg(long, short)]
+    verbose: bool,
+}
+
 pub fn parse_cli_args() -> Result<Args> {
-    let mut args = Args {
-        filters: Filters::default(),
-        run_mode: RunMode::Compare,
-        verbose: false,
-        benchmark: false,
+    // `parse()` prints help / usage and exits with the right code on `--help` or a
+    // malformed argument, so only well-formed invocations get past this line.
+    let cli = Cli::parse();
+
+    let run_mode = if cli.update_refs {
+        RunMode::UpdateRefs
+    } else if cli.create_refs {
+        RunMode::CreateMissingRefs
+    } else if let Some(preview_size) = cli.preview {
+        RunMode::Preview(preview_size)
+    } else {
+        RunMode::Compare
     };
 
-    let mut run_mode: Option<(RunMode, &'static str)> = None; // The run mode is set by at most one of --update-refs / --create-refs / --scale / --resolution. Track which flag set it so a second one errors naming both.
-
-    let mut iter = std::env::args().skip(1).peekable();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--kind" => {
-                let Some(value) = iter.next() else {
-                    return Err(
-                        format!("--kind requires a value ({})", Kind::accepted_args()).into(),
-                    );
-                };
-                let kind = Kind::from_arg(&value).map_err(|e| format!("--kind: {e}"))?;
-                args.filters.kinds.push(kind);
-            }
-            "--ignore-kind" => {
-                let Some(value) = iter.next() else {
-                    return Err(format!(
-                        "--ignore-kind requires a value ({})",
-                        Kind::accepted_args()
-                    )
-                    .into());
-                };
-                let kind = Kind::from_arg(&value).map_err(|e| format!("--ignore-kind: {e}"))?;
-                args.filters.ignore_kinds.push(kind);
-            }
-            "--folder" => args
-                .filters
-                .folders
-                .push(next_value(&mut iter, "--folder")?),
-            "--ignore-folder" => args
-                .filters
-                .ignore_folders
-                .push(next_value(&mut iter, "--ignore-folder")?),
-            "--file" => args.filters.files.push(next_value(&mut iter, "--file")?),
-            "--ignore-file" => args
-                .filters
-                .ignore_files
-                .push(next_value(&mut iter, "--ignore-file")?),
-            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateRefs, "--update-refs")?,
-            "--create-refs" => {
-                set_run_mode(&mut run_mode, RunMode::CreateMissingRefs, "--create-refs")?
-            }
-            "--preview" => {
-                // Optional value: only consume the next token if it isn't another flag.
-                let preview_size = match iter.peek() {
-                    Some(value) if !value.starts_with("--") => {
-                        let value = iter.next().unwrap(); // unwrap() is safe: just peeked Some
-                        if let Some(resolution) = parse_resolution(&value) {
-                            PreviewSize::Resolution(resolution)
-                        } else if let Some(scale) = parse_scale(&value) {
-                            PreviewSize::Scale(scale)
-                        } else {
-                            return Err(
-                                "--preview can either have no argument, or something of the form `1920x1080` or `*2`".into()
-                            );
-                        }
-                    }
-                    _ => PreviewSize::Unspecified, // no arg, or the next token is another flag
-                };
-                set_run_mode(&mut run_mode, RunMode::Preview(preview_size), "--preview")?;
-            }
-            "--benchmark" => args.benchmark = true,
-            "--verbose" | "-v" => args.verbose = true,
-            "--help" | "-h" => {
-                print_help();
-                // A success path with nothing pending to clean up, so an
-                // immediate exit is fine and keeps `Args` free of a
-                // "help was requested" state.
-                std::process::exit(0);
-            }
-            other => {
-                print_help();
-                return Err(format!("Unknown argument: {other}").into());
-            }
-        }
-    }
-    args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
+    let args = Args {
+        filters: Filters {
+            kinds: cli.kind,
+            folders: cli.folder,
+            files: cli.file,
+            ignore_kinds: cli.ignore_kind,
+            ignore_folders: cli.ignore_folder,
+            ignore_files: cli.ignore_file,
+        },
+        run_mode,
+        verbose: cli.verbose,
+        benchmark: cli.benchmark,
+    };
 
     Ok(args)
 }
 
-fn next_value(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<String> {
-    iter.next()
-        .ok_or_else(|| format!("{flag} requires a value").into())
+fn parse_kind(value: &str) -> std::result::Result<Kind, String> {
+    Kind::from_arg(value).map_err(|e| e.to_string())
 }
 
-fn print_help() {
-    struct HelpOption {
-        arg: &'static str,
-        description: &'static str,
+/// `--preview`'s optional value: empty (the flag alone) means unspecified size,
+/// otherwise `1920x1080` (resolution) or `*2` (scale).
+fn parse_preview(value: &str) -> std::result::Result<PreviewSize, String> {
+    if value.is_empty() {
+        Ok(PreviewSize::Unspecified)
+    } else if let Some(resolution) = parse_resolution(value) {
+        Ok(PreviewSize::Resolution(resolution))
+    } else if let Some(scale) = parse_scale(value) {
+        Ok(PreviewSize::Scale(scale))
+    } else {
+        Err("expected no value, or a size like `1920x1080` or `*2`".to_string())
     }
-    let options = [
-        HelpOption {
-            arg: "--kind <KIND>",
-            description: "Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)",
-        },
-        HelpOption {
-            arg: "--folder <PATTERN>",
-            description: "Run tests in a specific folder (repeatable, supports * wildcards)",
-        },
-        HelpOption {
-            arg: "--file <PATTERN>",
-            description: "Run a specific test by name, without extension (repeatable, supports * wildcards)",
-        },
-        HelpOption {
-            arg: "--ignore-kind <PATTERN>",
-            description: "Exclude a kind from the run (repeatable)",
-        },
-        HelpOption {
-            arg: "--ignore-folder <PATTERN>",
-            description: "Exclude a folder from the run (repeatable, supports * wildcards)",
-        },
-        HelpOption {
-            arg: "--ignore-file <PATTERN>",
-            description: "Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine",
-        },
-        HelpOption {
-            arg: "--update-refs",
-            description: "Overwrite all reference images with current output",
-        },
-        HelpOption {
-            arg: "--create-refs",
-            description: "Generate references only for tests that don't have one yet",
-        },
-        HelpOption {
-            arg: "--preview <WxH>|<*N>|<nothing>",
-            description: "Preview: render every test into tmp/, no compare, no refs update",
-        },
-        HelpOption {
-            arg: "--benchmark",
-            description: "Measure render time for each test",
-        },
-        HelpOption {
-            arg: "--verbose, -v",
-            description: "Print each test name as it runs",
-        },
-        HelpOption {
-            arg: "--help, -h",
-            description: "Show this help",
-        },
-    ];
-
-    let arg_width = options
-        .iter()
-        .map(|option| option.arg.len())
-        .max()
-        .unwrap_or(0);
-
-    println!("Options:");
-    for option in &options {
-        // Pad the plain arg to the column width *before* bolding, so the bold ANSI escape codes don't count toward the width.
-        println!(
-            "  {}  {}",
-            format!("{:<arg_width$}", option.arg).bold(),
-            option.description
-        );
-    }
-}
-
-/// Set the run mode, erroring with a conflict message that names both flags if
-/// one was already set (only one of --update-refs / --create-refs / --scale /
-/// --resolution is allowed per run).
-fn set_run_mode(
-    slot: &mut Option<(RunMode, &'static str)>,
-    mode: RunMode,
-    flag: &'static str,
-) -> Result<()> {
-    if let Some((_, existing)) = slot {
-        return Err(format!(
-            "{flag} conflicts with {existing}: you can only set one run mode at a time"
-        )
-        .into());
-    }
-    *slot = Some((mode, flag));
-    Ok(())
 }
 
 fn parse_resolution(value: &str) -> Option<ImageSize> {

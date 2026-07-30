@@ -14,7 +14,7 @@ pub fn test() -> Result<Ir> {
         0.5, -0.5, // bottom right
     ];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -24,13 +24,13 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y)
-    let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
         r#"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
-};
+};  
 
 @vertex
 fn main(
@@ -56,9 +56,9 @@ fn main() -> @location(0) vec4f {
     let pipeline = {
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.vertex_shader.connect(vertex);
+        pipeline.vertex_shader.connect(vertex_shader);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -81,7 +81,7 @@ fn main() -> @location(0) vec4f {
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(v_buffer);
+        render_pass.add_vertex_buffer(vertex_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));

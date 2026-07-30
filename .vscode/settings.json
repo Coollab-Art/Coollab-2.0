@@ -90,13 +90,13 @@
     ".isf-shadows/": true
   },
   "workbench.colorCustomizations": {
-    "statusBar.background": "#1857a4",
-    "statusBar.foreground": "#e7e7e7",
-    "statusBarItem.hoverBackground": "#1f6fd0",
-    "statusBarItem.remoteBackground": "#530c2c",
-    "statusBarItem.remoteForeground": "#e7e7e7",
-    "statusBar.debuggingBackground": "#1857a4",
-    "statusBar.debuggingForeground": "#e7e7e7"
+    "statusBar.background": "#61dafb",
+    "statusBar.foreground": "#15202b",
+    "statusBarItem.hoverBackground": "#2fcefa",
+    "statusBarItem.remoteBackground": "#f925cc",
+    "statusBarItem.remoteForeground": "#15202b",
+    "statusBar.debuggingBackground": "#61dafb",
+    "statusBar.debuggingForeground": "#15202b"
 },
-  "peacock.color": "#1857a4"
+  "peacock.color": "#61dafb"
 }

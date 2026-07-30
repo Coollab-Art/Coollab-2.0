@@ -1,14 +1,14 @@
 # Coollab - Coding Guidelines
 
-The "how to write code in this codebase correctly" rules: code-quality philosophy, coding/naming/error/comment/test guidelines, and the cross-cutting gotchas. Auto-loaded into context via `@guidelines/0-main-guidelines.md` in `AGENTS.md`; re-read in full with `/reload-guidelines` when context gets long.
+The "how to write code in this codebase correctly" rules: code-quality philosophy, coding/naming/error/comment/test guidelines, and the cross-cutting gotchas. Auto-loaded into context via `@guidelines/GENERAL.md` in `AGENTS.md`; re-read in full with `/reload-guidelines` when context gets long.
 
 **These are defaults, not laws.** When a guideline is clearly wrong for the case at hand, break it - and say so in the moment, naming the rule and why it doesn't fit. Silent compliance that yields worse code is the failure; a flagged, reasoned deviation is not.
 
 **Area deep-dives** - subsystem-specific rules and gotchas live in on-demand files, not here. Read the relevant one *before* working in that area:
-- `guidelines/1-ir-architecture.md` - compiler / IR / graph: pin model, op/desc collapse, pure ops, baked Ir, node creation, version-caching contract.
-- `guidelines/2-runtime.md` - runtime package (GPU, video, execution, output): preferred APIs, bind groups, wgpu error handling, mipmaps, encoder batching, render-size boundary, etc.
-- `guidelines/3-glsl.md` - shader compilation: GLSL AST, glsl-lang, naga reflection/versioning, Y-flip.
-- `guidelines/5-build-ci.md` - build tooling / CI: cargo wrappers, build scripts, sccache, GitHub Actions.
+- `guidelines/ir-architecture.md` - compiler / IR / graph: pin model, op/desc collapse, pure ops, baked Ir, node creation, version-caching contract.
+- `guidelines/runtime.md` - runtime package (GPU, video, execution, output): preferred APIs, bind groups, wgpu error handling, mipmaps, encoder batching, render-size boundary, etc.
+- `guidelines/glsl.md` - shader compilation: GLSL AST, glsl-lang, naga reflection/versioning, Y-flip.
+- `guidelines/build-ci.md` - build tooling / CI: cargo wrappers, build scripts, sccache, GitHub Actions.
 
 ## Code Quality
 
@@ -57,7 +57,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - TODOs/HACKs tied to a specific line or block of code go as `// TODO` or `// HACK` comments inline; larger ideas, future work, or open questions not tied to one spot go in `obsidian-vault/Coollab/` via `/obsidian-note`
 - Tag TODO/HACK comments with their topic: `// TODO(Audio)`, `// HACK(Compiler)`. Lets you grep all TODOs for a topic when working on it
 - Don't add obvious/redundant comments - trust the code to be readable. Doc comments (`///`) **STRONGLY LEAN TOWARDS BREVITY**: a sentence or two telling a caller something the name + types don't already say, or nothing at all.
-- The detailed comment-quality rules live in `guidelines/4-comments.md` - applied strictly by `/code-review` and `/dev-doc`; no need to re-read it while writing code.
+- The detailed comment-quality rules live in `guidelines/comments.md` - applied strictly by `/code-review` and `/dev-doc`; no need to re-read it while writing code.
 
 ### Naming and style
 
@@ -70,6 +70,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 - Stick to basic ASCII - use `-` not `–`/`—` (en/em dash), `->` not `→`
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break
+- Cite a guidelines file with its folder - `guidelines/runtime.md` - when the surrounding text doesn't already establish it (code comments, post-mortems, vault notes): a bare `runtime.md` is ambiguous with crate and module names. Inside the `guidelines/` folder itself, or in a list that just named the folder, the bare name is fine. Post-mortems and vault notes are always cited bare - those filenames are unique.
 - Don't use a fully-qualified path at the call site (`values::prelude::hash_value(...)`) - add a `use` import and call the short name (`hash_value(...)`). Only keep a qualified path when it genuinely disambiguates (two items with the same name in scope)
 
 ### Dependencies
