@@ -549,7 +549,8 @@ layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sample
         // The hardware sampler quantizes the interpolation fraction with
         // vendor-specific precision, so renders are not bit-identical across
         // platforms; a `texelFetch` + manual `mix` version is deterministic but
-        // costs ~1.8x on multi-tap shaders (blurs). See `132-Texture Sampling and VVISF Parity.md`.
+        // costs ~1.8x on multi-tap shaders (blurs) so we don't do it.
+        // See `132-Texture Sampling and VVISF Parity.md`.
         //
         // `uv` is in wgpu convention (Y=0 at top), i.e. already Y-flipped by the caller.
         self.image_functions += &format!(
