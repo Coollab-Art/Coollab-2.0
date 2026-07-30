@@ -8,8 +8,17 @@ pub struct IrnIndexBuffer {
 }
 
 impl IrnIndexBuffer {
-    pub fn new(data: Vec<u32>) -> Self {
-        Self { label: None, data }
+    pub fn new() -> Self {
+        Self {
+            label: None,
+            data: Vec::new(),
+        }
+    }
+}
+
+impl Default for IrnIndexBuffer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

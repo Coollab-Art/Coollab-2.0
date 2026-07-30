@@ -23,7 +23,7 @@ pub fn test() -> Result<Ir> {
         0.0, 1.0, 1.0, // cyan
     ];
 
-    let layout_pos = graph.add_node(IrnVertexBufferLayout::new(
+    let position_vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -33,9 +33,13 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let vertex_count = positions.len() as u32 / 2; // 2 floats per vertex (X, Y)
-    let buf_pos = graph.add_node(IrnVertexBuffer::new(positions));
+    let position_vertex_buffer = {
+        let mut vertex_buffer_pos = IrnVertexBuffer::new();
+        vertex_buffer_pos.data = positions;
+        graph.add_node(vertex_buffer_pos)
+    };
 
-    let layout_col = graph.add_node(IrnVertexBufferLayout::new(
+    let color_vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         3 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -44,7 +48,11 @@ pub fn test() -> Result<Ir> {
             shader_location: 1,
         }],
     ));
-    let buf_col = graph.add_node(IrnVertexBuffer::new(colors));
+    let color_vertex_buffer = {
+        let mut vertex_buffer_col = IrnVertexBuffer::new();
+        vertex_buffer_col.data = colors;
+        graph.add_node(vertex_buffer_col)
+    };
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
         r#"
@@ -81,8 +89,8 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(layout_pos);
-        pipeline.add_vertex_buffer_layout(layout_col);
+        pipeline.add_vertex_buffer_layout(position_vertex_buffer_layout);
+        pipeline.add_vertex_buffer_layout(color_vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -105,8 +113,8 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(buf_pos);
-        render_pass.add_vertex_buffer(buf_col);
+        render_pass.add_vertex_buffer(position_vertex_buffer);
+        render_pass.add_vertex_buffer(color_vertex_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));

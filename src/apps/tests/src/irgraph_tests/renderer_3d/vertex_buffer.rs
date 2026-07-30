@@ -24,7 +24,11 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y)
-    let vertex_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
 
     let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
         r#"

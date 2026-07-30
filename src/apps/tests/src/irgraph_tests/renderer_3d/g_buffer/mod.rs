@@ -56,7 +56,7 @@ pub fn test() -> Result<Ir> {
         20, 21, 22, 22, 23, 20, // Bottom face
     ];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         6 * 4, // array_stride: 6 floats (X,Y,Z, Nx,Ny,Nz) * 4 bytes each
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -72,9 +72,17 @@ pub fn test() -> Result<Ir> {
             },
         ],
     ));
-    let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
     let index_count = indices.len() as u32;
-    let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
+    let index_buffer = {
+        let mut index_buffer = IrnIndexBuffer::new();
+        index_buffer.data = indices;
+        graph.add_node(index_buffer)
+    };
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
         include_str!("./vertex.wgsl"),
@@ -96,7 +104,7 @@ pub fn test() -> Result<Ir> {
         ));
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -150,8 +158,8 @@ pub fn test() -> Result<Ir> {
         render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
         render_pass.add_color_attachment("albedo", color_attachment_albedo);
         render_pass.add_color_attachment("normal", color_attachment_normal);
-        render_pass.add_vertex_buffer(v_buffer);
-        render_pass.set_index_buffer(i_buffer);
+        render_pass.add_vertex_buffer(vertex_buffer);
+        render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));

@@ -15,7 +15,7 @@ pub fn test() -> Result<Ir> {
         0.5, -0.5, // bottom right
     ];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -25,7 +25,11 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y)
-    let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
 
     // Uniform buffer setup
     let ubo_layout = UboLayoutDesc {
@@ -37,14 +41,15 @@ pub fn test() -> Result<Ir> {
         }],
     };
     let color_val = graph.add_node(IrnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into())));
-    let ubo = {
-        let mut ubo = IrnUniformBuffer::new(ubo_layout);
-        ubo.label = Some("Color UBO".into());
-        ubo.input_pin("u_color")
+    let uniform_buffer = {
+        let mut uniform_buffer = IrnUniformBuffer::new(ubo_layout);
+        uniform_buffer.label = Some("Color UBO".into());
+        uniform_buffer
+            .input_pin("u_color")
             .unwrap()
             .connect(color_val)
             .unwrap();
-        graph.add_node(ubo)
+        graph.add_node(uniform_buffer)
     };
 
     // Bind group setup
@@ -71,7 +76,7 @@ pub fn test() -> Result<Ir> {
         let mut bind_group = IrnBindGroup::new();
         bind_group.label = Some("UBO Bind Group".into());
         bind_group.layout.connect(layout.output_pin());
-        bind_group.add_entry("u_color_block", ubo);
+        bind_group.add_entry("u_color_block", uniform_buffer);
         graph.add_node(bind_group)
     };
 
@@ -113,7 +118,7 @@ fn main() -> @location(0) vec4f {
         pipeline.add_bind_group_layout(0, layout.output_pin());
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -137,7 +142,7 @@ fn main() -> @location(0) vec4f {
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(v_buffer);
+        render_pass.add_vertex_buffer(vertex_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
