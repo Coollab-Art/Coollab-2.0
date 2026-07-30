@@ -99,6 +99,16 @@ fn expand_one_image_call(
             &format!("_coollab_img_pixel_{image}"),
             vec![args.get(1)?.clone()],
         )),
+        // Direct sampling of an image (`texture2D` renamed by `opengl_to_vulkan`, coord
+        // already wrapped by `flip_y`) goes through the deterministic per-image sampler
+        // instead of a hardware sampler2D alias. An optional bias argument is dropped:
+        // the reference implementation (VVISF) has no mipmaps, so GL ignores it there too.
+        // Images passed as `sampler2D` values to user functions still sample in hardware
+        // (see `sampler_alias`). See `132-Deterministic Blit.md`.
+        "texture" => Some(ast::function_call(
+            &format!("_coollab_sample_{image}"),
+            vec![args.get(1)?.clone()],
+        )),
         _ => None,
     }
 }
@@ -321,12 +331,18 @@ mod tests {
 
     #[test]
     fn expand_texture_direct_call() {
-        // texture(imageName, coord) -> the image name becomes a sampler2D(...) alias.
+        // texture(imageName, coord) -> the deterministic per-image sampling helper.
         let result = ok_body("vec4 c = texture(iChannel0, uv);", &["iChannel0"]);
-        assert!(
-            result.contains("sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)"),
-            "{result}"
-        );
+        assert!(result.contains("_coollab_sample_iChannel0(uv)"), "{result}");
+    }
+
+    #[test]
+    fn expand_texture_direct_call_drops_bias() {
+        // The bias argument is dropped: the reference implementation (VVISF) has no
+        // mipmaps, so GL ignores it there too.
+        let result = ok_body("vec4 c = texture(iChannel0, uv, 2.0);", &["iChannel0"]);
+        // The full call including closing paren: a kept bias would make this `(uv, 2.)`.
+        assert!(result.contains("_coollab_sample_iChannel0(uv)"), "{result}");
     }
 
     #[test]
@@ -475,13 +491,14 @@ mod tests {
 
     #[test]
     fn expand_texture_and_texture2d_rect_coexist() {
-        // texture(my_image, ...) -> sampler alias; texture2DRect(my_image, ...) -> per-image pixel helper.
+        // texture(my_image, ...) -> deterministic sampling helper (normalized coords);
+        // texture2DRect(my_image, ...) -> per-image pixel helper.
         let result = ok_body(
             "vec4 c = texture(my_image, normCoord) + texture2DRect(my_image, pixelCoord);",
             &["my_image"],
         );
         assert!(
-            result.contains("sampler2D(my_imageCoollabTexture, my_imageCoollabSampler)"),
+            result.contains("_coollab_sample_my_image(normCoord)"),
             "{result}"
         );
         assert!(
@@ -504,17 +521,6 @@ mod tests {
         // not flagged, and the unknown name is left untouched.
         let result = ok_body("vec4 c = texture(typo, uv);", &["my_image"]);
         assert!(result.contains("texture(typo, uv)"), "{result}");
-    }
-
-    #[test]
-    fn expand_texture_with_bias_forwards_bias() {
-        // A third LOD-bias argument is preserved when the image name is aliased.
-        let result = ok_body("vec4 c = texture(my_image, uv, 2.0);", &["my_image"]);
-        assert!(
-            result.contains("sampler2D(my_imageCoollabTexture, my_imageCoollabSampler)"),
-            "{result}"
-        );
-        assert!(result.contains("2."), "bias forwarded: {result}");
     }
 
     #[test]

@@ -8,9 +8,10 @@ pub use crate::operations::frame_history::{
 };
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, OpBindGroupDesc,
-    OpBindGroupLayoutDesc, OpRenderPipelineDesc, OpShaderModuleDesc, OpUniformBufferDesc,
-    OpUninitializedDepth, OpUninitializedDepthDesc, UniformDesc, VertexBufferLayoutDesc,
+    BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyTextureSampling,
+    OpBindGroupDesc, OpBindGroupLayoutDesc, OpRenderPipelineDesc, OpShaderModuleDesc,
+    OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, TextureSampling,
+    UniformDesc, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpFlatColorDesc, OpImageSizeDesc, OpLoadImageDesc};

@@ -277,23 +277,24 @@ pub(super) fn create_pass_nodes(
     // written. Created lazily and reused (source nodes fold at lowering).
     let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
 
-    // One sampler-filter constant per texture, shared by every pass's bind group.
-    let shared_image_samplers: Vec<OutputPin<DtyInterpolationFilter>> = shared_image_entries
+    // One sampling-mode constant per texture, shared by every pass's bind group.
+    // Never `Trilinear`: the reference ISF implementation has no mipmaps.
+    let shared_image_samplers: Vec<OutputPin<DtyTextureSampling>> = shared_image_entries
         .iter()
-        .map(|entry| graph.add_node_constant(entry.filter).output_pin())
+        .map(|entry| graph.add_node_constant(entry.sampling).output_pin())
         .collect();
-    let named_buffer_samplers: Vec<OutputPin<DtyInterpolationFilter>> = named_buffers
+    let named_buffer_samplers: Vec<OutputPin<DtyTextureSampling>> = named_buffers
         .iter()
         .map(|buffer| {
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
-            // need Linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-            let filter = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
-                InterpolationFilter::Nearest
+            // need bilinear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
+            let sampling = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
+                TextureSampling::Nearest
             } else {
-                InterpolationFilter::Linear
+                TextureSampling::Bilinear
             };
-            graph.add_node_constant(filter).output_pin()
+            graph.add_node_constant(sampling).output_pin()
         })
         .collect();
 

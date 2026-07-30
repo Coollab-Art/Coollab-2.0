@@ -1,19 +1,12 @@
-use crate::{
-    all_tests_to_run::Filters, compare_images::ComparisonTolerance, test_kind::Kind, PreviewSize,
-    Result, RunMode,
-};
+use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
 use clap::{ArgGroup, Parser};
-use std::path::PathBuf;
 use utils::ImageSize;
 
 pub struct Args {
     pub filters: Filters,
-    pub reference_dir: Option<PathBuf>,
-    pub reference_override_dir: Option<PathBuf>,
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
-    pub tolerance: ComparisonTolerance,
 }
 
 /// Snapshot-test runner. Run every test, or filter down to a kind/folder/file.
@@ -47,14 +40,6 @@ struct Cli {
     #[arg(long, value_name = "PATTERN")]
     ignore_file: Vec<String>,
 
-    /// Reference image folder (default: apps/tests/refs/)
-    #[arg(long, value_name = "DIR")]
-    refs: Option<PathBuf>,
-
-    /// Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe
-    #[arg(long, value_name = "DIR")]
-    refs_override: Option<PathBuf>,
-
     /// Overwrite all reference images with current output
     #[arg(long)]
     update_refs: bool,
@@ -74,10 +59,6 @@ struct Cli {
     /// Print each test name as it runs
     #[arg(long, short)]
     verbose: bool,
-
-    /// Minimum SSIM score to accept as a success, in [0, 1]
-    #[arg(long, value_name = "F", value_parser = parse_ssim)]
-    ssim: Option<f64>,
 }
 
 pub fn parse_cli_args() -> Result<Args> {
@@ -95,11 +76,6 @@ pub fn parse_cli_args() -> Result<Args> {
         RunMode::Compare
     };
 
-    let mut tolerance = ComparisonTolerance::STRICT;
-    if let Some(min_ssim) = cli.ssim {
-        tolerance.min_ssim = min_ssim;
-    }
-
     let args = Args {
         filters: Filters {
             kinds: cli.kind,
@@ -109,31 +85,16 @@ pub fn parse_cli_args() -> Result<Args> {
             ignore_folders: cli.ignore_folder,
             ignore_files: cli.ignore_file,
         },
-        reference_dir: cli.refs,
-        reference_override_dir: cli.refs_override,
         run_mode,
         verbose: cli.verbose,
         benchmark: cli.benchmark,
-        tolerance,
     };
-
-    verify_args(&args)?;
 
     Ok(args)
 }
 
 fn parse_kind(value: &str) -> std::result::Result<Kind, String> {
     Kind::from_arg(value).map_err(|e| e.to_string())
-}
-
-fn parse_ssim(value: &str) -> std::result::Result<f64, String> {
-    let parsed: f64 = value
-        .parse()
-        .map_err(|e| format!("invalid float ({value:?}): {e}"))?;
-    if !(0.0..=1.0).contains(&parsed) {
-        return Err(format!("must be in [0, 1], got {parsed}"));
-    }
-    Ok(parsed)
 }
 
 /// `--preview`'s optional value: empty (the flag alone) means unspecified size,
@@ -148,22 +109,6 @@ fn parse_preview(value: &str) -> std::result::Result<PreviewSize, String> {
     } else {
         Err("expected no value, or a size like `1920x1080` or `*2`".to_string())
     }
-}
-
-fn verify_args(args: &Args) -> Result<()> {
-    // --refs-override only makes sense in Compare mode. In write modes the override
-    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
-    // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        return Err(
-            "--refs-override cannot be combined with --update-refs or --create-refs. \
-             The override folder is curated manually; drop --refs-override to refresh \
-             the primary refs instead."
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 fn parse_resolution(value: &str) -> Option<ImageSize> {

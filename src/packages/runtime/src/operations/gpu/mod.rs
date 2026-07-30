@@ -11,6 +11,7 @@ mod op_uninitialized_depth;
 mod op_uninitialized_image;
 mod op_vertex_buffer;
 pub(crate) mod shader;
+mod texture_sampling;
 
 pub use op_bind_group::*;
 pub use op_bind_group_layout::*;
@@ -25,3 +26,4 @@ pub use op_uninitialized_depth::*;
 pub use op_uninitialized_image::*;
 pub use op_vertex_buffer::*;
 pub use shader::*;
+pub use texture_sampling::*;

@@ -75,7 +75,7 @@ in vec2 texOffsets[5];
 #endif
 
 void main() {
-    int blurLevel = int(floor(blurAmount / 6.0));
+    int blurLevel = int(floor(blurAmount / 6.0 + 0.00001));
     float blurLevelModulus = mod(blurAmount, 6.0);
   //	first three passes are just copying the input image into the buffer at
   // varying sizes

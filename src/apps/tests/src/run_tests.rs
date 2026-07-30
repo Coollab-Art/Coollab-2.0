@@ -5,7 +5,7 @@
 
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
-use crate::compare_images::{ComparisonTolerance, compare_images};
+use crate::compare_images::{DEFAULT_SSIM, compare_images};
 use crate::fs::remove_files_if;
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
@@ -25,21 +25,13 @@ use variables::prelude::*;
 /// Configuration shared by every layer of a test run. Built once in `main` and
 /// threaded by reference through `run_tests` -> `run_test` ->
 /// `run_single_test_case`. Leaf comparison helpers take only the fields they
-/// need (`tmp_dir`, `tolerance`) rather than the whole config.
-///
-/// `reference_override_dir` is checked before `reference_dir`: if a per-test
-/// override reference exists in that folder, the runner uses it; otherwise it
-/// falls back to `reference_dir`. CI uses this to keep a sparse set of
-/// lavapipe-specific override references on top of the primary dev-GPU
-/// references (only shaders that genuinely differ between renderers).
+/// need (`tmp_dir`) rather than the whole config.
 pub struct TestRunConfig<'a> {
     pub reference_dir: &'a Path,
-    pub reference_override_dir: Option<&'a Path>,
     pub tmp_dir: &'a Path,
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
-    pub tolerance: ComparisonTolerance,
 }
 
 /// Runs every test and returns the results, plus the set of file names written
@@ -295,19 +287,9 @@ fn run_single_test_case(
             progress_bar.set_message(ref_file_name.clone());
         }
         let reference_image_name = format!("{ref_file_name}.png");
-        let primary_reference_path = config.reference_dir.join(&reference_image_name);
-        // Compare against the curated override (e.g. refs-ci/) when one exists for
-        // this filename, else the primary ref. Writes always target the primary -
-        // the override is curated by hand, not generated.
-        let override_reference_path = config
-            .reference_override_dir
-            .map(|dir| dir.join(&reference_image_name))
-            .filter(|path| path.exists());
-        let effective_reference_path = override_reference_path
-            .as_ref()
-            .unwrap_or(&primary_reference_path);
+        let reference_path = config.reference_dir.join(&reference_image_name);
 
-        if config.run_mode == RunMode::CreateMissingRefs && primary_reference_path.exists() {
+        if config.run_mode == RunMode::CreateMissingRefs && reference_path.exists() {
             continue;
         }
 
@@ -329,17 +311,17 @@ fn run_single_test_case(
         let outcome = match config.run_mode {
             RunMode::Compare => compare_with_reference(
                 &cpu_image,
-                effective_reference_path,
+                &reference_path,
                 config.tmp_dir,
                 &ref_file_name,
-                config.tolerance,
+                test_case.ssim.unwrap_or(DEFAULT_SSIM),
                 tmp_files_created,
             ),
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
                 save_reference(
                     &cpu_image,
                     config.reference_dir,
-                    &primary_reference_path,
+                    &reference_path,
                     config.verbose,
                 );
                 TestOutcome::ReferenceCreated
@@ -514,7 +496,7 @@ fn compare_with_reference(
     reference_path: &Path,
     tmp_dir: &Path,
     full_test_case_name: &str,
-    tolerance: ComparisonTolerance,
+    min_ssim: f64,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
     let reference_image = match image::open(reference_path) {
@@ -525,7 +507,7 @@ fn compare_with_reference(
     };
     let reference_pixels = reference_image.to_rgba8();
 
-    let comparison = compare_images(cpu_image, &reference_pixels, tolerance);
+    let comparison = compare_images(cpu_image, &reference_pixels, min_ssim);
 
     if comparison.passed {
         TestOutcome::Passed {

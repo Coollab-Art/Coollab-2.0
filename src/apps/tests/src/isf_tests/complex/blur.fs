@@ -18,7 +18,7 @@ void main() {
   vec2 uv = isf_FragNormCoord;
   vec3 sum = vec3(0);
   for (int i = -20; i <= 20; ++i) {
-    float offset = i / RENDERSIZE.y;
+    float offset = float(i) / RENDERSIZE.y;
     if (PASSINDEX == 0) {
       sum += IMG_NORM_PIXEL(inputImage, uv + vec2(offset, 0)).rgb;
     } else {

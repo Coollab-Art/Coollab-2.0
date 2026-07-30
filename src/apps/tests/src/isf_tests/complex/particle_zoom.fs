@@ -50,7 +50,25 @@
 precision mediump float;
 #endif
 
-float ran(vec2 seed) { return fract(sin(seed.x + seed.y * 1e3) * 1e5); }
+uint uint_hash_1D_to_1D(uint seed)
+{
+    // A single iteration of Bob Jenkins' One-At-A-Time hashing algorithm.
+    seed += (seed << 10u);
+    seed ^= (seed >> 6u);
+    seed += (seed << 3u);
+    seed ^= (seed >> 11u);
+    seed += (seed << 15u);
+    return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed)
+{
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+
+float ran(vec2 seed) {
+    uint h = uint_hash_2D_to_1D(uvec2(floatBitsToUint(seed.x), floatBitsToUint(seed.y)));
+    return float(h) * (1.0 / 4294967296.0);
+}
 
 float Cell(vec2 coord) {
   vec2 cell = fract(coord) * vec2(.5, 2.) - vec2(.1, .5);
