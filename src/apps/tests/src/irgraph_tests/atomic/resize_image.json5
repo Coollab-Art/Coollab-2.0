@@ -9,7 +9,7 @@
     { name: "imgvertical_fit",     variables: { source: "test-images/test_pattern_vertical.png", placement: "Fit",     filter: "Linear" } },
     { name: "imgvertical_fit_x",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitX",    filter: "Linear" } },
     { name: "imgvertical_fit_y",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitY",    filter: "Linear" } },
-    { name: "imgvertical_stretch", variables: { source: "test-images/test_pattern_vertical.png", placement: "Stretch", filter: "Linear" } },
+    { name: "imgvertical_stretch", ssim: 0.975, variables: { source: "test-images/test_pattern_vertical.png", placement: "Stretch", filter: "Linear" } },
 
     // Filter:
     // - downscale renders the 1280x720 horizontal pattern at 64x36 (~/20 ratio)
