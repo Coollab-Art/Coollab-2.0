@@ -67,8 +67,8 @@ float sh(vec3 p, float d, float a, float s, float o) {
     p.xy *= rotate2d(a);
     p.xz *= rotate2d(a * 0.5);
     p.yz *= rotate2d(a + a);
-    // pick semi-random axis for plane
-    int axis = i % 3;
+    // pick semi-random axis for plane (i - (i/3)*3 == i % 3, which GLSL ES 1.00 lacks)
+    int axis = i - (i / 3) * 3;
     float c = axis == 0 ? p.x : axis == 1 ? p.y : p.z;
     // subtract plane from object, using onioning and offset
     // to give the plane thickness and move it away from the centre

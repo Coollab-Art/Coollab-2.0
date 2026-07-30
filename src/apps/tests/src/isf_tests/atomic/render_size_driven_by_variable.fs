@@ -17,10 +17,18 @@
     },
     "PASSES": [
         {
+            "TARGET": "sized",
             "WIDTH": "$render_size",
             "HEIGHT": "$render_size*2"
-        }
+        },
+        {}
     ]
 }*/
 
-void main() { gl_FragColor = IMG_NORM_PIXEL(importedImage, isf_FragNormCoord); }
+void main() {
+  if (PASSINDEX == 0) {
+    gl_FragColor = IMG_NORM_PIXEL(importedImage, isf_FragNormCoord);
+  } else {
+    gl_FragColor = IMG_NORM_PIXEL(sized, isf_FragNormCoord);
+  }
+}

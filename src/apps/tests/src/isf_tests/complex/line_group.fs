@@ -144,14 +144,14 @@ float nearestNodeIndex(float x) {
   if (x < leftX)
     return 0.;
   else if (x > rightX)
-    return lineCount - 1;
+    return lineCount - 1.0;
 
   //	if there are two nodes, the distance between them is the total width
   //	if there are three nodes, the distance between them is half the total
   // width 	etc, etc
   float totalNormLength = abs(startPt.x - endPt.x);
 
-  float distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1);
+  float distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1.0);
 
   float nearestNode = (x - leftX) / distanceBetweenNodes;
 
@@ -172,7 +172,7 @@ float nearestXForNodeIndex(int i) {
   // width 	etc, etc
   float totalNormLength = abs(startPt.x - endPt.x);
 
-  float distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1);
+  float distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1.0);
 
   float nearestNode = float(i);
 
@@ -195,7 +195,7 @@ float nearestYForNodeIndex(int i) {
   // width 	etc, etc
   float totalNormLength = abs(startPt.y - endPt.y);
 
-  float distanceBetweenNodes = totalNormLength * RENDERSIZE.y / (lineCount - 1);
+  float distanceBetweenNodes = totalNormLength * RENDERSIZE.y / (lineCount - 1.0);
 
   float nearestNode = float(i);
 
@@ -382,7 +382,12 @@ void main() {
   int rNode = int(nearestNodeIndex(loc.x + radius));
   rNode = (rNode >= int(lineCount)) ? int(lineCount) - 1 : rNode;
 
-  for (int i = lNode; i <= rNode; ++i) {
+  //	GLSL ES 1.00 requires a constant loop-index initializer, so iterate from 0
+  //	up to lineCount's declared MAX (360) and offset/break inside.
+  for (int loopIndex = 0; loopIndex <= 360; ++loopIndex) {
+    int i = loopIndex + lNode;
+    if (i > rNode)
+      break;
     //	determine the overall progress of the lines being drawn
     float progress = (reverseOrder) ? float(i) / (lineCount - 1.0)
                                     : 1.0 - float(i) / (lineCount - 1.0);

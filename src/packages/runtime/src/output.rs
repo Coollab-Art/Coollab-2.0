@@ -81,7 +81,7 @@ impl Output for WindowOutput {
             BlitSettings {
                 dst_rect: preview_rect.0,
                 filter: wgpu::FilterMode::Linear,
-                src_is_srgb: true, // Shaders output sRGB
+                src_is_srgb: true,
             },
         );
 

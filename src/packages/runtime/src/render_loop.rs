@@ -253,7 +253,7 @@ fn run(
                     height: surface_texture.texture.height(),
                 })),
                 filter: wgpu::FilterMode::Linear,
-                src_is_srgb: true, // Shaders output sRGB
+                src_is_srgb: true,
             },
         );
         rt.wgpu().queue.submit([encoder.finish()]);

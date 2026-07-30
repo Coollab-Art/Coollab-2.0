@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "Sampling currently seems broken in coollab - this test should render like this : https://editor.isf.video/shaders/6a58b341a7c27b001a6adcfa",
+    "DESCRIPTION": "Pixel-precise IMG_PIXEL reads of a persistent buffer. Three colored bands at the bottom; the rest samples fixed columns of the previous frame AT ITS OWN ROW, a self-referential fixed point that must stay transparent forever from a cold start. CAREFUL: editor.isf.video renders this wrongly (full vertical bands): its regex-based macro expansion truncates IMG_PIXEL(img, vec2(a, b)) at the inner comma into the broadcast vec2(a), sampling a fixed pixel. Hoist the coord into a variable to compare against the editor.",
     "ISFVSN": "2",
     "CATEGORIES": [
         "TEST-GLSL FX"

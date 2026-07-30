@@ -36,6 +36,9 @@ pub fn compare_images(
 
 /// Mean SSIM over the four RGBA channels treated as grayscale planes - every
 /// channel gets equal weight, including alpha.
+///
+/// Color channels are premultiplied by alpha so the invisible color of transparent
+/// pixels can't skew the score
 fn mean_ssim_rgba(actual: &RgbaImage, reference: &RgbaImage) -> f64 {
     let mut sum = 0.0;
     for channel in 0..4 {
@@ -59,10 +62,17 @@ fn mean_ssim_rgba(actual: &RgbaImage, reference: &RgbaImage) -> f64 {
 // accurate) but is AGPL-3.0, which would force the whole project under copyleft.
 // See `77-CI Tests and Release Builds.md` for the full library-choice rationale.
 fn extract_channel(image: &RgbaImage, channel_index: usize) -> image::GrayImage {
+    const ALPHA_CHANNEL: usize = 3;
     let (width, height) = image.dimensions();
     let mut plane = image::GrayImage::new(width, height);
-    for (src, dst) in image.pixels().zip(plane.pixels_mut()) {
-        dst.0[0] = src.0[channel_index];
+    for (source, destination) in image.pixels().zip(plane.pixels_mut()) {
+        let value = u32::from(source.0[channel_index]);
+        destination.0[0] = if channel_index == ALPHA_CHANNEL {
+            value as u8
+        } else {
+            let alpha = u32::from(source.0[ALPHA_CHANNEL]);
+            ((value * alpha + 127) / 255) as u8
+        };
     }
     plane
 }

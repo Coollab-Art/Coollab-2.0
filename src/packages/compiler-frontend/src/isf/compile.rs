@@ -239,10 +239,23 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
 }
 
 fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
-    match &isf.meta.PASSES {
+    let mut passes = match &isf.meta.PASSES {
         Some(passes) if !passes.is_empty() => passes.clone(),
         _ => vec![isf::Pass::default()],
+    };
+    // WIDTH/HEIGHT only size named TARGET buffers; a pass without a TARGET
+    // renders at the requested render size and its size expressions are ignored.
+    // Matches both reference implementations (VVISF-GL and the JS
+    // port). Stripping them here lets everything downstream (render-size
+    // expressions, RENDERSIZE UBO fields, size-key dedup) treat such passes as
+    // plain render-size passes.
+    for pass in &mut passes {
+        if pass.TARGET.is_none() {
+            pass.WIDTH = None;
+            pass.HEIGHT = None;
+        }
     }
+    passes
 }
 
 pub(super) struct NamedBuffer {

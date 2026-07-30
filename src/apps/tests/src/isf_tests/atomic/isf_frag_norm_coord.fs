@@ -5,5 +5,5 @@
 
 void main() {
   vec2 uv = isf_FragNormCoord;
-  gl_FragColor = vec4(fract(uv * 4), 0., 1.);
+  gl_FragColor = vec4(fract(uv * 4.0), 0., 1.);
 }

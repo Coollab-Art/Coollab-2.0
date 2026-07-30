@@ -73,6 +73,8 @@ Rejected alternatives (a future agent might re-propose either):
 
 Known open risk when this landed: with `refs-ci/` gone, CI compares every test against `refs/` at the 0.98 default, so any test not yet made deterministic fails until it's migrated to `deterministic/` or given its own `ssim` (10 such failures existed on the branch at the time — expected, being fixed).
 
+*2026 July 30 - the cleanup actually finished.* The section above described the deletions as done, but only the *use* of the flags had been removed: `--refs`, `--refs-override` and their `Args` fields were still parsed (silently ignored, since `main` hardcoded `refs/`), the write-mode `verify_args` guard was still there, and CI still passed `--refs-override refs-ci` plus the by-then-deleted `--ssim 0.98` — which made the snapshot job fail at argument parsing, so **the weekly CI snapshot run had been broken since**. Two lessons, both about this doc rather than the design: a post-mortem written at decision time can drift ahead of the code, and a dead CLI flag is invisible until something depends on it. When deleting a flag, grep the workflows in the same change.
+
 ### Snapshot tests run in debug, not release
 
 CI runs `cargo run -p tests` (no `--release`). Two reasons:
