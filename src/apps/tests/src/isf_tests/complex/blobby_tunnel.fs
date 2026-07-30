@@ -10,25 +10,6 @@
     ]
 }*/
 
-vec4 deterministic_bilinear(sampler2D tex, vec2 normCoord, vec2 texSize) {
-    vec2 pos = normCoord * texSize - 0.5;
-    vec2 f = fract(pos);
-    
-    vec2 p00 = clamp(floor(pos) + vec2(0.0, 0.0), vec2(0.0), texSize - 1.0);
-    vec2 p10 = clamp(floor(pos) + vec2(1.0, 0.0), vec2(0.0), texSize - 1.0);
-    vec2 p01 = clamp(floor(pos) + vec2(0.0, 1.0), vec2(0.0), texSize - 1.0);
-    vec2 p11 = clamp(floor(pos) + vec2(1.0, 1.0), vec2(0.0), texSize - 1.0);
-
-    vec4 c00 = texture2D(tex, (p00 + 0.5) / texSize);
-    vec4 c10 = texture2D(tex, (p10 + 0.5) / texSize);
-    vec4 c01 = texture2D(tex, (p01 + 0.5) / texSize);
-    vec4 c11 = texture2D(tex, (p11 + 0.5) / texSize);
-
-    vec4 c0 = mix(c00, c10, f.x);
-    vec4 c1 = mix(c01, c11, f.x);
-    return mix(c0, c1, f.y);
-}
-
 #define STEPS 128
 #define PRECISION 0.0001
 #define DEPTH 50.0
@@ -82,10 +63,10 @@ vec3 getNormal(vec3 p) {
 
 vec3 relief(vec2 p) {
   vec2 e = vec2(RELIEF_DEPTH, 0);
-  vec3 n = normalize(vec3(length(deterministic_bilinear(iChannel0, p + e.xy, IMG_SIZE(iChannel0)).rgb) -
-                              length(deterministic_bilinear(iChannel0, p - e.xy, IMG_SIZE(iChannel0)).rgb),
-                          length(deterministic_bilinear(iChannel0, p + e.yx, IMG_SIZE(iChannel0)).rgb) -
-                              length(deterministic_bilinear(iChannel0, p - e.yx, IMG_SIZE(iChannel0)).rgb),
+  vec3 n = normalize(vec3(length(texture2D(iChannel0, p + e.xy).rgb) -
+                              length(texture2D(iChannel0, p - e.xy).rgb),
+                          length(texture2D(iChannel0, p + e.yx).rgb) -
+                              length(texture2D(iChannel0, p - e.yx).rgb),
                           RELIEF_Z));
 
   return n;
@@ -135,7 +116,7 @@ void main() {
   Object o = march(ray);
 
   float res = 5.0;
-  vec3 col = deterministic_bilinear(iChannel0, o.position.xz * res, IMG_SIZE(iChannel0)).bgr;
+  vec3 col = texture2D(iChannel0, o.position.xz * res).bgr;
   vec3 bm = relief(o.position.xz * res);
   vec3 n = -normalize(getNormal(o.position) + bm);
 

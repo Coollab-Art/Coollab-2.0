@@ -55,8 +55,7 @@
     "PASSES": [
         {
             "TARGET": "trailBuffer",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         }
     ]
 }*/

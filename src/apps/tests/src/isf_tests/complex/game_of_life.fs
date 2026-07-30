@@ -34,8 +34,7 @@
     "PASSES": [
         {
             "TARGET": "lastData",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         },
         {}
     ]

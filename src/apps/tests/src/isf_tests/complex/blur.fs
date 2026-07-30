@@ -8,12 +8,9 @@
     ],
     "PASSES": [
         {
-            "TARGET": "wipImage",
-            "FLOAT": true
+            "TARGET": "wipImage"
         },
-        {
-            "FLOAT": true
-        }
+        {}
     ]
 }*/
 

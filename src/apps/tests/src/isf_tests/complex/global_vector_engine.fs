@@ -97,8 +97,7 @@
         },
         {
             "TARGET": "fb",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         }
     ]
 }*/

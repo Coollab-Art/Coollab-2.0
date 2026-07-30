@@ -23,74 +23,63 @@
             "TARGET": "halfSizeBaseRender",
             "WIDTH": "floor($WIDTH/3.0)",
             "HEIGHT": "floor($HEIGHT/3.0)",
-            "DESCRIPTION": "Pass 0",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 0"
         },
         {
             "TARGET": "quarterSizeBaseRender",
             "WIDTH": "floor($WIDTH/6.0)",
             "HEIGHT": "floor($HEIGHT/6.0)",
-            "DESCRIPTION": "Pass 1",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 1"
         },
         {
             "TARGET": "eighthSizeBaseRender",
             "WIDTH": "floor($WIDTH/12.0)",
             "HEIGHT": "floor($HEIGHT/12.0)",
-            "DESCRIPTION": "Pass 2",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 2"
         },
         {
             "TARGET": "eighthGaussA",
             "WIDTH": "floor($WIDTH/12.0)",
             "HEIGHT": "floor($HEIGHT/12.0)",
-            "DESCRIPTION": "Pass 3",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 3"
         },
         {
             "TARGET": "eighthGaussB",
             "WIDTH": "floor($WIDTH/12.0)",
             "HEIGHT": "floor($HEIGHT/12.0)",
-            "DESCRIPTION": "Pass 4",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 4"
         },
         {
             "TARGET": "quarterGaussA",
             "WIDTH": "floor($WIDTH/6.0)",
             "HEIGHT": "floor($HEIGHT/6.0)",
-            "DESCRIPTION": "Pass 5",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 5"
         },
         {
             "TARGET": "quarterGaussB",
             "WIDTH": "floor($WIDTH/6.0)",
             "HEIGHT": "floor($HEIGHT/6.0)",
-            "DESCRIPTION": "Pass 6",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 6"
         },
         {
             "TARGET": "halfGaussA",
             "WIDTH": "floor($WIDTH/3.0)",
             "HEIGHT": "floor($HEIGHT/3.0)",
-            "DESCRIPTION": "Pass 7",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 7"
         },
         {
             "TARGET": "halfGaussB",
             "WIDTH": "floor($WIDTH/3.0)",
             "HEIGHT": "floor($HEIGHT/3.0)",
-            "DESCRIPTION": "Pass 8",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 8"
         },
         {
             "TARGET": "fullGaussA",
-            "DESCRIPTION": "Pass 9",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 9"
         },
         {
             "TARGET": "fullGaussB",
-            "DESCRIPTION": "Pass 10",
-            "FLOAT": true
+            "DESCRIPTION": "Pass 10"
         }
     ]
 }*/

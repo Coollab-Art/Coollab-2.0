@@ -29,18 +29,14 @@
         {
             "TARGET": "smaller",
             "WIDTH": "max(floor($WIDTH*0.02),1.0)",
-            "HEIGHT": "max(floor($HEIGHT*0.02),1.0)",
-            "FLOAT": true
+            "HEIGHT": "max(floor($HEIGHT*0.02),1.0)"
         },
         {
             "TARGET": "small",
             "WIDTH": "max(floor($WIDTH*0.25),1.0)",
-            "HEIGHT": "max(floor($HEIGHT*0.25),1.0)",
-            "FLOAT": true
+            "HEIGHT": "max(floor($HEIGHT*0.25),1.0)"
         },
-        {
-            "FLOAT": true
-        }
+        {}
     ]
 }*/
 

@@ -30,24 +30,19 @@
             "TARGET": "maskBuffer",
             "WIDTH": "$WIDTH/4.0",
             "HEIGHT": "$HEIGHT/4.0",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         },
         {
             "TARGET": "delayBuffer",
             "WIDTH": "$WIDTH/4.0",
             "HEIGHT": "$HEIGHT/4.0",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         },
         {
             "TARGET": "feedbackBuffer",
-            "PERSISTENT": true,
-            "FLOAT": true
+            "PERSISTENT": true
         },
-        {
-            "FLOAT": true
-        }
+        {}
     ]
 }*/
 
