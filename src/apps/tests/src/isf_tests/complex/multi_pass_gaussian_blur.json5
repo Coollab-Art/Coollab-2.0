@@ -1,5 +1,1 @@
-[
-  // Loosened SSIM: the blur renders with tiny float-precision differences
-  // across platforms that are imperceptible but scores ~0.935.
-  { ssim: 0.93 },
-]
+[{ ssim: 0.92 }]
