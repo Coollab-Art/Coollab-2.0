@@ -78,9 +78,11 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            preview_rect.0,
-            wgpu::FilterMode::Linear,
-            true, // Shaders output sRGB
+            BlitSettings {
+                dst_rect: preview_rect.0,
+                filter: wgpu::FilterMode::Linear,
+                src_is_srgb: true, // Shaders output sRGB
+            },
         );
 
         ctx.queue.submit([encoder.finish()]);

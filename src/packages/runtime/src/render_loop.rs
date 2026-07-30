@@ -1,7 +1,7 @@
 // See `62-Output System.md`
 
 use crate::executor::Runtime;
-use crate::gpu::texture_blitter::TextureBlitter;
+use crate::gpu::texture_blitter::{BlitSettings, TextureBlitter};
 use crate::image_data::ImageData;
 use crate::operations::prelude::ResizePlacement;
 use crate::output_configuration::SizeConstraint;
@@ -247,12 +247,14 @@ fn run(
             &mut encoder,
             &src_view,
             &dst_view,
-            blit_rect.unwrap_or(Rect::from_size(ImageSize {
-                width: surface_texture.texture.width(),
-                height: surface_texture.texture.height(),
-            })),
-            wgpu::FilterMode::Linear,
-            true, // Shaders output sRGB
+            BlitSettings {
+                dst_rect: blit_rect.unwrap_or(Rect::from_size(ImageSize {
+                    width: surface_texture.texture.width(),
+                    height: surface_texture.texture.height(),
+                })),
+                filter: wgpu::FilterMode::Linear,
+                src_is_srgb: true, // Shaders output sRGB
+            },
         );
         rt.wgpu().queue.submit([encoder.finish()]);
         drop(rt);

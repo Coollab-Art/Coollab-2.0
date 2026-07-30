@@ -2,7 +2,7 @@
 // filtering is done manually in the shader (see blit.wgsl) so that blits are
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
-// e.g. macOS and Windows. See `132-Deterministic Blit.md`.
+// e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use utils::Rect;
 use wgpu::util::DeviceExt;
 use wgpu::{
@@ -133,6 +133,20 @@ impl<'a> TextureBlitterBuilder<'a> {
     }
 }
 
+/// Where a blit writes and how it samples.
+#[derive(Debug, Clone, Copy)]
+pub struct BlitSettings {
+    /// The rect of the destination to write into; fragments outside it are left
+    /// untouched. Use `Rect::from_size(dst_size)` to fill the whole destination.
+    pub dst_rect: Rect<f32>,
+    /// How to interpolate between source texels.
+    pub filter: FilterMode,
+    /// When the source holds sRGB values *and* the destination format is sRGB,
+    /// converts to linear first so the hardware's linear->sRGB encoding cancels out
+    /// and the original values survive. See `59-Surface Color Space Handling.md`.
+    pub src_is_srgb: bool,
+}
+
 /// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> + u32,
 /// padded to a 16-byte multiple).
 #[repr(C)]
@@ -178,19 +192,20 @@ impl TextureBlitter {
     /// - `encoder` - A [`CommandEncoder`]
     /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    /// - `dst_rect` - The rect of the destination to blit into (fragments outside it are left untouched). Pass `Rect::from_size(dst_size)` to fill the whole destination.
-    /// - `filter` - How to interpolate between source texels.
-    /// - `src_is_srgb` - When true, and if the destination format is sRGB., applies sRGB->linear conversion before writing. This compensates for sRGB destination formats that apply hardware linear->sRGB encoding.
+    /// - `settings` - Where in the destination to write, and how to sample the source.
     pub fn blit(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
         src: &TextureView,
         dst: &TextureView,
-        dst_rect: Rect<f32>,
-        filter: FilterMode,
-        src_is_srgb: bool,
+        settings: BlitSettings,
     ) {
+        let BlitSettings {
+            dst_rect,
+            filter,
+            src_is_srgb,
+        } = settings;
         let params = BlitParams {
             rect: [dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h],
             filter_mode: match filter {

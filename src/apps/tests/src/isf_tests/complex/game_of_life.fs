@@ -122,16 +122,20 @@ void main() {
       vec4 colorLB = get_pixel(vec2(-1.0, -1.0));
       vec4 colorRB = get_pixel(vec2(1.0, -1.0));
 
+      // Compared against midpoints (1.5 / 2.5 / 3.5) rather than the integers
+      // themselves: the sum of sampled cells lands within an ulp of an integer,
+      // not exactly on it, so integer boundaries flip depending on the platform's
+      // texture filtering and float rounding.
       float neighborSum = gray(colorL + colorR + colorA + colorB + colorLA +
                               colorRA + colorLB + colorRB);
       float state = gray(color);
 
       //	live cell
       if (state > 0.0) {
-        if (neighborSum < 2.0) {
+        if (neighborSum < 1.5) {
           //	under population
           inputPixelColor = vec4(0.0);
-        } else if (neighborSum < 4.0) {
+        } else if (neighborSum < 3.5) {
           //	status quo
           inputPixelColor = vec4(1.0);
 
@@ -147,10 +151,10 @@ void main() {
       }
       //	dead cell
       else {
-        if ((neighborSum > 2.0) && (neighborSum < 4.0)) {
+        if ((neighborSum > 2.5) && (neighborSum < 3.5)) {
           //	reproduction
           inputPixelColor = vec4(1.0);
-        } else if (neighborSum < 2.0) {
+        } else if (neighborSum < 1.5) {
           //	spontaneous reproduction
           float alive = rand_at_pixel(uvec2(floor(loc)), uint(floor(TIME * 100.0 + 0.5)) + 2000000u);
           if (alive > 1.0 - randomRegrowth) {

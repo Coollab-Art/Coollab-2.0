@@ -187,10 +187,12 @@ impl ImageData {
                     mip_level_count: Some(1),
                     ..Default::default()
                 }),
-                // Same-size blit: Nearest copies texels exactly.
-                Rect::from_size(size),
-                wgpu::FilterMode::Nearest,
-                false,
+                BlitSettings {
+                    dst_rect: Rect::from_size(size),
+                    // Same-size blit: Nearest copies texels exactly.
+                    filter: wgpu::FilterMode::Nearest,
+                    src_is_srgb: false,
+                },
             );
         }
         Ok(ImageData::from_gpu(destination, self.color_space()))
@@ -268,9 +270,11 @@ impl ImageData {
             &mut encoder,
             &source.create_view(&Default::default()),
             &dst_view,
-            dst_rect,
-            filter.to_wgpu(),
-            false,
+            BlitSettings {
+                dst_rect,
+                filter: filter.to_wgpu(),
+                src_is_srgb: false,
+            },
         );
 
         // Generate mipmaps
@@ -480,15 +484,17 @@ fn submit_gpu_readback(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("submit_gpu_readback"),
         });
-    // Same-size blit: Nearest copies texels exactly.
     blitter.blit(
         &ctx.wgpu.device,
         &mut encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
-        Rect::from_size(ImageSize { width, height }),
-        wgpu::FilterMode::Nearest,
-        false,
+        BlitSettings {
+            dst_rect: Rect::from_size(ImageSize { width, height }),
+            // Same-size blit: Nearest copies texels exactly.
+            filter: wgpu::FilterMode::Nearest,
+            src_is_srgb: false,
+        },
     );
 
     // Copy to the buffer to get the pixels on the CPU

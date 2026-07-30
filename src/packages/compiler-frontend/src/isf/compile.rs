@@ -254,13 +254,13 @@ pub(super) struct NamedBuffer {
 
 /// A shared-group texture binding: the name it binds under in the shader, the
 /// node producing the image (a `GraphInput` for an ISF INPUT, a `LoadImage` for
-/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and the sampler
-/// filter. `create_pass_nodes` turns each into a render-pass input pin +
+/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and how the shader
+/// samples it. `create_pass_nodes` turns each into a render-pass input pin +
 /// `Connection`.
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<DtyImage>,
-    pub filter: InterpolationFilter,
+    pub sampling: TextureSampling,
 }
 
 fn has_custom_size(pass: &isf::Pass) -> bool {
@@ -528,26 +528,21 @@ layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sample
         );
         self.image_names.push(name.to_owned());
 
-        // Deterministic bilinear sampling (texelFetch + f32 math, clamp-to-edge),
-        // matching the reference ISF implementation (VVISF): GL_LINEAR without
-        // mipmaps. Hardware samplers quantize the filtering fraction with
-        // vendor-specific precision and pick mip levels from derivatives, which
-        // makes renders differ across platforms. See `132-Deterministic Blit.md`.
+        // The single point where every ISF image sampling goes through, so the
+        // filtering strategy is one edit away. Hardware bilinear on mip 0 only
+        // (`SamplerCache` clamps the LOD), matching the reference implementation
+        // VVISF: GL_LINEAR min/mag, no mipmaps, so a shader's LOD bias is ignored.
+        //
+        // The hardware sampler quantizes the interpolation fraction with
+        // vendor-specific precision, so renders are not bit-identical across
+        // platforms; a `texelFetch` + manual `mix` version is deterministic but
+        // costs ~1.8x on multi-tap shaders (blurs). See `132-Texture Sampling and VVISF Parity.md`.
+        //
         // `uv` is in wgpu convention (Y=0 at top), i.e. already Y-flipped by the caller.
         self.image_functions += &format!(
             r"
 vec4 _coollab_sample_{name}(vec2 uv) {{
-    vec2 unnorm = uv * {name}CoollabSize - 0.5;
-    vec2 base = floor(unnorm);
-    vec2 fract_part = unnorm - base;
-    ivec2 max_texel = ivec2({name}CoollabSize) - 1;
-    ivec2 p00 = clamp(ivec2(base), ivec2(0), max_texel);
-    ivec2 p11 = clamp(ivec2(base) + 1, ivec2(0), max_texel);
-    vec4 c00 = texelFetch(sampler2D({name}CoollabTexture, {name}CoollabSampler), p00, 0);
-    vec4 c10 = texelFetch(sampler2D({name}CoollabTexture, {name}CoollabSampler), ivec2(p11.x, p00.y), 0);
-    vec4 c01 = texelFetch(sampler2D({name}CoollabTexture, {name}CoollabSampler), ivec2(p00.x, p11.y), 0);
-    vec4 c11 = texelFetch(sampler2D({name}CoollabTexture, {name}CoollabSampler), p11, 0);
-    return mix(mix(c00, c10, fract_part.x), mix(c01, c11, fract_part.x), fract_part.y);
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), uv);
 }}
 "
         );

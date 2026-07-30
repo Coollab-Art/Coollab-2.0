@@ -3,7 +3,7 @@
 // sampler, whose vendor-specific fraction quantization would make mip contents
 // differ across platforms. The render target is the destination mip level, the
 // bound texture is a single-mip view of the level above it.
-// See `132-Deterministic Blit.md`.
+// See `132-Texture Sampling and VVISF Parity.md`.
 
 @group(0) @binding(0)
 var source_texture: texture_2d<f32>;

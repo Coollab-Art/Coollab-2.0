@@ -220,8 +220,10 @@ pub fn test() -> Result<Ir> {
         graph.add_node(final_pipeline)
     };
 
+    // The final pass resolves the G-buffer 1:1, so it never minifies and has no
+    // use for the mip chain.
     let sampler = graph.add_node(IrNode::Constant(ConstantSource {
-        value: runtime::operations::prelude::InterpolationFilter::Linear.to_value(),
+        value: runtime::operations::prelude::TextureSampling::Bilinear.to_value(),
     }));
 
     let color_attachment_final = initial_color_attachment(

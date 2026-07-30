@@ -4,7 +4,7 @@
 // makes renders differ across platforms. The destination rect is passed as a
 // uniform and mapped from `@builtin(position)` in the fragment shader (no
 // viewport, no interpolated varyings), so all coordinate math is plain IEEE f32.
-// See `132-Deterministic Blit.md`.
+// See `132-Texture Sampling and VVISF Parity.md`.
 
 struct BlitParams {
     // Destination rect in pixels of the target texture: x, y, w, h.
