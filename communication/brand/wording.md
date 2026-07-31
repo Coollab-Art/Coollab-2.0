@@ -12,13 +12,12 @@ Remove the markdown syntax on platform that don't support it.
   - [Try it](#try-it)
   - [Blog / news post](#blog--news-post)
   - [Community / help / behind-the-scenes](#community--help--behind-the-scenes)
-  - [Crowdfunding moment](#crowdfunding-moment)
+  - [Crowdfunding phase](#crowdfunding-phase)
 - [Hashtags](#hashtags)
   - [Core (always-on base)](#core-always-on-base)
   - [General / showcase](#general--showcase)
   - [VJ / live performance](#vj--live-performance)
   - [Dev / tech / open-source](#dev--tech--open-source)
-- [Coollab IS / IS NOT](#coollab-is--is-not)
 
 
 ## Descriptions
@@ -50,11 +49,11 @@ Coollab can be used for VJing, exporting videos, creating interactive installati
 ```
 
 ```
-Coollab is a beginner-friendly alternative to TouchDesigner.
+[Here are some tutorials to help you get started](https://coollab-art.com/Tutorials/Getting%20Started/Intro)
 ```
 
 ```
-[Here are some tutorials to help you get started](https://coollab-art.com/Tutorials/Getting%20Started/Intro)
+Coollab is a beginner-friendly alternative to TouchDesigner.
 ```
 
 ### Profile bio for social media

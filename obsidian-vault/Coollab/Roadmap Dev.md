@@ -1,11 +1,12 @@
 ## Tests
 
+- prefix frame number with 0s so they all have the same number of digits so they can properly sorted in alphabetical order
 - make the tmp folder structure match the tests folder, instead of dumping all images in a single folder (and so maybe we don't need to have the kind and folder in the ref file name)
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 
 - setup tests for all the new features
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
-- Multithread: each test is a task, run on a thread pool
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
 
 - "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
 
@@ -13,9 +14,7 @@
 
 ### Cleanups
 
-- should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
-
-- should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
+- should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
 
 - Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
 
@@ -62,6 +61,7 @@ pub filter: IrInputPin<dtype::Enum>,
 
 ### 3D renderer
 
+- JULES: should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
 - JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
 let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
@@ -175,12 +175,6 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
 
 ## Comm
-
-- instagram story 2.0 announcement (pin it)
-- Mettre le trailer de Lou plus haut dans le site
-- better trailer thumbnail
-- update alternatives.to wording
-- Announce our new Bluesky and Twitter accounts!
 
 - décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?). Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
 - consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
