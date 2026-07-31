@@ -17,6 +17,8 @@
 	- [[Procedural Mesh Generation]]
 	- [[Spawn particles on mesh]]
 
+- Cool mesh generation effect : https://youtu.be/XlhTCMyn8Vw
+
 ### Code
 
 - Make dedicated IR nodes ? For eg Generate GBuffer, maybe even Generate Shadow Map ?
