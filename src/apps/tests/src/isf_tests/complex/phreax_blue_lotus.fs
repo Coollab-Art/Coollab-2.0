@@ -522,9 +522,7 @@ float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 #define time                                                                   \
   (mod(TIME * OverallAnimationSpeed + GlobalTimeOffset, LoopDuration))
 
-// Declare built-in ISF uniform (MOUSE)
-uniform vec4
-    MOUSE; // Declared MOUSE uniform for mouse position and button states
+uniform vec4 MOUSE; // mouse position and button states
 
 // All other custom uniform variables are automatically declared by the ISF host
 // based on the "INPUTS" section in the JSON header. Therefore, explicit

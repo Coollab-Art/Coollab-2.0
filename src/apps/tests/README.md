@@ -144,6 +144,9 @@ All fields are optional:
 - `variables`: variable overrides applied before rendering. For ISF tests,
   these match the shader's declared INPUTS. For IrGraph tests, the
   build function reads them at build time (see *Parameterizing* above).
+- `ssim`: minimum SSIM score for this case to pass (default: 0.98). Loosen it
+  for a case whose render legitimately drifts across platforms in a way SSIM
+  over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
 
 ## Reference Image Naming
 

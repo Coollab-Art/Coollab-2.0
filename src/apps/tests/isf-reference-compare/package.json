@@ -1,0 +1,15 @@
+{
+  "name": "isf-reference-compare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Renders Coollab's ISF test shaders through the reference ISF implementation, for comparing against our snapshot references",
+  "type": "module",
+  "scripts": {
+    "render": "node drive.mjs"
+  },
+  "dependencies": {
+    "interactive-shader-format": "^2.8.1",
+    "pngjs": "^7.0.0",
+    "puppeteer": "^24.0.0"
+  }
+}

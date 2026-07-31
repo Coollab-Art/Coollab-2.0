@@ -174,11 +174,9 @@ impl ImageData {
                 },
             );
         } else {
-            let blitter = ctx.blitter_cache.get_or_create(
-                &ctx.wgpu.device,
-                source.format(),
-                wgpu::FilterMode::Nearest,
-            );
+            let blitter = ctx
+                .blitter_cache
+                .get_or_create(&ctx.wgpu.device, source.format());
             blitter.blit(
                 &ctx.wgpu.device,
                 encoder,
@@ -189,8 +187,12 @@ impl ImageData {
                     mip_level_count: Some(1),
                     ..Default::default()
                 }),
-                None,
-                false,
+                BlitSettings {
+                    dst_rect: Rect::from_size(size),
+                    // Same-size blit: Nearest copies texels exactly.
+                    filter: wgpu::FilterMode::Nearest,
+                    src_is_srgb: false,
+                },
             );
         }
         Ok(ImageData::from_gpu(destination, self.color_space()))
@@ -223,9 +225,9 @@ impl ImageData {
             },
         );
 
-        let blitter =
-            ctx.blitter_cache
-                .get_or_create(&ctx.wgpu.device, source.format(), filter.to_wgpu());
+        let blitter = ctx
+            .blitter_cache
+            .get_or_create(&ctx.wgpu.device, source.format());
 
         let mut encoder = ctx
             .wgpu
@@ -268,8 +270,11 @@ impl ImageData {
             &mut encoder,
             &source.create_view(&Default::default()),
             &dst_view,
-            Some(dst_rect),
-            false,
+            BlitSettings {
+                dst_rect,
+                filter: filter.to_wgpu(),
+                src_is_srgb: false,
+            },
         );
 
         // Generate mipmaps
@@ -470,11 +475,9 @@ fn submit_gpu_readback(
         },
     );
 
-    let blitter = ctx.blitter_cache.get_or_create(
-        &ctx.wgpu.device,
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::FilterMode::Linear,
-    );
+    let blitter = ctx
+        .blitter_cache
+        .get_or_create(&ctx.wgpu.device, wgpu::TextureFormat::Rgba8Unorm);
     let mut encoder = ctx
         .wgpu
         .device
@@ -486,8 +489,12 @@ fn submit_gpu_readback(
         &mut encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
-        None,
-        false,
+        BlitSettings {
+            dst_rect: Rect::from_size(ImageSize { width, height }),
+            // Same-size blit: Nearest copies texels exactly.
+            filter: wgpu::FilterMode::Nearest,
+            src_is_srgb: false,
+        },
     );
 
     // Copy to the buffer to get the pixels on the CPU

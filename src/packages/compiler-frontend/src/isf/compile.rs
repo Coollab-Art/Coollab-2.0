@@ -239,10 +239,23 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
 }
 
 fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
-    match &isf.meta.PASSES {
+    let mut passes = match &isf.meta.PASSES {
         Some(passes) if !passes.is_empty() => passes.clone(),
         _ => vec![isf::Pass::default()],
+    };
+    // WIDTH/HEIGHT only size named TARGET buffers; a pass without a TARGET
+    // renders at the requested render size and its size expressions are ignored.
+    // Matches both reference implementations (VVISF-GL and the JS
+    // port). Stripping them here lets everything downstream (render-size
+    // expressions, RENDERSIZE UBO fields, size-key dedup) treat such passes as
+    // plain render-size passes.
+    for pass in &mut passes {
+        if pass.TARGET.is_none() {
+            pass.WIDTH = None;
+            pass.HEIGHT = None;
+        }
     }
+    passes
 }
 
 pub(super) struct NamedBuffer {
@@ -254,13 +267,13 @@ pub(super) struct NamedBuffer {
 
 /// A shared-group texture binding: the name it binds under in the shader, the
 /// node producing the image (a `GraphInput` for an ISF INPUT, a `LoadImage` for
-/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and the sampler
-/// filter. `create_pass_nodes` turns each into a render-pass input pin +
+/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and how the shader
+/// samples it. `create_pass_nodes` turns each into a render-pass input pin +
 /// `Connection`.
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<DtyImage>,
-    pub filter: InterpolationFilter,
+    pub sampling: TextureSampling,
 }
 
 fn has_custom_size(pass: &isf::Pass) -> bool {
@@ -527,28 +540,50 @@ layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {text
 layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sampler_name};"
         );
         self.image_names.push(name.to_owned());
+
+        // The single point where every ISF image sampling goes through, so the
+        // filtering strategy is one edit away. Hardware bilinear on mip 0 only
+        // (`SamplerCache` clamps the LOD), matching the reference implementation
+        // VVISF: GL_LINEAR min/mag, no mipmaps, so a shader's LOD bias is ignored.
+        //
+        // The hardware sampler quantizes the interpolation fraction with
+        // vendor-specific precision, so renders are not bit-identical across
+        // platforms; a `texelFetch` + manual `mix` version is deterministic but
+        // costs ~1.8x on multi-tap shaders (blurs) so we don't do it.
+        // See `132-Texture Sampling and VVISF Parity.md`.
+        //
+        // `uv` is in wgpu convention (Y=0 at top), i.e. already Y-flipped by the caller.
+        self.image_functions += &format!(
+            r"
+vec4 _coollab_sample_{name}(vec2 uv) {{
+    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), uv);
+}}
+"
+        );
     }
 
     /// Sampling functions for PASSES buffers and other textures rendered at a known size.
     /// No letterboxing - UVs map 1:1 to the texture.
     pub(super) fn add_texture_2d(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
-        // Per-image functions for sampling with Y-flip, with bias overloads for LOD control.
-        // ISF coordinates (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in
-        // OpenGL convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
+        // Per-image functions for sampling with Y-flip. ISF coordinates
+        // (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in OpenGL
+        // convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
+        // The bias overloads ignore the bias: the reference implementation (VVISF)
+        // has no mipmaps, so GL ignores the bias there too.
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y));
+    return _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y));
 }}
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias);
+    return _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y));
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
+    return _coollab_sample_{name}(vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias);
+    return _coollab_sample_{name}(vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
 }}
 "
         );
@@ -582,18 +617,16 @@ vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
     vec2 uv = _coollab_letterbox_uv_{name}(coord);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(uv.x, 1.0 - uv.y));
+    return _coollab_sample_{name}(vec2(uv.x, 1.0 - uv.y));
 }}
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    vec2 uv = _coollab_letterbox_uv_{name}(coord);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(uv.x, 1.0 - uv.y), bias);
+    return _coollab_img_norm_pixel_{name}(coord);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
     return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE, bias);
+    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE);
 }}
 "
         );
@@ -606,20 +639,17 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y)).r * 0.5 + 0.5;
+    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r * 0.5 + 0.5;
     return vec4(v, v, v, 1.0);
 }}
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias).r * 0.5 + 0.5;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_norm_pixel_{name}(coord);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize).r * 0.5 + 0.5;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_norm_pixel_{name}(coord / {name}CoollabSize);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias).r * 0.5 + 0.5;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_pixel_{name}(coord);
 }}
 "
         );
@@ -633,20 +663,17 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y)).r;
+    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r;
     return vec4(v, v, v, 1.0);
 }}
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, 1.0 - coord.y), bias).r;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_norm_pixel_{name}(coord);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize).r;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_norm_pixel_{name}(coord / {name}CoollabSize);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    float v = texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize, bias).r;
-    return vec4(v, v, v, 1.0);
+    return _coollab_img_pixel_{name}(coord);
 }}
 "
         );

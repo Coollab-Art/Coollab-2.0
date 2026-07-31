@@ -25,7 +25,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, etc.). Kept separate to avoid workspace conflicts.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas.
 - `post-mortems/` - decision logs for hard problems, alternatives considered and why they were rejected, etc.
-- `guidelines/` - the coding rules and gotchas. `0-main-guidelines.md` is auto-loaded into context; the numbered files are on-demand subsystem deep-dives, read the relevant one before working in that area.
+- `guidelines/` - the coding rules and gotchas. `GENERAL.md` is auto-loaded into context; the other files are on-demand subsystem deep-dives, read the relevant one before working in that area.
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
@@ -38,7 +38,7 @@ Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
-- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow in [TDD.md](TDD.md)
+- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow in [TDD.md](TDD.md). Contains one non-Rust tool: `isf-reference-compare/` renders our ISF tests through the reference ISF implementation. Reach for it **rarely** - only when we're unsure what official ISF does and reading the VVISF-GL source hasn't settled it; it's an investigation tool, not part of the normal test loop, and the web reference it uses has known bugs. Read its README first.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 - `test-pattern-generator` - utility that generates the images used by the snapshot tests.
@@ -78,7 +78,7 @@ Many objects have two versions:
 
 `Data` (in `runtime`) is the node-flow union (`Value` + images/buffers); `Value` is the CPU value vocabulary (float, bool, string, etc.). Keep the two terms distinct. See `85-IrGraph and OpList.md`.
 
-@guidelines/0-main-guidelines.md
+@guidelines/GENERAL.md
 
 ## Rules for agents
 

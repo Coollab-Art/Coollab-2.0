@@ -7,6 +7,10 @@
     type: "object",
     additionalProperties: false,
     properties: {
+      name: {
+        type: "string",
+        description: "Case name, used in the reference image filename (must be snake_case)",
+      },
       width: {
         type: "integer",
         minimum: 1,
@@ -24,6 +28,13 @@
         items: { type: "integer", minimum: 0 },
         default: [0],
         description: "Which frame(s) to render (default: [0])",
+      },
+      ssim: {
+        type: "number",
+        minimum: 0,
+        maximum: 1,
+        default: 0.98,
+        description: "Minimum SSIM score for this case to pass (default: 0.98). Loosen it for a case whose render legitimately drifts across platforms while staying imperceptible",
       },
       variables: {
         type: "object",

@@ -181,13 +181,8 @@ impl Runtime {
 
     /// Always go through this accessor instead of constructing a `TextureBlitter`
     /// directly - compiling the blit shader and pipeline is expensive, so they are cached.
-    pub fn get_or_create_blitter(
-        &mut self,
-        format: wgpu::TextureFormat,
-        filter: wgpu::FilterMode,
-    ) -> Arc<TextureBlitter> {
-        self.blitter_cache
-            .get_or_create(&self.wgpu.device, format, filter)
+    pub fn get_or_create_blitter(&mut self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
+        self.blitter_cache.get_or_create(&self.wgpu.device, format)
     }
 
     #[instrument(skip(variables))]

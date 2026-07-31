@@ -2,7 +2,7 @@
 description: Record things we learned in the project coding guidelines - coding rules we want to follow, or surprising library behavior we have to work around. Routes between the main guidelines and the subsystem deep-dive files.
 ---
 
-The coding rules and gotchas live in the `guidelines/` folder: `0-main-guidelines.md` is always-on (auto-loaded via `@guidelines/0-main-guidelines.md` in `AGENTS.md`); the numbered files are on-demand subsystem deep-dives. That folder is the destination for everything below.
+The coding rules and gotchas live in the `guidelines/` folder: `GENERAL.md` is always-on (auto-loaded via `@guidelines/GENERAL.md` in `AGENTS.md`); the other files are on-demand subsystem deep-dives. That folder is the destination for everything below.
 
 ## Routing: rule or gotcha?
 
@@ -15,13 +15,13 @@ When ambiguous (a rule whose existence is justified by an external quirk), surfa
 
 ## Routing: which file?
 
-- **Cross-cutting** (applies to nearly any code, not tied to one subsystem) -> `0-main-guidelines.md`.
+- **Cross-cutting** (applies to nearly any code, not tied to one subsystem) -> `GENERAL.md`.
 - **Subsystem-specific** -> the matching area file:
-  - compiler / IR / graph (pins, ops, versioning, node creation) -> `1-ir-architecture.md`
-  - runtime (GPU, video, execution, output, render loop) -> `2-runtime.md`
-  - shader compilation (GLSL AST, naga reflection, Y-flip) -> `3-glsl.md`
-  - build tooling / CI (cargo wrappers, build scripts, sccache, GitHub Actions) -> `5-build-ci.md`
-- **Comment quality** (doc comments, `//!` blocks, placement, post-mortem citations) -> `4-comments.md`. Only the write-time core (preserve existing comments, brevity, TODO tagging) stays in `0-main-guidelines.md`.
+  - compiler / IR / graph (pins, ops, versioning, node creation) -> `ir-architecture.md`
+  - runtime (GPU, video, execution, output, render loop) -> `runtime.md`
+  - shader compilation (GLSL AST, naga reflection, Y-flip) -> `glsl.md`
+  - build tooling / CI (cargo wrappers, build scripts, sccache, GitHub Actions) -> `build-ci.md`
+- **Comment quality** (doc comments, `//!` blocks, placement, post-mortem citations) -> `comments.md`. Only the write-time core (preserve existing comments, brevity, TODO tagging) stays in `GENERAL.md`.
 - If a rule/gotcha is subsystem-specific but no area file fits, surface to the user - a new area file may be warranted.
 
 ## Boundary-defense redirects
@@ -63,7 +63,7 @@ Match the existing style of each section.
 
 ## Keeping the always-on file lean
 
-`0-main-guidelines.md` is loaded every session, so guard its size. If an addition is subsystem-specific, route it to an area file rather than the main one. If a `## Gotchas` or rule section in any file grows too large to scan, propose splitting off a new area file (and adding a pointer from `0-main-guidelines.md`) - surface to the user, don't do it silently.
+`GENERAL.md` is loaded every session, so guard its size. If an addition is subsystem-specific, route it to an area file rather than the main one. If a `## Gotchas` or rule section in any file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface to the user, don't do it silently.
 
 ## After adding the rule
 

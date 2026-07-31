@@ -30,7 +30,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
         label: Some("Device"),
         experimental_features: ExperimentalFeatures::disabled(),
         memory_hints: MemoryHints::Performance,
-        required_features: wgpu::Features::FLOAT32_FILTERABLE, /* ISF buffers might want Rgba32f */
+        required_features: wgpu::Features::FLOAT32_FILTERABLE, // ISF buffers might want Rgba32f
         required_limits: adapter.limits(),
         trace: Trace::Off,
     }

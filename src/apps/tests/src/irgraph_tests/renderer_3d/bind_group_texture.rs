@@ -54,9 +54,9 @@ pub fn test() -> Result<Ir> {
         graph.add_node(load)
     };
 
-    // Sampler
+    // Sampler: textured geometry can minify, so it wants the mip chain.
     let sampler = graph.add_node(IrnConstant::new(
-        runtime::operations::prelude::InterpolationFilter::Linear,
+        runtime::operations::prelude::TextureSampling::Trilinear,
     ));
 
     // Bind group setup

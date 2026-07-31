@@ -10,9 +10,20 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
    - **The news** - a blog post (`website/blog/*.md`) or a short description.
    - **The canonical link** to point to (usually the blog URL).
    - **The asset(s)** to attach (from `communication/brand/assets/` or a deliverable). If none exists, say what's needed and ask - don't invent.
-   - **Which platforms** (default: Mastodon, Bluesky, Twitter, Instagram + Story, LinkedIn, Discord, Patreon).
+   - **Which platforms** (default: Mastodon, Bluesky, Twitter, Instagram, LinkedIn, Discord, Patreon).
      **Don't include YouTube** - that channel is for videos; only add it on the rare occasion the news is itself
      video-shaped. Steam / Product Hunt are launch moments only, and neither page exists yet.
+   - **Instagram: a feed post OR a Story, never both.** Which one depends on the news:
+     - **Feed post** when it's something to look at - a new feature, a visual result - and we have images that
+       earn a permanent slot in the grid.
+     - **Story** when it's the more technical kind of news that Instagram's audience cares less about, or when
+       there's no image worth putting in the feed. It reaches the people who follow us without cluttering the
+       grid, and it disappears.
+     The feed is our portfolio; a dev-detail post sitting in it permanently costs more than it gains.
+     - **Big announcements are the exception: do both.** But the Story must *add* something, never restate the
+       post - most of the people seeing it already saw the post. Thanking people for the response, a
+       behind-the-scenes note, or a peek at what's next all work. Save it to a Highlight so it stays reachable.
+       (Pinning isn't a reason to make a Story - a feed post can be pinned to the grid directly.)
 
 2. **Always build the image cards.** Every cross-post gets a set of 1080x1080 cards: a cover slide (kicker, big
    gradient title, tagline, one chip per pillar) plus one card per pillar (number, title, ~3 bullets,
@@ -86,7 +97,8 @@ Reference for writing the `## Platforms` notes - don't paste this table into a d
 | Mastodon | 500 chars | 4 max | Link inline, no penalty. Capitalize multi-word hashtags if any are used. |
 | Bluesky | 300 chars (link included) | 4 max | Images and a link-preview card are mutually exclusive - pick one. |
 | Twitter/X | 280 chars (any link counts as 23) | 4, shown 2x2 | Attaching images suppresses the link preview. Thread only if unavoidable. |
-| Instagram | 2200 chars | 20 (carousel) | Links **not** clickable - write the URL anyway. 1:1 or 4:5. Story is 9:16 with a link sticker. |
+| Instagram feed | 2200 chars | 20 (carousel) | Links **not** clickable - write the URL anyway. 1:1 or 4:5. |
+| Instagram Story | very short | 1 per slide | 9:16. The link goes in a clickable link sticker. Gone after 24h unless saved to a Highlight. |
 | LinkedIn | ~3000 chars | multi-image, or a PDF "document" carousel | Takes `post-long.md`, but **renders no markdown** - strip `##` and `**`. External links cost reach - repeat the link in the first comment. |
 | YouTube | short | **1** image | Community tab only; not a cross-post target (see step 1). |
 | Discord | - | any | Takes `post-long.md` as-is; markdown renders and a pasted link auto-embeds. |
