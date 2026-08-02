@@ -1,5 +1,3 @@
-use std::marker::PhantomData;
-
 /// Index of an operation in `OpSequenceDesc::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
@@ -155,20 +153,3 @@ macro_rules! define_pin_data_types {
     };
 }
 values::for_each_value_variant!(define_pin_data_types);
-
-/// A consumer's typed input. In the lowered `OpSequenceDesc` it is always
-/// plugged (`from` is concrete); the editable IR uses its own optional pin type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InputPin<T> {
-    pub from: OutputPinRef,
-    data_type: PhantomData<T>,
-}
-
-impl<T> InputPin<T> {
-    pub fn new(from: OutputPinRef) -> Self {
-        Self {
-            from,
-            data_type: PhantomData,
-        }
-    }
-}

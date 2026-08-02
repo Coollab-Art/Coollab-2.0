@@ -11,7 +11,7 @@ use super::*;
 use crate::ir;
 // The lowered, thin pin - not the IR's fat `ir::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
-use runtime::operations::prelude::InputPin;
+use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::Result;

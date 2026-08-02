@@ -18,6 +18,7 @@ mod audio;
 mod frame_history;
 mod gpu;
 mod image;
+pub mod input_pin; // Public module rather than a `prelude` re-export, so `InputPin` only enters a scope that asks for it by path - see the type's doc comment
 mod interpolation_filter;
 mod op_sequence_desc;
 mod op_switcher;

@@ -1,5 +1,5 @@
 use crate::operations::interpolation_filter::{DtyInterpolationFilter, InterpolationFilter};
-use crate::operations::pin::InputPin;
+use crate::operations::input_pin::InputPin;
 use runtime_derive::EnumDataType;
 use utils::Rect;
 use values::EnumValueBridge;
