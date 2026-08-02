@@ -281,10 +281,10 @@ fn color_data_to_color32(color: ColorValue) -> Color32 {
 }
 
 fn color32_to_color_data(color: Color32) -> ColorValue {
-    ColorValue {
-        r: color.r() as f32 / 255.0,
-        g: color.g() as f32 / 255.0,
-        b: color.b() as f32 / 255.0,
-        a: color.a() as f32 / 255.0,
-    }
+    ColorValue::new(
+        color.r() as f32 / 255.0,
+        color.g() as f32 / 255.0,
+        color.b() as f32 / 255.0,
+        color.a() as f32 / 255.0,
+    )
 }

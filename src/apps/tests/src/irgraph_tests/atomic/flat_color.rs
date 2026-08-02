@@ -14,12 +14,7 @@ pub fn test() -> Result<Ir> {
         NamedVariable {
             name: "color".to_owned(),
             value: ValueWithMetadata::Color(
-                ColorValue {
-                    r: 1.,
-                    g: 0.5,
-                    b: 0.,
-                    a: 1.,
-                },
+                ColorValue::new(1., 0.5, 0., 1.),
                 ColorMetadata::default(),
             ),
         },

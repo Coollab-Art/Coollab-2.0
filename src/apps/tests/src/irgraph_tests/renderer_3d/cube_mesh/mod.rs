@@ -104,12 +104,7 @@ pub fn test() -> Result<Ir> {
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.0,
-        },
+        ColorValue::new(0.0, 0.0, 0.0, 0.0),
     );
 
     let render_pass = {

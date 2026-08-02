@@ -1167,12 +1167,7 @@ mod tests {
 
     fn transparent_generator() -> IrNode {
         let mut graph = IrnGraph::new();
-        let color = graph.add_node(IrnConstant::new(ColorValue {
-            r: 0.,
-            g: 0.,
-            b: 0.,
-            a: 0.,
-        }));
+        let color = graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.)));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
@@ -1197,12 +1192,7 @@ mod tests {
             graph.add_node(read)
         };
 
-        let color = graph.add_node(IrnConstant::new(ColorValue {
-            r: 1.,
-            g: 0.,
-            b: 0.,
-            a: 1.,
-        }));
+        let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 0., 1.)));
         let mut produced = IrnFlatColor::new();
         produced.input_pins.color.connect(color);
         produced
@@ -1454,12 +1444,7 @@ mod tests {
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
     fn flat_color(graph: &mut IrnGraph) -> NodeRef<DtyImage> {
-        let color = graph.add_node(IrnConstant::new(ColorValue {
-            r: 1.,
-            g: 0.,
-            b: 0.,
-            a: 1.,
-        }));
+        let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 0., 1.)));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));

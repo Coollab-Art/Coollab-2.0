@@ -100,12 +100,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         &mut graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue {
-            r: 0.1,
-            g: 0.1,
-            b: 0.1,
-            a: 1.0,
-        },
+        ColorValue::new(0.1, 0.1, 0.1, 1.0),
     );
 
     let render_pass = {

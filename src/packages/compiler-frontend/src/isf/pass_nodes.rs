@@ -381,12 +381,8 @@ pub(super) fn create_pass_nodes(
                 let producer = match named_buffer_sources.get(&buffer.name) {
                     Some(node) => *node,
                     None => *magenta.get_or_insert_with(|| {
-                        let color = graph.add_node(IrnConstant::new(ColorValue {
-                            r: 1.,
-                            g: 0.,
-                            b: 1.,
-                            a: 1.,
-                        }));
+                        let color =
+                            graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 1., 1.)));
                         let mut flat_color = IrnFlatColor::new();
                         flat_color.input_pins.color.connect(color);
                         flat_color
@@ -441,12 +437,7 @@ pub(super) fn create_pass_nodes(
             graph,
             render_size_producer,
             output_format,
-            ColorValue {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            },
+            ColorValue::new(0.0, 0.0, 0.0, 0.0),
         );
 
         // The pass's sole output (one color attachment, no depth).
@@ -509,12 +500,7 @@ fn transparent_fallback_graph() -> IrNode {
     flat_color
         .input_pins
         .color
-        .connect(graph.add_node(IrnConstant::new(ColorValue {
-            r: 0.,
-            g: 0.,
-            b: 0.,
-            a: 0.,
-        })));
+        .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.))));
     flat_color
         .input_pins
         .size

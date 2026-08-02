@@ -48,12 +48,7 @@ pub fn test() -> Result<Ir> {
 
 fn magenta_fallback() -> IrNode {
     let mut graph = IrnGraph::new();
-    let color = graph.add_node(IrnConstant::new(ColorValue {
-        r: 1.,
-        g: 0.,
-        b: 1.,
-        a: 1.,
-    }));
+    let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 1., 1.)));
     let flat_color = {
         let mut flat_color = IrnFlatColor::new();
         flat_color.input_pins.color.connect(color);

@@ -452,19 +452,9 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
             default: DEFAULT
-                .map(|arr| ColorValue {
-                    r: arr[0],
-                    g: arr[1],
-                    b: arr[2],
-                    a: arr[3],
-                })
+                .map(|arr| ColorValue::new(arr[0], arr[1], arr[2], arr[3]))
                 .unwrap_or(ColorMetadata::default().default),
-            identity: IDENTITY.map(|arr| ColorValue {
-                r: arr[0],
-                g: arr[1],
-                b: arr[2],
-                a: arr[3],
-            }),
+            identity: IDENTITY.map(|arr| ColorValue::new(arr[0], arr[1], arr[2], arr[3])),
         }),
         isf::Metadata::Point2D {
             DEFAULT,

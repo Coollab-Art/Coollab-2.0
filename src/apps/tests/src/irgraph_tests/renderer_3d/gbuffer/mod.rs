@@ -194,7 +194,7 @@ fn gbuffer_pass(
         graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 0.0), // TODO make a pass to use that color constructor everywhere. Maybe name it srgb_straight?
+        ColorValue::new(0.0, 0.0, 0.0, 0.0),
     );
 
     let normal_color_attachment = initial_color_attachment(

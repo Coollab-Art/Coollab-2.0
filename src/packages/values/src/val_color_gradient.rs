@@ -18,21 +18,11 @@ impl Default for ColorGradient {
             stops: vec![
                 ColorStop {
                     position: 0.0,
-                    color: ColorValue {
-                        r: 0.0,
-                        g: 0.0,
-                        b: 0.0,
-                        a: 1.0,
-                    },
+                    color: ColorValue::new(0.0, 0.0, 0.0, 1.0),
                 },
                 ColorStop {
                     position: 1.0,
-                    color: ColorValue {
-                        r: 1.0,
-                        g: 1.0,
-                        b: 1.0,
-                        a: 1.0,
-                    },
+                    color: ColorValue::new(1.0, 1.0, 1.0, 1.0),
                 },
             ],
         }
@@ -53,12 +43,7 @@ impl ColorGradient {
         let position = position.clamp(0.0, 1.0);
 
         if self.stops.is_empty() {
-            return ColorValue {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            };
+            return ColorValue::new(0.0, 0.0, 0.0, 1.0);
         }
         if self.stops.len() == 1 {
             return self.stops[0].color;
@@ -107,12 +92,12 @@ impl ColorGradient {
 }
 
 fn lerp_color(a: ColorValue, b: ColorValue, t: f32) -> ColorValue {
-    ColorValue {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: a.a + (b.a - a.a) * t,
-    }
+    ColorValue::new(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t,
+    )
 }
 
 #[cfg(test)]
@@ -121,10 +106,6 @@ mod tests {
 
     fn approx_eq(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
-    }
-
-    fn color(r: f32, g: f32, b: f32, a: f32) -> ColorValue {
-        ColorValue { r, g, b, a }
     }
 
     #[test]
@@ -142,7 +123,7 @@ mod tests {
         let gradient = ColorGradient {
             stops: vec![ColorStop {
                 position: 0.5,
-                color: color(0.25, 0.5, 0.75, 1.0),
+                color: ColorValue::new(0.25, 0.5, 0.75, 1.0),
             }],
         };
         let c = gradient.interpolate_color_at(0.0);
@@ -166,11 +147,11 @@ mod tests {
             stops: vec![
                 ColorStop {
                     position: 0.5,
-                    color: color(0.2, 0.0, 0.0, 1.0),
+                    color: ColorValue::new(0.2, 0.0, 0.0, 1.0),
                 },
                 ColorStop {
                     position: 0.5,
-                    color: color(0.8, 0.0, 0.0, 1.0),
+                    color: ColorValue::new(0.8, 0.0, 0.0, 1.0),
                 },
             ],
         };

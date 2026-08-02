@@ -31,12 +31,7 @@ impl ColorMetadata {
 impl Default for ColorMetadata {
     fn default() -> Self {
         Self {
-            default: ColorValue {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 1.,
-            },
+            default: ColorValue::new(0., 0., 0., 1.),
             identity: None,
         }
     }

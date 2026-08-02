@@ -84,12 +84,7 @@ fn transparent_fallback() -> IrNode {
         flat_color
             .input_pins
             .color
-            .connect(graph.add_node(IrnConstant::new(ColorValue {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.,
-            })));
+            .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.))));
         flat_color
             .input_pins
             .size

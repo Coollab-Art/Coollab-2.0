@@ -26,12 +26,7 @@ pub fn test() -> Result<Ir> {
         flat_color
             .input_pins
             .color
-            .connect(graph.add_node(IrnConstant::new(ColorValue {
-                r: 0.,
-                g: 0.,
-                b: 1.,
-                a: 1.,
-            })));
+            .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 1., 1.))));
         flat_color.input_pins.size.connect(render_size);
         graph.add_node(flat_color)
     };
