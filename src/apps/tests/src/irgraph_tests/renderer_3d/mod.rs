@@ -8,7 +8,7 @@ irgraph_tests!(
     cube_mesh,
     depth_buffer,
     depth_only,
-    g_buffer,
+    gbuffer,
     instancing,
     shared_depth_buffer,
     vertex_buffer,
