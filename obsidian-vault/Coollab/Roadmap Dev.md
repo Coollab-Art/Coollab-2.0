@@ -1,7 +1,5 @@
 ## Tests
 
-- prefix frame number with 0s so they all have the same number of digits so they can properly sorted in alphabetical order
-- make the tmp folder structure match the tests folder, instead of dumping all images in a single folder (and so maybe we don't need to have the kind and folder in the ref file name)
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 
 - setup tests for all the new features

@@ -5,6 +5,7 @@ use crate::test_kind::Kind;
 use compiler_backend::ir::Ir;
 use serde::Deserialize;
 use std::collections::HashMap;
+use utils::number_of_digits;
 use variables::prelude::VariableId;
 
 pub struct TestDef {
@@ -88,7 +89,9 @@ impl TestDef {
         if let Some(frame) = frame
             && test_case.frames.as_slice() != [0]
         {
-            res.push_str(&format!("-frame{frame}"));
+            // Left-pad so all the refs of a given case have the same number of digits and properly sort alphabetically
+            let digits = number_of_digits(test_case.frames.iter().max().copied().unwrap_or(0));
+            res.push_str(&format!("-frame{frame:0digits$}"));
         }
         res.push_str(&format!("-{}-{}", self.kind, self.folder));
         res
