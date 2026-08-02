@@ -25,6 +25,12 @@ pub enum OutputPinRef {
 pub trait PinKind {
     type Stored: Copy + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
     fn data_type_of(stored: &Self::Stored) -> DataType;
+    /// The metadata a fresh pin of this kind carries before any explicit
+    /// `with_metadata`: a registered Rust enum's marker builds its real dropdown
+    /// (`EnumValueBridge::dropdown_metadata`), other value kinds use their
+    /// metadata type's defaults, non-value kinds (Image, Buffer, ...) carry
+    /// `None`. See `133-ISF Inputs as Boundary Ports.md`.
+    fn default_metadata(stored: &Self::Stored) -> Option<values::prelude::ValueMetadata>;
 }
 
 /// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
@@ -36,8 +42,23 @@ macro_rules! impl_static_pin_kind {
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
             fn data_type_of(_: &()) -> DataType { DataType::$marker }
+            fn default_metadata(_: &()) -> Option<values::prelude::ValueMetadata> {
+                DataType::$marker.default_metadata()
+            }
         }
     )* } };
+}
+
+/// One `DataType::default_metadata` match arm. Split out so the `Enum` variant
+/// (matched by its literal ident) can opt out: a dropdown's options are its
+/// domain and there is no meaningful `EnumMetadata::default()`.
+macro_rules! value_kind_default_metadata {
+    (Enum, $meta:ty) => {
+        None
+    };
+    ($variant:ident, $meta:ty) => {
+        Some(ValueMetadata::$variant(<$meta>::default()))
+    };
 }
 
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
@@ -118,12 +139,14 @@ macro_rules! define_pin_data_types {
 
             /// The metadata to use for a pin of this type when none was supplied.
             /// `None` for the non-value data types (Image, Buffer, BindGroup, ...),
-            /// which no `Value` - and therefore no variable - can ever drive.
-            /// See `133-ISF Inputs as Boundary Ports.md`.
+            /// which no `Value` - and therefore no variable - can ever drive, and
+            /// for `Enum`, whose options (its domain) are unknowable from the bare
+            /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
+            /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_metadata(self) -> Option<values::prelude::ValueMetadata> {
                 use values::prelude::*;
                 match self {
-                    $( DataType::$variant => Some(ValueMetadata::$variant(<$meta>::default())), )*
+                    $( DataType::$variant => value_kind_default_metadata!($variant, $meta), )*
                     // Every non-value data type, present and future, is not value-drivable.
                     _ => None,
                 }

@@ -52,6 +52,9 @@ impl PinKind for TypedAtConstruction {
     fn data_type_of(stored: &DataType) -> DataType {
         *stored
     }
+    fn default_metadata(stored: &DataType) -> Option<ValueMetadata> {
+        stored.default_metadata()
+    }
 }
 
 /// A pin kind whose data type is known at Rust compile time - i.e. any
@@ -237,32 +240,33 @@ impl<K: PinKind> InputPin<K> {
 }
 
 impl<K: StaticPinKind> InputPin<K> {
-    /// A fresh unplugged statically-typed pin (no description/metadata); call
-    /// `.connect()` to wire it. Lowering errors if it is left unplugged.
-    /// Operations build their pins (and own their names) in a `new()`
-    /// constructor; see `89-Operation Pin Constructors.md`.
+    /// A fresh unplugged statically-typed pin, carrying its kind's default
+    /// metadata (`PinKind::default_metadata`); call `.connect()` to wire it.
+    /// Lowering errors if it is left unplugged. Operations build their pins (and
+    /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             from: None,
             name: name.into(),
             label: None,
             description: None,
-            metadata: None,
+            metadata: K::default_metadata(&()),
             stored: (),
         }
     }
 }
 
 impl InputPin<TypedAtConstruction> {
-    /// A fresh unplugged pin whose data type is fixed here, at creation; wire it
-    /// with `connect` (checked at connect time).
+    /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
+    /// that type's default metadata; wire it with `connect` (checked at connect
+    /// time).
     pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
         Self {
             from: None,
             name: name.into(),
             label: None,
             description: None,
-            metadata: None,
+            metadata: data_type.default_metadata(),
             stored: data_type,
         }
     }
@@ -371,5 +375,28 @@ mod tests {
         let mut pin = InputPin::new_typed("a", DataType::Float);
         assert!(pin.connect(producer).is_ok());
         assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));
+    }
+
+    /// A registered Rust enum's pin carries its full dropdown from construction
+    /// (options from `EnumValueBridge::variants()`, first variant as default) -
+    /// unlike a bare `DataType::Enum` pin, which carries no metadata (the
+    /// options are unknowable from the data type alone).
+    #[test]
+    fn registered_enum_pin_carries_its_dropdown_metadata() {
+        use runtime::operations::prelude::{DtyResizePlacement, ResizePlacement};
+        use values::prelude::EnumValueBridge;
+
+        let pin = InputPin::<DtyResizePlacement>::new("placement");
+        let Some(ValueMetadata::Enum(metadata)) = &pin.metadata else {
+            panic!("expected dropdown metadata on a registered enum pin");
+        };
+        assert_eq!(metadata.options.len(), ResizePlacement::variants().len());
+        assert_eq!(metadata.default.as_str(), Some("Fit"));
+
+        assert!(
+            InputPin::new_typed("mode", DataType::Enum)
+                .metadata
+                .is_none()
+        );
     }
 }

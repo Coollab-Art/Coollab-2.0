@@ -130,17 +130,9 @@ impl EnumMetadata {
     }
 }
 
-/// A degenerate dropdown (no options, int 0 selected) - the fallback for an Enum
-/// pin exposed with no metadata. Real dropdowns are always built from their options.
-impl Default for EnumMetadata {
-    fn default() -> Self {
-        Self {
-            default: EnumValue::from_int(0, &[]),
-            identity: None,
-            options: Vec::new(),
-        }
-    }
-}
+// Deliberately no `Default for EnumMetadata`: the options are the value's
+// domain, and a dropdown with none is meaningless. Build metadata from the
+// options (or via `EnumValueBridge::dropdown_metadata`).
 
 /// Bridges a Rust enum to its `ValueWithMetadata::Enum` representation in both
 /// directions, so the two can't drift: the enum is the single source of truth
@@ -156,21 +148,41 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
     fn label(self) -> &'static str;
     fn from_label(label: &str) -> Option<Self>;
 
-    /// An `Enum` value selected at `self` (label-only), with dropdown metadata
-    /// built from this enum's variants (labels are the variant names).
-    fn to_value_with_metadata(self) -> ValueWithMetadata {
-        let options: Vec<EnumOption> = Self::variants()
+    /// The dropdown entries built from this enum's variants, in order (labels
+    /// are the variant names).
+    fn dropdown_options() -> Vec<EnumOption> {
+        Self::variants()
             .iter()
             .enumerate()
             .map(|(index, variant)| EnumOption {
                 as_int: index as i32,
                 as_string: variant.label().to_owned(),
             })
-            .collect();
+            .collect()
+    }
+
+    /// Dropdown metadata with the first variant selected as the default - what
+    /// a pin of this enum type carries. The options are always derived here,
+    /// never supplied per pin: `resolve` matches labels back against
+    /// `variants()`, so a hand-written list could not round-trip. `None` for an
+    /// uninhabited enum (no variant to default to).
+    fn dropdown_metadata() -> Option<EnumMetadata> {
+        let options = Self::dropdown_options();
+        let default = EnumValue::from_option(options.first()?);
+        Some(EnumMetadata {
+            default,
+            identity: None,
+            options,
+        })
+    }
+
+    /// An `Enum` value selected at `self` (label-only), with dropdown metadata
+    /// built from this enum's variants (labels are the variant names).
+    fn to_value_with_metadata(self) -> ValueWithMetadata {
         let metadata = EnumMetadata {
             default: EnumValue::label_only(self.label()),
             identity: None,
-            options,
+            options: Self::dropdown_options(),
         };
         ValueWithMetadata::Enum(EnumValue::label_only(self.label()), metadata)
     }

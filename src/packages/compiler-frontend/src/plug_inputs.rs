@@ -14,8 +14,9 @@ use variables::prelude::*;
 
 /// Plug every still-unwired value input of `node` with a blackboard variable
 /// added to `graph`, registered into `ctx`. Call before `graph.add_node(node)`.
-/// A pin with no metadata still gets exposed, with its data type's default
-/// metadata; non-value pins (Image, Buffer, ...) are left alone.
+/// Pins without metadata are left alone: non-value pins (Image, Buffer, ...)
+/// never carry any, and value pins carry their kind's defaults from
+/// construction unless explicitly cleared.
 // TODO(Variables) two nodes with the same label (e.g. two layers using the same
 // ISF file) produce colliding variable IDs - `Blackboard::register` debug_asserts.
 pub fn plug_unwired_value_inputs_with_variables(
@@ -28,16 +29,10 @@ pub fn plug_unwired_value_inputs_with_variables(
         if pin.from().is_some() {
             continue;
         }
-        // A pin without metadata is still exposed, with its data type's defaults;
-        // `default_metadata` is `None` only for the non-value data types - an
-        // Image/Buffer pin has nothing a variable could feed.
-        let value = match pin.metadata() {
-            Some(metadata) => metadata.with_default_value(),
-            None => match pin.data_type().default_metadata() {
-                Some(metadata) => metadata.with_default_value(),
-                None => continue,
-            },
+        let Some(metadata) = pin.metadata() else {
+            continue;
         };
+        let value = metadata.with_default_value();
         let label = pin.label().to_owned();
         let variable_id = VariableId::stable(&label, &scope, pin.name());
         let producer = graph.add_variable_node(variable_id.clone(), pin.data_type());
@@ -118,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn value_port_without_metadata_is_still_exposed_with_default_metadata() {
+    fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
 
         let mut parent = IrnGraph::new();
@@ -132,6 +127,21 @@ mod tests {
         let (_, variable) = &ctx.variables()[0];
         assert_eq!(variable.name, "threshold"); // label falls back to the name
         assert!(matches!(variable.value, ValueWithMetadata::Float(..)));
+    }
+
+    /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
+    /// the data type alone), so it must NOT become a variable - lowering will
+    /// error on the unplugged pin instead of the user getting an empty dropdown.
+    #[test]
+    fn enum_port_without_metadata_is_not_exposed() {
+        let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
+
+        let mut parent = IrnGraph::new();
+        let mut ctx = IrConstructionCtx::default();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
+
+        assert!(ctx.variables().is_empty());
+        assert!(node.input_pins()[0].from().is_none());
     }
 
     #[test]
