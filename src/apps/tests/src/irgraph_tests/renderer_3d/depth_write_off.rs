@@ -46,17 +46,15 @@ pub fn test() -> Result<Ir> {
         true,            // enable depth writing
     )?;
 
-    let side_by_side = {
-        let mut side_by_side = side_by_side(&mut ctx, 2)?;
-        side_by_side
-            .input_pin("image_0")?
-            .connect(final_pass_1.output_pin_named("color")?)?;
-        side_by_side
-            .input_pin("image_1")?
-            .connect(final_pass_2.output_pin_named("color")?)?;
-        graph.add_node(side_by_side)
-    };
-    graph.set_output(side_by_side.output_pin()?);
+    let side_by_side = side_by_side(
+        &mut graph,
+        &mut ctx,
+        vec![
+            final_pass_1.output_pin_named("color")?,
+            final_pass_2.output_pin_named("color")?,
+        ],
+    )?;
+    graph.set_output(side_by_side);
 
     Ok(ctx.finish(graph))
 }

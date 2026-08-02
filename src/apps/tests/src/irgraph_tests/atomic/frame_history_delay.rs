@@ -54,7 +54,7 @@ fn magenta_fallback() -> IrNode {
         b: 1.,
         a: 1.,
     }));
-    let output = {
+    let flat_color = {
         let mut flat_color = IrnFlatColor::new();
         flat_color.input_pins.color.connect(color);
         flat_color
@@ -63,6 +63,6 @@ fn magenta_fallback() -> IrNode {
             .connect(graph.add_node(IrnRenderSize));
         graph.add_node(flat_color)
     };
-    graph.set_output(output);
+    graph.set_output(flat_color);
     graph.into_node()
 }
