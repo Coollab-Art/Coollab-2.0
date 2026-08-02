@@ -64,6 +64,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 Purely cosmetic conventions - they don't change behavior, they keep the codebase coherent.
 
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `value`/`meta` not `v`/`m`)
+- Name a node (or the pin it produces) for what it *is*, never for the role it happens to play - `let side_by_side = side_by_side(...)`, then `graph.set_output(side_by_side)`, never `let output = ...`.
 - Closure parameters: prefer a descriptive name (`predicate`, `compare`, `transform`, `keep`, ...) when the role is specific. When it isn't, use `callback` rather than the conventional short `f` - readability wins over the stdlib convention
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level
 - Try to avoid intermediate variables like `let x = ctx.field;` when the variable is only used in one place - use `ctx.field` directly ; unless it really helps readability

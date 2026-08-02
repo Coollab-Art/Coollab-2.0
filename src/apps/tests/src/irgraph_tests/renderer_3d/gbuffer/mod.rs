@@ -37,29 +37,22 @@ pub fn test() -> Result<Ir> {
         graph.add_node(depth_vis)
     };
 
-    let side_by_side = {
-        // TODO side_by_side should be able to take the list of producers, instead of just the count and then the caller having to know their name
-        let mut side_by_side = side_by_side(&mut ctx, 4)?;
-        side_by_side
-            .input_pin("image_0")?
-            .connect(lighting_pass.output_pin_named("color")?)?;
-        side_by_side
-            .input_pin("image_1")?
-            .connect(gbuffer_pass.output_pin_named("albedo")?)?;
-        side_by_side
-            .input_pin("image_2")?
-            .connect(gbuffer_pass.output_pin_named("normal")?)?;
-        side_by_side
-            .input_pin("image_3")?
-            .connect(depth_vis.output_pin()?)?;
-        graph.add_node(side_by_side)
-    };
-
-    graph.set_output(side_by_side.output_pin()?);
+    let side_by_side = side_by_side(
+        &mut graph,
+        &mut ctx,
+        vec![
+            lighting_pass.output_pin_named("color")?,
+            gbuffer_pass.output_pin_named("albedo")?,
+            gbuffer_pass.output_pin_named("normal")?,
+            depth_vis.output_pin()?,
+        ],
+    )?;
+    graph.set_output(side_by_side);
     Ok(ctx.finish(graph))
 }
 
 fn square_render_size(graph: &mut IrnGraph) -> NodeRef<DtyImageSize> {
+    // TODO promote this function to a frontend helper, since many tests will want it
     let mut render_size_pin: InputPin<DtyImageSize> = InputPin::new("render_size"); // TODO should not create pins manually. Probably this whole IrnRenderSizeExpression needs a review
     render_size_pin.connect(graph.add_node(IrnRenderSize));
     graph.add_node(IrnRenderSizeExpression {
@@ -226,7 +219,8 @@ fn gbuffer_pass(
 
     graph.add_node(render_pass)
 
-    // TODO naming is weird: what is the connection between NodeRef<DtyX> and IrNode and NodeHandle ? Why doesn't NodeRef have the Ir prefix ? Shouldn't NodeRef be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time?
+    // TODO should helper functions like side_by_side really take the graph as param just the add their node to the graph ? Maybe yes if it allows them to more strongly type they node/pin they return ?
+    // TODO naming is weird: what is the connection between NodeRef<DtyX> and IrNode and NodeHandle ? Why doesn't NodeRef have the Ir prefix ? Shouldn't NodeRef be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time? Eg side_byside returns a OutputPin<TypedAtConstruction> instead of an Image
 }
 
 struct LightingPipeline {

@@ -88,15 +88,15 @@ fn main() -> @location(0) vec4f {
 
     // Left: the blue image read directly (borrowed - must stay pristine).
     // Right: the pass's output (blue with the triangle drawn over).
-    let output = {
-        let mut side_by_side = side_by_side(&mut ctx, 2)?;
-        side_by_side.input_pin("image_0")?.connect(blue)?;
-        side_by_side
-            .input_pin("image_1")?
-            .connect(render_pass.output_pin_named("color")?)?;
-        graph.add_node(side_by_side).output_pin()?
-    };
-    graph.set_output(output);
+    let side_by_side = side_by_side(
+        &mut graph,
+        &mut ctx,
+        vec![
+            blue.into_output_pin(),
+            render_pass.output_pin_named("color")?,
+        ],
+    )?;
+    graph.set_output(side_by_side);
 
     Ok(ctx.finish(graph))
 }
