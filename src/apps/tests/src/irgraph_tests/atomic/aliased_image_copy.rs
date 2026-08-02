@@ -10,7 +10,7 @@
 
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::side_by_side;
+use compiler_frontend::{side_by_side, square_render_size};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
@@ -18,7 +18,7 @@ pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
     let mut graph = IrnGraph::new();
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = square_render_size(&mut graph); // Square size so the two images fit side-by-side undistorted
 
     // The shared producer: a blue flat color (aliases the ImageLibrary cache).
     let blue = {

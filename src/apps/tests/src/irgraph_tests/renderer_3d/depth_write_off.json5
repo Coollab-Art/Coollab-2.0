@@ -1,0 +1,3 @@
+// Two square (height x height) strips side by side, so width = 2 * default
+// height (96).
+[{ width: 192, height: 96 }]

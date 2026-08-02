@@ -18,6 +18,7 @@ mod initial_depth_stencil_attachment;
 mod parsing;
 mod plug_inputs;
 mod side_by_side;
+mod square_render_size;
 mod uniforms;
 
 pub use bind_group_layouts::*;
@@ -27,6 +28,7 @@ pub use initial_color_attachment::*;
 pub use initial_depth_stencil_attachment::*;
 pub use plug_inputs::*;
 pub use side_by_side::*;
+pub use square_render_size::*;
 
 pub mod compile_switcher;
 pub mod isf;

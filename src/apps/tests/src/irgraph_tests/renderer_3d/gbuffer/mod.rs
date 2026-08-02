@@ -2,7 +2,7 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
     BindGroupLayouts, convert_depth_to_image, initial_color_attachment,
-    initial_depth_stencil_attachment, reflect_bind_group_layouts, side_by_side,
+    initial_depth_stencil_attachment, reflect_bind_group_layouts, side_by_side, square_render_size,
 };
 use runtime::operations::prelude::{DtyImageSize, TextureSampling};
 use runtime::operations::{
@@ -49,21 +49,6 @@ pub fn test() -> Result<Ir> {
     )?;
     graph.set_output(side_by_side);
     Ok(ctx.finish(graph))
-}
-
-fn square_render_size(graph: &mut IrnGraph) -> NodeRef<DtyImageSize> {
-    // TODO promote this function to a frontend helper, since many tests will want it
-    let mut render_size_pin: InputPin<DtyImageSize> = InputPin::new("render_size"); // TODO should not create pins manually. Probably this whole IrnRenderSizeExpression needs a review
-    render_size_pin.connect(graph.add_node(IrnRenderSize));
-    graph.add_node(IrnRenderSizeExpression {
-        label: Some("Square (height x height)".into()),
-        render_size: IrRenderSize {
-            width: Some("$HEIGHT".to_string()),
-            height: Some("$HEIGHT".to_string()),
-            render_size: Some(render_size_pin), // TODO why is the linter so confused ?
-            named_inputs: vec![],
-        },
-    })
 }
 
 struct Mesh {

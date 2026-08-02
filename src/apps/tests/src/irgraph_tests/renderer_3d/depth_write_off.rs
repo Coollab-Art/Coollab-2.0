@@ -1,7 +1,12 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{initial_color_attachment, initial_depth_stencil_attachment, side_by_side};
-use runtime::operations::{prelude::ShaderStage, wgpu};
+use compiler_frontend::{
+    initial_color_attachment, initial_depth_stencil_attachment, side_by_side, square_render_size,
+};
+use runtime::operations::{
+    prelude::{DtyImageSize, ShaderStage},
+    wgpu,
+};
 use values::prelude::*;
 
 /// Tests that disabling depth writes (`depth_write_enabled: Some(false)`) prevents updating the depth buffer.
@@ -12,10 +17,13 @@ pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
     let mut graph = IrnGraph::new();
 
+    let render_size = square_render_size(&mut graph); // Square size so the two situations fit side-by-side undistorted
+
     // First situation: depth_write_off (Magenta depth write OFF, Cyan depth write ON)
     let mut current_pass_1: Option<NodeHandle> = None;
     add_triangle_to_graph(
         &mut graph,
+        render_size,
         &mut current_pass_1,
         [1.0, 0.0, 1.0], // color
         [0.0, 0.0, 0.0], // position offset
@@ -23,6 +31,7 @@ pub fn test() -> Result<Ir> {
     )?;
     let final_pass_1 = add_triangle_to_graph(
         &mut graph,
+        render_size,
         &mut current_pass_1,
         [0.0, 1.0, 1.0], // color
         [0.2, 0.2, 0.5], // position offset
@@ -33,6 +42,7 @@ pub fn test() -> Result<Ir> {
     let mut current_pass_2: Option<NodeHandle> = None;
     add_triangle_to_graph(
         &mut graph,
+        render_size,
         &mut current_pass_2,
         [1.0, 0.0, 1.0], // color
         [0.0, 0.0, 0.0], // position offset
@@ -40,6 +50,7 @@ pub fn test() -> Result<Ir> {
     )?;
     let final_pass_2 = add_triangle_to_graph(
         &mut graph,
+        render_size,
         &mut current_pass_2,
         [0.0, 1.0, 1.0], // color
         [0.2, 0.2, 0.5], // position offset
@@ -61,13 +72,12 @@ pub fn test() -> Result<Ir> {
 
 fn add_triangle_to_graph(
     graph: &mut IrnGraph,
+    render_size: NodeRef<DtyImageSize>,
     current_pass: &mut Option<NodeHandle>,
     color: [f32; 3],
     position_offset: [f32; 3],
     enable_depth_write: bool,
 ) -> Result<NodeHandle> {
-    let render_size = graph.add_node(IrnRenderSize);
-
     let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         7 * 4,
         wgpu::VertexStepMode::Vertex,
