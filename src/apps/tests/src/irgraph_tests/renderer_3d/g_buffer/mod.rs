@@ -1,50 +1,118 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    convert_depth_to_image, initial_color_attachment, initial_depth_stencil_attachment,
-    side_by_side,
+    BindGroupLayouts, convert_depth_to_image, initial_color_attachment,
+    initial_depth_stencil_attachment, reflect_bind_group_layouts, side_by_side,
 };
-use runtime::operations::{prelude::ShaderStage, wgpu};
+use runtime::operations::prelude::{DtyImageSize, TextureSampling};
+use runtime::operations::{
+    prelude::{
+        DtyIndexBuffer, DtyRenderPipeline, DtyVertexBuffer, DtyVertexBufferLayout, ShaderStage,
+    },
+    wgpu,
+};
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
     let mut graph = IrnGraph::new();
 
-    // Cube mesh generator
+    let render_size = square_render_size(&mut graph); // Square size so we can easily fit the four images side-by-side
+    let cube_mesh = cube_mesh(&mut graph);
+    let gbuffer_pipeline = gbuffer_pipeline(&mut graph, cube_mesh.vertex_buffer_layout);
+    let gbuffer_pass = gbuffer_pass(&mut graph, render_size, &cube_mesh, gbuffer_pipeline);
+    let mut lighting_pipeline = lighting_pipeline(&mut graph)?;
+    let lighting_pass = lighting_pass(
+        &mut graph,
+        render_size,
+        &mut lighting_pipeline,
+        &gbuffer_pass,
+    )?;
+
+    let depth_vis = {
+        let mut depth_vis = convert_depth_to_image()?;
+        depth_vis
+            .input_pin("depth")?
+            .connect(gbuffer_pass.output_pin_named("depth")?)?;
+        graph.add_node(depth_vis)
+    };
+
+    let side_by_side = {
+        // TODO side_by_side should be able to take the list of producers, instead of just the count and then the caller having to know their name
+        let mut side_by_side = side_by_side(&mut ctx, 4)?;
+        side_by_side
+            .input_pin("image_0")?
+            .connect(lighting_pass.output_pin_named("color")?)?;
+        side_by_side
+            .input_pin("image_1")?
+            .connect(gbuffer_pass.output_pin_named("albedo")?)?;
+        side_by_side
+            .input_pin("image_2")?
+            .connect(gbuffer_pass.output_pin_named("normal")?)?;
+        side_by_side
+            .input_pin("image_3")?
+            .connect(depth_vis.output_pin()?)?;
+        graph.add_node(side_by_side)
+    };
+
+    graph.set_output(side_by_side.output_pin()?);
+    Ok(ctx.finish(graph))
+}
+
+fn square_render_size(graph: &mut IrnGraph) -> NodeRef<DtyImageSize> {
+    let mut render_size_pin: InputPin<DtyImageSize> = InputPin::new("render_size"); // TODO should not create pins manually. Probably this whole IrnRenderSizeExpression needs a review
+    render_size_pin.connect(graph.add_node(IrnRenderSize));
+    graph.add_node(IrnRenderSizeExpression {
+        label: Some("Square (height x height)".into()),
+        render_size: IrRenderSize {
+            width: Some("$HEIGHT".to_string()),
+            height: Some("$HEIGHT".to_string()),
+            render_size: Some(render_size_pin), // TODO why is the linter so confused ?
+            variables: vec![],
+        },
+    })
+}
+
+struct Mesh {
+    vertex_buffer: NodeRef<DtyVertexBuffer>,
+    vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
+    index_buffer: NodeRef<DtyIndexBuffer>,
+    index_count: u32,
+}
+
+fn cube_mesh(graph: &mut IrnGraph) -> Mesh {
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
-    // Where (X, Y, Z) is position and (Nx, Ny, Nz) is the surface normal.
     let vertices = vec![
-        // Front face (+Z) -> Normal points straight forward
-        -0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 0
-        0.5, -0.5, 0.5, 0.0, 0.0, 1.0, // 1
-        0.5, 0.5, 0.5, 0.0, 0.0, 1.0, // 2
-        -0.5, 0.5, 0.5, 0.0, 0.0, 1.0, // 3
-        // Back face (-Z) -> Normal points straight backward
-        0.5, -0.5, -0.5, 0.0, 0.0, -1.0, // 4
-        -0.5, -0.5, -0.5, 0.0, 0.0, -1.0, // 5
-        -0.5, 0.5, -0.5, 0.0, 0.0, -1.0, // 6
-        0.5, 0.5, -0.5, 0.0, 0.0, -1.0, // 7
-        // Right face (+X) -> Normal points straight right
-        0.5, -0.5, 0.5, 1.0, 0.0, 0.0, // 8
-        0.5, -0.5, -0.5, 1.0, 0.0, 0.0, // 9
-        0.5, 0.5, -0.5, 1.0, 0.0, 0.0, // 10
-        0.5, 0.5, 0.5, 1.0, 0.0, 0.0, // 11
-        // Left face (-X) -> Normal points straight left
-        -0.5, -0.5, -0.5, -1.0, 0.0, 0.0, // 12
-        -0.5, -0.5, 0.5, -1.0, 0.0, 0.0, // 13
-        -0.5, 0.5, 0.5, -1.0, 0.0, 0.0, // 14
-        -0.5, 0.5, -0.5, -1.0, 0.0, 0.0, // 15
-        // Top face (+Y) -> Normal points straight up
-        -0.5, 0.5, 0.5, 0.0, 1.0, 0.0, // 16
-        0.5, 0.5, 0.5, 0.0, 1.0, 0.0, // 17
-        0.5, 0.5, -0.5, 0.0, 1.0, 0.0, // 18
-        -0.5, 0.5, -0.5, 0.0, 1.0, 0.0, // 19
-        // Bottom face (-Y) -> Normal points straight down
-        -0.5, -0.5, -0.5, 0.0, -1.0, 0.0, // 20
-        0.5, -0.5, -0.5, 0.0, -1.0, 0.0, // 21
-        0.5, -0.5, 0.5, 0.0, -1.0, 0.0, // 22
-        -0.5, -0.5, 0.5, 0.0, -1.0, 0.0, // 23
+        // Front face (+Z)
+        -0.5, -0.5, 0.5, 0.0, 0.0, 1.0, //
+        0.5, -0.5, 0.5, 0.0, 0.0, 1.0, //
+        0.5, 0.5, 0.5, 0.0, 0.0, 1.0, //
+        -0.5, 0.5, 0.5, 0.0, 0.0, 1.0, //
+        // Back face (-Z)
+        0.5, -0.5, -0.5, 0.0, 0.0, -1.0, //
+        -0.5, -0.5, -0.5, 0.0, 0.0, -1.0, //
+        -0.5, 0.5, -0.5, 0.0, 0.0, -1.0, //
+        0.5, 0.5, -0.5, 0.0, 0.0, -1.0, //
+        // Right face (+X)
+        0.5, -0.5, 0.5, 1.0, 0.0, 0.0, //
+        0.5, -0.5, -0.5, 1.0, 0.0, 0.0, //
+        0.5, 0.5, -0.5, 1.0, 0.0, 0.0, //
+        0.5, 0.5, 0.5, 1.0, 0.0, 0.0, //
+        // Left face (-X)
+        -0.5, -0.5, -0.5, -1.0, 0.0, 0.0, //
+        -0.5, -0.5, 0.5, -1.0, 0.0, 0.0, //
+        -0.5, 0.5, 0.5, -1.0, 0.0, 0.0, //
+        -0.5, 0.5, -0.5, -1.0, 0.0, 0.0, //
+        // Top face (+Y)
+        -0.5, 0.5, 0.5, 0.0, 1.0, 0.0, //
+        0.5, 0.5, 0.5, 0.0, 1.0, 0.0, //
+        0.5, 0.5, -0.5, 0.0, 1.0, 0.0, //
+        -0.5, 0.5, -0.5, 0.0, 1.0, 0.0, //
+        // Bottom face (-Y)
+        -0.5, -0.5, -0.5, 0.0, -1.0, 0.0, //
+        0.5, -0.5, -0.5, 0.0, -1.0, 0.0, //
+        0.5, -0.5, 0.5, 0.0, -1.0, 0.0, //
+        -0.5, -0.5, 0.5, 0.0, -1.0, 0.0, //
     ];
 
     let indices = vec![
@@ -77,6 +145,7 @@ pub fn test() -> Result<Ir> {
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
+
     let index_count = indices.len() as u32;
     let index_buffer = {
         let mut index_buffer = IrnIndexBuffer::new();
@@ -84,213 +153,165 @@ pub fn test() -> Result<Ir> {
         graph.add_node(index_buffer)
     };
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./vertex.wgsl"),
+    Mesh {
+        vertex_buffer,
+        vertex_buffer_layout,
+        index_buffer,
+        index_count,
+    }
+}
+
+fn gbuffer_pipeline(
+    graph: &mut IrnGraph,
+    vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
+) -> NodeRef<DtyRenderPipeline> {
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
+        include_str!("./gbuffer_vertex.wgsl"),
         ShaderStage::Vertex,
     ));
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./fragment.wgsl"),
+    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+        include_str!("./gbuffer_fragment.wgsl"),
         ShaderStage::Fragment,
     ));
 
-    let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
-        pipeline.color_targets = vec![
-            wgpu::TextureFormat::Rgba8Unorm.into(),
-            wgpu::TextureFormat::Rgba8Unorm.into(),
-        ];
-        pipeline.depth_stencil_state = Some(default_depth_stencil_state(
-            wgpu::TextureFormat::Depth32Float,
-        ));
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
-        graph.add_node(pipeline)
-    };
-
-    // The g-buffer and lit-composite passes render into squares (height x height)
-    // so each cube reads undistorted; the four side-by-side strips then fill the
-    // 4*height-wide render size (set in `g_buffer.json5`).
-    let square_size = {
-        let mut render_size_pin = InputPin::new("render_size");
-        render_size_pin.connect(graph.add_node(IrnRenderSize));
-        graph.add_node(IrnRenderSizeExpression {
-            label: Some("Square (height x height)".into()),
-            render_size: IrRenderSize {
-                width: Some("$HEIGHT".to_string()),
-                height: Some("$HEIGHT".to_string()),
-                render_size: Some(render_size_pin),
-                variables: vec![],
-            },
-        })
-    };
-
-    let depth_stencil_attachment = initial_depth_stencil_attachment(
-        &mut graph,
-        square_size,
+    let mut pipeline = IrnRenderPipeline::new();
+    pipeline.color_targets = vec![
+        wgpu::TextureFormat::Rgba8Unorm.into(),
+        wgpu::TextureFormat::Rgba8Unorm.into(),
+    ];
+    pipeline.depth_stencil_state = Some(default_depth_stencil_state(
         wgpu::TextureFormat::Depth32Float,
-    );
-
-    let transparent = ColorValue {
-        r: 0.0,
-        g: 0.0,
-        b: 0.0,
-        a: 0.0,
-    };
-    let color_attachment_albedo = initial_color_attachment(
-        &mut graph,
-        square_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        transparent,
-    );
-    let color_attachment_normal = initial_color_attachment(
-        &mut graph,
-        square_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        transparent,
-    );
-
-    let gbuffer_pass = {
-        let mut render_pass = IrnRenderPass::new();
-        render_pass.label = Some("G-Buffer Pass".into());
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(square_size);
-        render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
-        render_pass.add_color_attachment("albedo", color_attachment_albedo);
-        render_pass.add_color_attachment("normal", color_attachment_normal);
-        render_pass.add_vertex_buffer(vertex_buffer);
-        render_pass.set_index_buffer(index_buffer);
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
-        graph.add_node(render_pass)
-    };
-
-    // Final full-screen pass
-    let final_vertex = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./final_vertex.wgsl"),
-        ShaderStage::Vertex,
     ));
-    let final_fragment = graph.add_node(IrnShaderModule::wgsl(
-        include_str!("./final_fragment.wgsl"),
-        ShaderStage::Fragment,
-    ));
+    pipeline.vertex_shader.connect(vertex_shader);
+    pipeline.fragment_shader.connect(fragment_shader);
+    pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
+    graph.add_node(pipeline)
+}
 
-    let layout = graph.add_node(IrnBindGroupLayout {
-        label: Some("Final Pass Bind Group Layout".into()),
-        layout: BindGroupLayout {
-            entries: vec![
-                BindGroupLayoutEntry {
-                    name: "albedo_texture".into(),
-                    entry: wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                },
-                BindGroupLayoutEntry {
-                    name: "normal_texture".into(),
-                    entry: wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                },
-                BindGroupLayoutEntry {
-                    name: "samp".into(),
-                    entry: wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                },
-            ],
-        },
-    });
+fn gbuffer_pass(
+    graph: &mut IrnGraph,
+    render_size: NodeRef<DtyImageSize>,
+    cube_mesh: &Mesh,
+    gbuffer_pipeline: NodeRef<DtyRenderPipeline>,
+) -> NodeHandle {
+    let depth_stencil_attachment =
+        initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float);
 
-    let final_pipeline = {
-        let mut final_pipeline = IrnRenderPipeline::new();
-        final_pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        final_pipeline.add_bind_group_layout(0, layout.output_pin());
-        final_pipeline.vertex_shader.connect(final_vertex);
-        final_pipeline.fragment_shader.connect(final_fragment);
-        graph.add_node(final_pipeline)
-    };
+    let albedo_color_attachment = initial_color_attachment(
+        graph,
+        render_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        ColorValue::new(0.0, 0.0, 0.0, 0.0), // TODO make a pass to use that color constructor everywhere. Maybe name it srgb_straight?
+    );
 
-    // The final pass resolves the G-buffer 1:1, so it never minifies and has no
-    // use for the mip chain.
+    let normal_color_attachment = initial_color_attachment(
+        graph,
+        render_size,
+        wgpu::TextureFormat::Rgba8Unorm,
+        ColorValue::new(0.0, 0.0, 0.0, 0.0),
+    );
+
+    let mut render_pass = IrnRenderPass::new();
+    render_pass.label = Some("G-Buffer Pass".into());
+    render_pass.pipeline.connect(gbuffer_pipeline);
+    render_pass.render_size.connect(render_size);
+    render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
+    render_pass.add_color_attachment("albedo", albedo_color_attachment);
+    render_pass.add_color_attachment("normal", normal_color_attachment);
+    render_pass.add_vertex_buffer(cube_mesh.vertex_buffer);
+    render_pass.set_index_buffer(cube_mesh.index_buffer);
+    render_pass
+        .vertex_end
+        .connect(graph.add_node(IrnConstant::new(UintValue(cube_mesh.index_count))));
+
+    graph.add_node(render_pass)
+
+    // TODO naming is weird: what is the connection between NodeRef<DtyX> and IrNode and NodeHandle ? Why doesn't NodeRef have the Ir prefix ? Shouldn't NodeRef be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time?
+}
+
+struct LightingPipeline {
+    pipeline: NodeRef<DtyRenderPipeline>,
+    bind_group_layouts: BindGroupLayouts,
+}
+
+fn lighting_pipeline(graph: &mut IrnGraph) -> Result<LightingPipeline> {
+    const VERTEX_WGSL: &str = include_str!("./lighting_vertex.wgsl");
+    const FRAGMENT_WGSL: &str = include_str!("./lighting_fragment.wgsl");
+    let parsed_vertex = naga::front::wgsl::parse_str(VERTEX_WGSL).unwrap();
+    let parsed_fragment = naga::front::wgsl::parse_str(FRAGMENT_WGSL).unwrap();
+
+    let bind_group_layouts = BindGroupLayouts::add_to_graph(
+        graph,
+        reflect_bind_group_layouts(&[
+            (&parsed_vertex, wgpu::ShaderStages::VERTEX),
+            (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
+        ])?,
+        "Lighting Pass",
+    );
+
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let fragment_shader =
+        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
+
+    let mut pipeline = IrnRenderPipeline::new();
+    pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+    pipeline.vertex_shader.connect(vertex_shader);
+    pipeline.fragment_shader.connect(fragment_shader);
+    bind_group_layouts.connect_to_pipeline(&mut pipeline);
+    Ok(LightingPipeline {
+        pipeline: graph.add_node(pipeline),
+        bind_group_layouts,
+    })
+}
+
+fn lighting_pass(
+    graph: &mut IrnGraph,
+    render_size: NodeRef<DtyImageSize>,
+    lighting_pipeline: &mut LightingPipeline,
+    gbuffer_pass: &NodeHandle,
+) -> Result<NodeHandle> {
     let sampler = graph.add_node(IrNode::Constant(ConstantSource {
-        value: runtime::operations::prelude::TextureSampling::Bilinear.to_value(),
+        value: TextureSampling::Bilinear.to_value(), // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     }));
 
     let color_attachment_final = initial_color_attachment(
-        &mut graph,
-        square_size,
+        graph,
+        render_size,
         wgpu::TextureFormat::Rgba8Unorm,
-        transparent,
+        ColorValue::new(0.0, 0.0, 0.0, 0.0),
     );
 
-    let bind_group_final = {
-        let mut bind_group = IrnBindGroup::new();
-        bind_group.layout.connect(layout.output_pin());
-        bind_group.add_entry("albedo_texture", gbuffer_pass.output_pin_named("albedo")?);
-        bind_group.add_entry("normal_texture", gbuffer_pass.output_pin_named("normal")?);
-        bind_group.add_entry("samp", sampler.output_pin().unwrap());
-        graph.add_node(bind_group)
-    };
+    let lighting_bind_group = lighting_pipeline.bind_group_layouts.build_bind_group(
+        graph,
+        0,
+        Some("Lighting Pass Bind Group".into()),
+        vec![
+            (
+                "albedo_texture".to_owned(),
+                gbuffer_pass.output_pin_named("albedo")?, // TODO shouldn't we unwrap those instead of having the function return Result ? Because we know these can't fail (some reasoning whether we ar ein tests or in production code btw)
+            ),
+            (
+                "normal_texture".to_owned(),
+                gbuffer_pass.output_pin_named("normal")?,
+            ),
+            ("samp".to_owned(), sampler.output_pin()?), // TODO we just pass an enum for the sampler ? SHouldn't we have an actual DtySampler ?
+        ],
+    )?;
+    lighting_pipeline
+        .bind_group_layouts
+        .verify_all_bind_groups_created()?;
 
-    let final_pass = {
-        let mut final_pass = IrnRenderPass::new();
-        final_pass.label = Some("Final Pass".into());
-        final_pass.add_bind_group(0, bind_group_final.output_pin());
-        final_pass.pipeline.connect(final_pipeline);
-        final_pass.render_size.connect(square_size);
-        // Bufferless fullscreen triangle.
-        final_pass
-            .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
-        final_pass.add_color_attachment("Final Color Attachment", color_attachment_final);
-        graph.add_node(final_pass)
-    };
-
-    let depth_vis = {
-        let mut depth_vis = convert_depth_to_image()?;
-        depth_vis
-            .input_pin("depth")?
-            .connect(gbuffer_pass.output_pin_named("depth")?)?;
-        graph.add_node(depth_vis)
-    };
-
-    // Show every g-buffer texture in the snapshot, next to the final composite:
-    // four strips, `final | albedo | normal | depth`.
-    let side_by_side = {
-        let mut side_by_side = side_by_side(&mut ctx, 4)?;
-        side_by_side
-            .input_pin("image_0")?
-            .connect(final_pass.output_pin_named("Final Color Attachment")?)?;
-        side_by_side
-            .input_pin("image_1")?
-            .connect(gbuffer_pass.output_pin_named("albedo")?)?;
-        side_by_side
-            .input_pin("image_2")?
-            .connect(gbuffer_pass.output_pin_named("normal")?)?;
-        side_by_side
-            .input_pin("image_3")?
-            .connect(depth_vis.output_pin()?)?;
-        graph.add_node(side_by_side)
-    };
-    graph.set_output(side_by_side.output_pin()?);
-
-    Ok(ctx.finish(graph))
+    let mut lighting_pass = IrnRenderPass::new();
+    lighting_pass.label = Some("Lighting Pass".into());
+    lighting_pass.add_bind_group(0, lighting_bind_group);
+    lighting_pass.pipeline.connect(lighting_pipeline.pipeline);
+    lighting_pass.render_size.connect(render_size);
+    lighting_pass
+        .vertex_end
+        .connect(graph.add_node(IrnConstant::new(UintValue(3)))); // Bufferless fullscreen triangle
+    lighting_pass.add_color_attachment("color", color_attachment_final);
+    Ok(graph.add_node(lighting_pass))
 }
+
+// TODO rename file to gbuffer.rs
+// TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?

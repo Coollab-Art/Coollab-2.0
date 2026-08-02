@@ -19,7 +19,9 @@ mod parsing;
 mod side_by_side;
 mod uniforms;
 
+pub use bind_group_layouts::*;
 pub use convert_depth_to_image::*;
+pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use initial_color_attachment::*;
 pub use initial_depth_stencil_attachment::*;
 pub use side_by_side::*;

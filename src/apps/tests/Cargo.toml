@@ -17,6 +17,7 @@ image = {workspace = true}
 image-compare = {workspace = true}
 indicatif = {workspace = true}
 json5 = {workspace = true}
+naga = {workspace = true, features = ["wgsl-in"]}
 rapidfuzz = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}

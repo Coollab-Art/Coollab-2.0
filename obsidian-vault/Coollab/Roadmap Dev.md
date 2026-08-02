@@ -79,7 +79,6 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
 - KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
   - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
-- JULES: tests bind_group_texture and bind_group_uniform should use the auto-reflection of layout, not specifying it manually
 
 ### Multipin
 
