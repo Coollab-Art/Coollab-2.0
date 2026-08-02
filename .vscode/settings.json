@@ -62,6 +62,7 @@
     "Reborrow",
     "Roboto",
     "rotmat",
+    "samp",
     "shadcn",
     "SMPTE",
     "stdlib",
@@ -97,6 +98,6 @@
     "statusBarItem.remoteForeground": "#15202b",
     "statusBar.debuggingBackground": "#61dafb",
     "statusBar.debuggingForeground": "#15202b"
-},
+  },
   "peacock.color": "#61dafb"
 }

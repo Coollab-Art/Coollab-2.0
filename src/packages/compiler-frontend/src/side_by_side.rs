@@ -1,13 +1,17 @@
 use crate::isf;
-use compiler_backend::ir::{IrConstructionCtx, IrNode};
+use compiler_backend::ir::{
+    IrConstructionCtx, IrNodeView, IrnGraph, OutputPin, TypedAtConstruction,
+};
 use std::path::Path;
 use utils::Result;
 
-/// A debug/test helper node that composites `image_count` images into equal
-/// vertical strips (left to right) of one output image
-/// Returns a blackbox node with `image_count` image input pins named
-/// `image_0`, `image_1`, etc.
-pub fn side_by_side(ctx: &mut IrConstructionCtx, image_count: usize) -> Result<IrNode> {
+/// A debug/test helper that puts images side-by-side in the given order (left to right)
+pub fn side_by_side(
+    graph: &mut IrnGraph,
+    ctx: &mut IrConstructionCtx,
+    images: Vec<OutputPin<TypedAtConstruction>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let image_count = images.len();
     debug_assert!(image_count >= 2, "side_by_side needs at least two images");
 
     let inputs = (0..image_count)
@@ -40,5 +44,10 @@ void main() {{
 "#
     );
 
-    isf::compile(Path::new("."), &shader, "side_by_side.fs", ctx)
+    let mut node = isf::compile(Path::new("."), &shader, "side_by_side.fs", ctx)?;
+    for (i, image) in images.into_iter().enumerate() {
+        node.input_pin(&format!("image_{i}"))?.connect(image)?;
+    }
+
+    graph.add_node(node).output_pin()
 }

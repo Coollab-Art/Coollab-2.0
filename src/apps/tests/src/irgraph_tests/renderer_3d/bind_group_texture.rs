@@ -1,5 +1,5 @@
-use crate::irgraph_tests::horizontal_pattern;
 use crate::Result;
+use crate::irgraph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
 use compiler_frontend::initial_color_attachment;
 use runtime::operations::{prelude::ShaderStage, wgpu};
@@ -17,7 +17,7 @@ pub fn test() -> Result<Ir> {
     ];
     let indices = vec![0, 1, 2, 2, 1, 3];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         4 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -33,9 +33,17 @@ pub fn test() -> Result<Ir> {
             },
         ],
     ));
-    let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
     let index_count = indices.len() as u32;
-    let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
+    let index_buffer = {
+        let mut index_buffer = IrnIndexBuffer::new();
+        index_buffer.data = indices;
+        graph.add_node(index_buffer)
+    };
 
     // Image loading
     let image = {
@@ -91,7 +99,7 @@ pub fn test() -> Result<Ir> {
         graph.add_node(bind_group)
     };
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader_module = graph.add_node(IrnShaderModule::wgsl(
         r#"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
@@ -111,7 +119,7 @@ fn main(
         ShaderStage::Vertex,
     ));
 
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
+    let fragment_shader_module = graph.add_node(IrnShaderModule::wgsl(
         r#"
 @group(0) @binding(0) var t_diffuse: texture_2d<f32>;
 @group(0) @binding(1) var s_diffuse: sampler;
@@ -128,9 +136,9 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.add_bind_group_layout(0, layout.output_pin());
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.vertex_shader.connect(vertex_shader_module);
+        pipeline.fragment_shader.connect(fragment_shader_module);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -154,8 +162,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(v_buffer);
-        render_pass.set_index_buffer(i_buffer);
+        render_pass.add_vertex_buffer(vertex_buffer);
+        render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));

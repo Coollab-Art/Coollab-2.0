@@ -23,7 +23,7 @@ pub fn test() -> Result<Ir> {
 
     let indices = vec![0, 1, 2, 3, 4, 5];
 
-    let v_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
         6 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -39,9 +39,17 @@ pub fn test() -> Result<Ir> {
             },
         ],
     ));
-    let v_buffer = graph.add_node(IrnVertexBuffer::new(vertices));
+    let vertex_buffer = {
+        let mut vertex_buffer = IrnVertexBuffer::new();
+        vertex_buffer.data = vertices;
+        graph.add_node(vertex_buffer)
+    };
     let index_count = indices.len() as u32;
-    let i_buffer = graph.add_node(IrnIndexBuffer::new(indices));
+    let index_buffer = {
+        let mut index_buffer = IrnIndexBuffer::new();
+        index_buffer.data = indices;
+        graph.add_node(index_buffer)
+    };
 
     let vertex = graph.add_node(IrnShaderModule::wgsl(
         r#"
@@ -82,7 +90,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         }];
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(v_buffer_layout);
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
 
@@ -105,8 +113,8 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(v_buffer);
-        render_pass.set_index_buffer(i_buffer);
+        render_pass.add_vertex_buffer(vertex_buffer);
+        render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
             .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
