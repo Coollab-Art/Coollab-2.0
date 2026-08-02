@@ -156,6 +156,23 @@ macro_rules! define_value_types {
                 }
             }
         }
+
+        impl ValueMetadata {
+            /// The value this metadata declares as its default - the initial
+            /// value for anything driven by this metadata (e.g. a fresh variable).
+            pub fn default_value(&self) -> Value {
+                match self {
+                    $(Self::$variant(meta) => Value::$variant(meta.default_value()),)*
+                }
+            }
+
+            /// This metadata paired with its own default as the current value.
+            pub fn with_default_value(&self) -> ValueWithMetadata {
+                match self {
+                    $(Self::$variant(meta) => ValueWithMetadata::$variant(meta.default_value(), meta.clone()),)*
+                }
+            }
+        }
     };
 }
 

@@ -11,6 +11,12 @@ pub struct Vec3Metadata {
     pub max: Option<glam::Vec3>,
 }
 
+impl Vec3Metadata {
+    pub fn default_value(&self) -> Vec3Value {
+        Vec3Value(self.default)
+    }
+}
+
 impl Default for Vec3Metadata {
     fn default() -> Self {
         Self {

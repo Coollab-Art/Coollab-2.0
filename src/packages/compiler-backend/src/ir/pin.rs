@@ -193,7 +193,10 @@ fn connect_checked<K: PinKind>(
 #[derive(Debug, Clone)]
 pub struct InputPin<K: PinKind> {
     pub from: Option<OutputPinAddress>,
+    /// Wiring identity: unique within the node, what `input_pin(name)` looks up.
     pub name: String,
+    /// Human-readable display text (e.g. an ISF `LABEL`); not necessarily unique.
+    pub label: Option<String>,
     pub description: Option<String>,
     pub metadata: Option<ValueMetadata>,
     stored: K::Stored,
@@ -217,6 +220,11 @@ impl<K: PinKind> InputPin<K> {
         producer.connect_into(self)
     }
 
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
@@ -237,6 +245,7 @@ impl<K: StaticPinKind> InputPin<K> {
         Self {
             from: None,
             name: name.into(),
+            label: None,
             description: None,
             metadata: None,
             stored: (),
@@ -251,6 +260,7 @@ impl InputPin<TypedAtConstruction> {
         Self {
             from: None,
             name: name.into(),
+            label: None,
             description: None,
             metadata: None,
             stored: data_type,
@@ -286,6 +296,8 @@ pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
 /// InputPinView` below), checked like everywhere else - there is no unchecked setter.
 pub trait InputPinView {
     fn name(&self) -> &str;
+    /// Display text - falls back to `name` when no explicit label was set.
+    fn label(&self) -> &str;
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
@@ -311,6 +323,9 @@ impl dyn InputPinView + '_ {
 impl<K: PinKind> InputPinView for InputPin<K> {
     fn name(&self) -> &str {
         &self.name
+    }
+    fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
     }
     fn description(&self) -> Option<&str> {
         self.description.as_deref()

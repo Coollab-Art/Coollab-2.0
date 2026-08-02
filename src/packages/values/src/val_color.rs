@@ -22,6 +22,12 @@ pub struct ColorMetadata {
     pub identity: Option<ColorValue>,
 }
 
+impl ColorMetadata {
+    pub fn default_value(&self) -> ColorValue {
+        self.default
+    }
+}
+
 impl Default for ColorMetadata {
     fn default() -> Self {
         Self {

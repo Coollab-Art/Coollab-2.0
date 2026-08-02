@@ -11,6 +11,12 @@ pub struct Vec2Metadata {
     pub max: Option<glam::Vec2>,
 }
 
+impl Vec2Metadata {
+    pub fn default_value(&self) -> Vec2Value {
+        Vec2Value(self.default)
+    }
+}
+
 impl Default for Vec2Metadata {
     fn default() -> Self {
         Self {

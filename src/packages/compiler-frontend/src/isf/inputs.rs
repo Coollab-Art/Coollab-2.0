@@ -5,13 +5,14 @@ use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
 use crate::glsl::{glsl_type, ubo_type_override};
 use crate::uniforms::UniformProducers;
+use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 use utils::Result;
-use utils::{contains_keyword, format_base36, stable_hash_two_strings};
+use utils::contains_keyword;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -37,10 +38,7 @@ pub(super) fn add_builtin_isf_uniforms(
     let uses_time = contains_keyword(combined_code, "TIME");
     let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {
-        let time_var_id = VariableId(format!(
-            "Time@{}",
-            format_base36(stable_hash_two_strings(isf_name, "TIME"))
-        ));
+        let time_var_id = VariableId::stable("Time", isf_name, "TIME");
         ctx.register_variable(
             time_var_id.clone(),
             NamedVariable {
@@ -65,10 +63,7 @@ pub(super) fn add_builtin_isf_uniforms(
     }
 
     if contains_keyword(combined_code, "FRAMEINDEX") {
-        let frame_index_var_id = VariableId(format!(
-            "FrameIndex@{}",
-            format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
-        ));
+        let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
         ctx.register_variable(
             frame_index_var_id.clone(),
             NamedVariable {
@@ -110,21 +105,19 @@ pub(super) fn add_isf_variable_inputs(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     graph_desc: &mut IrnGraph,
-    ctx: &mut IrConstructionCtx,
-    isf_name: &str,
-) -> Result<HashMap<String, VariableId>> {
-    let mut var_name_in_code_to_var_id = HashMap::<String, VariableId>::new();
+) -> Result<HashMap<String, OutputPin<TypedAtConstruction>>> {
+    let mut name_in_code_to_producer = HashMap::<String, OutputPin<TypedAtConstruction>>::new();
     for input in isf.meta.INPUTS.iter() {
         if !matches!(
             input.metadata,
             isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
         ) {
-            let (name_in_code, variable_id) =
-                add_blackboard_variable(code_builder, input, uniforms, graph_desc, ctx, isf_name)?;
-            var_name_in_code_to_var_id.insert(name_in_code, variable_id);
+            let (name_in_code, producer) =
+                add_value_input_port(code_builder, input, uniforms, graph_desc)?;
+            name_in_code_to_producer.insert(name_in_code, producer);
         }
     }
-    Ok(var_name_in_code_to_var_id)
+    Ok(name_in_code_to_producer)
 }
 
 /// Every ISF image input becomes a boundary input port (named after the ISF
@@ -348,25 +341,24 @@ fn add_per_channel(
     graph.add_node(per_channel).output_pin()
 }
 
-/// Returns `(name_in_code, variable_id)` - the shader uses NAME in the code,
-/// but the Blackboard uses a human-readable ID based on LABEL with a deterministic suffix
-/// derived from the node name + variable name (so IDs are stable across recompilations).
-/// See `64-Project Save-Load.md`.
-fn add_blackboard_variable(
+/// Exposes one boundary port per non-image ISF input: the port carries the
+/// input's metadata (range, default, options) and its label, and the caller
+/// (linker, test harness) decides what to plug into it - a variable, a
+/// constant, or an upstream node. Returns `(name_in_code, producer)` - the
+/// shader uses NAME in the code; the producer feeds the shared UBO.
+/// See `133-ISF Inputs as Boundary Ports.md`.
+fn add_value_input_port(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut UniformProducers,
     ir_graph: &mut IrnGraph,
-    ctx: &mut IrConstructionCtx,
-    isf_name: &str,
-) -> Result<(String, VariableId)> {
+) -> Result<(String, OutputPin<TypedAtConstruction>)> {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
-    let deterministic_suffix = format_base36(stable_hash_two_strings(isf_name, &input.NAME));
-    let variable_id = VariableId(format!("{display_name}@{deterministic_suffix}"));
 
-    let value_with_metadata = value_with_metadata_from_isf_metadata(&input.metadata)
+    let metadata = value_metadata_from_isf_metadata(&input.metadata)
         .map_err(|error| format!("input '{}': {error}", input.NAME))?;
-    let value_ref = value_with_metadata.value();
+    let default_value = metadata.default_value();
+    let value_ref = ValueRef::from(&default_value);
 
     // See `40-Bool Input Global Variable.md`
     let (ubo_glsl_type, ubo_field_name) =
@@ -384,55 +376,43 @@ fn add_blackboard_variable(
         };
     code_builder.add_ubo_fields(format!("{ubo_glsl_type} {ubo_field_name};\n").as_str());
 
-    let data_type = DataType::of_value(&value_with_metadata.to_value());
-    let producer = ir_graph.add_variable_node(variable_id.clone(), data_type);
+    let data_type = DataType::of_value(&default_value);
+    let producer = ir_graph.add_boundary_input_dyn(
+        InputPin::new_typed(&input.NAME, data_type)
+            .with_label(display_name)
+            .with_metadata(metadata),
+    );
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME - the field is wired
     // by name, and `connect_uniforms` inserts a logical->representation convert
     // (e.g. Bool -> Uint) when the producer's type differs from the field's.
-    uniforms.push((ubo_field_name, producer.into_output_pin()));
+    uniforms.push((ubo_field_name, producer));
 
-    ctx.register_variable(
-        variable_id.clone(),
-        NamedVariable {
-            name: display_name,
-            value: value_with_metadata,
-        },
-    );
-
-    Ok((input.NAME.clone(), variable_id))
+    Ok((input.NAME.clone(), producer))
 }
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
 /// Image/audio variants are handled as texture nodes elsewhere and must not reach
 /// here (the caller filters them out) - guarded with `debug_assert` + `Err`.
-fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueWithMetadata> {
+fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadata> {
     Ok(match meta {
         isf::Metadata::Float {
             DEFAULT,
             IDENTITY,
             MIN,
             MAX,
-        } => {
-            let metadata = FloatMetadata {
-                default: DEFAULT.unwrap_or(FloatMetadata::default().default),
-                identity: *IDENTITY,
-                min: *MIN,
-                max: *MAX,
-                ..Default::default()
-            };
-            ValueWithMetadata::Float(FloatValue(metadata.default), metadata)
-        }
-        isf::Metadata::Bool { DEFAULT, IDENTITY } => {
-            let metadata = BoolMetadata {
-                default: DEFAULT.unwrap_or(BoolMetadata::default().default),
-                identity: *IDENTITY,
-            };
-            ValueWithMetadata::Bool(BoolValue(metadata.default), metadata)
-        }
-        isf::Metadata::Event {} => {
-            ValueWithMetadata::Event(EventValue::default(), EventMetadata {})
-        }
+        } => ValueMetadata::Float(FloatMetadata {
+            default: DEFAULT.unwrap_or(FloatMetadata::default().default),
+            identity: *IDENTITY,
+            min: *MIN,
+            max: *MAX,
+            ..Default::default()
+        }),
+        isf::Metadata::Bool { DEFAULT, IDENTITY } => ValueMetadata::Bool(BoolMetadata {
+            default: DEFAULT.unwrap_or(BoolMetadata::default().default),
+            identity: *IDENTITY,
+        }),
+        isf::Metadata::Event {} => ValueMetadata::Event(EventMetadata {}),
         isf::Metadata::Long {
             DEFAULT,
             IDENTITY,
@@ -464,56 +444,49 @@ fn value_with_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueWi
                 None => EnumValue::from_option(&options[0]), // VALUES is non-empty (checked above)
             };
             let identity = IDENTITY.map(|as_int| EnumValue::from_int(as_int, &options));
-            let metadata = EnumMetadata {
-                default: default.clone(),
+            ValueMetadata::Enum(EnumMetadata {
+                default,
                 identity,
                 options,
-            };
-            ValueWithMetadata::Enum(default, metadata)
+            })
         }
-        isf::Metadata::Color { DEFAULT, IDENTITY } => {
-            let metadata = ColorMetadata {
-                default: DEFAULT
-                    .map(|arr| ColorValue {
-                        r: arr[0],
-                        g: arr[1],
-                        b: arr[2],
-                        a: arr[3],
-                    })
-                    .unwrap_or(ColorMetadata::default().default),
-                identity: IDENTITY.map(|arr| ColorValue {
+        isf::Metadata::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
+            default: DEFAULT
+                .map(|arr| ColorValue {
                     r: arr[0],
                     g: arr[1],
                     b: arr[2],
                     a: arr[3],
-                }),
-            };
-            ValueWithMetadata::Color(metadata.default, metadata)
-        }
+                })
+                .unwrap_or(ColorMetadata::default().default),
+            identity: IDENTITY.map(|arr| ColorValue {
+                r: arr[0],
+                g: arr[1],
+                b: arr[2],
+                a: arr[3],
+            }),
+        }),
         isf::Metadata::Point2D {
             DEFAULT,
             IDENTITY,
             MIN,
             MAX,
-        } => {
-            let metadata = Vec2Metadata {
-                default: DEFAULT
-                    .map(|arr| glam::Vec2::new(arr[0], arr[1]))
-                    .unwrap_or(Vec2Metadata::default().default),
-                identity: IDENTITY.map(|arr| glam::Vec2::new(arr[0], arr[1])),
-                min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
-                max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
-            };
-            ValueWithMetadata::Vec2(Vec2Value(metadata.default), metadata)
-        }
+        } => ValueMetadata::Vec2(Vec2Metadata {
+            default: DEFAULT
+                .map(|arr| glam::Vec2::new(arr[0], arr[1]))
+                .unwrap_or(Vec2Metadata::default().default),
+            identity: IDENTITY.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+            min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+            max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+        }),
         isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
-            // Handled as texture nodes, not blackboard variables - the caller filters
+            // Handled as texture nodes, not value input ports - the caller filters
             // these out before calling here.
             debug_assert!(
                 false,
-                "value_with_metadata_from_isf_metadata called with an image/audio input"
+                "value_metadata_from_isf_metadata called with an image/audio input"
             );
-            return Err("image and audio inputs are not blackboard variables".into());
+            return Err("image and audio inputs are not value inputs".into());
         }
     })
 }

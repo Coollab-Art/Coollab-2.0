@@ -18,30 +18,30 @@ pub struct RenderSizeDesc {
     /// dimension is `None` (None means "use this render size for that dimension").
     pub render_size: Option<OutputPinRef>,
     /// One pin per `$name` referenced in an expression, keyed by that name.
-    pub variables: Vec<RenderSizeVariable>,
+    pub named_inputs: Vec<RenderSizeInput>,
 }
 
-/// A variable referenced in a render-size expression, fed by a pin.
+/// A `$name` referenced in a render-size expression, fed by a pin.
 #[derive(Debug, Clone)]
-pub struct RenderSizeVariable {
+pub struct RenderSizeInput {
     /// Name used in the ISF expression (e.g. "blurAmount" from `$blurAmount`).
     pub name_in_expression: String,
     pub from: OutputPinRef,
 }
 
 impl RenderSizeDesc {
-    /// Every pin this expression reads: the render-size pin (if any) then each variable pin.
+    /// Every pin this expression reads: the render-size pin (if any) then each named-input pin.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         self.render_size
             .iter()
             .copied()
-            .chain(self.variables.iter().map(|variable| variable.from))
+            .chain(self.named_inputs.iter().map(|input| input.from))
             .collect()
     }
 }
 
 /// Evaluates an ISF render-size expression (`$WIDTH/2`, etc.) to an `ImageSize`
-/// each frame. The render size and referenced variables flow in through pins (a
+/// each frame. The render size and referenced values flow in through pins (a
 /// pure op); convert to `Vec2` via an `IrnConvert` node where a float is wanted.
 #[derive(Debug, Clone)]
 pub struct OpRenderSizeDesc {
@@ -76,8 +76,8 @@ impl Operation for OpRenderSize {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let (render_size, variables) = resolve_render_size_inputs(ctx, &self.desc.render_size)?;
-        let size = self.evaluator.evaluate(render_size, &variables)?;
+        let (render_size, named_inputs) = resolve_render_size_inputs(ctx, &self.desc.render_size)?;
+        let size = self.evaluator.evaluate(render_size, &named_inputs)?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }
 
@@ -116,13 +116,13 @@ impl RenderSizeEvaluator {
     }
 
     /// `render_size` feeds `$WIDTH`/`$HEIGHT` and the fallback for a `None`
-    /// dimension; `variables` supplies each `$name` already coerced to `f64`.
+    /// dimension; `named_inputs` supplies each `$name` already coerced to `f64`.
     fn evaluate(
         &self,
         render_size: Option<ImageSize>,
-        variables: &[(String, f64)],
+        named_inputs: &[(String, f64)],
     ) -> Result<ImageSize> {
-        let context = self.build_context(render_size, variables);
+        let context = self.build_context(render_size, named_inputs);
         let resolve_dimension = |expr: &Option<String>, fallback: Option<u32>| -> Result<u32> {
             match expr {
                 Some(expr) => Ok(evaluate_expression(expr, &context)?.max(1.0) as u32),
@@ -140,7 +140,7 @@ impl RenderSizeEvaluator {
     fn build_context(
         &self,
         render_size: Option<ImageSize>,
-        variables: &[(String, f64)],
+        named_inputs: &[(String, f64)],
     ) -> meval::Context<'static> {
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
@@ -153,7 +153,7 @@ impl RenderSizeEvaluator {
                 render_size.height as f64,
             );
         }
-        for (name, value) in variables {
+        for (name, value) in named_inputs {
             context.var(format!("{VARIABLE_PREFIX}{name}"), *value);
         }
         context
@@ -187,17 +187,17 @@ fn resolve_render_size_inputs(ctx: &GpuContext, desc: &RenderSizeDesc) -> Result
         },
         None => None,
     };
-    let variables = desc
-        .variables
+    let named_inputs = desc
+        .named_inputs
         .iter()
-        .map(|variable| {
-            let name = &variable.name_in_expression;
+        .map(|input| {
+            let name = &input.name_in_expression;
             // A size expression only does arithmetic on single numbers, so a
             // `$name` fed anything else is an error, not a silent zero.
-            let as_f64 = value_as_f64(&ctx.resolve_value(variable.from)?)
-                .map_err(|why| format!("Size expression variable \"${name}\": {why}."))?;
+            let as_f64 = value_as_f64(&ctx.resolve_value(input.from)?)
+                .map_err(|why| format!("Size expression input \"${name}\": {why}."))?;
             Ok((name.clone(), as_f64))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok((render_size, variables))
+    Ok((render_size, named_inputs))
 }

@@ -9,7 +9,7 @@ use runtime::operations::{
     },
     wgpu,
 };
-use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
+use utils::{Error, Result, contains_keyword};
 use values::prelude::{
     ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
     ValueWithMetadata, Vec4Value,
@@ -145,10 +145,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     let uses_timedelta = contains_keyword(shader_code, "iTimeDelta");
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
-        let time_var_id = VariableId(format!(
-            "Time@{}",
-            format_base36(stable_hash_two_strings(isf_name, "TIME"))
-        ));
+        let time_var_id = VariableId::stable("Time", isf_name, "TIME");
         ctx.register_variable(
             time_var_id.clone(),
             NamedVariable {
@@ -182,10 +179,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     }
 
     if contains_keyword(shader_code, "iFrame") {
-        let frame_index_var_id = VariableId(format!(
-            "FrameIndex@{}",
-            format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
-        ));
+        let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
         ctx.register_variable(
             frame_index_var_id.clone(),
             NamedVariable {

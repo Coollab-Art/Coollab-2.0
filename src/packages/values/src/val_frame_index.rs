@@ -40,6 +40,12 @@ pub struct FrameIndexMetadata {
     pub is_paused: bool,
 }
 
+impl FrameIndexMetadata {
+    pub fn default_value(&self) -> FrameIndexValue {
+        FrameIndexValue::ZERO
+    }
+}
+
 #[allow(clippy::derivable_impls)] // Explicit default makes the intentional choice clear
 impl Default for FrameIndexMetadata {
     fn default() -> Self {

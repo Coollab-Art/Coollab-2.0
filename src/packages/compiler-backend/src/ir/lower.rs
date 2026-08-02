@@ -675,13 +675,13 @@ impl Lowering {
             Some(pin) => Some(self.resolve_pin(view, memo, pin)?),
             None => None,
         };
-        let variables = ir
-            .variables
+        let named_inputs = ir
+            .named_inputs
             .iter()
-            .map(|variable| {
-                Ok(RenderSizeVariable {
-                    name_in_expression: variable.name_in_expression.clone(),
-                    from: self.resolve_pin(view, memo, &variable.pin)?,
+            .map(|input| {
+                Ok(RenderSizeInput {
+                    name_in_expression: input.name_in_expression.clone(),
+                    from: self.resolve_pin(view, memo, &input.pin)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -689,7 +689,7 @@ impl Lowering {
             width: ir.width.clone(),
             height: ir.height.clone(),
             render_size,
-            variables,
+            named_inputs,
         })
     }
 
@@ -1912,7 +1912,7 @@ mod tests {
                 width: Some("$WIDTH * $scale".to_owned()),
                 height: None,
                 render_size: Some(render_size_pin),
-                variables: vec![IrRenderSizeVariable {
+                named_inputs: vec![IrRenderSizeInput {
                     name_in_expression: "scale".to_owned(),
                     pin: variable_pin,
                 }],
@@ -1934,10 +1934,10 @@ mod tests {
             matches!(desc.render_size.render_size, Some(OutputPinRef::Source(_))),
             "render-size pin should be fed by a source, not read ambiently"
         );
-        assert_eq!(desc.render_size.variables.len(), 1);
-        assert_eq!(desc.render_size.variables[0].name_in_expression, "scale");
+        assert_eq!(desc.render_size.named_inputs.len(), 1);
+        assert_eq!(desc.render_size.named_inputs[0].name_in_expression, "scale");
         assert!(matches!(
-            desc.render_size.variables[0].from,
+            desc.render_size.named_inputs[0].from,
             OutputPinRef::Source(_)
         ));
     }

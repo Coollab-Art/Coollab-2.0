@@ -23,7 +23,7 @@ pub use crate::operations::pin::*;
 pub use crate::operations::source::Source;
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    OpConvertDesc, OpConvertTimeToFloatDesc, RenderSizeDesc, RenderSizeVariable, TimeComponent,
+    OpConvertDesc, OpConvertTimeToFloatDesc, RenderSizeDesc, RenderSizeInput, TimeComponent,
     TimeUnit, convert_value, is_convertible,
 };
 pub use runtime_derive::EnumDataType;

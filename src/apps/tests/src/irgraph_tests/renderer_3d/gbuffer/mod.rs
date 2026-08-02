@@ -61,7 +61,7 @@ fn square_render_size(graph: &mut IrnGraph) -> NodeRef<DtyImageSize> {
             width: Some("$HEIGHT".to_string()),
             height: Some("$HEIGHT".to_string()),
             render_size: Some(render_size_pin), // TODO why is the linter so confused ?
-            variables: vec![],
+            named_inputs: vec![],
         },
     })
 }

@@ -124,6 +124,24 @@ pub struct EnumMetadata {
     pub options: Vec<EnumOption>,
 }
 
+impl EnumMetadata {
+    pub fn default_value(&self) -> EnumValue {
+        self.default.clone()
+    }
+}
+
+/// A degenerate dropdown (no options, int 0 selected) - the fallback for an Enum
+/// pin exposed with no metadata. Real dropdowns are always built from their options.
+impl Default for EnumMetadata {
+    fn default() -> Self {
+        Self {
+            default: EnumValue::from_int(0, &[]),
+            identity: None,
+            options: Vec::new(),
+        }
+    }
+}
+
 /// Bridges a Rust enum to its `ValueWithMetadata::Enum` representation in both
 /// directions, so the two can't drift: the enum is the single source of truth
 /// for the dropdown's labels. Derive it with `#[derive(EnumValueBridge)]`,

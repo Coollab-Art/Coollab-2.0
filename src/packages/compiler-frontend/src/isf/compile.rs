@@ -24,7 +24,6 @@ use std::path::Path;
 use tracing::instrument;
 use utils::contains_keyword;
 use utils::{Error, Result};
-use variables::prelude::*;
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -45,10 +44,14 @@ pub(super) fn size_field_name(image: &str) -> String {
 }
 
 /// Returns a single blackbox `IrNode` (a graph node): the caller nests it via
-/// `add_node` and wires its named image input pins (`node.input_pin(NAME)`).
-/// Each ISF image input is a boundary port named after the input; composition
-/// roles (Modifier's `inputImage`, Transition's `startImage`/`endImage`) are a
-/// convention the linker derives from those port names.
+/// `add_node` and wires its named input pins (`node.input_pin(NAME)`).
+/// Every ISF input - image or value - is a boundary port named after the input;
+/// value ports carry the metadata (range, default, options) derived from the ISF
+/// JSON, and the caller decides what feeds them (an upstream node, a constant, or
+/// a user-controlled variable via `plug_unwired_value_inputs_with_variables`).
+/// Composition roles (Modifier's `inputImage`, Transition's
+/// `startImage`/`endImage`) are a convention the linker derives from the image
+/// port names.
 #[instrument]
 pub fn compile(
     path_to_folder_containing_node: &Path,
@@ -103,7 +106,7 @@ pub fn compile(
         code_builder,
         uniforms,
         shared_image_entries,
-        var_name_in_code_to_var_id,
+        value_input_producers,
     } = build_shader_code(
         &isf,
         &combined_code,
@@ -130,13 +133,8 @@ pub fn compile(
         passes.len(),
         &render_size_fields.per_pass_field,
     )?;
-    let render_size_expressions = create_render_size_expressions(
-        isf_name,
-        &passes,
-        &var_name_in_code_to_var_id,
-        &mut graph,
-        ctx,
-    );
+    let render_size_expressions =
+        create_render_size_expressions(isf_name, &passes, &value_input_producers, &mut graph)?;
 
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
     let shared_ubo = create_shared_ubo_node(
@@ -320,7 +318,9 @@ struct ShaderCodeBuildOutput {
     code_builder: ShaderCodeBuilder,
     uniforms: UniformProducers,
     shared_image_entries: Vec<SharedImageEntry>,
-    var_name_in_code_to_var_id: HashMap<String, VariableId>,
+    /// The boundary-port producer of each value input, keyed by the name the
+    /// shader code (and render-size expressions) use.
+    value_input_producers: HashMap<String, OutputPin<TypedAtConstruction>>,
 }
 
 fn build_shader_code(
@@ -346,14 +346,8 @@ fn build_shader_code(
     );
 
     // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
-    let var_name_in_code_to_var_id = add_isf_variable_inputs(
-        isf,
-        &mut code_builder,
-        &mut uniforms,
-        graph_desc,
-        ctx,
-        isf_name,
-    )?;
+    let value_input_producers =
+        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc)?;
 
     add_isf_image_inputs(
         isf,
@@ -383,7 +377,7 @@ fn build_shader_code(
         code_builder,
         uniforms,
         shared_image_entries,
-        var_name_in_code_to_var_id,
+        value_input_producers,
     })
 }
 

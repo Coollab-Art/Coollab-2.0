@@ -469,13 +469,10 @@ impl IrnGraph {
         id: VariableId,
         data_type: DataType,
     ) -> OutputPin<TypedAtConstruction> {
-        // A `Variable` source is single-output with a known data type, so build
-        // its producer directly rather than through the multi-output-aware
-        // `NodeHandle`.
-        let index = NodeIndex(self.nodes.len());
-        self.nodes
-            .push(IrNode::Variable(VariableSource { id, data_type }));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+        self.add_erased_source_node(
+            IrNode::Variable(VariableSource { id, data_type }),
+            data_type,
+        )
     }
 
     /// Register a named, typed boundary input and add the `IrnGraphInput` source
@@ -485,6 +482,35 @@ impl IrnGraph {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
         self.add_node(IrnGraphInput::<T>::new(slot))
+    }
+
+    /// The dynamically-typed counterpart of `add_boundary_input`, for ports whose
+    /// data type is only known at runtime (e.g. ISF inputs). Takes an already-built
+    /// pin so the caller decorates it with the `with_*` builder methods.
+    pub fn add_boundary_input_dyn(
+        &mut self,
+        pin: InputPin<TypedAtConstruction>,
+    ) -> OutputPin<TypedAtConstruction> {
+        let slot = self.inputs.len();
+        let data_type = pin.data_type();
+        self.inputs.push(pin);
+        self.add_erased_source_node(
+            IrNode::GraphInput(GraphInputSource { slot, data_type }),
+            data_type,
+        )
+    }
+
+    /// Push a single-output source whose data type is only known at runtime,
+    /// building its producer directly rather than through the multi-output-aware
+    /// `NodeHandle`.
+    fn add_erased_source_node(
+        &mut self,
+        node: IrNode,
+        data_type: DataType,
+    ) -> OutputPin<TypedAtConstruction> {
+        let index = NodeIndex(self.nodes.len());
+        self.nodes.push(node);
+        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 
     /// The graph's primary output producer address (first named output), if any.

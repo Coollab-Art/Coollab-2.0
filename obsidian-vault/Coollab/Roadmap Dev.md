@@ -1,5 +1,7 @@
 ## Tests
 
+- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
+
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 
 - setup tests for all the new features
@@ -25,7 +27,6 @@
 	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
 	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
 
-- When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json, or just pass them as arguments to the RtFunction)
 - rename input_pins as inpin ? and outpin ?
 - rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
 - maybe IrTests actually return the Function rather than the IR ? (but how about the declaration of variables that need to be added to the blackboard? Maybe a type that holds the function + list of variables ?)
@@ -83,6 +84,10 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
 
 ### Pin semantic
+
+- In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
+=> indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
+=> and what the fuck is VideoTime?
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 

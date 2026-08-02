@@ -115,6 +115,19 @@ macro_rules! define_pin_data_types {
                     $( values::prelude::Value::$variant(..) => DataType::$variant, )*
                 }
             }
+
+            /// The metadata to use for a pin of this type when none was supplied.
+            /// `None` for the non-value data types (Image, Buffer, BindGroup, ...),
+            /// which no `Value` - and therefore no variable - can ever drive.
+            /// See `133-ISF Inputs as Boundary Ports.md`.
+            pub fn default_metadata(self) -> Option<values::prelude::ValueMetadata> {
+                use values::prelude::*;
+                match self {
+                    $( DataType::$variant => Some(ValueMetadata::$variant(<$meta>::default())), )*
+                    // Every non-value data type, present and future, is not value-drivable.
+                    _ => None,
+                }
+            }
         }
     };
 }

@@ -4,7 +4,6 @@ use compiler_backend::ir::*;
 use runtime::operations::prelude::{DtyTime, TimeComponent, TimeUnit};
 use std::path::Path;
 use utils::Result;
-use utils::{format_base36, stable_hash_two_strings};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -85,7 +84,8 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         // which we fold into `all_variables` below.
         let mut post_ctx = IrConstructionCtx::default();
         let post_modules = compile_layers(&source.post_layers, nodes_base, &mut post_ctx)?;
-        let final_output = link_modifier_chain_onto(&mut top_graph, switcher, post_modules)?;
+        let final_output =
+            link_modifier_chain_onto(&mut top_graph, switcher, post_modules, &mut post_ctx)?;
         top_graph.set_output(final_output);
         all_variables.extend(post_ctx.variables().iter().cloned());
     }
@@ -109,7 +109,7 @@ fn compile_scene(
     let mut ctx = IrConstructionCtx::default();
     let layers = compile_layers(&scene.layers, nodes_base, &mut ctx)?;
     let scene_node =
-        link_chain(layers).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
+        link_chain(layers, &mut ctx).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
     let variables = ctx.variables().to_vec();
     Ok((scene_node, variables))
 }
@@ -140,13 +140,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
         .and_then(|name| name.to_str())
         .unwrap_or("video");
 
-    let time_variable_id = VariableId(format!(
-        "VideoTime@{}",
-        format_base36(stable_hash_two_strings(
-            &video_path.to_string_lossy(),
-            "TIME",
-        ))
-    ));
+    let time_variable_id = VariableId::stable("VideoTime", &video_path.to_string_lossy(), "TIME");
 
     let mut graph = IrnGraph::new();
     ctx.register_variable(

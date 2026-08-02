@@ -98,3 +98,9 @@ impl From<PathValue> for PathBuf {
 pub struct PathMetadata {
     pub default: PathBuf,
 }
+
+impl PathMetadata {
+    pub fn default_value(&self) -> PathValue {
+        PathValue::new(self.default.clone())
+    }
+}

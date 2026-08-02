@@ -16,7 +16,6 @@ use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::Result;
 use values::prelude::*;
-use variables::prelude::*;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 
@@ -76,10 +75,9 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 pub(super) fn create_render_size_expressions(
     isf_name: &str,
     passes: &[isf::Pass],
-    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrnGraph,
-    ctx: &IrConstructionCtx,
-) -> RenderSizeExpressions {
+) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
     for pass in passes {
         let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
@@ -90,14 +88,14 @@ pub(super) fn create_render_size_expressions(
             (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
             _ => format!("RENDERSIZE ({isf_name})"),
         };
-        let render_size_expr = build_render_size(pass, var_name_in_code_to_var_id, graph, ctx);
+        let render_size_expr = build_render_size(pass, value_input_producers, graph)?;
         let producer = graph.add_node(IrnRenderSizeExpression {
             label: Some(label),
             render_size: render_size_expr,
         });
         expressions.insert(key, producer.output_pin());
     }
-    expressions
+    Ok(expressions)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -151,16 +149,15 @@ pub(super) fn create_shared_ubo_node(
 
 /// Builds the IR render-size expression, wiring an `IrnRenderSize` source into
 /// the render-size pin (when `$WIDTH`/`$HEIGHT` or a `None` dimension needs it)
-/// and an `IrnVariable` source into one pin per referenced `$name`.
+/// and the referenced value input's boundary-port producer into one pin per `$name`.
 fn build_render_size(
     pass: &isf::Pass,
-    var_name_in_code_to_var_id: &HashMap<String, VariableId>,
+    value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrnGraph,
-    ctx: &IrConstructionCtx,
-) -> IrRenderSize {
+) -> Result<IrRenderSize> {
     // None means "use render_size for that dimension" -> needs the render-size pin
     let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
-    let mut variables: Vec<IrRenderSizeVariable> = Vec::new();
+    let mut named_inputs: Vec<IrRenderSizeInput> = Vec::new();
 
     for expr in [&pass.WIDTH, &pass.HEIGHT].into_iter().flatten() {
         let (depends, names_in_expression) = extract_variables_used_in_expression(expr);
@@ -168,20 +165,22 @@ fn build_render_size(
             depends_on_render_size = true;
         }
         for name_in_expression in names_in_expression {
-            if variables
+            if named_inputs
                 .iter()
-                .any(|variable| variable.name_in_expression == name_in_expression)
+                .any(|input| input.name_in_expression == name_in_expression)
             {
                 continue;
             }
-            let variable_id = var_name_in_code_to_var_id
+            let producer = value_input_producers
                 .get(&name_in_expression)
-                .cloned()
-                .unwrap(); // TODO(ISF) should return an error: the ISF author used a variable that was not declared in INPUT
-            let data_type = variable_data_type(ctx, &variable_id);
-            let producer = graph.add_variable_node(variable_id, data_type);
+                .copied()
+                .ok_or_else(|| {
+                    format!(
+                        "The WIDTH/HEIGHT expression of a pass references '${name_in_expression}', but no INPUT with that name is declared - declare it in the INPUTS list"
+                    )
+                })?;
             let pin = InputPin::new_connected(name_in_expression.clone(), producer);
-            variables.push(IrRenderSizeVariable {
+            named_inputs.push(IrRenderSizeInput {
                 name_in_expression,
                 pin,
             });
@@ -194,22 +193,12 @@ fn build_render_size(
         pin
     });
 
-    IrRenderSize {
+    Ok(IrRenderSize {
         width: pass.WIDTH.clone(),
         height: pass.HEIGHT.clone(),
         render_size,
-        variables,
-    }
-}
-
-/// The data type of an already-registered blackboard variable, for typing the
-/// `IrnVariable` source feeding a render-size expression.
-fn variable_data_type(ctx: &IrConstructionCtx, id: &VariableId) -> DataType {
-    ctx.variables()
-        .iter()
-        .find(|(variable_id, _)| variable_id == id)
-        .map(|(_, variable)| DataType::of_value(&variable.value.to_value()))
-        .unwrap_or(DataType::Float) // TODO(ISF) error if the variable isn't registered
+        named_inputs,
+    })
 }
 
 /// Returns `(depends_on_render_size, expression_names)`: `$WIDTH`/`$HEIGHT` set the
@@ -571,5 +560,19 @@ mod tests {
         let (depends, vars) = extract_variables_used_in_expression("floor(1.0 + 2.0)");
         assert!(!depends);
         assert!(vars.is_empty());
+    }
+
+    #[test]
+    fn build_render_size_errors_on_undeclared_name() {
+        let pass = isf::Pass {
+            TARGET: None,
+            PERSISTENT: None,
+            FLOAT: None,
+            WIDTH: Some("$WIDTH * $undeclared".to_owned()),
+            HEIGHT: None,
+            DESCRIPTION: None,
+        };
+        let mut graph = IrnGraph::new();
+        assert!(build_render_size(&pass, &HashMap::new(), &mut graph).is_err());
     }
 }

@@ -8,6 +8,7 @@
 //! `85-IrGraph and OpList.md`, `105-Graph as Node and Ir Wrapper.md`, and
 //! `106-Compile Functions Return IrNode.md`.
 
+use crate::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use utils::Result;
@@ -27,8 +28,13 @@ enum LayerRole {
 /// be a `Generator`; subsequent layers must be `Modifier`s whose `inputImage` gets
 /// wired to the previous layer's output. `Transition` and mid-chain `Generator`
 /// are configuration mistakes and produce `Err`. Image inputs no layer drives are
-/// plugged with the magenta debug fallback (until editor-UI-driven wiring exists).
-pub fn link_chain(layers: impl IntoIterator<Item = IrNode>) -> Result<IrNode> {
+/// plugged with the magenta debug fallback (until editor-UI-driven wiring exists);
+/// value inputs no layer drives are plugged with blackboard variables registered
+/// into `ctx`, handing them to the user.
+pub fn link_chain(
+    layers: impl IntoIterator<Item = IrNode>,
+    ctx: &mut IrConstructionCtx,
+) -> Result<IrNode> {
     let mut layers = layers.into_iter();
     let first = layers
         .next()
@@ -54,10 +60,10 @@ pub fn link_chain(layers: impl IntoIterator<Item = IrNode>) -> Result<IrNode> {
 
     let mut parent = IrnGraph::new();
     let chain_label = first.label().map(str::to_owned);
-    let mut previous_output = nest_layer(&mut parent, first, None)?;
+    let mut previous_output = nest_layer(&mut parent, first, None, ctx)?;
 
     for layer in layers {
-        previous_output = append_modifier(&mut parent, previous_output, layer)?;
+        previous_output = append_modifier(&mut parent, previous_output, layer, ctx)?;
     }
 
     parent.set_output(previous_output);
@@ -73,10 +79,11 @@ pub fn link_modifier_chain_onto(
     parent: &mut IrnGraph,
     upstream: impl IntoOutputPin,
     modifiers: impl IntoIterator<Item = IrNode>,
+    ctx: &mut IrConstructionCtx,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut previous_output = upstream.into_output_pin();
     for layer in modifiers {
-        previous_output = append_modifier(parent, previous_output, layer)?;
+        previous_output = append_modifier(parent, previous_output, layer, ctx)?;
     }
     Ok(previous_output)
 }
@@ -85,9 +92,10 @@ fn append_modifier(
     parent: &mut IrnGraph,
     previous_output: OutputPin<TypedAtConstruction>,
     layer: IrNode,
+    ctx: &mut IrConstructionCtx,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     match classify(&layer)? {
-        LayerRole::Modifier => nest_layer(parent, layer, Some(previous_output)),
+        LayerRole::Modifier => nest_layer(parent, layer, Some(previous_output), ctx),
         LayerRole::Generator => Err(format!(
             "link: layer '{}' is a Generator in the middle of a chain; chaining would discard the previous output, which is almost certainly a configuration mistake",
             label(&layer),
@@ -102,38 +110,20 @@ fn append_modifier(
 }
 
 /// Nest `layer` as a node in `parent`: wire its `inputImage` to `primary` (for a
-/// Modifier), plug any remaining unwired image input with magenta, and add it.
-/// Returns its output.
+/// Modifier), plug any remaining unwired image input with magenta and any unwired
+/// value input with a blackboard variable, and add it. Returns its output.
 fn nest_layer(
     parent: &mut IrnGraph,
     mut layer: IrNode,
     primary: Option<OutputPin<TypedAtConstruction>>,
+    ctx: &mut IrConstructionCtx,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     if let Some(primary) = primary {
         layer.input_pin("inputImage")?.connect(primary)?;
     }
-    plug_unwired_image_inputs(parent, &mut layer)?;
+    plug_unwired_image_inputs_with(parent, &mut layer, add_magenta_fallback)?;
+    plug_unwired_value_inputs_with_variables(parent, &mut layer, ctx)?;
     parent.add_node(layer).output_pin()
-}
-
-/// Feed the magenta debug fallback into every image input pin of `layer` still
-/// unplugged (auxiliary inputs no composition drives), so the graph lowers. Adds
-/// the fallback node to `parent` only when at least one such pin exists.
-fn plug_unwired_image_inputs(parent: &mut IrnGraph, layer: &mut IrNode) -> Result<()> {
-    let has_unwired_image = layer
-        .input_pins()
-        .iter()
-        .any(|pin| pin.data_type() == DataType::Image && pin.from().is_none());
-    if !has_unwired_image {
-        return Ok(());
-    }
-    let magenta = add_magenta_fallback(parent);
-    for pin in layer.input_pins_mut() {
-        if pin.data_type() == DataType::Image && pin.from().is_none() {
-            pin.connect(magenta)?;
-        }
-    }
-    Ok(())
 }
 
 /// Classify a layer by its image-input pin names (ISF conventions): `inputImage`
@@ -254,42 +244,62 @@ mod tests {
 
     #[test]
     fn link_chain_rejects_empty_input() {
-        assert!(link_chain(std::iter::empty()).is_err());
+        assert!(link_chain(std::iter::empty(), &mut IrConstructionCtx::default()).is_err());
     }
 
     #[test]
     fn link_chain_rejects_leading_modifier() {
-        let err = expect_err(link_chain(vec![modifier("mod")]));
+        let err = expect_err(link_chain(
+            vec![modifier("mod")],
+            &mut IrConstructionCtx::default(),
+        ));
         assert!(err.contains("Modifier"));
     }
 
     #[test]
     fn link_chain_rejects_leading_transition() {
-        let err = expect_err(link_chain(vec![transition("trans")]));
+        let err = expect_err(link_chain(
+            vec![transition("trans")],
+            &mut IrConstructionCtx::default(),
+        ));
         assert!(err.contains("Transition"));
     }
 
     #[test]
     fn link_chain_rejects_generator_after_first() {
-        let err = expect_err(link_chain(vec![generator("a"), generator("b")]));
+        let err = expect_err(link_chain(
+            vec![generator("a"), generator("b")],
+            &mut IrConstructionCtx::default(),
+        ));
         assert!(err.contains("Generator"));
     }
 
     #[test]
     fn link_chain_rejects_transition_in_middle() {
-        let err = expect_err(link_chain(vec![generator("a"), transition("t")]));
+        let err = expect_err(link_chain(
+            vec![generator("a"), transition("t")],
+            &mut IrConstructionCtx::default(),
+        ));
         assert!(err.contains("Transition"));
     }
 
     #[test]
     fn link_chain_single_generator_returns_a_graph_with_output() {
-        let graph = expect_graph(link_chain(vec![generator("solo")]).unwrap());
+        let graph = expect_graph(
+            link_chain(vec![generator("solo")], &mut IrConstructionCtx::default()).unwrap(),
+        );
         assert!(graph.output().is_some());
     }
 
     #[test]
     fn link_chain_generator_plus_modifier_links() {
-        let graph = expect_graph(link_chain(vec![generator("gen"), modifier("mod")]).unwrap());
+        let graph = expect_graph(
+            link_chain(
+                vec![generator("gen"), modifier("mod")],
+                &mut IrConstructionCtx::default(),
+            )
+            .unwrap(),
+        );
         // Two layer nodes, no magenta (the modifier's only image pin is wired).
         assert_eq!(graph.nodes.len(), 2);
         assert_eq!(
@@ -316,7 +326,12 @@ mod tests {
         let mut load_image = IrnLoadImage::new();
         load_image.input_pins.path.connect(path);
         let upstream = parent.add_node(load_image);
-        let result = link_modifier_chain_onto(&mut parent, upstream, vec![generator("oops")]);
+        let result = link_modifier_chain_onto(
+            &mut parent,
+            upstream,
+            vec![generator("oops")],
+            &mut IrConstructionCtx::default(),
+        );
         assert!(result.is_err());
     }
 
@@ -329,7 +344,13 @@ mod tests {
         graph.add_boundary_input::<DtyImage>("aux");
         let modifier_with_aux = graph.into_node();
 
-        let scene = expect_graph(link_chain(vec![generator("base"), modifier_with_aux]).unwrap());
+        let scene = expect_graph(
+            link_chain(
+                vec![generator("base"), modifier_with_aux],
+                &mut IrConstructionCtx::default(),
+            )
+            .unwrap(),
+        );
 
         // The modifier node (whichever index; magenta nodes precede it) has its
         // `aux` pin fed by a FlatColor (the magenta fallback).

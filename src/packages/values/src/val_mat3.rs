@@ -8,6 +8,12 @@ pub struct Mat3Metadata {
     pub default: glam::Mat3,
 }
 
+impl Mat3Metadata {
+    pub fn default_value(&self) -> Mat3Value {
+        Mat3Value(self.default)
+    }
+}
+
 impl Default for Mat3Metadata {
     fn default() -> Self {
         Self {

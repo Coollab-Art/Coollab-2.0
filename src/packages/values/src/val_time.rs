@@ -84,6 +84,12 @@ pub struct TimeMetadata {
     pub timestep: TimestepMode,
 }
 
+impl TimeMetadata {
+    pub fn default_value(&self) -> TimeValue {
+        TimeValue::ZERO
+    }
+}
+
 impl Default for TimeMetadata {
     fn default() -> Self {
         Self {
