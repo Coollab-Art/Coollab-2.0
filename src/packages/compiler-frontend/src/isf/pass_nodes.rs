@@ -444,7 +444,7 @@ pub(super) fn create_pass_nodes(
             pipeline.color_targets = vec![output_format.into()];
             pipeline.vertex_shader.connect(vertex_shader);
             pipeline.fragment_shader.connect(fragment_shader);
-            layouts.add_to_pipeline(&mut pipeline);
+            layouts.connect_to_pipeline(&mut pipeline);
             graph.add_node(pipeline)
         };
 

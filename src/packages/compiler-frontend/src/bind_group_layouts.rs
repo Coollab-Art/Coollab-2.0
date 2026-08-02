@@ -55,9 +55,9 @@ impl BindGroupLayouts {
         }
     }
 
-    /// Link every non-empty group's layout into the pipeline, at its group
+    /// Connect every non-empty group's layout into the pipeline, at its group
     /// index (an empty group needs no link).
-    pub fn add_to_pipeline(&self, pipeline: &mut IrnRenderPipeline) {
+    pub fn connect_to_pipeline(&self, pipeline: &mut IrnRenderPipeline) {
         for (group_index, node) in self.layout_nodes.iter().enumerate() {
             if let Some(node) = node {
                 pipeline.add_bind_group_layout(group_index as u32, node.output_pin());
@@ -199,7 +199,7 @@ mod tests {
         {
             // The pipeline gets a layout pin at groups 0 and 2, none at the hole.
             let mut pipeline = IrnRenderPipeline::new();
-            layouts.add_to_pipeline(&mut pipeline);
+            layouts.connect_to_pipeline(&mut pipeline);
             use compiler_backend::ir::IrNodeView;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
             assert!(pin_names.contains(&"bind_group_layout_0"));
