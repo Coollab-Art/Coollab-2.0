@@ -313,5 +313,4 @@ fn lighting_pass(
     Ok(graph.add_node(lighting_pass))
 }
 
-// TODO rename file to gbuffer.rs
 // TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?
