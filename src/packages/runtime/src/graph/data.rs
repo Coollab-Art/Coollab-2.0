@@ -21,6 +21,7 @@ pub enum Data {
     RenderPipeline(Arc<RenderPipelineData>),
     BindGroupLayout(BindGroupLayoutData),
     BindGroup(BindGroupData),
+    Sampler(wgpu::Sampler),
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
     ColorAttachment(ColorAttachmentData),

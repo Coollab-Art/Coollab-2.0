@@ -33,8 +33,7 @@ impl IrnBindGroup {
 
     /// Add an entry filling the shader binding named `binding_name`. The
     /// allowed producer types are `UniformBuffer` (a buffer binding), `Image`
-    /// (a texture binding), and `Enum` (a sampler binding, its config an
-    /// `InterpolationFilter` value).
+    /// (a texture binding), and `Sampler` (a sampler binding).
     pub fn add_entry(&mut self, binding_name: impl Into<String>, producer: impl IntoOutputPin) {
         self.entries
             .push(InputPin::new_connected(binding_name, producer));

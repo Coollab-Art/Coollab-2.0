@@ -60,6 +60,7 @@ pub filter: IrInputPin<dtype::Enum>,
 
 ### 3D renderer
 
+- all TODOs in gbuffer/mod.rs
 - JULES: should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
 - JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
@@ -81,7 +82,7 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 ### Multipin
 
-- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
+- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins. => Actually i think i don't like this InputPin struct anymore, maybe remove it everywhere ? (but the autogeneration was nice, but maybe we can still do it by traversing the node struct and finding all its fields of type input pin / vec<pin> / option<pin> ?)
 
 ### Pin semantic
 

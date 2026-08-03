@@ -218,6 +218,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroup(desc) => Box::new(desc.clone()),
+        OperationDesc::Sampler(desc) => Box::new(desc.clone()),
         OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),
         OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),

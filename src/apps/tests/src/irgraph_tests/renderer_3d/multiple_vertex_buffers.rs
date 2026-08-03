@@ -112,7 +112,7 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
         render_pass.add_vertex_buffer(color_vertex_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
+            .connect(graph.add_node_constant(UintValue(vertex_count)));
         graph.add_node(render_pass)
     };
 

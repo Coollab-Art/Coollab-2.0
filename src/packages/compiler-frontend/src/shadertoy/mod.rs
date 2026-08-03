@@ -1,6 +1,6 @@
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant, IrnConvertTimeToFloat,
-    IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
+    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConvertTimeToFloat, IrnGraph,
+    IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
     IrnVariable, OutputPin,
 };
 use runtime::operations::{
@@ -200,9 +200,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer);
     }
     if contains_keyword(shader_code, "iMouse") {
-        let producer = graph_desc.add_node(IrnConstant {
-            value: Vec4Value::new(0., 0., 0., 0.),
-        });
+        let producer = graph_desc.add_node_constant(Vec4Value::new(0., 0., 0., 0.));
         add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer);
     }
 
@@ -362,7 +360,7 @@ pub(super) fn create_render_pass_node(
         // Bufferless fullscreen triangle.
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         render_pass.add_bind_group(BIND_GROUP_INDEX, bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)

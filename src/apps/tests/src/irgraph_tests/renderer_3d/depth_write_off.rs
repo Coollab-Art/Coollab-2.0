@@ -223,7 +223,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         pass.add_vertex_buffer(vertex_buffer);
         pass.set_index_buffer(index_buffer);
         pass.vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         graph.add_node(pass)
     };
 

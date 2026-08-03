@@ -38,7 +38,7 @@ pub fn test() -> Result<Ir> {
         let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback());
         read.input_pins
             .frames_ago
-            .connect(main.add_node(IrnConstant::new(IntValue(FRAMES_AGO))));
+            .connect(main.add_node_constant(IntValue(FRAMES_AGO)));
         main.add_node(read)
     };
     main.set_output(read);
@@ -48,7 +48,7 @@ pub fn test() -> Result<Ir> {
 
 fn magenta_fallback() -> IrNode {
     let mut graph = IrnGraph::new();
-    let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 1., 1.)));
+    let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
     let flat_color = {
         let mut flat_color = IrnFlatColor::new();
         flat_color.input_pins.color.connect(color);

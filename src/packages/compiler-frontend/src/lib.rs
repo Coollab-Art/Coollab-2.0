@@ -12,6 +12,7 @@ mod bind_group_layouts;
 mod color_spaces;
 mod convert_depth_to_image;
 mod convgraph;
+mod fullscreen_pass;
 mod glsl;
 mod initial_color_attachment;
 mod initial_depth_stencil_attachment;
@@ -23,6 +24,7 @@ mod uniforms;
 
 pub use bind_group_layouts::*;
 pub use convert_depth_to_image::*;
+pub use fullscreen_pass::*;
 pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use initial_color_attachment::*;
 pub use initial_depth_stencil_attachment::*;

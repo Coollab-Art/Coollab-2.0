@@ -95,7 +95,7 @@ pub fn test() -> Result<Ir> {
         pass_1.set_index_buffer(index_buffer_yellow);
         pass_1
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(triangle_index_count))));
+            .connect(graph.add_node_constant(UintValue(triangle_index_count)));
         graph.add_node(pass_1)
     };
 
@@ -142,7 +142,7 @@ pub fn test() -> Result<Ir> {
         pass_2.set_index_buffer(index_buffer_blue);
         pass_2
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(quad_index_count))));
+            .connect(graph.add_node_constant(UintValue(quad_index_count)));
         graph.add_node(pass_2)
     };
 

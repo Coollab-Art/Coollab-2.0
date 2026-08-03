@@ -45,7 +45,7 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
         let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
         read.input_pins
             .frames_ago
-            .connect(main.add_node(IrnConstant::new(IntValue(1))));
+            .connect(main.add_node_constant(IntValue(1)));
         main.add_node(read)
     };
 
@@ -84,7 +84,7 @@ fn transparent_fallback() -> IrNode {
         flat_color
             .input_pins
             .color
-            .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+            .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
         flat_color
             .input_pins
             .size

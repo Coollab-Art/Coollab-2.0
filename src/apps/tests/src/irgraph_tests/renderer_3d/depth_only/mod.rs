@@ -95,7 +95,7 @@ pub fn test() -> Result<Ir> {
         render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
+            .connect(graph.add_node_constant(UintValue(index_count)));
         graph.add_node(render_pass)
     };
 

@@ -178,10 +178,8 @@ impl Lowering {
                 self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
                 let render_size =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
-                let depth_stencil_attachment = match &render_pass.depth_stencil_attachment {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
+                let depth_stencil_attachment =
+                    self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
                 let color_attachments = render_pass
                     .color_attachments
                     .iter()
@@ -192,24 +190,16 @@ impl Lowering {
                     .iter()
                     .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
                     .collect::<Result<Vec<_>>>()?;
-                let index_buffer = match &render_pass.index_buffer {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
+                let index_buffer =
+                    self.resolve_optional_pin(view, memo, &render_pass.index_buffer)?;
                 let vertex_end =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
-                let vertex_start = match &render_pass.vertex_start {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
-                let instance_end = match &render_pass.instance_end {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
-                let instance_start = match &render_pass.instance_start {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
+                let vertex_start =
+                    self.resolve_optional_pin(view, memo, &render_pass.vertex_start)?;
+                let instance_end =
+                    self.resolve_optional_pin(view, memo, &render_pass.instance_end)?;
+                let instance_start =
+                    self.resolve_optional_pin(view, memo, &render_pass.instance_start)?;
                 op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
                     OpRenderPassDesc {
                         label: render_pass.label.clone(),
@@ -281,6 +271,33 @@ impl Lowering {
             IrNode::BindGroup(bind_group) => {
                 let desc = self.lower_bind_group(view, memo, bind_group)?;
                 op_ref(self.out.add_operation(OperationDesc::BindGroup(desc)))
+            }
+            IrNode::Sampler(node) => {
+                let magnification =
+                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.magnification)?);
+                let minification =
+                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.minification)?);
+                let mipmap =
+                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.mipmap_mode)?);
+                let address_mode_u =
+                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_u)?;
+                let address_mode_v =
+                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_v)?;
+                let address_mode_w =
+                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_w)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Sampler(OpSamplerDesc {
+                            label: node.label.clone(),
+                            magnification,
+                            minification,
+                            mipmap_mode: mipmap,
+                            address_mode_u,
+                            address_mode_v,
+                            address_mode_w,
+                            anisotropy: node.anisotropy,
+                        })),
+                )
             }
             IrNode::RenderPipeline(node) => {
                 let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
@@ -368,10 +385,8 @@ impl Lowering {
             }
             IrNode::ColorAttachment(op) => {
                 let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
-                let clear_color = match op.input_pins.clear_color.as_ref() {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
+                let clear_color =
+                    self.resolve_optional_pin(view, memo, &op.input_pins.clear_color)?;
                 op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
                     OpColorAttachmentDesc {
                         label: op.label.clone(),
@@ -382,10 +397,8 @@ impl Lowering {
             }
             IrNode::DepthStencilAttachment(op) => {
                 let depth = self.resolve_pin(view, memo, &op.input_pins.depth)?;
-                let clear_depth = match op.input_pins.clear_depth.as_ref() {
-                    Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
-                    None => None,
-                };
+                let clear_depth =
+                    self.resolve_optional_pin(view, memo, &op.input_pins.clear_depth)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::DepthStencilAttachment(
@@ -663,6 +676,20 @@ impl Lowering {
         self.resolve_pin_ref(view, memo, from)
     }
 
+    /// Resolve an optional input pin to its lowered pin: absent stays `None`,
+    /// present lowers like `resolve_pin`.
+    fn resolve_optional_pin<P: InputPinView, T>(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: &Option<P>,
+    ) -> Result<Option<InputPin<T>>> {
+        Ok(match pin {
+            Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+            None => None,
+        })
+    }
+
     /// Lower an `IrRenderSize` (raw expressions + pins) to a `RenderSizeDesc`
     /// (expressions + resolved producer references).
     fn lower_render_size(
@@ -761,7 +788,7 @@ impl Lowering {
                 {
                     BindingResourceDesc::Texture(InputPin::new(from))
                 }
-                (wgpu::BindingType::Sampler(_), DataType::Enum) => {
+                (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
                     BindingResourceDesc::Sampler(InputPin::new(from))
                 }
                 (ty, data_type) => {
@@ -889,6 +916,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::ShaderModule(_)
         | IrNode::BindGroupLayout(_)
         | IrNode::BindGroup(_)
+        | IrNode::Sampler(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColor(_)
         | IrNode::UninitializedDepth(_)
@@ -984,7 +1012,7 @@ mod tests {
             .connect(graph.add_node(IrnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = IrnColorAttachment::new();
             color_attachment.input_pins.image.connect(image).unwrap();
@@ -1167,7 +1195,7 @@ mod tests {
 
     fn transparent_generator() -> IrNode {
         let mut graph = IrnGraph::new();
-        let color = graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.)));
+        let color = graph.add_node_constant(ColorValue::new(0., 0., 0., 0.));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
@@ -1188,11 +1216,11 @@ mod tests {
             let mut read = IrnFrameHistoryRead::new(history_id, transparent_generator());
             read.input_pins
                 .frames_ago
-                .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+                .connect(graph.add_node_constant(IntValue(1)));
             graph.add_node(read)
         };
 
-        let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+        let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut produced = IrnFlatColor::new();
         produced.input_pins.color.connect(color);
         produced
@@ -1255,7 +1283,7 @@ mod tests {
         inner_read
             .input_pins
             .frames_ago
-            .connect(inner.add_node(IrnConstant::new(IntValue(1))));
+            .connect(inner.add_node_constant(IntValue(1)));
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = IrnFrameHistoryWrite::new(inner_id, 2);
         inner_write.input_pins.image.connect(inner_read);
@@ -1270,7 +1298,7 @@ mod tests {
         parent_read
             .input_pins
             .frames_ago
-            .connect(parent.add_node(IrnConstant::new(IntValue(1))));
+            .connect(parent.add_node_constant(IntValue(1)));
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = IrnFrameHistoryWrite::new(parent_id, 2);
         parent_write.input_pins.image.connect(parent_read);
@@ -1300,7 +1328,7 @@ mod tests {
     #[test]
     fn lowers_a_constant_fed_load_image() {
         let mut graph = IrnGraph::new();
-        let path = graph.add_node(IrnConstant::new(PathValue::new("a.png")));
+        let path = graph.add_node_constant(PathValue::new("a.png"));
         let load = {
             let mut load_image = IrnLoadImage::new();
             load_image.label = Some("load".to_owned());
@@ -1360,7 +1388,7 @@ mod tests {
         render_pass.render_size.connect(render_size);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1444,7 +1472,7 @@ mod tests {
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
     fn flat_color(graph: &mut IrnGraph) -> NodeRef<DtyImage> {
-        let color = graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+        let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
         flat.input_pins.size.connect(graph.add_node(IrnRenderSize));
@@ -1499,7 +1527,7 @@ mod tests {
             .connect(graph.add_node(IrnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1631,7 +1659,7 @@ mod tests {
                 .connect(graph.add_node(IrnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+                .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -1704,7 +1732,7 @@ mod tests {
                 .connect(graph.add_node(IrnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+                .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());

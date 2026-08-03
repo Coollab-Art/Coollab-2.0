@@ -2,7 +2,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx, IrnConstant, IrnGraph, IrnLoadImage};
+use compiler_backend::ir::{Ir, IrConstructionCtx, IrnGraph, IrnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
@@ -122,7 +122,7 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
         load.label = Some("ISF test image".to_owned());
         load.input_pins
             .path
-            .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
+            .connect(parent.add_node_constant(PathValue::new(test_image_path)));
         parent.add_node(load).output_pin()
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx)?;

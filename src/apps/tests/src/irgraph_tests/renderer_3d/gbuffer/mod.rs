@@ -4,7 +4,7 @@ use compiler_frontend::{
     BindGroupLayouts, convert_depth_to_image, initial_color_attachment,
     initial_depth_stencil_attachment, reflect_bind_group_layouts, side_by_side, square_render_size,
 };
-use runtime::operations::prelude::{DtyImageSize, TextureSampling};
+use runtime::operations::prelude::{DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::{
     prelude::{
         DtyIndexBuffer, DtyRenderPipeline, DtyVertexBuffer, DtyVertexBufferLayout, ShaderStage,
@@ -200,7 +200,7 @@ fn gbuffer_pass(
     render_pass.set_index_buffer(cube_mesh.index_buffer);
     render_pass
         .vertex_end
-        .connect(graph.add_node(IrnConstant::new(UintValue(cube_mesh.index_count))));
+        .connect(graph.add_node_constant(UintValue(cube_mesh.index_count)));
 
     graph.add_node(render_pass)
 
@@ -249,9 +249,18 @@ fn lighting_pass(
     lighting_pipeline: &mut LightingPipeline,
     gbuffer_pass: &NodeHandle,
 ) -> Result<NodeHandle> {
-    let sampler = graph.add_node(IrNode::Constant(ConstantSource {
-        value: TextureSampling::Bilinear.to_value(), // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
-    }));
+    // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
+    let sampler = {
+        let mut sampler = IrnSampler::new();
+        let linear = graph.add_node_constant(SamplerFilter::Linear);
+        sampler.input_pins.magnification.connect(linear);
+        sampler.input_pins.minification.connect(linear);
+        sampler
+            .input_pins
+            .mipmap_mode
+            .connect(graph.add_node_constant(MipmapMode::Off));
+        graph.add_node(sampler)
+    };
 
     let color_attachment_final = initial_color_attachment(
         graph,
@@ -273,7 +282,7 @@ fn lighting_pass(
                 "normal_texture".to_owned(),
                 gbuffer_pass.output_pin_named("normal")?,
             ),
-            ("samp".to_owned(), sampler.output_pin()?), // TODO we just pass an enum for the sampler ? SHouldn't we have an actual DtySampler ?
+            ("samp".to_owned(), sampler.into_output_pin()),
         ],
     )?;
     lighting_pipeline
@@ -287,7 +296,7 @@ fn lighting_pass(
     lighting_pass.render_size.connect(render_size);
     lighting_pass
         .vertex_end
-        .connect(graph.add_node(IrnConstant::new(UintValue(3)))); // Bufferless fullscreen triangle
+        .connect(graph.add_node_constant(UintValue(3))); // Bufferless fullscreen triangle
     lighting_pass.add_color_attachment("color", color_attachment_final);
     Ok(graph.add_node(lighting_pass))
 }

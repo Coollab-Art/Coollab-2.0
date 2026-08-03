@@ -1,1 +1,2 @@
 - [ ] You should be able to specify the sampler (nearest neighbour / linear) for all the images
+	- The plumbing exists: each shared image binding already gets its own `IrnSampler` whose `magnification` / `minification` / `mipmap` / `address_mode_*` are all pins (`134-Sampler as IR Node.md`). What's missing is parsing the choice out of the ISF INPUT metadata and feeding it instead of the hardcoded `SamplerFilter::Linear` in `create_pass_nodes`. Worth exposing address mode at the same time, since it's the same metadata read.

@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IrnColorAttachment, IrnConstant, IrnGraph, IrnUninitializedImage, NodeRef, OutputPin,
+    IrnColorAttachment, IrnGraph, IrnUninitializedImage, NodeRef, OutputPin,
 };
 use runtime::operations::prelude::{DtyColorAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -22,6 +22,6 @@ pub fn initial_color_attachment(
 
     let mut color_attachment = IrnColorAttachment::new();
     color_attachment.input_pins.image.connect(init_color);
-    color_attachment.set_clear_color(graph.add_node(IrnConstant::new(clear_color)));
+    color_attachment.set_clear_color(graph.add_node_constant(clear_color));
     graph.add_node(color_attachment)
 }

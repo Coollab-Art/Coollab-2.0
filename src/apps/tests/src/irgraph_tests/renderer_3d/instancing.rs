@@ -128,7 +128,7 @@ fn main() -> @location(0) vec4f {
         render_pass.add_vertex_buffer(instances_vertex_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
+            .connect(graph.add_node_constant(UintValue(vertex_count)));
         render_pass.set_instance_start(graph.add_node(IrnVariable::<DtyUint>::new(start_id)));
         render_pass.set_instance_end(graph.add_node(IrnVariable::<DtyUint>::new(end_id)));
         graph.add_node(render_pass)

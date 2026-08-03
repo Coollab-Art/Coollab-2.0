@@ -263,15 +263,13 @@ pub(super) struct NamedBuffer {
     pub has_custom_size: bool,
 }
 
-/// A shared-group texture binding: the name it binds under in the shader, the
+/// A shared-group texture binding: the name it binds under in the shader and the
 /// node producing the image (a `GraphInput` for an ISF INPUT, a `LoadImage` for
-/// an IMPORTED image, a `MultiChannelBufferToImage` for audio) and how the shader
-/// samples it. `create_pass_nodes` turns each into a render-pass input pin +
-/// `Connection`.
+/// an IMPORTED image, a `MultiChannelBufferToImage` for audio). `create_pass_nodes`
+/// turns each into a render-pass input pin + `Connection`.
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<DtyImage>,
-    pub sampling: TextureSampling,
 }
 
 fn has_custom_size(pass: &isf::Pass) -> bool {
@@ -537,8 +535,9 @@ layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sample
 
         // The single point where every ISF image sampling goes through, so the
         // filtering strategy is one edit away. Hardware bilinear on mip 0 only
-        // (`SamplerCache` clamps the LOD), matching the reference implementation
-        // VVISF: GL_LINEAR min/mag, no mipmaps, so a shader's LOD bias is ignored.
+        // (`MipmapMode::Off` clamps the LOD), matching the reference
+        // implementation VVISF: GL_LINEAR min/mag, no mipmaps, so a shader's LOD
+        // bias is ignored.
         //
         // The hardware sampler quantizes the interpolation fraction with
         // vendor-specific precision, so renders are not bit-identical across

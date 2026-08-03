@@ -168,7 +168,7 @@ fn label(layer: &IrNode) -> &str {
 /// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
 /// that has no real producer. Returns its output.
 fn add_magenta_fallback(parent: &mut IrnGraph) -> OutputPin<DtyImage> {
-    let color = parent.add_node(IrnConstant::new(ColorValue::new(1., 0., 1., 1.)));
+    let color = parent.add_node_constant(ColorValue::new(1., 0., 1., 1.));
     let mut flat_color = IrnFlatColor::new();
     flat_color.input_pins.color.connect(color);
     flat_color
@@ -186,7 +186,7 @@ mod tests {
     /// A generator leaf (a LoadImage graph, no image inputs), returned as a node.
     fn generator(label: &str) -> IrNode {
         let mut graph = IrnGraph::new();
-        let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
+        let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.label = Some(label.to_owned());
         load_image.input_pins.path.connect(path);
@@ -214,7 +214,7 @@ mod tests {
     /// The generator body shared by the leaf builders (a LoadImage with an output).
     fn generator_graph(label: &str) -> IrnGraph {
         let mut graph = IrnGraph::new();
-        let path = graph.add_node(IrnConstant::new(PathValue::new("dummy.png")));
+        let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.input_pins.path.connect(path);
         let idx = graph.add_node(load_image);
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn link_modifier_chain_onto_rejects_generator() {
         let mut parent = IrnGraph::new();
-        let path = parent.add_node(IrnConstant::new(PathValue::new("dummy.png")));
+        let path = parent.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.input_pins.path.connect(path);
         let upstream = parent.add_node(load_image);

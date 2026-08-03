@@ -26,7 +26,7 @@ pub fn test() -> Result<Ir> {
         flat_color
             .input_pins
             .color
-            .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 1., 1.))));
+            .connect(graph.add_node_constant(ColorValue::new(0., 0., 1., 1.)));
         flat_color.input_pins.size.connect(render_size);
         graph.add_node(flat_color)
     };
@@ -76,7 +76,7 @@ fn main() -> @location(0) vec4f {
         // Bufferless triangle (positions hardcoded in the vertex shader).
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };

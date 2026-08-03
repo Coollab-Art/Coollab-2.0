@@ -79,7 +79,7 @@ pub fn convert_depth_to_image() -> Result<IrNode> {
         // Bufferless fullscreen triangle.
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
+            .connect(graph.add_node_constant(UintValue(3)));
         render_pass.add_bind_group(0, bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)

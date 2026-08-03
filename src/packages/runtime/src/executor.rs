@@ -24,7 +24,6 @@ pub struct Runtime {
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     mipmap_generator: MipmapGenerator,
-    sampler_cache: SamplerCache,
     blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
     /// Max input_duration across all audio nodes in the current graph.
@@ -71,7 +70,6 @@ impl Runtime {
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             mipmap_generator: MipmapGenerator::default(),
-            sampler_cache: SamplerCache::default(),
             blitter_cache: BlitterCache::default(),
             audio_capture: None,
             audio_duration: None,
@@ -105,7 +103,6 @@ impl Runtime {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
-        self.sampler_cache = SamplerCache::default();
         self.blitter_cache = BlitterCache::default();
     }
 
@@ -318,7 +315,6 @@ impl Runtime {
             texture_pool: &mut self.texture_pool,
             image_library: &mut self.image_library,
             mipmap_generator: &mut self.mipmap_generator,
-            sampler_cache: &mut self.sampler_cache,
             blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
         };
@@ -464,6 +460,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::ShaderModule(_)
         | OperationDesc::BindGroupLayout(_)
         | OperationDesc::BindGroup(_)
+        | OperationDesc::Sampler(_)
         | OperationDesc::RenderPipeline(_)
         | OperationDesc::FlatColor(_)
         | OperationDesc::UninitializedDepth(_)

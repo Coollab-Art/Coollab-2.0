@@ -24,7 +24,6 @@ pub struct SharedContext<'a> {
     pub texture_pool: &'a mut TexturePool,
     pub image_library: &'a mut ImageLibrary,
     pub mipmap_generator: &'a mut MipmapGenerator,
-    pub sampler_cache: &'a mut SamplerCache,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
 }
@@ -40,7 +39,6 @@ impl<'a> SharedContext<'a> {
             texture_pool: self.texture_pool,
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
-            sampler_cache: self.sampler_cache,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
         }
@@ -173,7 +171,6 @@ pub struct GpuContext<'a> {
     pub image_library: &'a mut ImageLibrary,
     pub frame_histories: &'a mut FrameHistoryStore,
     pub mipmap_generator: &'a mut MipmapGenerator,
-    pub sampler_cache: &'a mut SamplerCache,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
     pub inputs: OpInputs<'a>,
@@ -193,7 +190,6 @@ impl<'a> GpuContext<'a> {
             texture_pool: shared.texture_pool,
             image_library: shared.image_library,
             mipmap_generator: shared.mipmap_generator,
-            sampler_cache: shared.sampler_cache,
             blitter_cache: shared.blitter_cache,
             frame_histories,
             audio_capture: shared.audio_capture,
@@ -249,7 +245,6 @@ impl<'a> GpuContext<'a> {
             texture_pool: self.texture_pool,
             image_library: self.image_library,
             mipmap_generator: self.mipmap_generator,
-            sampler_cache: self.sampler_cache,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
         }
@@ -357,6 +352,14 @@ impl<'a> GpuContext<'a> {
     pub fn resolve_bind_group_layout(&self, from: OutputPinRef) -> Result<wgpu::BindGroupLayout> {
         self.resolve_operation_data(from, "bind-group-layout", |data| match data {
             Data::BindGroupLayout(layout) => Some(layout.layout.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a sampler pin to its sampler (cheap Arc clone).
+    pub fn resolve_sampler(&self, from: OutputPinRef) -> Result<wgpu::Sampler> {
+        self.resolve_operation_data(from, "sampler", |data| match data {
+            Data::Sampler(sampler) => Some(sampler.clone()),
             _ => None,
         })
     }

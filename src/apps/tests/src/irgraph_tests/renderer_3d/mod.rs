@@ -16,6 +16,7 @@ irgraph_tests!(
     multiple_vertex_buffers,
     bind_group_uniform,
     bind_group_texture,
+    sampler_address_mode,
     blending,
     depth_write_off,
     line_topology,

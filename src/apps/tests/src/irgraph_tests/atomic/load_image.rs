@@ -10,7 +10,7 @@ pub fn test() -> Result<Ir> {
         load_image
             .input_pins
             .path
-            .connect(graph.add_node(IrnConstant::new(PathValue::new(horizontal_pattern()))));
+            .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
         graph.add_node(load_image)
     };
     graph.set_output(load_image);

@@ -137,7 +137,6 @@ pub(super) fn add_isf_image_inputs(
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
                 producer: producer.output_pin(),
-                sampling: TextureSampling::Bilinear,
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
         }
@@ -222,7 +221,7 @@ fn add_image_node(
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrnGraph,
 ) {
-    let path_source = graph.add_node(IrnConstant::new(PathValue::new(path)));
+    let path_source = graph.add_node_constant(PathValue::new(path));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = IrnLoadImage::new();
     load_image.label = Some(label);
@@ -231,7 +230,6 @@ fn add_image_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node.output_pin(),
-        sampling: TextureSampling::Bilinear,
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
@@ -297,7 +295,6 @@ fn add_audio_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image).output_pin(),
-        sampling: TextureSampling::Bilinear,
     });
     match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => {

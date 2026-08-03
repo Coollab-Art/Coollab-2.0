@@ -1,11 +1,39 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::initial_color_attachment;
-use runtime::operations::prelude::DataType;
+use compiler_frontend::{
+    BindGroupLayouts, initial_color_attachment, reflect_bind_group_layouts, reflect_ubo_layout,
+};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
-/// Tests passing data from the CPU to the GPU via an `IrnUniformBuffer` + `IrnBindGroup`.
+const VERTEX_WGSL: &str = r#"
+struct VertexOutput {
+    @builtin(position) clip_position: vec4f,
+};
+@vertex
+fn main(
+    @location(0) position: vec2f,
+) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = vec4f(position, 0.0, 1.0);
+    return out;
+}
+"#;
+
+const FRAGMENT_WGSL: &str = r#"
+struct ColorBlock {
+    u_color: vec4f,
+}
+@group(0) @binding(0) var<uniform> u_color_block: ColorBlock;
+
+@fragment
+fn main() -> @location(0) vec4f {
+    return u_color_block.u_color;
+}
+"#;
+
+/// Tests passing data from the CPU to the GPU via an `IrnUniformBuffer` + `IrnBindGroup`,
+/// with the UBO and bind-group layouts reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::new();
 
@@ -31,18 +59,14 @@ pub fn test() -> Result<Ir> {
         graph.add_node(vertex_buffer)
     };
 
-    // Uniform buffer setup
-    let ubo_layout = UboLayoutDesc {
-        size: 16, // vec4f is 16 bytes
-        fields: vec![UboFieldDesc {
-            name: "u_color".into(),
-            offset: 0,
-            data_type: DataType::Vec4,
-        }],
-    };
-    let color_val = graph.add_node(IrnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into())));
+    let vertex_module = naga::front::wgsl::parse_str(VERTEX_WGSL).unwrap();
+    let fragment_module = naga::front::wgsl::parse_str(FRAGMENT_WGSL).unwrap();
+
+    // Uniform buffer, its field layout reflected from the shader's `ColorBlock` block.
+    let color_val = graph.add_node_constant(Vec4Value([1.0, 0.0, 1.0, 1.0].into()));
     let uniform_buffer = {
-        let mut uniform_buffer = IrnUniformBuffer::new(ubo_layout);
+        let mut uniform_buffer =
+            IrnUniformBuffer::new(reflect_ubo_layout(&fragment_module, "ColorBlock")?);
         uniform_buffer.label = Some("Color UBO".into());
         uniform_buffer
             .input_pin("u_color")
@@ -52,72 +76,32 @@ pub fn test() -> Result<Ir> {
         graph.add_node(uniform_buffer)
     };
 
-    // Bind group setup
-    let layout = graph.add_node(IrnBindGroupLayout {
-        label: Some("UBO Bind Group Layout".into()),
-        layout: BindGroupLayout {
-            entries: vec![BindGroupLayoutEntry {
-                name: "u_color_block".into(),
-                entry: wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            }],
-        },
-    });
+    let mut layouts = BindGroupLayouts::add_to_graph(
+        &mut graph,
+        reflect_bind_group_layouts(&[
+            (&vertex_module, wgpu::ShaderStages::VERTEX),
+            (&fragment_module, wgpu::ShaderStages::FRAGMENT),
+        ])?,
+        "UBO",
+    );
+    let bind_group = layouts.build_bind_group(
+        &mut graph,
+        0,
+        Some("UBO Bind Group".into()),
+        vec![("u_color_block".to_owned(), uniform_buffer.into_output_pin())],
+    )?;
+    layouts.verify_all_bind_groups_created()?;
 
-    let bind_group = {
-        let mut bind_group = IrnBindGroup::new();
-        bind_group.label = Some("UBO Bind Group".into());
-        bind_group.layout.connect(layout.output_pin());
-        bind_group.add_entry("u_color_block", uniform_buffer);
-        graph.add_node(bind_group)
-    };
-
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
-        r#"
-struct VertexOutput {
-    @builtin(position) clip_position: vec4f,
-};
-@vertex
-fn main(
-    @location(0) position: vec2f,
-) -> VertexOutput {
-    var out: VertexOutput;
-    out.clip_position = vec4f(position, 0.0, 1.0);
-    return out;
-}
-        "#,
-        ShaderStage::Vertex,
-    ));
-
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
-        r#"
-struct ColorBlock {
-    u_color: vec4f,
-}
-@group(0) @binding(0) var<uniform> u_color_block: ColorBlock;
-
-@fragment
-fn main() -> @location(0) vec4f {
-    return u_color_block.u_color;
-}
-        "#,
-        ShaderStage::Fragment,
-    ));
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let fragment_shader =
+        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
 
     let pipeline = {
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.add_bind_group_layout(0, layout.output_pin());
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
+        layouts.connect_to_pipeline(&mut pipeline);
         pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
@@ -133,14 +117,14 @@ fn main() -> @location(0) vec4f {
 
     let render_pass = {
         let mut render_pass = IrnRenderPass::new();
-        render_pass.add_bind_group(0, bind_group.output_pin());
+        render_pass.add_bind_group(0, bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
         render_pass.add_vertex_buffer(vertex_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(vertex_count))));
+            .connect(graph.add_node_constant(UintValue(vertex_count)));
         graph.add_node(render_pass)
     };
 

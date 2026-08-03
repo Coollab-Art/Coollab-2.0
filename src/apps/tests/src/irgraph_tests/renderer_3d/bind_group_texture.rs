@@ -1,11 +1,42 @@
 use crate::Result;
 use crate::irgraph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
-use compiler_frontend::initial_color_attachment;
-use runtime::operations::{prelude::ShaderStage, wgpu};
+use compiler_frontend::{BindGroupLayouts, initial_color_attachment, reflect_bind_group_layouts};
+use runtime::operations::{
+    prelude::{MipmapMode, SamplerFilter, ShaderStage},
+    wgpu,
+};
 use values::prelude::*;
 
-/// Tests sampling an image texture in a shader via an `IrnBindGroup`.
+const VERTEX_WGSL: &str = r#"
+struct VertexOutput {
+    @builtin(position) clip_position: vec4f,
+    @location(0) uv: vec2f,
+};
+@vertex
+fn main(
+    @location(0) position: vec2f,
+    @location(1) uv: vec2f,
+) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = vec4f(position, 0.0, 1.0);
+    out.uv = uv;
+    return out;
+}
+"#;
+
+const FRAGMENT_WGSL: &str = r#"
+@group(0) @binding(0) var t_diffuse: texture_2d<f32>;
+@group(0) @binding(1) var s_diffuse: sampler;
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return textureSample(t_diffuse, s_diffuse, uv);
+}
+"#;
+
+/// Tests sampling an image texture in a shader via an `IrnBindGroup`, with the
+/// bind-group layout reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
     let mut graph = IrnGraph::new();
 
@@ -50,94 +81,55 @@ pub fn test() -> Result<Ir> {
         let mut load = IrnLoadImage::new();
         load.input_pins
             .path
-            .connect(graph.add_node(IrnConstant::new(PathValue::new(horizontal_pattern()))));
+            .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
         graph.add_node(load)
     };
 
     // Sampler: textured geometry can minify, so it wants the mip chain.
-    let sampler = graph.add_node(IrnConstant::new(
-        runtime::operations::prelude::TextureSampling::Trilinear,
-    ));
-
-    // Bind group setup
-    let layout = graph.add_node(IrnBindGroupLayout {
-        label: Some("Texture Bind Group Layout".into()),
-        layout: BindGroupLayout {
-            entries: vec![
-                BindGroupLayoutEntry {
-                    name: "t_diffuse".into(),
-                    entry: wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                },
-                BindGroupLayoutEntry {
-                    name: "s_diffuse".into(),
-                    entry: wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                },
-            ],
-        },
-    });
-
-    let bind_group = {
-        let mut bind_group = IrnBindGroup::new();
-        bind_group.label = Some("Texture Bind Group".into());
-        bind_group.layout.connect(layout.output_pin());
-        bind_group.add_entry("t_diffuse", image);
-        bind_group.add_entry("s_diffuse", sampler);
-        graph.add_node(bind_group)
+    let sampler = {
+        let mut sampler = IrnSampler::new();
+        let linear = graph.add_node_constant(SamplerFilter::Linear);
+        sampler.input_pins.magnification.connect(linear);
+        sampler.input_pins.minification.connect(linear);
+        sampler
+            .input_pins
+            .mipmap_mode
+            .connect(graph.add_node_constant(MipmapMode::Linear));
+        graph.add_node(sampler)
     };
 
-    let vertex_shader_module = graph.add_node(IrnShaderModule::wgsl(
-        r#"
-struct VertexOutput {
-    @builtin(position) clip_position: vec4f,
-    @location(0) uv: vec2f,
-};
-@vertex
-fn main(
-    @location(0) position: vec2f,
-    @location(1) uv: vec2f,
-) -> VertexOutput {
-    var out: VertexOutput;
-    out.clip_position = vec4f(position, 0.0, 1.0);
-    out.uv = uv;
-    return out;
-}
-        "#,
-        ShaderStage::Vertex,
-    ));
+    let vertex_module = naga::front::wgsl::parse_str(VERTEX_WGSL).unwrap();
+    let fragment_module = naga::front::wgsl::parse_str(FRAGMENT_WGSL).unwrap();
 
-    let fragment_shader_module = graph.add_node(IrnShaderModule::wgsl(
-        r#"
-@group(0) @binding(0) var t_diffuse: texture_2d<f32>;
-@group(0) @binding(1) var s_diffuse: sampler;
+    let mut layouts = BindGroupLayouts::add_to_graph(
+        &mut graph,
+        reflect_bind_group_layouts(&[
+            (&vertex_module, wgpu::ShaderStages::VERTEX),
+            (&fragment_module, wgpu::ShaderStages::FRAGMENT),
+        ])?,
+        "Texture",
+    );
+    let bind_group = layouts.build_bind_group(
+        &mut graph,
+        0,
+        Some("Texture Bind Group".into()),
+        vec![
+            ("t_diffuse".to_owned(), image.into_output_pin()),
+            ("s_diffuse".to_owned(), sampler.into_output_pin()),
+        ],
+    )?;
+    layouts.verify_all_bind_groups_created()?;
 
-@fragment
-fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
-    return textureSample(t_diffuse, s_diffuse, uv);
-}
-        "#,
-        ShaderStage::Fragment,
-    ));
+    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let fragment_shader =
+        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
 
     let pipeline = {
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.add_bind_group_layout(0, layout.output_pin());
-        pipeline.vertex_shader.connect(vertex_shader_module);
-        pipeline.fragment_shader.connect(fragment_shader_module);
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
+        layouts.connect_to_pipeline(&mut pipeline);
         pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
         graph.add_node(pipeline)
     };
@@ -153,7 +145,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 
     let render_pass = {
         let mut render_pass = IrnRenderPass::new();
-        render_pass.add_bind_group(0, bind_group.output_pin());
+        render_pass.add_bind_group(0, bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
@@ -161,7 +153,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(index_count))));
+            .connect(graph.add_node_constant(UintValue(index_count)));
         graph.add_node(render_pass)
     };
 

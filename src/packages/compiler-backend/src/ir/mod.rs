@@ -89,6 +89,8 @@ pub enum IrNode {
     ShaderModule(Box<IrnShaderModule>),
     BindGroupLayout(IrnBindGroupLayout),
     BindGroup(IrnBindGroup),
+    // Boxed: 4 fat IR pins make it much larger than the other variants.
+    Sampler(Box<IrnSampler>),
     RenderPipeline(Box<IrnRenderPipeline>),
     FlatColor(IrnFlatColor),
     UninitializedDepth(IrnUninitializedDepth),
@@ -135,6 +137,7 @@ macro_rules! with_node {
             IrNode::ShaderModule($node) => $body,
             IrNode::BindGroupLayout($node) => $body,
             IrNode::BindGroup($node) => $body,
+            IrNode::Sampler($node) => $body,
             IrNode::RenderPipeline($node) => $body,
             IrNode::FlatColor($node) => $body,
             IrNode::UninitializedDepth($node) => $body,
@@ -271,7 +274,13 @@ impl IrNodeView for IrnGraph {
             .collect()
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        // Graph outputs are images today; the name is the port name.
+        // TODO(Compiler) this claims Image for every graph output, so a nested
+        // graph outputting a Depth or a Float is silently mistyped - and the
+        // `try_typed::<DtyImage>()` calls on nested-graph outputs (shadertoy,
+        // isf/pass_nodes) therefore succeed by fiat rather than by evidence.
+        // `set_output`/`add_output` receive an `OutputPin<TypedAtConstruction>`
+        // that knows its `data_type()` and throw it away: record it in `outputs`
+        // and report it here.
         self.outputs
             .iter()
             .map(|(name, _)| IrOutputPin::new(name.clone(), DataType::Image))
@@ -444,8 +453,9 @@ impl IrnGraph {
     /// `IrnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a
     /// same-data-type pin (`InputPin::connect` accepts it), or yields its
     /// `OutputPin<T>` via `.output_pin()`. Sources whose data type is
-    /// value-dependent are built with `IrnVariable::<T>::new` / `IrnConstant::new`
-    /// / `IrnGraphInput::<T>::new`. See `94-Typed Node Creation.md` and
+    /// value-dependent are built with `IrnVariable::<T>::new` /
+    /// `IrnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
+    /// than spelling out `IrnConstant`. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> N::Outputs {
         let node = node.into_node();

@@ -257,7 +257,7 @@ pub(super) fn create_pass_nodes(
             let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback_graph());
             read.input_pins
                 .frames_ago
-                .connect(graph.add_node(IrnConstant::new(IntValue(1))));
+                .connect(graph.add_node_constant(IntValue(1)));
             let source = graph.add_node(read);
             named_buffer_sources.insert(buffer.name.clone(), source.output_pin());
         }
@@ -266,24 +266,26 @@ pub(super) fn create_pass_nodes(
     // written. Created lazily and reused (source nodes fold at lowering).
     let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
 
-    // One sampling-mode constant per texture, shared by every pass's bind group.
-    // Never `Trilinear`: the reference ISF implementation has no mipmaps.
-    let shared_image_samplers: Vec<OutputPin<DtyTextureSampling>> = shared_image_entries
+    // One sampler node per texture, shared by every pass's bind group.
+    let shared_image_samplers: Vec<OutputPin<DtySampler>> = shared_image_entries
         .iter()
-        .map(|entry| graph.add_node_constant(entry.sampling).output_pin())
+        // Every shared image (INPUT, IMPORTED, audio) samples linearly; only the
+        // named buffers below vary. See the sampler TODO in `ISF Extended.md` for
+        // exposing this per input.
+        .map(|_| add_sampler(graph, SamplerFilter::Linear))
         .collect();
-    let named_buffer_samplers: Vec<OutputPin<DtyTextureSampling>> = named_buffers
+    let named_buffer_samplers: Vec<OutputPin<DtySampler>> = named_buffers
         .iter()
         .map(|buffer| {
             // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
             // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
-            // need bilinear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-            let sampling = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
-                TextureSampling::Nearest
+            // need linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
+            let filter = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
+                SamplerFilter::Nearest
             } else {
-                TextureSampling::Bilinear
+                SamplerFilter::Linear
             };
-            graph.add_node_constant(sampling).output_pin()
+            add_sampler(graph, filter)
         })
         .collect();
 
@@ -334,7 +336,7 @@ pub(super) fn create_pass_nodes(
     let is_multi_pass = passes.len() > 1;
     // Bufferless fullscreen passes: every pass draws the same vertex count
     // (a triangle, or the custom-vertex quad), shared as one constant node.
-    let vertex_end = graph.add_node(IrnConstant::new(UintValue(vertex_count)));
+    let vertex_end = graph.add_node_constant(UintValue(vertex_count));
     let mut output: Option<OutputPin<DtyImage>> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
@@ -381,8 +383,7 @@ pub(super) fn create_pass_nodes(
                 let producer = match named_buffer_sources.get(&buffer.name) {
                     Some(node) => *node,
                     None => *magenta.get_or_insert_with(|| {
-                        let color =
-                            graph.add_node(IrnConstant::new(ColorValue::new(1., 0., 1., 1.)));
+                        let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
                         let mut flat_color = IrnFlatColor::new();
                         flat_color.input_pins.color.connect(color);
                         flat_color
@@ -494,13 +495,28 @@ pub(super) fn create_pass_nodes(
     Ok(output)
 }
 
+/// A sampler filtering both ways with `filter` and never reading the mip chain -
+/// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
+/// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
+fn add_sampler(graph: &mut IrnGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
+    let mut sampler = IrnSampler::new();
+    let filter = graph.add_node_constant(filter);
+    sampler.input_pins.magnification.connect(filter);
+    sampler.input_pins.minification.connect(filter);
+    sampler
+        .input_pins
+        .mipmap_mode
+        .connect(graph.add_node_constant(MipmapMode::Off));
+    graph.add_node(sampler).output_pin()
+}
+
 fn transparent_fallback_graph() -> IrNode {
     let mut graph = IrnGraph::new();
     let mut flat_color = IrnFlatColor::new();
     flat_color
         .input_pins
         .color
-        .connect(graph.add_node(IrnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+        .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
     flat_color
         .input_pins
         .size

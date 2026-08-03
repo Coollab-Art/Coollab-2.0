@@ -54,10 +54,10 @@ pub fn test() -> Result<Ir> {
 
     let placement = graph.add_node(IrnVariable::<DtyResizePlacement>::new(placement_id));
     let filter = graph.add_node(IrnVariable::<DtyInterpolationFilter>::new(filter_id));
-    let target_size = graph.add_node(IrnConstant::new(ImageSizeValue(ImageSize {
+    let target_size = graph.add_node_constant(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,
-    })));
+    }));
     let resize = {
         let mut resize = IrnResizeImage::new();
         resize.input_pins.image.connect(load_image);

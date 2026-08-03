@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IrnConstant, IrnDepthStencilAttachment, IrnGraph, IrnUninitializedDepth, NodeRef, OutputPin,
+    IrnDepthStencilAttachment, IrnGraph, IrnUninitializedDepth, NodeRef, OutputPin,
 };
 use runtime::operations::prelude::{DtyDepthStencilAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -25,6 +25,6 @@ pub fn initial_depth_stencil_attachment(
         .input_pins
         .depth
         .connect(uninitialized_depth);
-    depth_stencil_attachment.set_clear_depth(graph.add_node(IrnConstant::new(FloatValue(1.0))));
+    depth_stencil_attachment.set_clear_depth(graph.add_node_constant(FloatValue(1.0)));
     graph.add_node(depth_stencil_attachment)
 }
