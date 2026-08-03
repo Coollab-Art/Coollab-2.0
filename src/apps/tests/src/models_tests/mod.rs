@@ -65,8 +65,7 @@ fn models_relative_dir(model_file: &Path) -> String {
     stripped
         .to_str()
         .unwrap_or_else(|| panic!("Model path is not valid UTF-8: {}", model_file.display()))
-        .replace('\\', "_")
-        .replace('/', "_")
+        .replace(['\\', '/'], "_")
 }
 
 fn load_model_test_cases(path: &Path) -> Result<Vec<TestCase>> {

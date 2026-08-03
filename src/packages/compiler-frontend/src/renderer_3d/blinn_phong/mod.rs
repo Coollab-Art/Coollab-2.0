@@ -14,63 +14,18 @@ pub fn compile_renderer(
     graph: &mut IrnGraph,
     render_size: NodeRef<DtyImageSize>,
 ) -> Result<IrNode, String> {
-    // 1. Shaders
-    let wgsl_vs = r#"
-        struct VertexInput {
-            @location(0) position: vec3<f32>,
-            @location(1) normal: vec3<f32>,
-        };
-
-        struct VertexOutput {
-            @builtin(position) clip_position: vec4<f32>,
-            @location(0) normal: vec3<f32>,
-        };
-
-        @vertex
-        fn main(model: VertexInput) -> VertexOutput {
-            var out: VertexOutput;
-            let scaled = model.position * 0.5;
-            // wgpu clips z outside [0, 1], so shift the model into that range.
-            out.clip_position = vec4<f32>(scaled.xy, scaled.z + 0.5, 1.0);
-            out.normal = model.normal;
-            return out;
-        }
-    "#;
-
-    let wgsl_fs = r#"
-        struct VertexOutput {
-            @builtin(position) clip_position: vec4<f32>,
-            @location(0) normal: vec3<f32>,
-        };
-
-        @fragment
-        fn main(in: VertexOutput) -> @location(0) vec4<f32> {
-            let n = normalize(in.normal);
-            let light_dir = normalize(vec3<f32>(1.0, 1.0, 1.0));
-            
-            let diff = max(dot(n, light_dir), 0.0);
-            
-            // Hardcoded cyan material
-            let color = vec3<f32>(0.0, 1.0, 1.0);
-            let ambient = 0.2;
-            
-            return vec4<f32>(color * (diff + ambient), 1.0);
-        }
-    "#;
-
-    let vs = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(wgsl_vs, ShaderStage::Vertex);
+    let vertex_shader = graph.add_node({
+        let mut n = IrnShaderModule::wgsl(include_str!("./vertex.wgsl"), ShaderStage::Vertex);
         n.label = Some("BlinnPhong".into());
         n
     });
-    let fs = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(wgsl_fs, ShaderStage::Fragment);
+    let fragment_shader = graph.add_node({
+        let mut n = IrnShaderModule::wgsl(include_str!("./fragment.wgsl"), ShaderStage::Fragment);
         n.label = Some("BlinnPhong".into());
         n
     });
 
-    // 2. Vertex Layouts
-    let vbo_layout = graph.add_node({
+    let vertex_buffer_layout = graph.add_node({
         let mut l = IrnVertexBufferLayout::new(
             (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
             wgpu::VertexStepMode::Vertex,
@@ -84,13 +39,13 @@ pub fn compile_renderer(
         l
     });
 
-    let nbo_layout = graph.add_node({
+    let normal_buffer_layout = graph.add_node({
         let mut l = IrnVertexBufferLayout::new(
             (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
             wgpu::VertexStepMode::Vertex,
             vec![wgpu::VertexAttribute {
                 offset: 0,
-                shader_location: 1, // matches @location(1)
+                shader_location: 1,
                 format: wgpu::VertexFormat::Float32x3,
             }],
         );
@@ -98,16 +53,14 @@ pub fn compile_renderer(
         l
     });
 
-    // 3. Render Pipeline
     let pipeline_node = {
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.label = Some("BlinnPhong".into());
-        pipeline.vertex_shader.connect(vs.output_pin());
-        pipeline.fragment_shader.connect(fs.output_pin());
+        pipeline.vertex_shader.connect(vertex_shader.output_pin());
+        pipeline.fragment_shader.connect(fragment_shader.output_pin());
         pipeline.primitive = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             polygon_mode: wgpu::PolygonMode::Fill,
-            // Cull backfaces
             cull_mode: Some(wgpu::Face::Back),
             ..Default::default()
         };
@@ -120,12 +73,11 @@ pub fn compile_renderer(
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         });
-        pipeline.add_vertex_buffer_layout(vbo_layout.output_pin());
-        pipeline.add_vertex_buffer_layout(nbo_layout.output_pin());
+        pipeline.add_vertex_buffer_layout(vertex_buffer_layout.output_pin());
+        pipeline.add_vertex_buffer_layout(normal_buffer_layout.output_pin());
         graph.add_node(pipeline)
     };
 
-    // 4. Render Passes
     if meshes.is_empty() {
         return Err("Model has no meshes".into());
     }
@@ -138,7 +90,7 @@ pub fn compile_renderer(
 
         let mut pass = IrnRenderPass::new();
         pass.label = Some(format!("BlinnPhong {i}"));
-        pass.pipeline.connect(pipeline_node.output_pin());
+        pass.pipeline.connect(pipeline_node);
         pass.render_size.connect(render_size);
 
         let color_attachment = if let Some(prev) = &current_pass {
@@ -154,12 +106,7 @@ pub fn compile_renderer(
                 graph,
                 render_size,
                 wgpu::TextureFormat::Rgba8Unorm,
-                ColorValue {
-                    r: 0.1,
-                    g: 0.1,
-                    b: 0.1,
-                    a: 1.0,
-                },
+                ColorValue { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
             )
         };
         pass.add_color_attachment("out", color_attachment);
@@ -177,13 +124,31 @@ pub fn compile_renderer(
         };
         pass.set_depth_stencil_attachment(depth_attachment);
 
-        pass.add_vertex_buffer(mesh.positions.output_pin());
-        pass.add_vertex_buffer(mesh.normals.output_pin());
-        if let Some(ibo) = mesh.indices {
-            pass.set_index_buffer(ibo.output_pin());
+        let positions_node = graph.add_node({
+            let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
+            vbo.label = Some("Position".into());
+            vbo.data = mesh.positions.clone();
+            vbo
+        });
+        pass.add_vertex_buffer(positions_node.output_pin());
+        let normals_node = graph.add_node({
+            let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
+            vbo.label = Some("Normal".into());
+            vbo.data = mesh.normals.clone();
+            vbo
+        });
+        pass.add_vertex_buffer(normals_node.output_pin());
+        
+        if let Some(ibo_data) = &mesh.indices {
+            let ibo_node = graph.add_node({
+                let mut ibo = compiler_backend::ir::IrnIndexBuffer::new();
+                ibo.data = ibo_data.clone();
+                ibo
+            });
+            pass.set_index_buffer(ibo_node.output_pin());
         }
 
-        let count_node = graph.add_node(IrnConstant::new(UintValue(mesh.vertex_count)));
+        let count_node = graph.add_node(IrnConstant::new(UintValue(mesh.element_count)));
         pass.vertex_end.connect(count_node.output_pin());
 
         if is_last {

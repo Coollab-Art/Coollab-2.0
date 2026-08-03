@@ -17,7 +17,7 @@ pub fn compile_scene(
     let render_size = graph.add_node(compiler_backend::ir::IrnRenderSize);
 
     // Step 1: parsing the model file into a vec of meshData
-    let meshes = parse_model(path, &mut graph)?;
+    let meshes = parse_model(path)?;
 
     // Step 2: building the render graph
     let pass = compile_renderer(&meshes, &mut graph, render_size)?;

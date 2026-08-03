@@ -1,5 +1,4 @@
-use compiler_backend::ir::{IrnGraph, IrnIndexBuffer, IrnVertexBuffer, NodeRef};
-use runtime::operations::prelude::{DtyIndexBuffer, DtyVertexBuffer, TextureSampling};
+use runtime::operations::prelude::TextureSampling;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -50,12 +49,12 @@ impl Default for PbrMaterial {
 }
 
 pub struct MeshData {
-    pub positions: NodeRef<DtyVertexBuffer>,
-    pub normals: NodeRef<DtyVertexBuffer>,
-    pub uvs: Option<NodeRef<DtyVertexBuffer>>,
-    pub tangents: Option<NodeRef<DtyVertexBuffer>>,
-    pub bitangents: Option<NodeRef<DtyVertexBuffer>>,
-    pub indices: Option<NodeRef<DtyIndexBuffer>>,
+    pub positions: Vec<f32>,
+    pub normals: Vec<f32>,
+    pub uvs: Option<Vec<f32>>,
+    pub tangents: Option<Vec<f32>>,
+    pub bitangents: Option<Vec<f32>>,
+    pub indices: Option<Vec<u32>>,
     pub vertex_count: u32,
     pub element_count: u32,
     pub material: PbrMaterial,
@@ -105,7 +104,7 @@ fn extract_texture(
     })
 }
 
-pub fn parse_model(path: &Path, graph: &mut IrnGraph) -> Result<Vec<MeshData>, String> {
+pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,
         asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
@@ -136,12 +135,7 @@ pub fn parse_model(path: &Path, graph: &mut IrnGraph) -> Result<Vec<MeshData>, S
             continue;
         }
 
-        let vbo_node = {
-            let mut vbo = IrnVertexBuffer::new();
-            vbo.label = Some("Position".into());
-            vbo.data = vertices;
-            graph.add_node(vbo)
-        };
+        let positions = vertices;
 
         let normals = mesh
             .normals()
@@ -149,76 +143,56 @@ pub fn parse_model(path: &Path, graph: &mut IrnGraph) -> Result<Vec<MeshData>, S
             .into_iter()
             .flat_map(|v| vec![v.x, v.y, v.z])
             .collect::<Vec<f32>>();
-        let nbo_node = {
-            let mut nbo = IrnVertexBuffer::new();
-            nbo.label = Some("Normal".into());
-            nbo.data = normals;
-            graph.add_node(nbo)
-        };
 
-        let uvs_node = if let Some(coords) = mesh.texture_coords(0) {
-            let uvs = coords
+        let uvs = if let Some(coords) = mesh.texture_coords(0) {
+            let uvs_vec = coords
                 .into_iter()
                 .flat_map(|v| vec![v.x, v.y])
                 .collect::<Vec<f32>>();
-            if uvs.is_empty() {
+            if uvs_vec.is_empty() {
                 None
             } else {
-                let mut ubo = IrnVertexBuffer::new();
-                ubo.label = Some("UV".into());
-                ubo.data = uvs;
-                Some(graph.add_node(ubo))
+                Some(uvs_vec)
             }
         } else {
             None
         };
 
-        let tangents_node = if let Some(tangents) = mesh.tangents() {
-            let data = tangents
+        let tangents = if let Some(t_vec) = mesh.tangents() {
+            let data = t_vec
                 .into_iter()
                 .flat_map(|v| vec![v.x, v.y, v.z])
                 .collect::<Vec<f32>>();
             if data.is_empty() {
                 None
             } else {
-                let mut tbo = IrnVertexBuffer::new();
-                tbo.label = Some("Tangent".into());
-                tbo.data = data;
-                Some(graph.add_node(tbo))
+                Some(data)
             }
         } else {
             None
         };
 
-        let bitangents_node = if let Some(bitangents) = mesh.bitangents() {
-            let data = bitangents
+        let bitangents = if let Some(b_vec) = mesh.bitangents() {
+            let data = b_vec
                 .into_iter()
                 .flat_map(|v| vec![v.x, v.y, v.z])
                 .collect::<Vec<f32>>();
             if data.is_empty() {
                 None
             } else {
-                let mut bbo = IrnVertexBuffer::new();
-                bbo.label = Some("Bitangent".into());
-                bbo.data = data;
-                Some(graph.add_node(bbo))
+                Some(data)
             }
         } else {
             None
         };
 
-        let (ibo_node, element_count) = if mesh.has_triangles() {
-            let indices: Vec<u32> = mesh.triangle_indices_iter().collect();
-            let count = indices.len() as u32;
+        let (indices, element_count) = if mesh.has_triangles() {
+            let idx_vec: Vec<u32> = mesh.triangle_indices_iter().collect();
+            let count = idx_vec.len() as u32;
             if count == 0 {
                 (None, vertex_count)
             } else {
-                let node = {
-                    let mut ibo = IrnIndexBuffer::new();
-                    ibo.data = indices;
-                    graph.add_node(ibo)
-                };
-                (Some(node), count)
+                (Some(idx_vec), count)
             }
         } else {
             (None, vertex_count)
@@ -268,12 +242,12 @@ pub fn parse_model(path: &Path, graph: &mut IrnGraph) -> Result<Vec<MeshData>, S
         }
 
         parsed_meshes.push(MeshData {
-            positions: vbo_node,
-            normals: nbo_node,
-            uvs: uvs_node,
-            tangents: tangents_node,
-            bitangents: bitangents_node,
-            indices: ibo_node,
+            positions,
+            normals,
+            uvs,
+            tangents,
+            bitangents,
+            indices,
             vertex_count,
             element_count,
             material: pbr_mat,
