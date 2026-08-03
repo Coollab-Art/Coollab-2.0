@@ -1,0 +1,12 @@
+[
+  {
+    "variables": {
+      "target": {
+        "y": 0.03
+      },
+      "orbit": {
+        "radius": 0.095
+      }
+    }
+  }
+]

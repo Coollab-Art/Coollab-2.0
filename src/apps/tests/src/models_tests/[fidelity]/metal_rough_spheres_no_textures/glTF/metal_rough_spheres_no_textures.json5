@@ -1,0 +1,15 @@
+[
+  {
+    "variables": {
+      "target": {
+        "y": 0.003,
+        "x": 0.003,
+        "z": 0.01
+      },
+      "orbit": {
+        "radius": 0
+      },
+      "renderSkybox": true
+    }
+  }
+]

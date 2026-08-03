@@ -93,7 +93,14 @@ impl TestDef {
             let digits = number_of_digits(test_case.frames.iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
-        res.push_str(&format!("-{}-{}", self.kind, self.folder));
+        // Models tests are in folders that have the same name as the test itself
+        // To avoid repetition and overly long names, I chose to skip the folder in the refs names
+        // TODO: find a better way to organize 3D tests, then remove this
+        if self.kind == Kind::Models {
+            res.push_str(&format!("-{}", self.kind));
+        } else {
+            res.push_str(&format!("-{}-{}", self.kind, self.folder));
+        }
         res
     }
 
@@ -103,7 +110,12 @@ impl TestDef {
         // Test names are snake_case (no `-`), so`-` is always the separator we added between file name, folder name etc
         let stem = filename.rsplit_once('.').map_or(filename, |(left, _)| left);
         let parts = stem.split('-').collect::<Vec<&str>>();
-        matches!(parts.as_slice(), [file, .., kind, folder] if *file == self.file && *kind == self.kind.to_string() && *folder == self.folder)
+        // TODO: find a better way to organize 3D tests, then remove this
+        if self.kind == Kind::Models {
+            matches!(parts.as_slice(), [file, .., kind] if *file == self.file && *kind == self.kind.to_string())
+        } else {
+            matches!(parts.as_slice(), [file, .., kind, folder] if *file == self.file && *kind == self.kind.to_string() && *folder == self.folder)
+        }
     }
 }
 

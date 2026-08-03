@@ -1,0 +1,14 @@
+[
+  {
+    "width": 700,
+    "height": 700,
+    "variables": {
+      "orbit": {
+        "radius": 0.2,
+        "theta": -25,
+        "phi": 75
+      },
+      "renderSkybox": true
+    }
+  }
+]

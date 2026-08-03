@@ -1,0 +1,14 @@
+[
+  {
+    "height": 700,
+    "variables": {
+      "target": {
+        "x": -0.15,
+        "y": -0.15
+      },
+      "orbit": {
+        "radius": 1.59
+      }
+    }
+  }
+]

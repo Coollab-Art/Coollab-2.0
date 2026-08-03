@@ -1,0 +1,13 @@
+[
+  {
+    "width": 1000,
+    "height": 600,
+    "variables": {
+      "orbit": {
+        "radius": 12,
+        "theta": 0,
+        "phi": 75
+      }
+    }
+  }
+]

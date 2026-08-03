@@ -1,0 +1,10 @@
+[
+  {
+    "variables": {
+      "orbit": {
+        "phi": 60,
+        "radius": 3.5
+      }
+    }
+  }
+]

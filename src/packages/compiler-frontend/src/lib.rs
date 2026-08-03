@@ -31,4 +31,5 @@ pub mod isf;
 pub mod link;
 // TODO(Compiler) should be public?
 pub mod nodeslib;
+pub mod renderer_3d;
 pub mod shadertoy;

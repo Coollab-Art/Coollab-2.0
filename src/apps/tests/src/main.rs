@@ -15,6 +15,7 @@ mod graph_dump;
 mod irgraph_tests;
 mod isf_tests;
 mod load_test_cases;
+mod models_tests;
 mod parse_cli_args;
 mod run_tests;
 mod shadertoy_tests;

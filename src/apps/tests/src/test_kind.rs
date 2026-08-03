@@ -8,6 +8,8 @@ pub enum Kind {
     Isf,
     #[strum(serialize = "shadertoy")]
     Shadertoy,
+    #[strum(serialize = "models")]
+    Models,
     #[strum(serialize = "irgraph")]
     IrnGraph,
 }
@@ -17,6 +19,7 @@ impl Kind {
         match self {
             Kind::Isf => Ok(crate::isf_tests::tests()),
             Kind::Shadertoy => Ok(crate::shadertoy_tests::tests()),
+            Kind::Models => Ok(crate::models_tests::tests()),
             Kind::IrnGraph => crate::irgraph_tests::tests(),
         }
     }

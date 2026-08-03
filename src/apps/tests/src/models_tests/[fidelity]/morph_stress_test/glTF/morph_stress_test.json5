@@ -1,0 +1,10 @@
+[
+  {
+    "height": 300,
+    "variables": {
+      "orbit": {
+        "radius": 2.5
+      }
+    }
+  }
+]

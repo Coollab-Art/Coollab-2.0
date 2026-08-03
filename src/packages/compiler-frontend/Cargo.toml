@@ -10,6 +10,7 @@ utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
 # External
+asset-importer = {workspace = true}
 glam = {workspace = true}
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
 naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out", "termcolor"]}# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level

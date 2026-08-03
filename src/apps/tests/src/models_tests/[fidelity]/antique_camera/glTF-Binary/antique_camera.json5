@@ -1,0 +1,13 @@
+[
+  {
+    "width": 512,
+    "variables": {
+      "target": {
+        "y": 3.6
+      },
+      "orbit": {
+        "radius": 11.2
+      }
+    }
+  }
+]

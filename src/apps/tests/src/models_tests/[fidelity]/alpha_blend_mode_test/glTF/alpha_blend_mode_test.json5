@@ -1,0 +1,14 @@
+[
+  {
+    "width": 1024,
+    "height": 512,
+    "variables": {
+      "target": {
+        "y": 1.1
+      },
+      "orbit": {
+        "radius": 6
+      }
+    }
+  }
+]

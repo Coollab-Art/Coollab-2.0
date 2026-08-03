@@ -1,0 +1,12 @@
+[
+  {
+    "width": 1024,
+    "height": 512,
+    "variables": {
+      "orbit": {
+        "phi": 60,
+        "radius": 1.2
+      }
+    }
+  }
+]

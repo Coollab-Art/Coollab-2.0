@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpPerChannel, OpRenderSize,
-    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpLoadImageFromMemory, OpPerChannel,
+    OpRenderSize, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -221,6 +221,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColor(desc) => Box::new(desc.clone()),
         OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
+        OperationDesc::LoadImageFromMemory(desc) => Box::new(OpLoadImageFromMemory::new(desc)),
         OperationDesc::VertexBuffer(desc) => Box::new(OpVertexBuffer::new(desc)),
         OperationDesc::IndexBuffer(desc) => Box::new(OpIndexBuffer::new(desc)),
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),

@@ -1,0 +1,11 @@
+[
+  {
+    "variables": {
+      "orbit": {
+        "theta": 30,
+        "phi": 60,
+        "radius": 23
+      }
+    }
+  }
+]

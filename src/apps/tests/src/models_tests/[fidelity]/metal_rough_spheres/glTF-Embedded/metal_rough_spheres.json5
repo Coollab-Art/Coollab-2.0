@@ -1,0 +1,30 @@
+[
+  {
+    "variables": {
+      "orbit": {
+        "radius": 12
+      },
+      "renderSkybox": true
+    }
+  },
+  {
+    "name": "hdr",
+    "variables": {
+      "orbit": {
+        "radius": 12
+      },
+      "renderSkybox": true,
+      "lighting": "../../../environments/spruit_sunrise_1k_HDR.hdr"
+    }
+  },
+  {
+    "name": "ldr",
+    "variables": {
+      "orbit": {
+        "radius": 12
+      },
+      "renderSkybox": true,
+      "lighting": "../../../environments/spruit_sunrise_1k_LDR.jpg"
+    }
+  }
+]

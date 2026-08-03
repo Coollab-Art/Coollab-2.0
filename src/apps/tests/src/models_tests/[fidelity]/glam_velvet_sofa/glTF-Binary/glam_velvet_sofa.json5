@@ -1,0 +1,15 @@
+[
+  {
+    "height": 250,
+    "variables": {
+      "target": {
+        "z": -1
+      },
+      "orbit": {
+        "theta": 2,
+        "phi": 70.0,
+        "radius": 2.45
+      }
+    }
+  }
+]

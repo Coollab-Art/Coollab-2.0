@@ -408,6 +408,12 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::LoadImageFromMemory(op) => op_ref(self.out.add_operation(
+                OperationDesc::LoadImageFromMemory(OpLoadImageFromMemoryDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                }),
+            )),
             IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
                 OperationDesc::VertexBuffer(OpVertexBufferDesc {
                     label: op.label.clone(),
@@ -896,6 +902,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::ColorAttachment(_)
         | IrNode::DepthStencilAttachment(_)
         | IrNode::LoadImage(_)
+        | IrNode::LoadImageFromMemory(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)

@@ -185,7 +185,7 @@ fn all_tests() -> Result<Vec<TestDef>> {
 fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
     let bad: Vec<&TestDef> = tests
         .iter()
-        .filter(|test| !is_snake_case(&test.file))
+        .filter(|test| test.kind != Kind::Models && !is_snake_case(&test.file))
         .collect();
     if !bad.is_empty() {
         let bad_list = bad
