@@ -30,6 +30,9 @@ cargo run -p tests -- --benchmark
 
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
+
+# Dump the IR graph in a specific format (e.g., mermaid)
+cargo run -p tests -- --graph mermaid
 ```
 
 ## Directory Structure

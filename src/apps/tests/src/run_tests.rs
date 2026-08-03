@@ -32,6 +32,7 @@ pub struct TestRunConfig<'a> {
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
+    pub graph_dump: Option<crate::graph_dump::GraphDumpFormat>,
 }
 
 /// Runs every test and returns the results, plus the set of file names written
@@ -170,6 +171,20 @@ fn run_test(
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
+
+    if let Some(format) = &config.graph_dump {
+        let dump_str = crate::graph_dump::dump_graph(&prebuilt_graph, format);
+        let ext = match format {
+            crate::graph_dump::GraphDumpFormat::Mermaid => "mermaid",
+        };
+        let file_name = format!("{}.{}", test.ref_file_name(0, None), ext);
+        let file_path = config.tmp_dir.join(&file_name);
+        if let Err(e) = std::fs::write(&file_path, dump_str) {
+            eprintln!("Failed to write graph dump to {}: {}", file_path.display(), e);
+        } else {
+            tmp_files_created.insert(file_name.into());
+        }
+    }
 
     // In write modes, wipe stale refs (ones whose test case/frame no longer
     // exists) so removed cases don't linger. Valid refs are kept: UpdateRefs

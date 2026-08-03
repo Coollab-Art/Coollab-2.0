@@ -11,6 +11,7 @@ mod all_tests_to_run;
 mod apply_variable_overrides;
 mod compare_images;
 mod fs;
+mod graph_dump;
 mod irgraph_tests;
 mod isf_tests;
 mod load_test_cases;
@@ -155,6 +156,7 @@ fn run() -> Result<ExitCode> {
         run_mode: args.run_mode,
         verbose: args.verbose,
         benchmark: args.benchmark,
+        graph_dump: args.graph_dump,
     };
     let (summary, tmp_files_created) = run_tests(&tests, &config);
 

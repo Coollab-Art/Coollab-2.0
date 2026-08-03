@@ -7,6 +7,7 @@ pub struct Args {
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
+    pub graph_dump: Option<crate::graph_dump::GraphDumpFormat>,
 }
 
 /// Snapshot-test runner. Run every test, or filter down to a kind/folder/file.
@@ -39,6 +40,10 @@ struct Cli {
     /// Exclude a test by name (repeatable, supports * wildcards).
     #[arg(long, value_name = "PATTERN")]
     ignore_file: Vec<String>,
+
+    /// Dump the IR graph in the specified format (e.g. mermaid)
+    #[arg(long, value_name = "FORMAT")]
+    graph: Option<crate::graph_dump::GraphDumpFormat>,
 
     /// Overwrite all reference images with current output
     #[arg(long)]
@@ -88,6 +93,7 @@ pub fn parse_cli_args() -> Result<Args> {
         run_mode,
         verbose: cli.verbose,
         benchmark: cli.benchmark,
+        graph_dump: cli.graph,
     };
 
     Ok(args)
