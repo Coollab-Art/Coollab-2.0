@@ -1,7 +1,7 @@
 [
   {
-    "width": 1000,
-    "height": 600,
+    "width": 2000,
+    "height": 1200,
     "variables": {
       "orbit": {
         "radius": 12,

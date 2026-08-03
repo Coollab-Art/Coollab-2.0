@@ -1,6 +1,7 @@
 [
   {
-    "height": 512,
+    "width": 1536,
+    "height": 1024,
     "variables": {
       "target": {
         "x": 1

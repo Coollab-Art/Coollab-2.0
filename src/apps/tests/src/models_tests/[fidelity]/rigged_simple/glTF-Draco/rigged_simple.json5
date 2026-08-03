@@ -1,6 +1,7 @@
 [
   {
-    "width": 512,
+    "height": 1536,
+    "width": 1024,
     "variables": {
       "orbit": {
         "theta": 90,

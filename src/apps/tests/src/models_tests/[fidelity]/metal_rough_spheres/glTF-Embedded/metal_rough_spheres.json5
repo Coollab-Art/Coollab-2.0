@@ -1,5 +1,7 @@
 [
   {
+    "height": 1536,
+    "width": 1536,
     "variables": {
       "orbit": {
         "radius": 12
@@ -15,7 +17,9 @@
       },
       "renderSkybox": true,
       "lighting": "../../../environments/spruit_sunrise_1k_HDR.hdr"
-    }
+    },
+    "width": 1536,
+    "height": 1536
   },
   {
     "name": "ldr",
@@ -25,6 +29,8 @@
       },
       "renderSkybox": true,
       "lighting": "../../../environments/spruit_sunrise_1k_LDR.jpg"
-    }
+    },
+    "width": 1536,
+    "height": 1536
   }
 ]
