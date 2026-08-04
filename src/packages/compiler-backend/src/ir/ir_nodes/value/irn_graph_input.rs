@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef};
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -21,8 +21,8 @@ impl DataNode for GraphInputSource {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         vec![]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", self.data_type)]
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.data_type)]
     }
 }
 

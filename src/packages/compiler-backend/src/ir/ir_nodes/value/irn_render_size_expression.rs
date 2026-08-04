@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, impl_ir_node,
+    InputPin, InputPinView, DataNode, OutputPinSpec, TypedAtConstruction, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -72,7 +72,7 @@ impl DataNode for IrnRenderSizeExpression {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         self.render_size.input_pins_mut()
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

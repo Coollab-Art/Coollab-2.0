@@ -39,12 +39,12 @@ use variables::prelude::{NamedVariable, VariableId};
 /// A producer's output, for the editor to enumerate; the data type lets the UI
 /// color/validate the pin.
 #[derive(Debug, Clone)]
-pub struct IrOutputPin {
+pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
 }
 
-impl IrOutputPin {
+impl OutputPinSpec {
     pub fn new(name: impl Into<String>, data_type: DataType) -> Self {
         Self {
             name: name.into(),
@@ -64,7 +64,7 @@ pub trait DataNode {
     fn label(&self) -> Option<&str>;
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
-    fn output_pins(&self) -> Vec<IrOutputPin>;
+    fn output_pins(&self) -> Vec<OutputPinSpec>;
 
     fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
         let pin = self
@@ -185,7 +185,7 @@ impl DataNode for IrNode {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         with_node!(self, node => node.input_pins_mut())
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         with_node!(self, node => node.output_pins())
     }
 }
@@ -235,8 +235,8 @@ macro_rules! impl_ir_node {
             }
             impl $ty {
                 /// The node's single output pin descriptor (feeds `DataNode::output_pins`).
-                pub(crate) fn output_pins_impl() -> Vec<$crate::ir::IrOutputPin> {
-                    vec![$crate::ir::IrOutputPin::new("output", DataType::$data_type)]
+                pub(crate) fn output_pins_impl() -> Vec<$crate::ir::OutputPinSpec> {
+                    vec![$crate::ir::OutputPinSpec::new("output", DataType::$data_type)]
                 }
             }
         }
@@ -285,10 +285,10 @@ impl DataNode for IrnGraph {
             .map(|p| p as &mut dyn InputPinView)
             .collect()
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
-            .map(|output| IrOutputPin::new(output.name.clone(), output.data_type))
+            .map(|output| OutputPinSpec::new(output.name.clone(), output.data_type))
             .collect()
     }
 }
@@ -361,7 +361,7 @@ pub struct NodeHandle {
     node: NodeIndex,
     /// Every boundary output, in declaration order; a producer is selected from
     /// one of these by `output_pin`/`output_pin_named`.
-    outputs: Vec<IrOutputPin>,
+    outputs: Vec<OutputPinSpec>,
 }
 
 impl NodeHandle {

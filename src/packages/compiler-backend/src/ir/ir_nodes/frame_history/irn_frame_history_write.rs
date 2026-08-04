@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex};
+use crate::ir::{InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -40,7 +40,7 @@ impl DataNode for IrnFrameHistoryWrite {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         self.input_pins.views_mut()
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![]
     }
 }

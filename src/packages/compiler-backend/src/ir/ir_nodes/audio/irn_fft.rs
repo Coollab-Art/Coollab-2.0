@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, OutputPinSpec, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -41,7 +41,7 @@ impl DataNode for IrnFft {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         self.input_pins.views_mut()
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

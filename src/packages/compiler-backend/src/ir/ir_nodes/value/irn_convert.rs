@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef,
+    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
@@ -24,8 +24,8 @@ impl DataNode for ConvertNode {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         vec![&mut self.input]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", self.to)]
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.to)]
     }
 }
 

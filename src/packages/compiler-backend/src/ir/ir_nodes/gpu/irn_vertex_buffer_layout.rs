@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 
@@ -38,7 +38,7 @@ impl DataNode for IrnVertexBufferLayout {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         vec![]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

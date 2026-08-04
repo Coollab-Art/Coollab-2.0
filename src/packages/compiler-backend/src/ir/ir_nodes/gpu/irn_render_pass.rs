@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeHandle,
+    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeHandle,
     NodeIndex, connected_pin,
 };
 use runtime::operations::prelude::*;
@@ -207,14 +207,14 @@ impl DataNode for IrnRenderPass {
     }
     /// One image output per color attachment (named after the attachment pin),
     /// plus `"depth"` when a depth texture is attached.
-    fn output_pins(&self) -> Vec<IrOutputPin> {
-        let mut pins: Vec<IrOutputPin> = self
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        let mut pins: Vec<OutputPinSpec> = self
             .color_attachments
             .iter()
-            .map(|pin| IrOutputPin::new(pin.name.clone(), DataType::Image))
+            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::Image))
             .collect();
         if self.depth_stencil_attachment.is_some() {
-            pins.push(IrOutputPin::new("depth", DataType::Depth));
+            pins.push(OutputPinSpec::new("depth", DataType::Depth));
         }
         pins
     }

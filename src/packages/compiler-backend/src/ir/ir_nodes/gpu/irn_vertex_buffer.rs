@@ -1,4 +1,4 @@
-use crate::ir::{DataNode, IrOutputPin, impl_ir_node};
+use crate::ir::{DataNode, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -32,7 +32,7 @@ impl DataNode for IrnVertexBuffer {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn crate::ir::InputPinView> {
         vec![]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

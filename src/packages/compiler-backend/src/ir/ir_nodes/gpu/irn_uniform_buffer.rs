@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, UboLayout,
+    InputPin, InputPinView, DataNode, OutputPinSpec, TypedAtConstruction, UboLayout,
     impl_ir_node,
 };
 use runtime::operations::prelude::*;
@@ -57,7 +57,7 @@ impl DataNode for IrnUniformBuffer {
             .map(|pin| pin as &mut dyn InputPinView)
             .collect()
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

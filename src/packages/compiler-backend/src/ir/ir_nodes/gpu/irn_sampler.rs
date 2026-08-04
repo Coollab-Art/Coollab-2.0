@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, DataNode, IrOutputPin, connected_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, DataNode, OutputPinSpec, connected_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -138,7 +138,7 @@ impl DataNode for IrnSampler {
         );
         pins
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

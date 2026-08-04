@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef};
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef};
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
@@ -44,7 +44,7 @@ impl DataNode for ConstantSource {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         vec![]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("output", DataType::of_value(&self.value))]
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", DataType::of_value(&self.value))]
     }
 }

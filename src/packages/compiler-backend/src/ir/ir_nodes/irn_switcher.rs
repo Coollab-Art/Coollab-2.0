@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{InputPinView, IrNode, DataNode, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, IrNode, DataNode, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 
@@ -25,7 +25,7 @@ impl DataNode for IrnSwitcher {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         vec![]
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()
     }
 }

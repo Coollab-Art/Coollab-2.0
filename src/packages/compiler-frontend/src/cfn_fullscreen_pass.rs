@@ -320,8 +320,8 @@ impl DataNode for CfnFullscreenPass {
         );
         pins
     }
-    fn output_pins(&self) -> Vec<IrOutputPin> {
-        vec![IrOutputPin::new("color", DataType::Image)]
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("color", DataType::Image)]
     }
 }
 
