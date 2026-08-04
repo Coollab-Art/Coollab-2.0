@@ -4,7 +4,9 @@ use runtime::operations::prelude::*;
 /// The layout shape is build-time config (the frontend reflects it from the shader's declared
 /// globals - changing it means a different binding interface, i.e. a graph
 /// recompile); the entries keep their shader-side names, which codegen
-/// `DtnBindGroup` resolves against. See `115-Bind Groups and Layouts as IR Nodes.md`.
+/// `DtnBindGroup` resolves against. The `@group(N)` index lives here rather than
+/// on the pins that reference it (see `135-Dtn Nodes and Compiler Phases.md`).
+/// See `115-Bind Groups and Layouts as IR Nodes.md`.
 #[derive(Debug, Clone)]
 pub struct DtnBindGroupLayout {
     pub label: Option<String>,

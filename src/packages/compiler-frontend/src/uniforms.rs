@@ -13,7 +13,8 @@ use utils::Result;
 /// building the shader source (before the block is reflected); wired into the
 /// `DtnUniformBuffer` afterwards via `connect_uniforms`. The producer must
 /// already have the field's representation type - conversions are explicit
-/// graph nodes inserted by whoever collects the producer (`producer_for_field`).
+/// graph nodes inserted by whoever collects the producer (`producer_for_field`) -
+/// see `135-Dtn Nodes and Compiler Phases.md` and `120-Convert Redesign.md`.
 pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 
 /// Feeds each producer into the UBO field of the same name. Errs when a field

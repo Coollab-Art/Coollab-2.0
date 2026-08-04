@@ -194,9 +194,6 @@ fn gbuffer_pass(
         .connect(graph.add_node_constant(UintValue(cube_mesh.index_count)));
 
     graph.add_node(render_pass)
-
-    // TODO should helper functions like side_by_side really take the graph as param just the add their node to the graph ? Maybe yes if it allows them to more strongly type they node/pin they return ?
-    // TODO naming is weird: what is the connection between OutputPin<DtyX> and IrNode and NodeOutputs ? Why doesn't OutputPin have the Ir prefix ? Shouldn't OutputPin be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time? Eg side_byside returns a OutputPin<TypedAtConstruction> instead of an Image
 }
 
 fn lighting_pass(

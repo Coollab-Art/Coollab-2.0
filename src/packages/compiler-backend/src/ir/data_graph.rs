@@ -13,7 +13,7 @@ use utils::Result;
 ///
 /// Its children live in their own address space (`NodeIndex` into `nodes`), so a
 /// child's producers are only addresses until expansion translates them into the
-/// target `IrGraph`'s real producers.
+/// target `IrGraph`'s real producers. See `135-Dtn Nodes and Compiler Phases.md`.
 #[derive(Debug, Clone, Default)]
 pub struct DataGraph {
     nodes: Vec<Box<dyn AnyDataNode>>,

@@ -215,8 +215,9 @@ impl DataNode for IrNode {
 /// known at build time (a render pass, a graph), and `Result<..>` for a
 /// composite, whose expansion can fail. Keeping it an associated type is what
 /// makes `pin.connect(graph.add_node(node))` a *compile*-time type check.
-/// See `94-Typed Node Creation.md`, `104-Zero-Output IrNodes.md`,
-/// `108-Pin-Model Overhaul.md`, and `117-Typed Producers.md`.
+/// See `135-Dtn Nodes and Compiler Phases.md`, `94-Typed Node Creation.md`,
+/// `104-Zero-Output IrNodes.md`, `108-Pin-Model Overhaul.md`, and
+/// `117-Typed Producers.md`.
 pub trait TypedDataNode: DataNode {
     type Outputs;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs;
@@ -232,7 +233,7 @@ pub trait TypedDataNode: DataNode {
 /// associated type to be *specified*, so a merged trait would force
 /// `Box<dyn TypedDataNode<Outputs = ..>>` and a heterogeneous collection would
 /// become impossible. (The by-value `self` is not the blocker - that can be
-/// hidden from a vtable with `where Self: Sized`.)
+/// hidden from a vtable with `where Self: Sized`.) See `135-Dtn Nodes and Compiler Phases.md`.
 pub trait AnyDataNode: DataNode {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs>;
     /// `IrNode`/`IrGraph` and `DataGraph` all want `Clone`, and a
@@ -655,7 +656,8 @@ impl IrGraph {
 /// and once per *gated* container body (a switcher scene, a frame-history
 /// fallback, a `PerChannel` inner), which is why `codegen` re-enters here - not
 /// a phase violation but a unit boundary, exactly as a compiler handles
-/// separately-compiled modules. See `85-IrGraph and OpList.md`.
+/// separately-compiled modules. See `135-Dtn Nodes and Compiler Phases.md`
+/// and `85-IrGraph and OpList.md`.
 pub fn compile(node: Box<dyn AnyDataNode>) -> Result<RtFunctionDesc> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
@@ -779,7 +781,57 @@ impl IrConstructionCtx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::FloatValue;
+    use values::prelude::{ColorValue, FloatValue};
+
+    /// A container's declared signature is what separates a legitimate
+    /// *parameter* (fed per call) from a wrong body: the parameter list and the
+    /// output list must both match exactly.
+    #[test]
+    fn verify_signature_checks_parameters_and_outputs() {
+        // A generator: no parameters, one Image out - a switcher scene or a
+        // frame-history fallback.
+        let mut generator = DataGraph::new();
+        let size = generator.add_node(DtnRenderSize).sole().unwrap();
+        let mut flat_color = DtnFlatColor::new();
+        flat_color
+            .color
+            .connect(
+                generator
+                    .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
+                    .sole()
+                    .unwrap(),
+            )
+            .unwrap();
+        flat_color.size.connect(size).unwrap();
+        let output = generator.add_node(flat_color).sole().unwrap();
+        generator.set_output(output);
+
+        assert!(verify_signature(&generator, &[], &[DataType::Image]).is_ok());
+        // Right outputs, but this container feeds a parameter the body doesn't take.
+        assert!(verify_signature(&generator, &[DataType::Buffer], &[DataType::Image]).is_err());
+        // Right parameters, wrong output type.
+        assert!(verify_signature(&generator, &[], &[DataType::Buffer]).is_err());
+    }
+
+    /// A `DataGraph` child may only read a child added before it - a forward
+    /// reference is a construction bug, not a silently-dropped edge.
+    #[test]
+    fn a_data_graph_child_cannot_read_a_later_node() {
+        let mut graph = DataGraph::new();
+        let mut flat_color = DtnFlatColor::new();
+        // An address one past the end: no node lives there yet.
+        flat_color
+            .size
+            .connect(OutputPin::<TypedAtConstruction>::new_typed(
+                OutputPinAddress::new(NodeIndex(7)),
+                DataType::ImageSize,
+            ))
+            .unwrap();
+        graph.add_node(flat_color);
+
+        let mut target = IrGraph::new();
+        assert!(target.add_node(graph).is_err());
+    }
 
     /// A graph output reports its producer's real data type - a Float-outputting
     /// subgraph must not pass for an Image (`try_typed` errs).

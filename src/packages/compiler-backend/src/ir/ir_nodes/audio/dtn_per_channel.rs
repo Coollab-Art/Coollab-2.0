@@ -11,7 +11,7 @@ pub struct DtnPerChannel {
     /// Run once per channel - a separate compilation unit, held **unexpanded**
     /// (see `compile`). Signature: one Buffer parameter (the channel the
     /// decorator feeds each iteration), one Buffer out. Any node with that
-    /// signature qualifies, not just an FFT or a volume.
+    /// signature qualifies, not just an FFT or a volume - see `135-Dtn Nodes and Compiler Phases.md`.
     pub inner: Box<dyn AnyDataNode>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
 }

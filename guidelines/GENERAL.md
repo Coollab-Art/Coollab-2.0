@@ -103,4 +103,5 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 
 Cross-cutting gotchas live here; subsystem-specific ones moved to the area deep-dive files listed at the top.
 
+- **A test `Kind`'s `#[strum(serialize = "...")]` string is baked into every reference-image filename** - refs are named `<test>-<case>-<kind>-<folder>.png`, so renaming a `Kind` variant's *serialized* string renames ~230 files on disk and silently orphans every existing ref. Renaming the Rust identifier, the module, or the test folder is free; the serialize string is not. It is also the `--kind` CLI filter value.
 - **Variable IDs must be deterministic** - `VariableId` suffixes use `stable_hash_two_strings(isf_name, variable_NAME)` (FNV-1a). Do NOT use `rand::random()` or `DefaultHasher` - random IDs break project save/restore, and `DefaultHasher` is not stable across Rust versions. See `64-Project Save-Load.md`

@@ -23,7 +23,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// would cost more attributes than the delegation lines it saves.
 ///
 /// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.
-/// See `108-Pin-Model Overhaul.md`.
+/// See `135-Dtn Nodes and Compiler Phases.md` and `108-Pin-Model Overhaul.md`.
 #[proc_macro_derive(NodePins, attributes(pins))]
 pub fn derive_node_pins(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
