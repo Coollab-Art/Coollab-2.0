@@ -35,7 +35,7 @@ fn main() -> @location(0) vec4f {
 /// Tests passing data from the CPU to the GPU via an `IrnUniformBuffer` + `IrnBindGroup`,
 /// with the UBO and bind-group layouts reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, // top

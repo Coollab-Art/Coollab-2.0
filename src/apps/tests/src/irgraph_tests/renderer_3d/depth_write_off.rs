@@ -15,7 +15,7 @@ use values::prelude::*;
 /// If Pass 1 had written depth 0.0, Pass 2 would fail (0.5 is not < 0.0) and be hidden.
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so the two situations fit side-by-side undistorted
 
@@ -71,7 +71,7 @@ pub fn test() -> Result<Ir> {
 }
 
 fn add_triangle_to_graph(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     render_size: NodeRef<DtyImageSize>,
     current_pass: &mut Option<NodeHandle>,
     color: [f32; 3],

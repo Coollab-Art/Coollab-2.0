@@ -27,7 +27,7 @@ pub(super) fn add_builtin_isf_uniforms(
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
     ctx: &mut IrConstructionCtx,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
@@ -104,7 +104,7 @@ pub(super) fn add_isf_variable_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
 ) -> Result<HashMap<String, OutputPin<TypedAtConstruction>>> {
     let mut name_in_code_to_producer = HashMap::<String, OutputPin<TypedAtConstruction>>::new();
     for input in isf.meta.INPUTS.iter() {
@@ -129,7 +129,7 @@ pub(super) fn add_isf_image_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) {
     for input in isf.meta.INPUTS.iter() {
         if matches!(input.metadata, isf::Metadata::Image {}) {
@@ -149,7 +149,7 @@ pub(super) fn add_isf_audio_inputs(
     isf: &isf::Isf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
 ) {
     for input in isf.meta.INPUTS.iter() {
         let (kind, max) = match &input.metadata {
@@ -182,7 +182,7 @@ pub(super) fn add_imported_images(
     path_to_folder_containing_node: &Path,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.meta.IMPORTED else {
         return Ok(());
@@ -219,7 +219,7 @@ fn add_image_node(
     label: String,
     path: std::path::PathBuf,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) {
     let path_source = graph.add_node_constant(PathValue::new(path));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
@@ -248,7 +248,7 @@ fn add_audio_node(
     output_sample_count: Option<u32>,
     kind: AudioNodeKind,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
@@ -309,7 +309,7 @@ fn add_audio_node(
 }
 
 fn add_audio_input(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     name: &str,
     input_duration: Duration,
     output_sample_count: Option<u32>,
@@ -327,7 +327,7 @@ fn add_audio_input(
 /// `capture`. The inner operation's audio pin is left unplugged - `codegen`
 /// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
 fn add_per_channel(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     capture: OutputPin<DtyMultiChannelBuffer>,
     inner: IrNode,
 ) -> OutputPin<DtyMultiChannelBuffer> {
@@ -348,7 +348,7 @@ fn add_value_input_port(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     uniforms: &mut UniformProducers,
-    ir_graph: &mut IrnGraph,
+    ir_graph: &mut IrGraph,
 ) -> Result<(String, OutputPin<TypedAtConstruction>)> {
     let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
 

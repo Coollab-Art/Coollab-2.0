@@ -1,4 +1,4 @@
-//! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
+//! The intermediate graph (`IrGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `codegen`'s job). Each node is a concrete
 //! type implementing `DataNode`, holding its compile-time-known input pins in a
@@ -12,7 +12,7 @@
 //! stored edge address); `codegen` turns a root node into a runnable
 //! `RtFunctionDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
-//! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model),
+//! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrGraph`/boundary-port model),
 //! `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`), and
 //! `125-Multi-Output Operations.md`.
 
@@ -116,7 +116,7 @@ pub enum IrNode {
     Switcher(IrnSwitcher),
     // A nested graph used as a node (its pins are the inner graph's boundary
     // ports); inlined away by `codegen`.
-    Graph(Box<IrnGraph>),
+    Graph(Box<IrGraph>),
     AudioInput(IrnAudioInput),
     Fft(IrnFft),
     AudioVolume(IrnAudioVolume),
@@ -190,7 +190,7 @@ impl DataNode for IrNode {
     }
 }
 
-/// A node that can be added to an `IrnGraph` via `graph.add_node`, producing the
+/// A node that can be added to an `IrGraph` via `graph.add_node`, producing the
 /// handle to the added *node* (not its pin): `NodeRef<DataType>` for a
 /// single-output node, `()` for an output-less sink (e.g. `IrnFrameHistoryWrite`),
 /// or (later) a node-defined struct for a multi-output node. Read a single output
@@ -214,7 +214,7 @@ pub trait IntoIrNode {
 /// descriptor, both from one output-type token - so the data type is declared once,
 /// in the node's own file. `boxed` wraps the enum payload in a `Box`. Invoke it
 /// next to the struct; a node whose output type isn't a single fixed token (`IrnConvertTo`,
-/// `IrnGraph`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+/// `IrGraph`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
@@ -254,7 +254,7 @@ pub struct GraphOutput {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct IrnGraph {
+pub struct IrGraph {
     /// Every node - operations and sources alike, undistinguished (that is
     /// `codegen`'s job). Addressed by `NodeIndex` / `OutputPinAddress`.
     pub nodes: Vec<IrNode>,
@@ -272,7 +272,7 @@ pub struct IrnGraph {
     pub label: Option<String>,
 }
 
-impl DataNode for IrnGraph {
+impl DataNode for IrGraph {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -405,7 +405,7 @@ impl NodeHandle {
     }
 }
 
-impl IntoIrNode for IrnGraph {
+impl IntoIrNode for IrGraph {
     type Outputs = NodeHandle;
     fn into_node(self) -> IrNode {
         IrNode::Graph(Box::new(self))
@@ -446,7 +446,7 @@ impl PinConnector<'_> {
     }
 }
 
-impl IrnGraph {
+impl IrGraph {
     /// A fresh, empty graph. Populate it with `add_node` / `set_output` / etc.
     /// (Prefer `new()` over `default()` at call sites; see guidelines.)
     pub fn new() -> Self {
@@ -551,16 +551,16 @@ impl IrnGraph {
     }
 }
 
-/// Build a self-contained subgraph node: a fresh `IrnGraph` populated by
+/// Build a self-contained subgraph node: a fresh `IrGraph` populated by
 /// `build`, whose returned producer becomes the graph's output. The routine wrap
 /// for storing appended-style construction (e.g. a `Cfn` node) into the
 /// `IrNode` container fields (`IrnSwitcher.subgraphs`,
 /// `IrnFrameHistoryRead.fallback`, `IrnPerChannel.inner`):
 /// `subgraph(|graph| cfn.add_to_graph(graph))?`.
 pub fn subgraph<P: IntoOutputPin>(
-    build: impl FnOnce(&mut IrnGraph) -> Result<P>,
+    build: impl FnOnce(&mut IrGraph) -> Result<P>,
 ) -> Result<IrNode> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let output = build(&mut graph)?;
     graph.set_output(output);
     Ok(graph.into_node())
@@ -573,7 +573,7 @@ pub fn subgraph<P: IntoOutputPin>(
 /// variables become active only when the runtime instantiates the `Ir` (seeding
 /// the blackboard from `variables()`). Built via `IrConstructionCtx`. See
 /// `105-Graph as Node and Ir Wrapper.md` and `107-Ir Holds a Node.md` (why the
-/// root is any `IrNode`, not specifically an `IrnGraph`).
+/// root is any `IrNode`, not specifically an `IrGraph`).
 #[derive(Debug, Clone)]
 pub struct Ir {
     pub node: IrNode,
@@ -651,13 +651,13 @@ mod tests {
     /// subgraph must not pass for an Image (`try_typed` errs).
     #[test]
     fn graph_outputs_report_their_producers_data_type() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let constant = graph.add_node_constant(FloatValue(1.0));
         graph.set_output(constant);
 
         assert_eq!(graph.output_pins()[0].data_type, DataType::Float);
 
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph);
         let output = subgraph.output_pin().unwrap();
         assert_eq!(output.data_type(), DataType::Float);

@@ -1,5 +1,5 @@
 //! Compiles user-authored node graphs (ISF shaders, switchers) into a
-//! `compiler_backend::ir::IrnGraph`, which `compiler_backend::ir::codegen` turns
+//! `compiler_backend::ir::IrGraph`, which `compiler_backend::ir::codegen` turns
 //! into an `RtFunctionDesc` the `runtime` crate can execute. This is the
 //! app-specific frontend; the IR and its codegen live in `compiler-backend`.
 //!

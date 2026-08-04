@@ -16,7 +16,7 @@ use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so the two images fit side-by-side undistorted
 

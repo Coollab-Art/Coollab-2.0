@@ -46,15 +46,15 @@ pub struct SwitcherSource {
 }
 
 pub struct CompiledSwitcher {
-    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to codegen
+    /// The fully compiled top-level graph (the `IrGraph` IR), ready to codegen
     /// and hand to `Runtime::set_rt_function`.
-    pub graph: IrnGraph,
+    pub graph: IrGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
-    let mut top_graph = IrnGraph::new();
+    let mut top_graph = IrGraph::new();
     let mut all_variables = Vec::new();
 
     // Compile each scene into its own subgraph.
@@ -147,7 +147,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
 
     let time_variable_id = VariableId::stable("VideoTime", &video_path.to_string_lossy(), "TIME");
 
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     ctx.register_variable(
         time_variable_id.clone(),
         NamedVariable {

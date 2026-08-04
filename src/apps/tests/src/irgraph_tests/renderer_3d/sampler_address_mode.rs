@@ -23,7 +23,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let address_mode_id = VariableId("address_mode".to_owned());
     ctx.register_variable(

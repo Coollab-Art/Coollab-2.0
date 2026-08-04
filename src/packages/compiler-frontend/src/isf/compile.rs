@@ -59,7 +59,7 @@ pub fn compile(
     isf_name: &str,
     ctx: &mut IrConstructionCtx,
 ) -> Result<IrNode> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let isf = isf::parse_isf(node_content)?;
     let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
 
@@ -326,7 +326,7 @@ fn build_shader_code(
     combined_code: &str,
     path_to_folder_containing_node: &Path,
     named_buffers: &[NamedBuffer],
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
     ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {

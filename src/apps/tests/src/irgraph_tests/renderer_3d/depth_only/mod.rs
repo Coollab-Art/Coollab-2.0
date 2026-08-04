@@ -8,7 +8,7 @@ use values::prelude::UintValue;
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
 /// grayscale via `convert_depth_to_image` so it can be snapshot-tested.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     // Single cube. Each vertex is [X, Y, Z] (depth-only, no normals needed).
     let vertices = vec![

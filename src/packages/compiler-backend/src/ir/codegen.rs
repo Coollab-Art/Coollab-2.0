@@ -94,7 +94,7 @@ impl Codegen {
     /// Flatten a whole graph, returning one resolved producer per named output.
     fn flatten_graph(
         &mut self,
-        graph: &IrnGraph,
+        graph: &IrGraph,
         input_refs: &[OutputPinRef],
     ) -> Result<Vec<OutputPinRef>> {
         if graph.outputs.is_empty() {
@@ -989,7 +989,7 @@ mod tests {
     /// attachment per producer, in order), returning its `NodeHandle`. Shader
     /// source is never compiled by `codegen`, so a placeholder suffices.
     fn add_render_pass(
-        graph: &mut IrnGraph,
+        graph: &mut IrGraph,
         attachment_images: Vec<OutputPin<TypedAtConstruction>>,
     ) -> NodeHandle {
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
@@ -1024,7 +1024,7 @@ mod tests {
         graph.add_node(render_pass)
     }
 
-    fn add_uninitialized_image(graph: &mut IrnGraph) -> OutputPin<TypedAtConstruction> {
+    fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
         let mut uninit = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
         uninit
             .input_pins
@@ -1035,7 +1035,7 @@ mod tests {
 
     /// Give a hand-built test pass one color attachment (a scratch image) so it
     /// has an output to expose.
-    fn attach_color_attachment(graph: &mut IrnGraph, render_pass: &mut IrnRenderPass) {
+    fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut IrnRenderPass) {
         let image = add_uninitialized_image(graph);
         let mut color_attachment = IrnColorAttachment::new();
         color_attachment.input_pins.image.connect(image).unwrap();
@@ -1046,7 +1046,7 @@ mod tests {
     /// error (nothing tells the pass how many elements to draw).
     #[test]
     fn render_pass_without_vertex_end_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
         let pipeline = {
@@ -1083,7 +1083,7 @@ mod tests {
     /// op's output index 1 (guards `NodeHandle::producer` + `resolve_pin_ref`).
     #[test]
     fn consuming_a_second_output_addresses_output_index_1() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let image_a = add_uninitialized_image(&mut graph);
         let image_b = add_uninitialized_image(&mut graph);
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
@@ -1108,7 +1108,7 @@ mod tests {
     /// (copy-on-consume; see `126-In-Place Attachment Mutation and Copy Insertion.md`).
     #[test]
     fn shared_producer_feeds_all_consumers_directly() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let image = add_uninitialized_image(&mut graph);
         let pass = add_render_pass(&mut graph, vec![image]);
         // Another reader of the same image.
@@ -1140,7 +1140,7 @@ mod tests {
     /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
     #[test]
     fn convert_node_codegens_with_its_target_type() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
         let mut convert = IrnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
@@ -1162,7 +1162,7 @@ mod tests {
     /// its generated desc.
     #[test]
     fn convert_time_to_float_codegens_with_its_config() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
         let mut node = IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
         node.input_pins.time.connect(time).unwrap();
@@ -1184,7 +1184,7 @@ mod tests {
     /// An unsupported `from -> to` pair is rejected at codegen time.
     #[test]
     fn unsupported_conversion_fails_to_codegen() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
         let mut convert = IrnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
@@ -1194,7 +1194,7 @@ mod tests {
     }
 
     fn transparent_generator() -> IrNode {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let color = graph.add_node_constant(ColorValue::new(0., 0., 0., 0.));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
@@ -1209,7 +1209,7 @@ mod tests {
     /// fallback codegens to its own nested sub-sequence.
     #[test]
     fn codegens_frame_history_read_and_write() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
         let read = {
@@ -1278,7 +1278,7 @@ mod tests {
 
         // Inner generator: allocates a buffer id and writes to it.
         let inner_id = ctx.allocate_frame_history_id();
-        let mut inner = IrnGraph::new();
+        let mut inner = IrGraph::new();
         let mut inner_read = IrnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
             .input_pins
@@ -1293,7 +1293,7 @@ mod tests {
         // Parent: allocates a distinct id from the same ctx, writes to it, and inlines `inner`.
         let parent_id = ctx.allocate_frame_history_id();
         assert_ne!(inner_id, parent_id);
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let mut parent_read = IrnFrameHistoryRead::new(parent_id, transparent_generator());
         parent_read
             .input_pins
@@ -1327,7 +1327,7 @@ mod tests {
     /// the LoadImage operation is the sequence output.
     #[test]
     fn codegens_a_constant_fed_load_image() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let path = graph.add_node_constant(PathValue::new("a.png"));
         let load = {
             let mut load_image = IrnLoadImage::new();
@@ -1356,7 +1356,7 @@ mod tests {
 
     #[test]
     fn unplugged_pin_is_an_error() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let load = graph.add_node(IrnLoadImage::new());
         graph.set_output(load);
         assert!(codegen(&graph.into_node()).is_err());
@@ -1370,7 +1370,7 @@ mod tests {
         use runtime::operations::prelude::ShaderStage;
         use runtime::operations::wgpu;
 
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let vertex = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(IrnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
@@ -1463,7 +1463,7 @@ mod tests {
 
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
-    fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<DtyUniformBuffer> {
+    fn empty_ubo(graph: &mut IrGraph) -> NodeRef<DtyUniformBuffer> {
         graph.add_node(IrnUniformBuffer::new(UboLayout {
             size: 16,
             fields: vec![],
@@ -1471,7 +1471,7 @@ mod tests {
     }
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
-    fn flat_color(graph: &mut IrnGraph) -> NodeRef<DtyImage> {
+    fn flat_color(graph: &mut IrGraph) -> NodeRef<DtyImage> {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut flat = IrnFlatColor::new();
         flat.input_pins.color.connect(color);
@@ -1489,7 +1489,7 @@ mod tests {
     fn codegens_bind_group_layout_and_bind_group_chain() {
         use runtime::operations::prelude::ShaderStage;
 
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
@@ -1611,7 +1611,7 @@ mod tests {
 
         // Each entry is (claimed group index, which of the two bind groups).
         let build = |bind_groups: &[(u32, usize)]| {
-            let mut graph = IrnGraph::new();
+            let mut graph = IrGraph::new();
             let layout0 = graph.add_node(IrnBindGroupLayout {
                 label: None,
                 layout: BindGroupLayout {
@@ -1682,7 +1682,7 @@ mod tests {
         use runtime::operations::prelude::ShaderStage;
 
         let build = |bind_at_hole: bool| {
-            let mut graph = IrnGraph::new();
+            let mut graph = IrGraph::new();
             let layout0 = graph.add_node(IrnBindGroupLayout {
                 label: None,
                 layout: BindGroupLayout {
@@ -1760,7 +1760,7 @@ mod tests {
 
     #[test]
     fn bind_group_missing_entry_pin_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
@@ -1778,7 +1778,7 @@ mod tests {
 
     #[test]
     fn bind_group_leftover_entry_pin_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
@@ -1799,7 +1799,7 @@ mod tests {
 
     #[test]
     fn bind_group_kind_mismatch_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let layout = graph.add_node(IrnBindGroupLayout {
             label: None,
             layout: BindGroupLayout {
@@ -1823,7 +1823,7 @@ mod tests {
     fn codegens_uniform_buffer_matching_fields_by_name() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
 
@@ -1880,7 +1880,7 @@ mod tests {
     fn uniform_buffer_pin_with_no_matching_field_errors() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
         let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
         pin.connect(float_var).unwrap();
@@ -1908,7 +1908,7 @@ mod tests {
     fn codegens_render_size_expression_to_source_fed_pins() {
         use variables::prelude::VariableId;
 
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
 
         let render_size_source = graph.add_node(IrnRenderSize);
         let mut render_size_pin = ir::InputPin::new("render_size");

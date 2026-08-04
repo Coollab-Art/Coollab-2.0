@@ -15,7 +15,7 @@ use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so we can easily fit the four images side-by-side
     let cube_mesh = cube_mesh(&mut graph);
@@ -52,7 +52,7 @@ struct Mesh {
     index_count: u32,
 }
 
-fn cube_mesh(graph: &mut IrnGraph) -> Mesh {
+fn cube_mesh(graph: &mut IrGraph) -> Mesh {
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
     let vertices = vec![
         // Front face (+Z)
@@ -134,7 +134,7 @@ fn cube_mesh(graph: &mut IrnGraph) -> Mesh {
 }
 
 fn gbuffer_pipeline(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
 ) -> NodeRef<DtyRenderPipeline> {
     let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
@@ -161,7 +161,7 @@ fn gbuffer_pipeline(
 }
 
 fn gbuffer_pass(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     render_size: NodeRef<DtyImageSize>,
     cube_mesh: &Mesh,
     gbuffer_pipeline: NodeRef<DtyRenderPipeline>,
@@ -203,7 +203,7 @@ fn gbuffer_pass(
 }
 
 fn lighting_pass(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     render_size: NodeRef<DtyImageSize>,
     gbuffer_pass: &NodeHandle,
 ) -> Result<OutputPin<DtyImage>> {

@@ -6,7 +6,7 @@ use values::prelude::*;
 
 /// Tests rendering a basic wireframe 2D triangle using LineStrip topology.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, 0.0, // top

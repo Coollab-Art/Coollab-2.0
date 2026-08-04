@@ -38,7 +38,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 /// Tests sampling an image texture in a shader via an `IrnBindGroup`, with the
 /// bind-group layout reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let vertices = vec![
         -0.5f32, -0.5, 0.0, 1.0, // bottom left (pos, uv)

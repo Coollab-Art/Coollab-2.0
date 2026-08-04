@@ -5,7 +5,7 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, IrnBindGroup, IrnBindGroupLayout, IrnGraph, IrnRenderPipeline, NodeRef, OutputPin,
+    self, IrnBindGroup, IrnBindGroupLayout, IrGraph, IrnRenderPipeline, NodeRef, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
@@ -32,7 +32,7 @@ impl BindGroupLayouts {
     /// group-index ordered; an empty layout yields a `None` slot) and return
     /// the tracker.
     pub fn add_to_graph(
-        graph: &mut IrnGraph,
+        graph: &mut IrGraph,
         layouts: Vec<ir::BindGroupLayout>,
         label_prefix: &str,
     ) -> Self {
@@ -78,7 +78,7 @@ impl BindGroupLayouts {
     /// build a bind group for).
     pub fn build_bind_group(
         &mut self,
-        graph: &mut IrnGraph,
+        graph: &mut IrGraph,
         group_index: u32,
         label: Option<String>,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -148,13 +148,13 @@ mod tests {
     }
 
     /// Two non-empty groups (0 and 1); group 2 doesn't exist.
-    fn two_groups(graph: &mut IrnGraph) -> BindGroupLayouts {
+    fn two_groups(graph: &mut IrGraph) -> BindGroupLayouts {
         BindGroupLayouts::add_to_graph(graph, vec![non_empty_layout(), non_empty_layout()], "test")
     }
 
     #[test]
     fn build_bind_group_for_an_undeclared_group_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(
             layouts
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn verify_errs_until_every_group_got_a_bind_group() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(layouts.verify_all_bind_groups_created().is_err());
         layouts
@@ -182,7 +182,7 @@ mod tests {
     /// building a bind group there errors, and verify needs nothing for it.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
         let mut layouts = BindGroupLayouts::add_to_graph(
             &mut graph,

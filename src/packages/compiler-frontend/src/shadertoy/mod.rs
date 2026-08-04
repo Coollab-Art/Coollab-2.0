@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConvertTimeToFloat, IrnGraph,
+    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConvertTimeToFloat, IrGraph,
     IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
     IrnVariable, OutputPin,
 };
@@ -30,7 +30,7 @@ const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 
 pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
@@ -98,7 +98,7 @@ struct ShaderCodeBuildOutput {
 
 fn build_shader_code(
     combined_code: &str,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
     ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
@@ -125,7 +125,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrnGraph,
+    graph_desc: &mut IrGraph,
     ctx: &mut IrConstructionCtx,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
@@ -292,7 +292,7 @@ fn create_ubo_node(
     isf_name: &str,
     uniforms: UniformProducers,
     fragment_module: &naga::Module,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyUniformBuffer>> {
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
     let mut ubo = IrnUniformBuffer::new(layout);
@@ -305,7 +305,7 @@ pub(super) fn create_render_pass_node(
     isf_name: &str,
     fragment_module: &naga::Module,
     ubo: OutputPin<DtyUniformBuffer>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyImage>> {
     // Create the shader node
     let label = format!("'{isf_name}'");

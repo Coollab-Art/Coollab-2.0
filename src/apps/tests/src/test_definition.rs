@@ -124,10 +124,10 @@ mod tests {
 
     #[test]
     fn is_reference_for_test_recognises_every_filename_form() {
-        let load_image = test_def("load_image", Kind::IrnGraph, "atomic");
+        let load_image = test_def("load_image", Kind::IrGraph, "atomic");
         assert!(load_image.is_ref_file("load_image-irgraph-atomic.png"));
 
-        let resize = test_def("resize", Kind::IrnGraph, "complex");
+        let resize = test_def("resize", Kind::IrGraph, "complex");
         assert!(resize.is_ref_file("resize-fit_x-irgraph-complex.png"));
         assert!(resize.is_ref_file("resize-case1-irgraph-complex.png"));
         assert!(resize.is_ref_file("resize-case2-frame10-irgraph-complex.png"));
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn is_reference_for_test_does_not_claim_a_mismatched_test() {
-        let foo = test_def("foo", Kind::IrnGraph, "atomic");
+        let foo = test_def("foo", Kind::IrGraph, "atomic");
 
         // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
         // a sibling's name continues with snake_case chars, never our `-` separator.

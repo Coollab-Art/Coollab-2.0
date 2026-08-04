@@ -12,7 +12,7 @@ use variables::prelude::*;
 /// `vertex_start`/`vertex_end` pins (partial-mesh draws; see
 /// `130-Node Construction API.md`).
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let start_id = VariableId("vertex_start".to_owned());

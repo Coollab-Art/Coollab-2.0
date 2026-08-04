@@ -9,7 +9,7 @@ use values::prelude::*;
 /// depth to 1.0); pass 2 draws a farther blue quad over the whole screen,
 /// *loading* pass 1's depth+color instead of clearing. See `128-Depth-Stencil Attachment.md`.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     // A near triangle in the middle (z = 0.3) and a farther full-screen quad
     // (z = 0.6); positions are already in clip space.
@@ -42,7 +42,7 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Vertex,
     ));
 
-    let make_pipeline = |graph: &mut IrnGraph, fragment_src: &str| {
+    let make_pipeline = |graph: &mut IrGraph, fragment_src: &str| {
         let fragment = graph.add_node(IrnShaderModule::wgsl(fragment_src, ShaderStage::Fragment));
         let mut pipeline = IrnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];

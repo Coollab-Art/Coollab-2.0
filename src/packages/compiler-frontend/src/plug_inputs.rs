@@ -6,7 +6,7 @@
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
 
 use compiler_backend::ir::{
-    InputPinView, IrConstructionCtx, IrNode, DataNode, IrnGraph, OutputPin,
+    InputPinView, IrConstructionCtx, IrNode, DataNode, IrGraph, OutputPin,
 };
 use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;
@@ -20,7 +20,7 @@ use variables::prelude::*;
 // TODO(Variables) two nodes with the same label (e.g. two layers using the same
 // ISF file) produce colliding variable IDs - `Blackboard::register` debug_asserts.
 pub fn plug_unwired_value_inputs_with_variables(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     node: &mut IrNode,
     ctx: &mut IrConstructionCtx,
 ) -> Result<()> {
@@ -47,9 +47,9 @@ pub fn plug_unwired_value_inputs_with_variables(
 /// pin exists (e.g. the linker's magenta debug fallback, the test harness's
 /// shared test image).
 pub fn plug_unwired_image_inputs_with(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     node: &mut IrNode,
-    make_producer: impl FnOnce(&mut IrnGraph) -> OutputPin<DtyImage>,
+    make_producer: impl FnOnce(&mut IrGraph) -> OutputPin<DtyImage>,
 ) -> Result<()> {
     let is_unwired_image =
         |pin: &&dyn InputPinView| pin.data_type() == DataType::Image && pin.from().is_none();
@@ -68,12 +68,12 @@ pub fn plug_unwired_image_inputs_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::{InputPin, IntoIrNode, IrnGraph, TypedAtConstruction};
+    use compiler_backend::ir::{InputPin, IntoIrNode, IrGraph, TypedAtConstruction};
     use values::prelude::*;
 
     /// A node (a nested graph) exposing the given boundary input pins, labeled "test node".
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> IrNode {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         graph.label = Some("test node".to_owned());
         for pin in pins {
             graph.add_boundary_input_dyn(pin);
@@ -93,7 +93,7 @@ mod tests {
             .with_label("Amount")
             .with_metadata(metadata)]);
 
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let mut ctx = IrConstructionCtx::default();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
 
@@ -116,7 +116,7 @@ mod tests {
     fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
 
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let mut ctx = IrConstructionCtx::default();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
 
@@ -136,7 +136,7 @@ mod tests {
     fn enum_port_without_metadata_is_not_exposed() {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
 
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let mut ctx = IrConstructionCtx::default();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
 
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn wired_and_image_pins_are_left_alone() {
         let mut node = {
-            let mut graph = IrnGraph::new();
+            let mut graph = IrGraph::new();
             graph.add_boundary_input::<DtyImage>("inputImage");
             let wired = InputPin::new_connected(
                 "wired",
@@ -157,7 +157,7 @@ mod tests {
             graph.into_node()
         };
 
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let mut ctx = IrConstructionCtx::default();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
 

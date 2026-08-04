@@ -10,7 +10,7 @@ use utils::Result;
 /// through the ISF sampling path `side_by_side` uses). Returns a blackbox node
 /// with a single `"depth"` input pin and one image output.
 pub fn convert_depth_to_image() -> Result<IrNode> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let depth = graph.add_boundary_input::<DtyDepth>("depth");
     let depth_size = graph.add_node(IrnImageSize::new(depth));

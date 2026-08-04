@@ -184,7 +184,7 @@ impl CfnFullscreenPass {
     /// pins must be connected first: the shader-input producers are forwarded
     /// into the bind groups here, the UBO field pins move into their
     /// `IrnUniformBuffer`, and `render_size` moves into the render pass.
-    pub fn add_to_graph(self, graph: &mut IrnGraph) -> Result<OutputPin<DtyImage>> {
+    pub fn add_to_graph(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let label_prefix = self
             .label
             .as_deref()
@@ -431,7 +431,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
     /// the appended pass codegens.
     #[test]
     fn ubo_fragment_builds_a_graph_that_codegens() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
 
         let image = {
             let mut load = IrnLoadImage::new();
@@ -486,7 +486,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
     /// forwarded there, so it can't wait for codegen).
     #[test]
     fn unplugged_shader_input_errs_at_add_to_graph() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let render_size = graph.add_node(IrnRenderSize);
         let mut pass = CfnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         pass.render_size.connect(render_size);

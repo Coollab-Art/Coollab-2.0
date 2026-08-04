@@ -9,7 +9,7 @@ use values::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let start_id = VariableId("instance_start".to_owned());

@@ -4,7 +4,7 @@ use runtime::operations::wgpu;
 
 /// A declarative node describing a `VertexBufferLayout`.
 /// Since this evaluates entirely at compile-time during the codegen pass,
-/// it does not emit an operation but uses `impl_ir_node!` to register into `IrnGraph`.
+/// it does not emit an operation but uses `impl_ir_node!` to register into `IrGraph`.
 #[derive(Debug, Clone)]
 pub struct IrnVertexBufferLayout {
     pub label: Option<String>,

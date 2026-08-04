@@ -5,7 +5,7 @@ use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     // Cube mesh generator
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]

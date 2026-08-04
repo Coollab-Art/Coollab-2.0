@@ -1,5 +1,5 @@
 //! One file per `IrNode` variant - the editable IR struct plus its `impl DataNode`
-//! (pin shape). The enum, dispatch, `IntoIrNode` wiring, and `IrnGraph` live in
+//! (pin shape). The enum, dispatch, `IntoIrNode` wiring, and `IrGraph` live in
 //! the parent `ir` module; each operation's generated `Op*Desc` + `Operation`
 //! executor stay in the `runtime` crate. See `92-IR Layer in Compiler.md`.
 //!

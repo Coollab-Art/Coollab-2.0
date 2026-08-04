@@ -5,7 +5,7 @@
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
-//! and `80-Runtime Graph Snapshot Tests.md` (the IrnGraph extension).
+//! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
 mod all_tests_to_run;
 mod apply_variable_overrides;

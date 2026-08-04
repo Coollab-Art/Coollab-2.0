@@ -1,4 +1,4 @@
-//! Each test is a Rust function that builds an `IrnGraph` directly
+//! Each test is a Rust function that builds an `IrGraph` directly
 //! via the `compiler_backend::ir` builder API. Design rationale and rejected
 //! alternatives in `80-Runtime Graph Snapshot Tests.md`.
 
@@ -14,7 +14,7 @@ use crate::test_kind::Kind;
 use compiler_backend::ir::Ir;
 use std::path::{Path, PathBuf};
 
-/// The IrnGraph kind's whole public surface: concatenates each submodule's
+/// The IrGraph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
 /// verifies every `.rs` file on disk is actually registered.
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -47,10 +47,10 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     Ok(())
 }
 
-/// Declare every IrnGraph test under a folder in one go. Each listed
+/// Declare every IrGraph test under a folder in one go. Each listed
 /// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
 /// builder with the fixed signature
-/// `pub fn test() -> Result<IrnGraph>`. Each spec's `file`/`folder` is
+/// `pub fn test() -> Result<IrGraph>`. Each spec's `file`/`folder` is
 /// derived from the file's compile-time module path. If a `<test_name>.json5`
 /// sits next to the source file, it's loaded as the test cases (same convention
 /// as ISF); cases vary purely by the variable overrides they apply, so the
@@ -61,7 +61,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// irgraph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
-/// pub fn test() -> Result<IrnGraph> {
+/// pub fn test() -> Result<IrGraph> {
 ///     // build the graph
 /// }
 /// ```
@@ -84,7 +84,7 @@ macro_rules! irgraph_tests {
     };
 }
 
-/// Build the converged `Test` for one IrnGraph test, deriving `file` and
+/// Build the converged `Test` for one IrGraph test, deriving `file` and
 /// `folder` from `module_path!()` at the call site. For a test in
 /// `irgraph_tests::atomic::load_image`, this gives `file = "load_image"` and
 /// `folder = "atomic"` - the source layout is the single source of truth for
@@ -118,7 +118,7 @@ pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -
     TestDef {
         file,
         folder,
-        kind: Kind::IrnGraph,
+        kind: Kind::IrGraph,
         test_cases,
         build_irgraph: Box::new(build),
     }

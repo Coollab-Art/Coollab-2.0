@@ -7,7 +7,7 @@ use values::prelude::*;
 /// Tests rendering with alpha transparency by drawing a semi-transparent magenta
 /// triangle over an opaque cyan triangle (pipeline `ALPHA_BLENDING`).
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     #[rustfmt::skip]
     let vertices = vec![

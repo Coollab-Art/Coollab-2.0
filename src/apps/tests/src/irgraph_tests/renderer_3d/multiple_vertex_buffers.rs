@@ -7,7 +7,7 @@ use values::prelude::*;
 /// Tests rendering a 2D triangle from two separate vertex buffers (layout 0 for
 /// position, layout 1 for color).
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     // Buffer 0: Positions
     let positions = vec![

@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IrnDepthStencilAttachment, IrnGraph, IrnUninitializedDepth, NodeRef, OutputPin,
+    IrnDepthStencilAttachment, IrGraph, IrnUninitializedDepth, NodeRef, OutputPin,
 };
 use runtime::operations::prelude::{DtyDepthStencilAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -12,7 +12,7 @@ use values::prelude::FloatValue;
 /// wire an `IrnDepthStencilAttachment` by hand instead (no clear value -> the pass loads
 /// the incoming depth).
 pub fn initial_depth_stencil_attachment(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     size: impl Into<OutputPin<DtyImageSize>>,
     format: wgpu::TextureFormat,
 ) -> NodeRef<DtyDepthStencilAttachment> {

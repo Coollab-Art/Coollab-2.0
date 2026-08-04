@@ -1,13 +1,13 @@
 use crate::isf;
 use compiler_backend::ir::{
-    IrConstructionCtx, DataNode, IrnGraph, OutputPin, TypedAtConstruction,
+    IrConstructionCtx, DataNode, IrGraph, OutputPin, TypedAtConstruction,
 };
 use std::path::Path;
 use utils::Result;
 
 /// A debug/test helper that puts images side-by-side in the given order (left to right)
 pub fn side_by_side(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     ctx: &mut IrConstructionCtx,
     images: Vec<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {

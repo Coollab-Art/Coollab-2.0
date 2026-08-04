@@ -7,7 +7,7 @@ use variables::prelude::*;
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let mut ctx = IrConstructionCtx::default();
 
     let source_id = VariableId("source".to_owned());

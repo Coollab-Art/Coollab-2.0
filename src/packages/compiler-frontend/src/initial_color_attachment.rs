@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IrnColorAttachment, IrnGraph, IrnUninitializedImage, NodeRef, OutputPin,
+    IrnColorAttachment, IrGraph, IrnUninitializedImage, NodeRef, OutputPin,
 };
 use runtime::operations::prelude::{DtyColorAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -11,7 +11,7 @@ use values::prelude::ColorValue;
 /// `IrnColorAttachment` by hand instead (no clear color -> the pass loads the
 /// incoming image).
 pub fn initial_color_attachment(
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
     size: impl Into<OutputPin<DtyImageSize>>,
     format: wgpu::TextureFormat,
     clear_color: ColorValue,

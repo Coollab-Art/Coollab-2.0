@@ -17,7 +17,7 @@ use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::Result;
 use values::prelude::ValueMetadata;
 
-/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
+/// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);

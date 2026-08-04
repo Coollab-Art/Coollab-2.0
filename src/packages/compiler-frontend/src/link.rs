@@ -5,7 +5,7 @@
 //! updating it to the `Cfn*` append model.
 //!
 //! Linker: composes blackbox `IrNode` leaves (ISF shaders, videos) into a scene
-//! `IrnGraph`, returned as a single `IrNode`. Each leaf is nested as a node; a
+//! `IrGraph`, returned as a single `IrNode`. Each leaf is nested as a node; a
 //! Modifier's primary image input (`inputImage`) is wired to the previous layer's
 //! output, and any image input no composition drives is plugged with the magenta
 //! debug fallback so the graph codegens. Layer roles (Generator / Modifier /
@@ -64,7 +64,7 @@ pub fn link_chain(
         }
     }
 
-    let mut parent = IrnGraph::new();
+    let mut parent = IrGraph::new();
     let chain_label = first.label().map(str::to_owned);
     let mut previous_output = nest_layer(&mut parent, first, None, ctx)?;
 
@@ -82,7 +82,7 @@ pub fn link_chain(
 /// output of the last appended layer. Every layer must be a `Modifier`;
 /// `Generator` and `Transition` are errors.
 pub fn link_modifier_chain_onto(
-    parent: &mut IrnGraph,
+    parent: &mut IrGraph,
     upstream: impl IntoOutputPin,
     modifiers: impl IntoIterator<Item = IrNode>,
     ctx: &mut IrConstructionCtx,
@@ -95,7 +95,7 @@ pub fn link_modifier_chain_onto(
 }
 
 fn append_modifier(
-    parent: &mut IrnGraph,
+    parent: &mut IrGraph,
     previous_output: OutputPin<TypedAtConstruction>,
     layer: IrNode,
     ctx: &mut IrConstructionCtx,
@@ -119,7 +119,7 @@ fn append_modifier(
 /// Modifier), plug any remaining unwired image input with magenta and any unwired
 /// value input with a blackboard variable, and add it. Returns its output.
 fn nest_layer(
-    parent: &mut IrnGraph,
+    parent: &mut IrGraph,
     mut layer: IrNode,
     primary: Option<OutputPin<TypedAtConstruction>>,
     ctx: &mut IrConstructionCtx,
@@ -173,7 +173,7 @@ fn label(layer: &IrNode) -> &str {
 
 /// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
 /// that has no real producer. Returns its output.
-fn add_magenta_fallback(parent: &mut IrnGraph) -> OutputPin<DtyImage> {
+fn add_magenta_fallback(parent: &mut IrGraph) -> OutputPin<DtyImage> {
     let color = parent.add_node_constant(ColorValue::new(1., 0., 1., 1.));
     let mut flat_color = IrnFlatColor::new();
     flat_color.input_pins.color.connect(color);
@@ -191,7 +191,7 @@ mod tests {
 
     /// A generator leaf (a LoadImage graph, no image inputs), returned as a node.
     fn generator(label: &str) -> IrNode {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.label = Some(label.to_owned());
@@ -218,8 +218,8 @@ mod tests {
     }
 
     /// The generator body shared by the leaf builders (a LoadImage with an output).
-    fn generator_graph(label: &str) -> IrnGraph {
-        let mut graph = IrnGraph::new();
+    fn generator_graph(label: &str) -> IrGraph {
+        let mut graph = IrGraph::new();
         let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.input_pins.path.connect(path);
@@ -229,7 +229,7 @@ mod tests {
         graph
     }
 
-    fn expect_graph(node: IrNode) -> Box<IrnGraph> {
+    fn expect_graph(node: IrNode) -> Box<IrGraph> {
         match node {
             IrNode::Graph(graph) => graph,
             other => panic!("expected a Graph node, got {other:?}"),
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn link_modifier_chain_onto_rejects_generator() {
-        let mut parent = IrnGraph::new();
+        let mut parent = IrGraph::new();
         let path = parent.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = IrnLoadImage::new();
         load_image.input_pins.path.connect(path);

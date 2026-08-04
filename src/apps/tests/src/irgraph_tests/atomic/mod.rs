@@ -1,4 +1,4 @@
-//! Atomic IrnGraph tests: each test exercises one runtime node in
+//! Atomic IrGraph tests: each test exercises one runtime node in
 //! isolation (or with just enough scaffolding to feed it data). Combined-
 //! feature tests go in `../complex/` instead.
 

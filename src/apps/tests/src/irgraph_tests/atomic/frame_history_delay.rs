@@ -15,7 +15,7 @@ const FRAMES_AGO: i32 = 10;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut main = IrnGraph::new();
+    let mut main = IrGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
     let image = main

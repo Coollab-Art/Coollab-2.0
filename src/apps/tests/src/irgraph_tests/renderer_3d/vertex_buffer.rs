@@ -6,7 +6,7 @@ use values::prelude::*;
 
 /// Tests rendering a basic 2D triangle using only a vertex buffer.
 pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, // top

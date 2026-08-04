@@ -1,4 +1,4 @@
-//! 3D-renderer IrnGraph tests: render passes with vertex/index buffers, depth,
+//! 3D-renderer IrGraph tests: render passes with vertex/index buffers, depth,
 //! multiple attachments, instancing, blending, bind groups - the GPU-pipeline
 //! features beyond the single-node `atomic` tests.
 

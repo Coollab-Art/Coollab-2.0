@@ -16,7 +16,7 @@ use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut ctx = IrConstructionCtx::default();
-    let mut main = IrnGraph::new();
+    let mut main = IrGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
     let moving_disk = main

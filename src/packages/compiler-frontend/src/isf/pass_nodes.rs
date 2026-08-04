@@ -76,7 +76,7 @@ pub(super) fn create_render_size_expressions(
     isf_name: &str,
     passes: &[isf::Pass],
     value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
     for pass in passes {
@@ -107,7 +107,7 @@ pub(super) fn create_shared_ubo_node(
     output_render_size_fields: &[(String, RenderSizeKey)],
     render_size_expressions: &RenderSizeExpressions,
     fragment_module: &naga::Module,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
     // Size fields are declared `vec2` but fed by `ImageSize` producers;
     // `connect_uniforms` inserts the `ImageSize -> Vec2` convert.
@@ -153,7 +153,7 @@ pub(super) fn create_shared_ubo_node(
 fn build_render_size(
     pass: &isf::Pass,
     value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<IrRenderSize> {
     // None means "use render_size for that dimension" -> needs the render-size pin
     let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
@@ -240,7 +240,7 @@ pub(super) fn create_pass_nodes(
     shared_image_entries: &[SharedImageEntry],
     shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
     render_size_expressions: &RenderSizeExpressions,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyImage>> {
     // Seed the named-buffer read sources. A persistent buffer reads last frame
     // from its frame history (seeded here). A transient buffer is filled in as
@@ -498,7 +498,7 @@ pub(super) fn create_pass_nodes(
 /// A sampler filtering both ways with `filter` and never reading the mip chain -
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
-fn add_sampler(graph: &mut IrnGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
+fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
     let mut sampler = IrnSampler::new();
     let filter = graph.add_node_constant(filter);
     sampler.input_pins.magnification.connect(filter);
@@ -511,7 +511,7 @@ fn add_sampler(graph: &mut IrnGraph, filter: SamplerFilter) -> OutputPin<DtySamp
 }
 
 fn transparent_fallback_graph() -> IrNode {
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     let mut flat_color = IrnFlatColor::new();
     flat_color
         .input_pins
@@ -574,7 +574,7 @@ mod tests {
             HEIGHT: None,
             DESCRIPTION: None,
         };
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         assert!(build_render_size(&pass, &HashMap::new(), &mut graph).is_err());
     }
 }
