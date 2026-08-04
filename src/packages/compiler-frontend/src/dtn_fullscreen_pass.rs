@@ -286,7 +286,7 @@ impl DtnFullscreenPass {
                 Some(format!("{label_prefix} bind group {group_index}")),
                 entries,
             )?;
-            render_pass.add_bind_group(group_index as u32, bind_group);
+            render_pass.add_bind_group(bind_group);
         }
         layouts.verify_all_bind_groups_created()?;
 

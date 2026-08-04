@@ -45,6 +45,7 @@ impl BindGroupLayouts {
                 }
                 Some(graph.add_node(DtnBindGroupLayout {
                     label: Some(format!("{label_prefix} group {group_index} layout")),
+                    group: group_index as u32,
                     layout,
                 }))
             })
@@ -55,13 +56,11 @@ impl BindGroupLayouts {
         }
     }
 
-    /// Connect every non-empty group's layout into the pipeline, at its group
-    /// index (an empty group needs no link).
+    /// Connect every non-empty group's layout into the pipeline (an empty group
+    /// needs no link).
     pub fn connect_to_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
-        for (group_index, node) in self.layout_nodes.iter().enumerate() {
-            if let Some(node) = node {
-                pipeline.add_bind_group_layout(group_index as u32, node.output_pin());
-            }
+        for node in self.layout_nodes.iter().flatten() {
+            pipeline.add_bind_group_layout(node.output_pin());
         }
     }
 
@@ -202,9 +201,10 @@ mod tests {
             layouts.connect_to_pipeline(&mut pipeline);
             use compiler_backend::ir::DataNode;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
+            // Two links (auto-named by running index) - the hole gets none.
             assert!(pin_names.contains(&"bind_group_layout_0"));
-            assert!(!pin_names.contains(&"bind_group_layout_1"));
-            assert!(pin_names.contains(&"bind_group_layout_2"));
+            assert!(pin_names.contains(&"bind_group_layout_1"));
+            assert!(!pin_names.contains(&"bind_group_layout_2"));
         }
         assert!(
             layouts

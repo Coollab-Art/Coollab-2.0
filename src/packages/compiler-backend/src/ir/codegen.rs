@@ -43,6 +43,26 @@ struct GraphView<'a> {
     input_refs: &'a [OutputPinRef],
 }
 
+/// The `DtnBindGroupLayout` node feeding `pin` - a config carrier codegen reads
+/// through the edge (named entries, `@group(N)` index), never generated, so it
+/// must sit directly in the same graph.
+fn connected_bind_group_layout<'a>(
+    view: &'a GraphView,
+    pin: &crate::ir::InputPin<DtyBindGroupLayout>,
+) -> Result<&'a DtnBindGroupLayout> {
+    let from = pin
+        .from
+        .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name))?;
+    let IrNode::BindGroupLayout(layout_node) = &view.nodes[from.node.0] else {
+        return Err(format!(
+            "a bind-group-layout pin must be fed directly by a BindGroupLayout node in the same graph (codegen reads its named entries and @group index), got {:?}",
+            view.nodes[from.node.0]
+        )
+        .into());
+    };
+    Ok(layout_node)
+}
+
 /// How an IR node generated; decides how a requested output index on it is
 /// addressed. An operation's outputs live on the one generated op (indexed by
 /// `output`); an inlined subgraph's named outputs each map to a *different*
@@ -168,9 +188,20 @@ impl Codegen {
                 let bind_groups = render_pass
                     .bind_groups
                     .iter()
-                    .map(|(group_index, pin)| {
+                    .map(|pin| {
+                        // The @group(N) index lives on the layout the bind
+                        // group was built on - peek through the two edges.
+                        let from = pin.from.ok_or("unplugged bind group pin")?;
+                        let IrNode::BindGroup(bind_group) = &view.nodes[from.node.0] else {
+                            return Err(format!(
+                                "a render pass's bind-group pin must be fed directly by a BindGroup node in the same graph (codegen reads its layout's @group index), got {:?}",
+                                view.nodes[from.node.0]
+                            )
+                            .into());
+                        };
+                        let layout = connected_bind_group_layout(view, &bind_group.layout)?;
                         Ok((
-                            *group_index,
+                            layout.group,
                             InputPin::new(self.resolve_pin(view, memo, pin)?),
                         ))
                     })
@@ -304,11 +335,13 @@ impl Codegen {
                 let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
                 // The desc's layout array is positional (index = `@group(N)`, a
                 // wgpu requirement; `None` is an empty group), rebuilt here from
-                // the node's order-independent `(group_index, pin)` pairs.
+                // the node's order-independent layout pins - each connected
+                // `DtnBindGroupLayout` carries its own group index.
                 // See `130-Node Construction API.md`.
                 let mut bind_group_layouts = Vec::new();
-                for (group_index, pin) in &node.bind_group_layouts {
-                    let slot = *group_index as usize;
+                for pin in &node.bind_group_layouts {
+                    let group_index = connected_bind_group_layout(view, pin)?.group;
+                    let slot = group_index as usize;
                     if slot >= bind_group_layouts.len() {
                         bind_group_layouts.resize(slot + 1, None);
                     }
@@ -738,17 +771,7 @@ impl Codegen {
         memo: &mut Memo,
         bind_group: &DtnBindGroup,
     ) -> Result<OpBindGroupDesc> {
-        let layout_from = bind_group
-            .layout
-            .from
-            .ok_or("input pin 'layout' is unplugged")?;
-        let IrNode::BindGroupLayout(layout_node) = &view.nodes[layout_from.node.0] else {
-            return Err(format!(
-                "a bind group's 'layout' pin must be fed directly by a BindGroupLayout node in the same graph (codegen reads its named entries to resolve bindings), got {:?}",
-                view.nodes[layout_from.node.0]
-            )
-            .into());
-        };
+        let layout_node = connected_bind_group_layout(view, &bind_group.layout)?;
         // The entry list follows the layout's declared interface, so wiring
         // order can't drift.
         let mut entries = Vec::with_capacity(layout_node.layout.entries.len());
@@ -1492,6 +1515,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let layout = graph.add_node(DtnBindGroupLayout {
             label: None,
+            group: 0,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0), texture_layout_entry("tex", 1)],
             },
@@ -1513,14 +1537,14 @@ mod tests {
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
             pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-            pipeline.add_bind_group_layout(0, layout);
+            pipeline.add_bind_group_layout(layout);
             pipeline.vertex_shader.connect(vertex);
             pipeline.fragment_shader.connect(fragment);
             graph.add_node(pipeline)
         };
 
         let mut render_pass = DtnRenderPass::new();
-        render_pass.add_bind_group(0, bind_group);
+        render_pass.add_bind_group(bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass
             .render_size
@@ -1609,49 +1633,51 @@ mod tests {
     fn render_pass_bind_groups_mismatching_pipeline_layouts_error() {
         use runtime::operations::prelude::ShaderStage;
 
-        // Each entry is (claimed group index, which of the two bind groups).
-        let build = |bind_groups: &[(u32, usize)]| {
+        // Each entry selects which of the prepared bind groups the pass sets;
+        // every bind group's @group index comes from the layout it sits on.
+        // Layouts: 0 -> group 0 (linked), 1 -> group 1 (linked),
+        // 2 -> group 1 (an identical twin the pipeline does NOT link),
+        // 3 -> group 2 (out of the pipeline's range).
+        let build = |bind_groups: &[usize]| {
             let mut graph = IrGraph::new();
-            let layout0 = graph.add_node(DtnBindGroupLayout {
-                label: None,
-                layout: BindGroupLayout {
-                    entries: vec![ubo_layout_entry("ubo0", 0)],
-                },
-            });
-            let layout1 = graph.add_node(DtnBindGroupLayout {
-                label: None,
-                layout: BindGroupLayout {
-                    entries: vec![ubo_layout_entry("ubo1", 0)],
-                },
-            });
+            let layout_configs = [(0u32, "ubo0"), (1, "ubo1"), (1, "ubo1"), (2, "ubo2")];
+            let layouts: Vec<_> = layout_configs
+                .iter()
+                .map(|&(group, name)| {
+                    graph.add_node(DtnBindGroupLayout {
+                        label: None,
+                        group,
+                        layout: BindGroupLayout {
+                            entries: vec![ubo_layout_entry(name, 0)],
+                        },
+                    })
+                })
+                .collect();
             let ubo = empty_ubo(&mut graph);
-            let group0 = {
-                let mut group = DtnBindGroup::new();
-                group.layout.connect(layout0);
-                group.add_entry("ubo0", ubo);
-                graph.add_node(group)
-            };
-            let group1 = {
-                let mut group = DtnBindGroup::new();
-                group.layout.connect(layout1);
-                group.add_entry("ubo1", ubo);
-                graph.add_node(group)
-            };
+            let groups: Vec<_> = layout_configs
+                .iter()
+                .zip(&layouts)
+                .map(|(&(_, name), layout)| {
+                    let mut group = DtnBindGroup::new();
+                    group.layout.connect(*layout);
+                    group.add_entry(name, ubo);
+                    graph.add_node(group)
+                })
+                .collect();
             let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
             let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
             let pipeline = {
                 let mut pipeline = DtnRenderPipeline::new();
                 pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-                pipeline.add_bind_group_layout(0, layout0);
-                pipeline.add_bind_group_layout(1, layout1);
+                pipeline.add_bind_group_layout(layouts[0]);
+                pipeline.add_bind_group_layout(layouts[1]);
                 pipeline.vertex_shader.connect(vertex);
                 pipeline.fragment_shader.connect(fragment);
                 graph.add_node(pipeline)
             };
-            let groups = [group0, group1];
             let mut render_pass = DtnRenderPass::new();
-            for &(group_index, which) in bind_groups {
-                render_pass.add_bind_group(group_index, groups[which]);
+            for &which in bind_groups {
+                render_pass.add_bind_group(groups[which]);
             }
             render_pass.pipeline.connect(pipeline);
             render_pass
@@ -1666,12 +1692,12 @@ mod tests {
             codegen(&graph.into_node())
         };
 
-        assert!(build(&[(0, 0), (1, 1)]).is_ok());
-        assert!(build(&[(1, 1), (0, 0)]).is_ok()); // Vec order is irrelevant
-        assert!(build(&[(0, 1), (1, 0)]).is_err()); // wrong group indices (layout mismatch)
-        assert!(build(&[(0, 0)]).is_err()); // group 1 (non-empty) left without a bind group
-        assert!(build(&[(0, 0), (1, 1), (1, 1)]).is_err()); // two bind groups at group 1
-        assert!(build(&[(0, 0), (2, 1)]).is_err()); // group 2 out of range
+        assert!(build(&[0, 1]).is_ok());
+        assert!(build(&[1, 0]).is_ok()); // Vec order is irrelevant
+        assert!(build(&[0, 2]).is_err()); // group 1's bind group sits on a twin layout, not the linked one
+        assert!(build(&[0]).is_err()); // group 1 (non-empty) left without a bind group
+        assert!(build(&[0, 1, 1]).is_err()); // two bind groups at group 1
+        assert!(build(&[0, 1, 3]).is_err()); // group 2 out of the pipeline's range
     }
 
     /// An empty group is a `None` hole in the pipeline's layout slots: the
@@ -1685,12 +1711,21 @@ mod tests {
             let mut graph = IrGraph::new();
             let layout0 = graph.add_node(DtnBindGroupLayout {
                 label: None,
+                group: 0,
                 layout: BindGroupLayout {
                     entries: vec![ubo_layout_entry("ubo0", 0)],
                 },
             });
+            let layout1 = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                group: 1,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo1", 0)],
+                },
+            });
             let layout2 = graph.add_node(DtnBindGroupLayout {
                 label: None,
+                group: 2,
                 layout: BindGroupLayout {
                     entries: vec![ubo_layout_entry("ubo2", 0)],
                 },
@@ -1700,6 +1735,13 @@ mod tests {
                 let mut group = DtnBindGroup::new();
                 group.layout.connect(layout0);
                 group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            // Sits at the pipeline's empty group 1 - only set when bind_at_hole.
+            let group1 = {
+                let mut group = DtnBindGroup::new();
+                group.layout.connect(layout1);
+                group.add_entry("ubo1", ubo);
                 graph.add_node(group)
             };
             let group2 = {
@@ -1714,17 +1756,17 @@ mod tests {
                 let mut pipeline = DtnRenderPipeline::new();
                 pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
                 // Group 1 is an empty hole.
-                pipeline.add_bind_group_layout(0, layout0);
-                pipeline.add_bind_group_layout(2, layout2);
+                pipeline.add_bind_group_layout(layout0);
+                pipeline.add_bind_group_layout(layout2);
                 pipeline.vertex_shader.connect(vertex);
                 pipeline.fragment_shader.connect(fragment);
                 graph.add_node(pipeline)
             };
             let mut render_pass = DtnRenderPass::new();
-            render_pass.add_bind_group(0, group0);
-            render_pass.add_bind_group(2, group2);
+            render_pass.add_bind_group(group0);
+            render_pass.add_bind_group(group2);
             if bind_at_hole {
-                render_pass.add_bind_group(1, group0);
+                render_pass.add_bind_group(group1);
             }
             render_pass.pipeline.connect(pipeline);
             render_pass
@@ -1763,6 +1805,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let layout = graph.add_node(DtnBindGroupLayout {
             label: None,
+            group: 0,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
@@ -1781,6 +1824,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let layout = graph.add_node(DtnBindGroupLayout {
             label: None,
+            group: 0,
             layout: BindGroupLayout {
                 entries: vec![ubo_layout_entry("ubo", 0)],
             },
@@ -1802,6 +1846,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let layout = graph.add_node(DtnBindGroupLayout {
             label: None,
+            group: 0,
             layout: BindGroupLayout {
                 entries: vec![texture_layout_entry("tex", 0)],
             },

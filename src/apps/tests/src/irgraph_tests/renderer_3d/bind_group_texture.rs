@@ -145,7 +145,7 @@ pub fn test() -> Result<Ir> {
 
     let render_pass = {
         let mut render_pass = DtnRenderPass::new();
-        render_pass.add_bind_group(0, bind_group);
+        render_pass.add_bind_group(bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);

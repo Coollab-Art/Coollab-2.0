@@ -389,7 +389,7 @@ pub(super) fn create_render_pass_node(
         render_pass
             .vertex_end
             .connect(graph.add_node_constant(UintValue(3)));
-        render_pass.add_bind_group(BIND_GROUP_INDEX, bind_group);
+        render_pass.add_bind_group(bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };

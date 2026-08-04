@@ -452,7 +452,7 @@ pub(super) fn create_pass_nodes(
             render_pass.render_size.connect(render_size_producer);
             render_pass.add_color_attachment("color", color_attachment);
             for (group_index, bind_group) in bind_groups {
-                render_pass.add_bind_group(group_index, bind_group);
+                render_pass.add_bind_group(bind_group);
             }
             graph
                 .add_node(render_pass)

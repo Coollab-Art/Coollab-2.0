@@ -9,9 +9,10 @@ pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
     pub render_size: InputPin<DtyImageSize>,
-    /// Each bind group paired with the `@group(N)` index it is set at.
-    /// Order-independent. An empty group simply has no entry.
-    pub(crate) bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
+    /// Order-independent; each bind group's `@group(N)` index is derived at
+    /// codegen from the `DtnBindGroupLayout` it was built on. An empty group
+    /// simply has no entry.
+    pub(crate) bind_groups: Vec<InputPin<DtyBindGroup>>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// Each attachment's name becomes the matching output pin's name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
@@ -50,15 +51,12 @@ impl DtnRenderPass {
         Self::default()
     }
 
-    /// Set a bind group at its `@group(N)` index. Order-independent; an empty
-    /// group simply has no entry.
-    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(
-        &mut self,
-        group_index: u32,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin(format!("bind_group_{group_index}"), producer);
-        self.bind_groups.push((group_index, pin));
+    /// Set a bind group (auto-named `bind_group_N`). Its `@group(N)` index is
+    /// derived from the `DtnBindGroupLayout` it was built on. Order-independent;
+    /// an empty group simply has no entry.
+    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin(format!("bind_group_{}", self.bind_groups.len()), producer);
+        self.bind_groups.push(pin);
         result
     }
 
@@ -138,7 +136,7 @@ impl DataNode for DtnRenderPass {
         pins.extend(
             self.bind_groups
                 .iter()
-                .map(|(_, pin)| pin as &dyn InputPinView),
+                .map(|pin| pin as &dyn InputPinView),
         );
         pins.push(&self.render_size);
         pins.push(&self.vertex_end);
@@ -174,7 +172,7 @@ impl DataNode for DtnRenderPass {
         pins.extend(
             self.bind_groups
                 .iter_mut()
-                .map(|(_, pin)| pin as &mut dyn InputPinView),
+                .map(|pin| pin as &mut dyn InputPinView),
         );
         pins.push(&mut self.render_size);
         pins.push(&mut self.vertex_end);

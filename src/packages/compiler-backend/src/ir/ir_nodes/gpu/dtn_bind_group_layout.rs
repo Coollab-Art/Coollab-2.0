@@ -8,6 +8,10 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone)]
 pub struct DtnBindGroupLayout {
     pub label: Option<String>,
+    /// The `@group(N)` index this layout occupies in the shader interface - the
+    /// single home of the group index. Pipelines and render passes derive it at
+    /// codegen by peeking through their connected layout pins.
+    pub group: u32,
     pub layout: BindGroupLayout,
 }
 

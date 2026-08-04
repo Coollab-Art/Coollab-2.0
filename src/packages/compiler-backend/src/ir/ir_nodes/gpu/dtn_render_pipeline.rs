@@ -17,10 +17,11 @@ pub struct DtnRenderPipeline {
     pub depth_stencil_state: Option<wgpu::DepthStencilState>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
-    /// Each layout paired with the `@group(N)` index it is linked at.
-    /// Order-independent. An empty group simply has no entry. Codegen rebuilds
-    /// the positional array wgpu wants. See `130-Node Construction API.md`.
-    pub(crate) bind_group_layouts: Vec<(u32, InputPin<DtyBindGroupLayout>)>,
+    /// Order-independent; each layout's `@group(N)` index lives on the
+    /// connected `DtnBindGroupLayout` node, and codegen rebuilds the positional
+    /// array wgpu wants from it. An empty group simply has no entry.
+    /// See `130-Node Construction API.md`.
+    pub(crate) bind_group_layouts: Vec<InputPin<DtyBindGroupLayout>>,
     /// Built via `add_vertex_buffer_layout` so the node owns each pin's name
     /// (see the "node owns its pins' metadata" rule in `guidelines/ir-architecture.md`).
     pub(crate) vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
@@ -46,15 +47,18 @@ impl DtnRenderPipeline {
         Self::default()
     }
 
-    /// Link a bind-group layout at its `@group(N)` index. Order-independent;
-    /// an empty group simply has no entry.
+    /// Link a bind-group layout (auto-named `bind_group_layout_N`). Its
+    /// `@group(N)` index comes from the connected `DtnBindGroupLayout` node.
+    /// Order-independent; an empty group simply has no entry.
     pub fn add_bind_group_layout<P: ConnectInto<DtyBindGroupLayout>>(
         &mut self,
-        group_index: u32,
         producer: P,
     ) -> P::Output {
-        let (pin, result) = connected_pin(format!("bind_group_layout_{group_index}"), producer);
-        self.bind_group_layouts.push((group_index, pin));
+        let (pin, result) = connected_pin(
+            format!("bind_group_layout_{}", self.bind_group_layouts.len()),
+            producer,
+        );
+        self.bind_group_layouts.push(pin);
         result
     }
 
@@ -95,7 +99,7 @@ impl DataNode for DtnRenderPipeline {
         pins.extend(
             self.bind_group_layouts
                 .iter()
-                .map(|(_, pin)| pin as &dyn InputPinView),
+                .map(|pin| pin as &dyn InputPinView),
         );
         pins.extend(
             self.vertex_buffer_layouts
@@ -110,7 +114,7 @@ impl DataNode for DtnRenderPipeline {
         pins.extend(
             self.bind_group_layouts
                 .iter_mut()
-                .map(|(_, pin)| pin as &mut dyn InputPinView),
+                .map(|pin| pin as &mut dyn InputPinView),
         );
         pins.extend(
             self.vertex_buffer_layouts
