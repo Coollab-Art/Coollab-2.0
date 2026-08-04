@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, DtnConvertTimeToFloat, IrGraph,
-    DtnRenderPass, DtnRenderPipeline, DtnRenderSize, DtnShaderModule, DtnUniformBuffer,
-    DtnVariable, OutputPin,
+    DataNode, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
+    DtnShaderModule, DtnUniformBuffer, DtnVariable, InputPinView, IntoOutputPin, IrGraph,
+    OutputPin, OutputPinSpec,
 };
 use runtime::operations::{
     prelude::{
@@ -29,45 +29,71 @@ use crate::uniforms::{UniformProducers, connect_uniforms};
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 
-pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
-    let mut graph = IrGraph::new();
+/// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
+/// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
+/// uniforms become blackboard variables); one image output.
+#[derive(Debug)]
+pub struct DtnShadertoy {
+    shader_code: String,
+}
 
-    // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-    // image-dependent passes (image-call expansion, sampler aliasing) run later in
-    // `ShaderCodeBuilder::build`, once the image names are known.
-    let fragment_tu = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
+impl DtnShadertoy {
+    pub fn new(shader_code: impl Into<String>) -> Self {
+        Self {
+            shader_code: shader_code.into(),
+        }
+    }
 
-    let isf_name = "some_shadertoy"; // TODO
+    /// Appends the shader's whole pass (UBO, pipeline, render pass) into
+    /// `graph`, returning the rendered image.
+    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
+        // image-dependent passes (image-call expansion, sampler aliasing) run later in
+        // `ShaderCodeBuilder::build`, once the image names are known.
+        let fragment_tu =
+            parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
 
-    let fragment_code = ast::emit(&fragment_tu);
+        let isf_name = "some_shadertoy"; // TODO
 
-    let ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-    } = build_shader_code(
-        &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
-        &mut graph,
-        ctx,
-        isf_name,
-    )?;
+        let fragment_code = ast::emit(&fragment_tu);
 
-    let shader_code = code_builder.build(&fragment_code)?;
+        let ShaderCodeBuildOutput {
+            code_builder,
+            uniforms,
+        } = build_shader_code(
+            &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
+            graph,
+            isf_name,
+        )?;
 
-    let fragment_module = glsl_to_naga_module(
-        &shader_code,
-        naga::ShaderStage::Fragment,
-        Default::default(),
-    )?;
-    let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, &mut graph)?;
+        let shader_code = code_builder.build(&fragment_code)?;
 
-    let output = create_render_pass_node(isf_name, &fragment_module, ubo, &mut graph)?;
+        let fragment_module = glsl_to_naga_module(
+            &shader_code,
+            naga::ShaderStage::Fragment,
+            Default::default(),
+        )?;
+        let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, graph)?;
 
-    graph.set_output(output);
-    graph.label = Some("Shadertoy".to_owned());
+        // TODO(ISF) debug option to print the graph and surface the output
 
-    // TODO(ISF) debug option to print the graph and surface the output
+        create_render_pass_node(isf_name, &fragment_module, ubo, graph)
+    }
+}
 
-    Ok(graph.into_node())
+impl DataNode for DtnShadertoy {
+    fn label(&self) -> Option<&str> {
+        Some("Shadertoy")
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        Vec::new()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        Vec::new()
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
 }
 
 fn parse_and_adapt_shadertoy_glsl(
@@ -99,7 +125,6 @@ struct ShaderCodeBuildOutput {
 fn build_shader_code(
     combined_code: &str,
     graph_desc: &mut IrGraph,
-    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
@@ -111,7 +136,6 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
-        ctx,
     );
 
     Ok(ShaderCodeBuildOutput {
@@ -126,7 +150,6 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     graph_desc: &mut IrGraph,
-    ctx: &mut IrConstructionCtx,
 ) {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
@@ -146,7 +169,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
         let time_var_id = VariableId::stable("Time", isf_name, "TIME");
-        ctx.register_variable(
+        graph_desc.ctx_mut().register_variable(
             time_var_id.clone(),
             NamedVariable {
                 name: "Time".to_owned(),
@@ -180,7 +203,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
 
     if contains_keyword(shader_code, "iFrame") {
         let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
-        ctx.register_variable(
+        graph_desc.ctx_mut().register_variable(
             frame_index_var_id.clone(),
             NamedVariable {
                 name: "Frame Index".to_owned(),

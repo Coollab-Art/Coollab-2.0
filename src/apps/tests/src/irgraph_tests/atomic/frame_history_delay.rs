@@ -6,7 +6,7 @@
 
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::shadertoy;
+use compiler_frontend::shadertoy::DtnShadertoy;
 use values::prelude::*;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.
@@ -17,19 +17,16 @@ pub fn test() -> Result<Ir> {
     let mut main = IrGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
-    let image = {
-        let stepping_color = shadertoy::compile(
-            "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
-            main.ctx_mut(),
-        )?;
-        main.add_node(stepping_color).output_pin()?
-    };
+    let image = DtnShadertoy::new(
+        "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
+    )
+    .expand_into(&mut main)?;
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
     let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-        write.input_pins.image.connect(image)?;
+        write.input_pins.image.connect(image);
         main.add_node(write);
     }
 

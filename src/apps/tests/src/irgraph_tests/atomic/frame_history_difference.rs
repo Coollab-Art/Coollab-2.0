@@ -10,7 +10,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::isf;
-use compiler_frontend::shadertoy;
+use compiler_frontend::shadertoy::DtnShadertoy;
 use std::path::Path;
 use values::prelude::*;
 
@@ -18,25 +18,22 @@ pub fn test() -> Result<Ir> {
     let mut main = IrGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let moving_disk = {
-        let disk = shadertoy::compile(
-            r"
+    let moving_disk = DtnShadertoy::new(
+        r"
 void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
     float center_x = fract(float(iFrame) * 0.1);
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
 }",
-            main.ctx_mut(),
-        )?;
-        main.add_node(disk).output_pin()?
-    };
+    )
+    .expand_into(&mut main)?;
 
     // Capture each frame; we only ever read 1 frame ago.
     let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write_frame = DtnFrameHistoryWrite::new(history_id, 1);
-        write_frame.input_pins.image.connect(moving_disk)?;
+        write_frame.input_pins.image.connect(moving_disk);
         main.add_node(write_frame);
     }
 
