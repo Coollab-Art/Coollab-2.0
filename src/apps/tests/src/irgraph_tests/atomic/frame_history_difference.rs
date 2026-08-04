@@ -15,12 +15,11 @@ use std::path::Path;
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut main = IrGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let moving_disk = main
-        .add_node(shadertoy::compile(
+    let moving_disk = {
+        let disk = shadertoy::compile(
             r"
 void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
@@ -28,12 +27,13 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
 }",
-            &mut ctx,
-        )?)
-        .output_pin()?;
+            main.ctx_mut(),
+        )?;
+        main.add_node(disk).output_pin()?
+    };
 
     // Capture each frame; we only ever read 1 frame ago.
-    let history_id = ctx.allocate_frame_history_id();
+    let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write_frame = DtnFrameHistoryWrite::new(history_id, 1);
         write_frame.input_pins.image.connect(moving_disk)?;
@@ -66,7 +66,7 @@ void main() {
 }
 "#,
             "difference.fs",
-            &mut ctx,
+            main.ctx_mut(),
         )?;
         node.input_pin("current")?.connect(moving_disk)?;
         node.input_pin("previous")?.connect(previous)?;
@@ -74,7 +74,7 @@ void main() {
     };
 
     main.set_output(difference);
-    Ok(ctx.finish(main))
+    Ok(Ir::from_graph(main))
 }
 
 fn transparent_fallback() -> Result<IrNode> {

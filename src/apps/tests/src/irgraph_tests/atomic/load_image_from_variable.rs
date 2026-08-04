@@ -9,10 +9,9 @@ use variables::prelude::*;
 // path is resolved through the blackboard at preload + execute time.
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
-    let mut ctx = IrConstructionCtx::default();
 
     let path_id = VariableId("image_path".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         path_id.clone(),
         NamedVariable {
             name: "image path".to_owned(),
@@ -30,5 +29,5 @@ pub fn test() -> Result<Ir> {
         graph.add_node(load_image)
     };
     graph.set_output(load_image);
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }

@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    initial_color_attachment, initial_depth_stencil_attachment, side_by_side, square_render_size,
+    DtnSideBySide, initial_color_attachment, initial_depth_stencil_attachment, square_render_size,
 };
 use runtime::operations::{
     prelude::{DtyImageSize, ShaderStage},
@@ -14,7 +14,6 @@ use values::prelude::*;
 /// Pass 2 (Opaque): Draws Cyan triangle at Z=0.5 (depth write ON). Tested against depth buffer (0.5 < 1.0 -> PASSES).
 /// If Pass 1 had written depth 0.0, Pass 2 would fail (0.5 is not < 0.0) and be hidden.
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so the two situations fit side-by-side undistorted
@@ -57,17 +56,15 @@ pub fn test() -> Result<Ir> {
         true,            // enable depth writing
     )?;
 
-    let side_by_side = side_by_side(
-        &mut graph,
-        &mut ctx,
-        vec![
-            final_pass_1.output_pin_named("color")?,
-            final_pass_2.output_pin_named("color")?,
-        ],
-    )?;
+    let side_by_side = {
+        let mut side_by_side = DtnSideBySide::new();
+        side_by_side.add_image(final_pass_1.output_pin_named("color")?)?;
+        side_by_side.add_image(final_pass_2.output_pin_named("color")?)?;
+        side_by_side.expand_into(&mut graph)?
+    };
     graph.set_output(side_by_side);
 
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }
 
 fn add_triangle_to_graph(

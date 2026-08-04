@@ -10,12 +10,11 @@
 
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{side_by_side, square_render_size};
+use compiler_frontend::{DtnSideBySide, square_render_size};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so the two images fit side-by-side undistorted
@@ -83,15 +82,13 @@ fn main() -> @location(0) vec4f {
 
     // Left: the blue image read directly (borrowed - must stay pristine).
     // Right: the pass's output (blue with the triangle drawn over).
-    let side_by_side = side_by_side(
-        &mut graph,
-        &mut ctx,
-        vec![
-            blue.into_output_pin(),
-            render_pass.output_pin_named("color")?,
-        ],
-    )?;
+    let side_by_side = {
+        let mut side_by_side = DtnSideBySide::new();
+        side_by_side.add_image(blue.into_output_pin())?;
+        side_by_side.add_image(render_pass.output_pin_named("color")?)?;
+        side_by_side.expand_into(&mut graph)?
+    };
     graph.set_output(side_by_side);
 
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }

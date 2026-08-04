@@ -1,0 +1,100 @@
+use crate::isf;
+use compiler_backend::ir::{
+    ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec,
+};
+use runtime::operations::prelude::{DataType, DtyImage};
+use std::path::Path;
+use utils::Result;
+
+/// A debug/test helper that puts images side-by-side in the given order (left
+/// to right), one equal-width strip each.
+#[derive(Debug)]
+pub struct DtnSideBySide {
+    pub label: Option<String>,
+    images: Vec<InputPin<DtyImage>>,
+}
+
+impl DtnSideBySide {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self {
+            label: None,
+            images: Vec::new(),
+        }
+    }
+
+    /// Append an image strip (ordered left to right), connected to `producer`.
+    /// Returns the pin's connect result: `()` for a statically-typed image
+    /// producer, `Result<()>` for a runtime-typed one.
+    pub fn add_image<P: ConnectInto<DtyImage>>(&mut self, producer: P) -> P::Output {
+        let mut pin = InputPin::new(format!("image_{}", self.images.len()));
+        let result = producer.connect_into(&mut pin);
+        self.images.push(pin);
+        result
+    }
+
+    /// Appends the compositing pass into `graph`, returning the combined image.
+    /// All image pins must be connected (`add_image` connects on the spot).
+    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let image_count = self.images.len();
+        debug_assert!(image_count >= 2, "DtnSideBySide needs at least two images");
+
+        let inputs = (0..image_count)
+            .map(|i| format!(r#"    {{ "NAME": "image_{i}", "TYPE": "image" }}"#))
+            .collect::<Vec<_>>()
+            .join(",\n");
+
+        let branches = (0..image_count)
+            .map(|i| {
+                let keyword = if i == 0 { "if" } else { "else if" };
+                format!(
+                    "    {keyword} (strip == {i}) {{ gl_FragColor = IMG_NORM_PIXEL(image_{i}, sample_uv); }}\n"
+                )
+            })
+            .collect::<String>();
+
+        let shader = format!(
+            r#"/*{{
+"INPUTS": [
+{inputs}
+]
+}}*/
+void main() {{
+    float n = {image_count}.0;
+    vec2 uv = isf_FragNormCoord;
+    int strip = int(uv.x * n);
+    vec2 sample_uv = vec2(uv.x * n - float(strip), uv.y);
+    gl_FragColor = vec4(0.0);
+{branches}}}
+"#
+        );
+
+        let mut node = isf::compile(Path::new("."), &shader, "side_by_side.fs", graph.ctx_mut())?;
+        for (i, image) in self.images.into_iter().enumerate() {
+            let producer = image.producer().ok_or_else(|| {
+                format!("the '{}' pin is unplugged - connect it before expand_into", image.name)
+            })?;
+            node.input_pin(&format!("image_{i}"))?.connect(producer)?;
+        }
+
+        graph.add_node(node).output_pin()?.try_typed::<DtyImage>()
+    }
+}
+
+impl DataNode for DtnSideBySide {
+    fn label(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.images.iter().map(|pin| pin as &dyn InputPinView).collect()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.images
+            .iter_mut()
+            .map(|pin| pin as &mut dyn InputPinView)
+            .collect()
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
+}

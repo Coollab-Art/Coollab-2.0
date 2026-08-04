@@ -12,10 +12,9 @@ const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
-    let mut ctx = IrConstructionCtx::default();
 
     let source_id = VariableId("source".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         source_id.clone(),
         NamedVariable {
             name: "source".to_owned(),
@@ -27,7 +26,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let placement_id = VariableId("placement".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         placement_id.clone(),
         NamedVariable {
             name: "placement".to_owned(),
@@ -36,7 +35,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let filter_id = VariableId("filter".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         filter_id.clone(),
         NamedVariable {
             name: "filter".to_owned(),
@@ -67,5 +66,5 @@ pub fn test() -> Result<Ir> {
         graph.add_node(resize)
     };
     graph.set_output(resize);
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }

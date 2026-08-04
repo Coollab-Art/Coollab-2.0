@@ -270,6 +270,11 @@ pub struct IrGraph {
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Shown as the node's label when this graph is used as a node.
     pub label: Option<String>,
+    /// The program-global registrations (blackboard variables, frame-history
+    /// ids) accumulated while this graph is built - variables are an *output*
+    /// of expansion. Owned by the graph so a composite's `expand_into` can
+    /// register through the graph alone; `Ir::from_graph` collects them.
+    ctx: IrConstructionCtx,
 }
 
 impl DataNode for IrGraph {
@@ -462,6 +467,15 @@ impl IrGraph {
     /// `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
     /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
+    /// The graph's program-global registrations (blackboard variables,
+    /// frame-history ids); construction code registers through this.
+    pub fn ctx(&self) -> &IrConstructionCtx {
+        &self.ctx
+    }
+    pub fn ctx_mut(&mut self) -> &mut IrConstructionCtx {
+        &mut self.ctx
+    }
+
     pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> N::Outputs {
         let node = node.into_node();
         let index = NodeIndex(self.nodes.len());
@@ -589,6 +603,13 @@ impl Ir {
             node: node.into_node(),
             variables: Vec::new(),
         }
+    }
+
+    /// Assemble the `Ir` from a root graph, collecting the variables its
+    /// construction registered (through `IrGraph::ctx_mut`).
+    pub fn from_graph(mut graph: IrGraph) -> Self {
+        let ctx = std::mem::take(&mut graph.ctx);
+        ctx.finish(graph)
     }
 
     /// The blackboard variables this graph declares; the runtime seeds the

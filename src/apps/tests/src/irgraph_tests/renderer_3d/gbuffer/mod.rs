@@ -2,7 +2,7 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
     DtnDepthToImage, DtnFullscreenPass, initial_color_attachment,
-    initial_depth_stencil_attachment, side_by_side, square_render_size,
+    DtnSideBySide, initial_depth_stencil_attachment, square_render_size,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::{
@@ -14,7 +14,6 @@ use runtime::operations::{
 use values::prelude::*;
 
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut graph = IrGraph::new();
 
     let render_size = square_render_size(&mut graph); // Square size so we can easily fit the four images side-by-side
@@ -31,18 +30,16 @@ pub fn test() -> Result<Ir> {
         depth_vis.expand_into(&mut graph)?
     };
 
-    let side_by_side = side_by_side(
-        &mut graph,
-        &mut ctx,
-        vec![
-            lighting_pass.into_output_pin(),
-            gbuffer_pass.output_pin_named("albedo")?,
-            gbuffer_pass.output_pin_named("normal")?,
-            depth_vis.into_output_pin(),
-        ],
-    )?;
+    let side_by_side = {
+        let mut side_by_side = DtnSideBySide::new();
+        side_by_side.add_image(lighting_pass);
+        side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
+        side_by_side.add_image(gbuffer_pass.output_pin_named("normal")?)?;
+        side_by_side.add_image(depth_vis);
+        side_by_side.expand_into(&mut graph)?
+    };
     graph.set_output(side_by_side);
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }
 
 struct Mesh {

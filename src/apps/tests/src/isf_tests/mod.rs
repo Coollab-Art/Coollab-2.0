@@ -2,7 +2,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx, IrGraph, DtnLoadImage};
+use compiler_backend::ir::{Ir, IrGraph, DtnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
@@ -96,7 +96,7 @@ fn isf_test_spec(path: PathBuf) -> TestDef {
 /// Every value input pin becomes a blackboard variable, so the sidecar
 /// json5's per-case overrides apply to it through the Blackboard.
 fn build_isf_graph(path: &Path) -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
+    let mut parent = IrGraph::new();
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -110,11 +110,10 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
         isf_folder,
         &isf_content,
         &format!("{isf_stem}.fs"),
-        &mut ctx,
+        parent.ctx_mut(),
     )
     .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    let mut parent = IrGraph::new();
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent| {
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
@@ -125,9 +124,9 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
             .connect(parent.add_node_constant(PathValue::new(test_image_path)));
         parent.add_node(load).output_pin()
     })?;
-    plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx)?;
+    plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
     let output = parent.add_node(node).output_pin()?;
     parent.set_output(output);
 
-    Ok(ctx.finish(parent))
+    Ok(Ir::from_graph(parent))
 }

@@ -22,11 +22,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 ";
 
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut graph = IrGraph::new();
 
     let address_mode_id = VariableId("address_mode".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         address_mode_id.clone(),
         NamedVariable {
             name: "address_mode".to_owned(),
@@ -75,5 +74,5 @@ pub fn test() -> Result<Ir> {
     };
     graph.set_output(render_pass);
 
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }

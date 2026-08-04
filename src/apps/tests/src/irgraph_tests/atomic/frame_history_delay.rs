@@ -14,19 +14,19 @@ use values::prelude::*;
 const FRAMES_AGO: i32 = 10;
 
 pub fn test() -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
     let mut main = IrGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
-    let image = main
-        .add_node(shadertoy::compile(
+    let image = {
+        let stepping_color = shadertoy::compile(
             "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
-            &mut ctx,
-        )?)
-        .output_pin()?;
+            main.ctx_mut(),
+        )?;
+        main.add_node(stepping_color).output_pin()?
+    };
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
-    let history_id = ctx.allocate_frame_history_id();
+    let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
         write.input_pins.image.connect(image)?;
@@ -43,7 +43,7 @@ pub fn test() -> Result<Ir> {
     };
     main.set_output(read);
 
-    Ok(ctx.finish(main))
+    Ok(Ir::from_graph(main))
 }
 
 fn magenta_fallback() -> Result<IrNode> {

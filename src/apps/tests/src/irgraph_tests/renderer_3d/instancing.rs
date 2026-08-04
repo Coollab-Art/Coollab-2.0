@@ -10,10 +10,9 @@ use variables::prelude::*;
 
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
-    let mut ctx = IrConstructionCtx::default();
 
     let start_id = VariableId("instance_start".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         start_id.clone(),
         NamedVariable {
             name: "instance_start".to_owned(),
@@ -21,7 +20,7 @@ pub fn test() -> Result<Ir> {
         },
     );
     let end_id = VariableId("instance_end".to_owned());
-    ctx.register_variable(
+    graph.ctx_mut().register_variable(
         end_id.clone(),
         NamedVariable {
             name: "instance_end".to_owned(),
@@ -136,5 +135,5 @@ fn main() -> @location(0) vec4f {
 
     graph.set_output(render_pass.output_pin_named("color")?);
 
-    Ok(ctx.finish(graph))
+    Ok(Ir::from_graph(graph))
 }

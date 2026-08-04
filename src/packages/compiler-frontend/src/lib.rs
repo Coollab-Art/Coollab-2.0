@@ -11,23 +11,23 @@ mod color_spaces;
 mod convgraph;
 mod dtn_depth_to_image;
 mod dtn_fullscreen_pass;
+mod dtn_side_by_side;
 mod glsl;
 mod initial_color_attachment;
 mod initial_depth_stencil_attachment;
 mod parsing;
 mod plug_inputs;
-mod side_by_side;
 mod square_render_size;
 mod uniforms;
 
 pub use bind_group_layouts::*;
 pub use dtn_depth_to_image::*;
 pub use dtn_fullscreen_pass::*;
+pub use dtn_side_by_side::*;
 pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use initial_color_attachment::*;
 pub use initial_depth_stencil_attachment::*;
 pub use plug_inputs::*;
-pub use side_by_side::*;
 pub use square_render_size::*;
 
 // The layer/linker stack is disabled pending its full redesign (it predates the
