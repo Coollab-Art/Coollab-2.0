@@ -3,7 +3,7 @@
 //! into an `RtFunctionDesc` the `runtime` crate can execute. This is the
 //! app-specific frontend; the IR and its codegen live in `compiler-backend`.
 //!
-//! Entry point: `isf::compile` (single ISF -> blackbox `IrNode`). See
+//! Entry point: `isf::DtnIsf` (an ISF shader as a composite node). See
 //! `85-IrGraph and OpList.md` and `93-Compiler Frontend Backend Split.md`.
 
 mod bind_group_layouts;

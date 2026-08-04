@@ -1,10 +1,11 @@
-//! ISF compilation orchestrator: drives an ISF shader source (+ optional vertex
-//! shader) through the stages declared below into a single blackbox `IrNode`.
+//! ISF compilation orchestrator: `DtnIsf` drives an ISF shader source
+//! (+ optional vertex shader) through the stages declared below, expanding into
+//! the caller's graph.
 
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
     add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
-    add_isf_variable_inputs,
+    add_isf_variable_inputs, input_pin_of_isf_input,
 };
 use super::parse as isf;
 use super::pass_nodes::{
@@ -43,129 +44,181 @@ pub(super) fn size_field_name(image: &str) -> String {
     format!("{image}CoollabSize")
 }
 
-/// Returns a single blackbox `IrNode` (a graph node): the caller nests it via
-/// `add_node` and wires its named input pins (`node.input_pin(NAME)`).
-/// Every ISF input - image or value - is a boundary port named after the input;
-/// value ports carry the metadata (range, default, options) derived from the ISF
-/// JSON, and the caller decides what feeds them (an upstream node, a constant, or
-/// a user-controlled variable via `plug_unwired_value_inputs_with_variables`).
-/// Composition roles (Modifier's `inputImage`, Transition's
-/// `startImage`/`endImage`) are a convention the linker derives from the image
-/// port names.
-#[instrument]
-pub fn compile(
-    path_to_folder_containing_node: &Path,
-    node_content: &str,
-    isf_name: &str,
-    ctx: &mut IrConstructionCtx,
-) -> Result<IrNode> {
-    let mut graph = IrGraph::new();
-    let isf = isf::parse_isf(node_content)?;
-    let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+/// An ISF shader as a composite node. Every ISF input - image or value - is a
+/// pin named after the input; value pins carry the metadata (range, default,
+/// options) derived from the ISF JSON, and the caller decides what feeds them
+/// (an upstream node, a constant, or a user-controlled variable via
+/// `plug_unwired_value_inputs_with_variables`). Composition roles (Modifier's
+/// `inputImage`, Transition's `startImage`/`endImage`) are a convention the
+/// linker derives from the image pin names.
+#[derive(Debug)]
+pub struct DtnIsf {
+    folder: std::path::PathBuf,
+    content: String,
+    isf_name: String,
+    /// The ISF's base name (no `.fs`); also the variable-ID scope the pluggers
+    /// derive from `label()` - keep it stable, IDs depend on it.
+    label: String,
+    inputs: Vec<InputPin<TypedAtConstruction>>,
+}
 
-    let raw_custom_vertex_code =
-        load_custom_vertex_shader(path_to_folder_containing_node, base_name)?;
-
-    // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-    // image-dependent passes (image-call expansion, sampler aliasing) run later in
-    // `ShaderCodeBuilder::build`, once the image names are known.
-    let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-    let custom_vertex_tu = raw_custom_vertex_code
-        .as_deref()
-        .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
-        .transpose()?;
-
-    // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
-    if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
-        return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+impl DtnIsf {
+    /// Parses the ISF JSON header to declare the pins; the shader itself
+    /// compiles in `expand_into`.
+    pub fn new(
+        path_to_folder_containing_node: &Path,
+        node_content: &str,
+        isf_name: &str,
+    ) -> Result<Self> {
+        let isf = isf::parse_isf(node_content)?;
+        let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+        let inputs = isf
+            .meta
+            .INPUTS
+            .iter()
+            .filter_map(|input| input_pin_of_isf_input(input).transpose())
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            folder: path_to_folder_containing_node.to_owned(),
+            content: node_content.to_owned(),
+            isf_name: isf_name.to_owned(),
+            label: base_name.to_owned(),
+            inputs,
+        })
     }
 
-    // Preprocessed, comment-free source used only for keyword detection (TIME,
-    // FRAMEINDEX, ...); the actual transforms run on the ASTs above.
-    let combined_code = {
-        let mut code = ast::emit(&fragment_tu);
-        if let Some(vertex_tu) = &custom_vertex_tu {
-            code.push('\n');
-            code.push_str(&ast::emit(vertex_tu));
+    /// Appends the whole compiled ISF (UBOs, pipelines, one render pass per
+    /// PASS) into `graph`, returning the final pass's image. All pins must be
+    /// connected first.
+    #[instrument(skip(graph))]
+    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let isf_name = &self.isf_name;
+        let isf = isf::parse_isf(&self.content)?;
+        let base_name = &self.label;
+
+        // The producers the caller connected, keyed by ISF input name.
+        let input_producers: HashMap<String, OutputPin<TypedAtConstruction>> = self
+            .inputs
+            .iter()
+            .filter_map(|pin| Some((pin.name.clone(), pin.producer()?)))
+            .collect();
+
+        let raw_custom_vertex_code = load_custom_vertex_shader(&self.folder, base_name)?;
+
+        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
+        // image-dependent passes (image-call expansion, sampler aliasing) run later in
+        // `ShaderCodeBuilder::build`, once the image names are known.
+        let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+        let custom_vertex_tu = raw_custom_vertex_code
+            .as_deref()
+            .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
+            .transpose()?;
+
+        // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
+        if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
+            return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
         }
-        code
-    };
 
-    let passes = determine_passes(&isf);
-    let named_buffers = collect_named_buffers(&passes, ctx);
-    // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
-    // plus the new output-size fields to add to the shared UBO.
-    let render_size_fields = compute_render_size_fields(&passes);
-    let output_render_size_field_names: Vec<String> = render_size_fields
-        .output_fields
-        .iter()
-        .map(|(name, _)| name.clone())
-        .collect();
+        // Preprocessed, comment-free source used only for keyword detection (TIME,
+        // FRAMEINDEX, ...); the actual transforms run on the ASTs above.
+        let combined_code = {
+            let mut code = ast::emit(&fragment_tu);
+            if let Some(vertex_tu) = &custom_vertex_tu {
+                code.push('\n');
+                code.push_str(&ast::emit(vertex_tu));
+            }
+            code
+        };
 
-    let ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-        shared_image_entries,
-        value_input_producers,
-    } = build_shader_code(
-        &isf,
-        &combined_code,
-        path_to_folder_containing_node,
-        &named_buffers,
-        &mut graph,
-        ctx,
-        isf_name,
-    )?;
+        let passes = determine_passes(&isf);
+        let named_buffers = collect_named_buffers(&passes, graph.ctx_mut());
+        // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
+        // plus the new output-size fields to add to the shared UBO.
+        let render_size_fields = compute_render_size_fields(&passes);
+        let output_render_size_field_names: Vec<String> = render_size_fields
+            .output_fields
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
 
-    let shader_code = code_builder.build(
-        fragment_tu,
-        custom_vertex_tu,
-        &output_render_size_field_names,
-    )?;
-    // TODO(ISF) print shader code only when there is a compilation error of the shader
-    // println!("{}", shader_code.fragment);
+        let ShaderCodeBuildOutput {
+            code_builder,
+            uniforms,
+            shared_image_entries,
+            value_input_producers,
+        } = build_shader_code(
+            &isf,
+            &combined_code,
+            &self.folder,
+            &named_buffers,
+            &input_producers,
+            graph,
+            isf_name,
+        )?;
 
-    // All passes compile from the same fragment source (only the PASSINDEX and
-    // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
-    // module serves for reflecting the UBO block's layout.
-    let compiled_passes = compile_passes(
-        &shader_code,
-        passes.len(),
-        &render_size_fields.per_pass_field,
-    )?;
-    let render_size_expressions =
-        create_render_size_expressions(isf_name, &passes, &value_input_producers, &mut graph)?;
+        let shader_code = code_builder.build(
+            fragment_tu,
+            custom_vertex_tu,
+            &output_render_size_field_names,
+        )?;
+        // TODO(ISF) print shader code only when there is a compilation error of the shader
+        // println!("{}", shader_code.fragment);
 
-    // Built after the render-size expressions: the shared UBO's size fields reuse them.
-    let shared_ubo = create_shared_ubo_node(
-        isf_name,
-        uniforms,
-        &shared_image_entries,
-        &passes,
-        &render_size_fields.output_fields,
-        &render_size_expressions,
-        &compiled_passes.fragment_modules[0],
-        &mut graph,
-    )?;
+        // All passes compile from the same fragment source (only the PASSINDEX and
+        // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
+        // module serves for reflecting the UBO block's layout.
+        let compiled_passes = compile_passes(
+            &shader_code,
+            passes.len(),
+            &render_size_fields.per_pass_field,
+        )?;
+        let render_size_expressions =
+            create_render_size_expressions(isf_name, &passes, &value_input_producers, graph)?;
 
-    let output = create_pass_nodes(
-        isf_name,
-        &passes,
-        compiled_passes,
-        shader_code.vertex_count,
-        &named_buffers,
-        &shared_image_entries,
-        shared_ubo,
-        &render_size_expressions,
-        &mut graph,
-    )?;
+        // Built after the render-size expressions: the shared UBO's size fields reuse them.
+        let shared_ubo = create_shared_ubo_node(
+            isf_name,
+            uniforms,
+            &shared_image_entries,
+            &passes,
+            &render_size_fields.output_fields,
+            &render_size_expressions,
+            &compiled_passes.fragment_modules[0],
+            graph,
+        )?;
 
-    graph.set_output(output);
-    graph.label = Some(base_name.to_owned());
+        // TODO(ISF) debug option to print the graph and surface the output
 
-    // TODO(ISF) debug option to print the graph and surface the output
+        create_pass_nodes(
+            isf_name,
+            &passes,
+            compiled_passes,
+            shader_code.vertex_count,
+            &named_buffers,
+            &shared_image_entries,
+            shared_ubo,
+            &render_size_expressions,
+            graph,
+        )
+    }
+}
 
-    Ok(graph.into_node())
+impl DataNode for DtnIsf {
+    fn label(&self) -> Option<&str> {
+        Some(&self.label)
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.inputs.iter().map(|pin| pin as &dyn InputPinView).collect()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.inputs
+            .iter_mut()
+            .map(|pin| pin as &mut dyn InputPinView)
+            .collect()
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
 }
 
 /// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
@@ -321,13 +374,14 @@ struct ShaderCodeBuildOutput {
     value_input_producers: HashMap<String, OutputPin<TypedAtConstruction>>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_shader_code(
     isf: &isf::Isf,
     combined_code: &str,
     path_to_folder_containing_node: &Path,
     named_buffers: &[NamedBuffer],
+    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph_desc: &mut IrGraph,
-    ctx: &mut IrConstructionCtx,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
@@ -340,19 +394,23 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
-        ctx,
-    );
+    )?;
 
     // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
-    let value_input_producers =
-        add_isf_variable_inputs(isf, &mut code_builder, &mut uniforms, graph_desc)?;
+    let value_input_producers = add_isf_variable_inputs(
+        isf,
+        input_producers,
+        &mut code_builder,
+        &mut uniforms,
+        graph_desc,
+    )?;
 
     add_isf_image_inputs(
         isf,
+        input_producers,
         &mut code_builder,
         &mut shared_image_entries,
-        graph_desc,
-    );
+    )?;
     add_isf_audio_inputs(
         isf,
         &mut code_builder,

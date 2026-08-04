@@ -3,7 +3,7 @@ use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
 use compiler_backend::ir::{Ir, IrGraph, DtnLoadImage};
-use compiler_frontend::isf;
+use compiler_frontend::isf::DtnIsf;
 use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
@@ -106,13 +106,8 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut node = isf::compile(
-        isf_folder,
-        &isf_content,
-        &format!("{isf_stem}.fs"),
-        parent.ctx_mut(),
-    )
-    .map_err(|e| format!("Compilation failed: {e}"))?;
+    let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+        .map_err(|e| format!("Compilation failed: {e}"))?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent| {
         let test_image_path =
@@ -125,7 +120,9 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
         parent.add_node(load).output_pin()
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
-    let output = parent.add_node(node).output_pin()?;
+    let output = node
+        .expand_into(&mut parent)
+        .map_err(|e| format!("Compilation failed: {e}"))?;
     parent.set_output(output);
 
     Ok(Ir::from_graph(parent))

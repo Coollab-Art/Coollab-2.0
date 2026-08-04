@@ -1,9 +1,9 @@
-//! Wires collected uniform producers into an `DtnUniformBuffer`, inserting the
-//! generic `DtnConvertTo` nodes bridging logical producers (a `Bool`, an
+//! Wires collected uniform producers into an `DtnUniformBuffer`, and reifies
+//! the explicit `DtnConvertTo` nodes bridging logical producers (a `Bool`, an
 //! `ImageSize`, ...) to the shader's representation types.
 
 use compiler_backend::ir::{
-    IntoOutputPin, DataNode, DtnConvertTo, IrGraph, DtnUniformBuffer, OutputPin,
+    DataNode, DtnConvertTo, DtnUniformBuffer, IntoOutputPin, IrGraph, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
@@ -11,34 +11,59 @@ use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
 /// building the shader source (before the block is reflected); wired into the
-/// `DtnUniformBuffer` afterwards via `connect_uniforms`.
+/// `DtnUniformBuffer` afterwards via `connect_uniforms`. The producer must
+/// already have the field's representation type - conversions are explicit
+/// graph nodes inserted by whoever collects the producer (`producer_for_field`).
 pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 
-/// Feeds each producer into the UBO field of the same name, bridging a
-/// differently-typed producer through an inserted `DtnConvertTo` node. Errs
-/// when a field name is unknown or no conversion to its type exists.
-pub fn connect_uniforms(
-    graph: &mut IrGraph,
-    ubo: &mut DtnUniformBuffer,
-    uniforms: UniformProducers,
-) -> Result<()> {
+/// Feeds each producer into the UBO field of the same name. Errs when a field
+/// name is unknown or the producer's type differs from the reflected field type
+/// (the collector was responsible for inserting the explicit convert).
+pub fn connect_uniforms(ubo: &mut DtnUniformBuffer, uniforms: UniformProducers) -> Result<()> {
     for (field_name, producer) in uniforms {
-        let pin = ubo.input_pin(&field_name)?;
-        let field_type = pin.data_type();
-        let producer = if producer.data_type() == field_type {
-            producer
-        } else if is_convertible(producer.data_type(), field_type) {
-            convert_to(graph, producer, field_type)?
-        } else {
-            return Err(format!(
-                "uniform field '{field_name}' expects {field_type:?} but got a {:?} producer, and no conversion exists",
-                producer.data_type()
-            )
-            .into());
-        };
-        pin.connect(producer)?;
+        ubo.input_pin(&field_name)?.connect(producer)?;
     }
     Ok(())
+}
+
+/// The producer to record for a UBO field declared with `glsl_type`: `producer`
+/// itself when its type already is the field's representation type, else an
+/// inserted explicit `DtnConvertTo` (e.g. a `Color` producer feeding a `vec4`
+/// field converts to `Vec4`).
+pub fn producer_for_field(
+    graph: &mut IrGraph,
+    producer: impl IntoOutputPin,
+    glsl_type: &str,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let producer = producer.into_output_pin();
+    let field_type = data_type_of_glsl_type(glsl_type)?;
+    if producer.data_type() == field_type {
+        Ok(producer)
+    } else {
+        convert_to(graph, producer, field_type)
+    }
+}
+
+/// The `DataType` a UBO field declared with this GLSL type reflects back as
+/// (mirrors `reflect.rs`'s naga-type mapping).
+fn data_type_of_glsl_type(glsl_type: &str) -> Result<DataType> {
+    Ok(match glsl_type {
+        "float" => DataType::Float,
+        "int" => DataType::Int,
+        "uint" => DataType::Uint,
+        "vec2" => DataType::Vec2,
+        "vec3" => DataType::Vec3,
+        "vec4" => DataType::Vec4,
+        "ivec2" => DataType::IVec2,
+        "ivec3" => DataType::IVec3,
+        "ivec4" => DataType::IVec4,
+        "uvec2" => DataType::UVec2,
+        "uvec3" => DataType::UVec3,
+        "uvec4" => DataType::UVec4,
+        "mat3" => DataType::Mat3,
+        "mat4" => DataType::Mat4,
+        other => return Err(format!("'{other}' is not a supported UBO field type").into()),
+    })
 }
 
 macro_rules! define_convert_to {
@@ -107,24 +132,20 @@ mod tests {
         }
     }
 
-    /// A producer whose type matches the field is wired straight in - no Convert.
+    /// A producer whose type matches the field is wired straight in.
     #[test]
     fn matching_type_connects_directly() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
-        let node_count = graph.nodes.len();
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
-        connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
+        connect_uniforms(&mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
-        assert_eq!(
-            graph.nodes.len(),
-            node_count,
-            "no Convert should be inserted"
-        );
     }
 
+    /// `connect_uniforms` never converts - a mismatched producer means the
+    /// collector forgot the explicit convert, and errors.
     #[test]
-    fn convertible_type_inserts_a_convert() {
+    fn mismatched_type_errors() {
         let mut graph = IrGraph::new();
         let producer = graph
             .add_node_constant(ImageSizeValue(ImageSize {
@@ -133,20 +154,27 @@ mod tests {
             }))
             .into_output_pin();
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
-        connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
-        let from = ubo.uniforms[0].from.expect("field should be connected");
-        assert_ne!(
-            from, producer.address,
-            "the field is fed by the inserted Convert"
-        );
+        assert!(connect_uniforms(&mut ubo, vec![("a".to_owned(), producer)]).is_err());
     }
 
+    /// `producer_for_field` inserts the explicit convert a differently-typed
+    /// producer needs, and passes a matching one through untouched.
     #[test]
-    fn inconvertible_type_errors() {
+    fn producer_for_field_converts_only_when_needed() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
-        assert!(connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).is_err());
+        let size = graph
+            .add_node_constant(ImageSizeValue(ImageSize {
+                width: 1,
+                height: 1,
+            }))
+            .into_output_pin();
+        let converted = producer_for_field(&mut graph, size, "vec2").unwrap();
+        assert_eq!(converted.data_type(), DataType::Vec2);
+        assert_ne!(converted.address, size.address);
+
+        let float = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
+        let untouched = producer_for_field(&mut graph, float, "float").unwrap();
+        assert_eq!(untouched.address, float.address);
     }
 
     /// `convert_to` reifies a runtime `DataType` into the statically-typed

@@ -22,7 +22,7 @@ use crate::glsl::{
     naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
 use crate::initial_color_attachment;
-use crate::uniforms::{UniformProducers, connect_uniforms};
+use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).
@@ -136,7 +136,7 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
-    );
+    )?;
 
     Ok(ShaderCodeBuildOutput {
         code_builder,
@@ -150,7 +150,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     graph_desc: &mut IrGraph,
-) {
+) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
     // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
@@ -181,14 +181,14 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer);
+            add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer, graph_desc)?;
         }
         if uses_timedelta {
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer);
+            add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer, graph_desc)?;
         }
         if uses_framerate {
             // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
@@ -197,7 +197,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer);
+            add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer, graph_desc)?;
         }
     }
 
@@ -214,17 +214,17 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             },
         );
         let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(code_builder, uniforms, "int", "iFrame", producer);
+        add_builtin_uniform(code_builder, uniforms, "int", "iFrame", producer, graph_desc)?;
     }
 
     if contains_keyword(shader_code, "iDate") {
         let producer =
             graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer);
+        add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer, graph_desc)?;
     }
     if contains_keyword(shader_code, "iMouse") {
         let producer = graph_desc.add_node_constant(Vec4Value::new(0., 0., 0., 0.));
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer);
+        add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer, graph_desc)?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
@@ -238,23 +238,28 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
-        );
+            graph_desc,
+        )?;
     }
+    Ok(())
 }
 
 /// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. `glsl_type` is the field's declared representation type; the pin's
-/// type is derived from the reflected block later, and `connect_uniforms` inserts
-/// a `Convert` if the producer's type differs (e.g. a `FrameIndex` feeding an `int`).
+/// feeds it. `glsl_type` is the field's declared representation type; a producer
+/// of a different type gets an explicit `DtnConvertTo` inserted here (e.g. a
+/// `FrameIndex` feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     glsl_type: &str,
     isf_name: &str,
     producer: impl IntoOutputPin,
-) {
+    graph: &mut IrGraph,
+) -> Result<()> {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    uniforms.push((isf_name.to_owned(), producer.into_output_pin()));
+    let producer = producer_for_field(graph, producer, glsl_type)?;
+    uniforms.push((isf_name.to_owned(), producer));
+    Ok(())
 }
 
 #[derive(Default)]
@@ -320,7 +325,7 @@ fn create_ubo_node(
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
     let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Uniforms ({isf_name})"));
-    connect_uniforms(graph, &mut ubo, uniforms)?;
+    connect_uniforms(&mut ubo, uniforms)?;
     Ok(graph.add_node(ubo).output_pin())
 }
 

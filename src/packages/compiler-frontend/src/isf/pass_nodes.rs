@@ -8,7 +8,7 @@ use super::parse as isf;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::initial_color_attachment;
-use crate::uniforms::{UniformProducers, connect_uniforms};
+use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -109,15 +109,15 @@ pub(super) fn create_shared_ubo_node(
     fragment_module: &naga::Module,
     graph: &mut IrGraph,
 ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
-    // Size fields are declared `vec2` but fed by `ImageSize` producers;
-    // `connect_uniforms` inserts the `ImageSize -> Vec2` convert.
+    // Size fields are declared `vec2` but produced as `ImageSize`; the explicit
+    // `ImageSize -> Vec2` convert is inserted here (`producer_for_field`).
     for entry in shared_image_entries {
         let mut image_size = DtnImageSize::new(entry.producer);
         image_size.label = Some(format!("Size of '{}' ({isf_name})", entry.name));
-        let producer = graph.add_node(image_size);
+        let producer = graph.add_node(image_size).output_pin();
         uniforms.push((
             size_field_name(&entry.name),
-            producer.output_pin().into_output_pin(),
+            producer_for_field(graph, producer, "vec2")?,
         ));
     }
     for pass in passes {
@@ -125,7 +125,7 @@ pub(super) fn create_shared_ubo_node(
         let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
         uniforms.push((
             size_field_name(target),
-            render_size_expressions[&key].into_output_pin(),
+            producer_for_field(graph, render_size_expressions[&key], "vec2")?,
         ));
     }
     // Output (no-TARGET) passes render to the graph output at their own render
@@ -133,7 +133,7 @@ pub(super) fn create_shared_ubo_node(
     for (field, key) in output_render_size_fields {
         uniforms.push((
             field.clone(),
-            render_size_expressions[key].into_output_pin(),
+            producer_for_field(graph, render_size_expressions[key], "vec2")?,
         ));
     }
 
@@ -143,7 +143,7 @@ pub(super) fn create_shared_ubo_node(
     let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
     let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Shared UBO ({isf_name})"));
-    connect_uniforms(graph, &mut ubo, uniforms)?;
+    connect_uniforms(&mut ubo, uniforms)?;
     Ok(Some(graph.add_node(ubo).output_pin()))
 }
 

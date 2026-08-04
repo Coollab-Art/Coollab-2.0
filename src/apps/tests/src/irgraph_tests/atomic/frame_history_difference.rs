@@ -9,7 +9,7 @@
 
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::isf;
+use compiler_frontend::isf::DtnIsf;
 use compiler_frontend::shadertoy::DtnShadertoy;
 use std::path::Path;
 use values::prelude::*;
@@ -47,7 +47,7 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     };
 
     let difference = {
-        let mut node = isf::compile(
+        let mut node = DtnIsf::new(
             Path::new(env!("CARGO_MANIFEST_DIR")),
             r#"
 /*{
@@ -63,11 +63,10 @@ void main() {
 }
 "#,
             "difference.fs",
-            main.ctx_mut(),
         )?;
         node.input_pin("current")?.connect(moving_disk)?;
         node.input_pin("previous")?.connect(previous)?;
-        main.add_node(node).output_pin()?
+        node.expand_into(&mut main)?
     };
 
     main.set_output(difference);

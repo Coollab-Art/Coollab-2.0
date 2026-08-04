@@ -1,4 +1,4 @@
-use crate::isf;
+use crate::isf::DtnIsf;
 use compiler_backend::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec,
 };
@@ -69,15 +69,14 @@ void main() {{
 "#
         );
 
-        let mut node = isf::compile(Path::new("."), &shader, "side_by_side.fs", graph.ctx_mut())?;
+        let mut isf_node = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
         for (i, image) in self.images.into_iter().enumerate() {
             let producer = image.producer().ok_or_else(|| {
                 format!("the '{}' pin is unplugged - connect it before expand_into", image.name)
             })?;
-            node.input_pin(&format!("image_{i}"))?.connect(producer)?;
+            isf_node.input_pin(&format!("image_{i}"))?.connect(producer)?;
         }
-
-        graph.add_node(node).output_pin()?.try_typed::<DtyImage>()
+        isf_node.expand_into(graph)
     }
 }
 
