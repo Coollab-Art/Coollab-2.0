@@ -27,9 +27,9 @@ pub fn tests() -> Result<Vec<TestDef>> {
     Ok(all)
 }
 
-/// Errors if a `.rs` file under `irgraph_tests/` isn't registered as a test -
+/// Errors if a `.rs` file under `graph_tests/` isn't registered as a test -
 /// the convention is that every non-`mod.rs` file there is a graph test, and an
-/// unregistered one (missing from its `irgraph_tests!` list) never runs.
+/// unregistered one (missing from its `graph_tests!` list) never runs.
 fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     let registered: std::collections::HashSet<&str> =
         tests.iter().map(|test| test.file.as_str()).collect();
@@ -39,7 +39,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
         .collect();
     if !unregistered.is_empty() {
         return Err(format!(
-            "irgraph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `irgraph_tests!(...)` list in its folder's mod.rs.",
+            "graph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `graph_tests!(...)` list in its folder's mod.rs.",
             unregistered.join(", ")
         )
         .into());
@@ -58,7 +58,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 ///
 /// ```ignore
 /// // atomic/mod.rs
-/// irgraph_tests!(load_image, resize_image);
+/// graph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
 /// pub fn test() -> Result<IrGraph> {
@@ -66,7 +66,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// }
 /// ```
 #[macro_export]
-macro_rules! irgraph_tests {
+macro_rules! graph_tests {
     ($($module:ident),* $(,)?) => {
         $(
             mod $module;
@@ -74,7 +74,7 @@ macro_rules! irgraph_tests {
         pub fn tests() -> Vec<$crate::test_definition::TestDef> {
             vec![
                 $(
-                    $crate::irgraph_tests::irgraph_test_spec(
+                    $crate::graph_tests::graph_test_spec(
                         concat!(module_path!(), "::", stringify!($module)),
                         $module::test,
                     ),
@@ -86,24 +86,24 @@ macro_rules! irgraph_tests {
 
 /// Build the converged `Test` for one IrGraph test, deriving `file` and
 /// `folder` from `module_path!()` at the call site. For a test in
-/// `irgraph_tests::atomic::load_image`, this gives `file = "load_image"` and
+/// `graph_tests::atomic::load_image`, this gives `file = "load_image"` and
 /// `folder = "atomic"` - the source layout is the single source of truth for
 /// test identity, no per-test duplication. The crate name and the kind module
-/// (`irgraph_tests`) are dropped, leaving an in-kind folder symmetric with
+/// (`graph_tests`) are dropped, leaving an in-kind folder symmetric with
 /// ISF's so `--folder failing` matches both kinds uniformly.
-pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -> TestDef {
+pub fn graph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let file = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
         segments.remove(0); // drop the crate name (e.g. "tests")
     }
     if !segments.is_empty() {
-        segments.remove(0); // drop the kind module (e.g. "irgraph_tests")
+        segments.remove(0); // drop the kind module (e.g. "graph_tests")
     }
     let folder = segments.join("/");
 
     // Optional sidecar config next to the source file, e.g.
-    //   src/irgraph_tests/atomic/load_image.json5
+    //   src/graph_tests/atomic/load_image.json5
     // mirrors the ISF convention of `foo.fs` + `foo.json5`.
     // `load_test_cases` returns the default single case if the file is
     // absent; only a malformed file panics.
@@ -120,14 +120,14 @@ pub fn irgraph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -
         folder,
         kind: Kind::IrGraph,
         test_cases,
-        build_irgraph: Box::new(build),
+        build_graph: Box::new(build),
     }
 }
 
 /// Path to the sidecar JSON5 config for a test, derived from its
 /// `module_path!()`. Convention: file modules under `src/` map 1:1 to the
-/// module path, so `tests::irgraph_tests::atomic::load_image` lives at
-/// `<crate-root>/src/irgraph_tests/atomic/load_image.rs` and its
+/// module path, so `tests::graph_tests::atomic::load_image` lives at
+/// `<crate-root>/src/graph_tests/atomic/load_image.rs` and its
 /// sidecar is `load_image.json5` in the same folder.
 fn sidecar_json5_path(module_path: &str) -> PathBuf {
     let mut segments: Vec<&str> = module_path.split("::").collect();
@@ -150,12 +150,12 @@ pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
 
-/// Every non-`mod.rs` file stem under `irgraph_tests/`. `tests()` compares this
+/// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
 /// against the registered specs to catch a test file that was never added to an
-/// `irgraph_tests!` list.
+/// `graph_tests!` list.
 fn all_source_file_stems() -> Vec<String> {
     let mut stems = Vec::new();
-    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/irgraph_tests")];
+    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/graph_tests")];
     while let Some(dir) = dirs.pop() {
         let entries = std::fs::read_dir(&dir)
             .unwrap_or_else(|e| panic!("Failed to read {}: {e}", dir.display()));

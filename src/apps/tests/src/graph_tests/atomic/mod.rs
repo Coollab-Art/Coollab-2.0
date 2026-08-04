@@ -1,10 +1,10 @@
-//! Atomic IrGraph tests: each test exercises one runtime node in
+//! Atomic Graph tests: each test exercises one runtime node in
 //! isolation (or with just enough scaffolding to feed it data). Combined-
 //! feature tests go in `../complex/` instead.
 
-use crate::irgraph_tests;
+use crate::graph_tests;
 
-irgraph_tests!(
+graph_tests!(
     aliased_image_copy,
     flat_color,
     load_image,

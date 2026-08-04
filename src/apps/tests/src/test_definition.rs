@@ -18,9 +18,9 @@ pub struct TestDef {
     pub kind: Kind,
     /// Cases to render (resolution + frames + variable overrides). Per-case
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so `build_irgraph` is called once and reused for every case.
+    /// the graph - so `build_graph` is called once and reused for every case.
     pub test_cases: Vec<TestCase>,
-    pub build_irgraph: Box<dyn Fn() -> Result<Ir>>,
+    pub build_graph: Box<dyn Fn() -> Result<Ir>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -118,7 +118,7 @@ mod tests {
             folder: folder.to_owned(),
             kind,
             test_cases: Vec::new(),
-            build_irgraph: Box::new(|| unreachable!("not used by is_ref_file")),
+            build_graph: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 

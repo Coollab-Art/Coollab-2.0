@@ -72,7 +72,7 @@ impl Filters {
         // Skip the "failing" folder unless filters explicitly target something
         // inside it. `--folder` and `--file` unlock failing tests (the user
         // asked for a specific path or file); `--kind` does NOT unlock (you
-        // can ask for "all irgraph tests" without that meaning "include the
+        // can ask for "all graph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
         if test.is_in_failing_folder() && !has_failing_unlock {

@@ -1,5 +1,5 @@
 use crate::Result;
-use crate::irgraph_tests::horizontal_pattern;
+use crate::graph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
 use compiler_frontend::{BindGroupLayouts, initial_color_attachment, reflect_bind_group_layouts};
 use runtime::operations::{

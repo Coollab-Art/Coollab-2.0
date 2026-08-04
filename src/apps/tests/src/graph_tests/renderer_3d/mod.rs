@@ -1,10 +1,10 @@
-//! 3D-renderer IrGraph tests: render passes with vertex/index buffers, depth,
+//! 3D-renderer Graph tests: render passes with vertex/index buffers, depth,
 //! multiple attachments, instancing, blending, bind groups - the GPU-pipeline
 //! features beyond the single-node `atomic` tests.
 
-use crate::irgraph_tests;
+use crate::graph_tests;
 
-irgraph_tests!(
+graph_tests!(
     cube_mesh,
     depth_buffer,
     depth_only,

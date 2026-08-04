@@ -86,7 +86,7 @@ fn isf_test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Isf,
         test_cases,
-        build_irgraph: Box::new(move || build_isf_graph(&path)),
+        build_graph: Box::new(move || build_isf_graph(&path)),
     }
 }
 

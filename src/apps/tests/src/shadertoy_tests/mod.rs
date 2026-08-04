@@ -61,7 +61,7 @@ fn test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Shadertoy,
         test_cases,
-        build_irgraph: Box::new(move || build_ir_graph(&path)),
+        build_graph: Box::new(move || build_ir_graph(&path)),
     }
 }
 

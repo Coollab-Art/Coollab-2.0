@@ -166,7 +166,7 @@ fn run_test(
 
     // The graph is built once and reused for every case; cases differ only by
     // the variable overrides applied to the blackboard at render time.
-    let prebuilt_graph = match (test.build_irgraph)() {
+    let prebuilt_graph = match (test.build_graph)() {
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
