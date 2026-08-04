@@ -2,6 +2,7 @@ use crate::ir::{
     DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
     OutputPinSpec, StaticPinKind, TypedDataNode,
 };
+use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -31,6 +32,8 @@ impl DataNode for GraphInputSource {
 
 /// Supplied by the enclosing context (a Switcher scene / PerChannel loop). The
 /// data type `T` is what the parent wires into this slot.
+#[derive(Derivative)]
+#[derivative(Debug, Clone)]
 pub struct DtnGraphInput<T> {
     pub slot: usize,
     data_type: PhantomData<T>,

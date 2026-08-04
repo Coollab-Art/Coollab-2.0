@@ -10,4 +10,5 @@ utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
 # External
+derivative = {workspace = true}
 pastey = {workspace = true}

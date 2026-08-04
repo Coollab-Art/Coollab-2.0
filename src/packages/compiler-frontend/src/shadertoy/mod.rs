@@ -33,7 +33,7 @@ const BIND_GROUP_INDEX: u32 = 0;
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
-#[derive(Debug, NodePins)]
+#[derive(Debug, Clone, NodePins)]
 #[pins(manual_default)]
 pub struct DtnShadertoy {
     shader_code: String,

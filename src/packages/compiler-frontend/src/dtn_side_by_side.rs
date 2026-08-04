@@ -9,7 +9,7 @@ use utils::Result;
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
-#[derive(Debug, NodePins)]
+#[derive(Debug, Clone, NodePins)]
 #[pins(manual_default)]
 pub struct DtnSideBySide {
     pub label: Option<String>,

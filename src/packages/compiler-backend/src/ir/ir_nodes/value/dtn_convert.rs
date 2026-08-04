@@ -3,6 +3,7 @@ use crate::ir::{
     OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use ir_derive::NodePins;
+use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -42,6 +43,8 @@ impl DataNode for ConvertNode {
 /// Whether the `from -> to` conversion is supported is validated at codegen time
 /// (`is_convertible`). When the target type is only known at runtime, reify it
 /// with `convert_to` (compiler-frontend). See `120-Convert Redesign.md`.
+#[derive(Derivative)]
+#[derivative(Debug, Clone)]
 pub struct DtnConvertTo<To: WithDataType> {
     pub input: InputPin<TypedAtConstruction>,
     to: PhantomData<To>,

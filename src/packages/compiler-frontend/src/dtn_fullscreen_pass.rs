@@ -50,7 +50,7 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
 /// let color = graph.add_node(pass)?;
 /// ```
-#[derive(NodePins)]
+#[derive(Debug, Clone, NodePins)]
 #[pins(manual_default)]
 pub struct DtnFullscreenPass {
     pub label: Option<String>,
@@ -76,6 +76,7 @@ pub struct DtnFullscreenPass {
     ubos: Vec<UboBinding>,
 }
 
+#[derive(Debug, Clone)]
 struct UboBinding {
     group: u32,
     binding_name: String,

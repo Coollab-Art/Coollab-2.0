@@ -2,6 +2,7 @@ use crate::ir::{
     DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
     OutputPinSpec, StaticPinKind, TypedDataNode,
 };
+use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use variables::prelude::VariableId;
@@ -32,6 +33,8 @@ impl DataNode for VariableSource {
 
 /// Reads the current value of a blackboard variable. The data type `T` is the
 /// type the consumer expects (checked against the real value at resolution).
+#[derive(Derivative)]
+#[derivative(Debug, Clone)]
 pub struct DtnVariable<T> {
     pub id: VariableId,
     data_type: PhantomData<T>,

@@ -18,11 +18,13 @@
 
 mod bind_group_layout;
 mod codegen;
+mod data_graph;
 mod ir_nodes;
 mod pin;
 mod ubo_layout;
 pub use bind_group_layout::*;
 pub use codegen::codegen;
+pub use data_graph::DataGraph;
 pub use ir_nodes::*;
 pub(crate) use pin::connected_pin;
 pub use pin::{
@@ -59,7 +61,7 @@ impl OutputPinSpec {
 /// concrete type. Named for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
-pub trait DataNode {
+pub trait DataNode: std::fmt::Debug {
     fn label(&self) -> Option<&str>;
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
@@ -217,15 +219,23 @@ pub trait TypedDataNode: DataNode {
 /// hidden from a vtable with `where Self: Sized`.)
 pub trait AnyDataNode: DataNode {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs>;
+    /// `IrNode`/`IrGraph` and `DataGraph` all want `Clone`, and a
+    /// `Box<dyn AnyDataNode>` field breaks the derive - hence this (and the
+    /// `Debug` supertrait on `DataNode`). The alternative, `Arc`, would give up
+    /// mutation. Provided by the blanket impl; no node writes it.
+    fn clone_box(&self) -> Box<dyn AnyDataNode>;
 }
 
 impl<N> AnyDataNode for N
 where
-    N: TypedDataNode + 'static,
+    N: TypedDataNode + Clone + 'static,
     N::Outputs: ErasedOutputs,
 {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs> {
         (*self).expand_into(graph).erase()
+    }
+    fn clone_box(&self) -> Box<dyn AnyDataNode> {
+        Box::new(self.clone())
     }
 }
 
@@ -381,7 +391,7 @@ pub struct NodeOutputs(Vec<(String, OutputPin<TypedAtConstruction>)>);
 
 impl NodeOutputs {
     /// The outputs of a just-inserted node, in declaration order.
-    pub fn of_node(node: NodeIndex, added: &IrNode) -> Self {
+    pub fn of_node(node: NodeIndex, added: &dyn DataNode) -> Self {
         Self(
             added
                 .output_pins()
@@ -423,6 +433,16 @@ impl NodeOutputs {
             .ok_or_else(|| format!("no output named '{name}'").into())
     }
 
+    /// The output at slot `index` (the order `output_pins()` declares).
+    pub fn at(&self, index: usize) -> Result<OutputPin<TypedAtConstruction>> {
+        self.0
+            .get(index)
+            .map(|(_, producer)| *producer)
+            .ok_or_else(|| {
+                format!("output slot {index} is out of range ({} outputs)", self.0.len()).into()
+            })
+    }
+
     /// Names and data types, for checking against a node's declared `output_pins()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0
@@ -460,6 +480,27 @@ impl TypedDataNode for IrNode {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let index = graph.push(self.clone());
         NodeOutputs::of_node(index, &self)
+    }
+}
+
+impl Clone for Box<dyn AnyDataNode> {
+    fn clone(&self) -> Self {
+        self.clone_box()
+    }
+}
+
+impl DataNode for Box<dyn AnyDataNode> {
+    fn label(&self) -> Option<&str> {
+        (**self).label()
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        (**self).input_pins()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        (**self).input_pins_mut()
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        (**self).output_pins()
     }
 }
 
@@ -520,7 +561,10 @@ impl IrGraph {
 
     /// Add a constant-value source, returning its typed node handle. Sugar for
     /// `add_node(DtnConstant::new(value))` so `DtnConstant` is rarely spelled out.
-    pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> OutputPin<V::DataType>
+    pub fn add_node_constant<V: TypedValue + std::fmt::Debug + Clone>(
+        &mut self,
+        value: V,
+    ) -> OutputPin<V::DataType>
     where
         V::DataType: StaticPinKind,
     {

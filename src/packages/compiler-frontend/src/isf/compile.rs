@@ -52,7 +52,7 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// `plug_unwired_value_inputs_with_variables`). Composition roles (Modifier's
 /// `inputImage`, Transition's `startImage`/`endImage`) are a convention the
 /// linker derives from the image pin names.
-#[derive(Debug, NodePins)]
+#[derive(Debug, Clone, NodePins)]
 #[pins(manual_default)]
 pub struct DtnIsf {
     folder: std::path::PathBuf,

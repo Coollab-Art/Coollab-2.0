@@ -10,7 +10,7 @@ use utils::Result;
 /// can't be one directly - it is not filterable-float and can't go through the
 /// ISF sampling path `DtnSideBySide` uses). The output image takes the depth
 /// texture's own size.
-#[derive(Debug, NodePins)]
+#[derive(Debug, Clone, NodePins)]
 #[pins(manual_default)]
 pub struct DtnDepthToImage {
     pub label: Option<String>,

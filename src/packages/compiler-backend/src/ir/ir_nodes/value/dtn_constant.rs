@@ -2,12 +2,15 @@ use crate::ir::{
     DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
     OutputPinSpec, StaticPinKind, TypedDataNode,
 };
+use derivative::Derivative;
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
 /// A fixed value baked into the graph. Generic over the value type so `add_node`
 /// infers the output data type (`DtnConstant::new(PathValue::new(..))` ->
 /// `OutputPin<Path>`).
+#[derive(Derivative)]
+#[derivative(Debug, Clone)]
 pub struct DtnConstant<V> {
     pub value: V,
 }
@@ -20,7 +23,7 @@ impl<V: TypedValue> DtnConstant<V> {
 
 /// A source: no inputs, one output typed by `V` - the same single source of
 /// truth `into_node` bakes into the erased `ConstantSource`.
-impl<V: TypedValue> DataNode for DtnConstant<V>
+impl<V: TypedValue + std::fmt::Debug> DataNode for DtnConstant<V>
 where
     V::DataType: WithDataType,
 {
@@ -74,7 +77,7 @@ impl DataNode for ConstantSource {
     }
 }
 
-impl<V: TypedValue> TypedDataNode for DtnConstant<V>
+impl<V: TypedValue + std::fmt::Debug + Clone> TypedDataNode for DtnConstant<V>
 where
     V::DataType: StaticPinKind + WithDataType,
 {
