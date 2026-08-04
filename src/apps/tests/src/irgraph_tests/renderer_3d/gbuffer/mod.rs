@@ -237,7 +237,7 @@ fn lighting_pass(
     pass.input_pin("normal_texture")?
         .connect(gbuffer_pass.output_pin_named("normal")?)?;
     pass.input_pin("samp")?.connect(sampler)?;
-    Ok(pass.add_to_graph(graph)?)
+    Ok(pass.expand_into(graph)?)
 }
 
 // TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?

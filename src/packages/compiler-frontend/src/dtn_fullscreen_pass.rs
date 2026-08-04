@@ -32,14 +32,14 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 }
 ";
 
-/// A whole fullscreen pass from just a fragment shader, as a `Cfn` node: a
+/// A whole fullscreen pass from just a fragment shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
-/// graph (`add_to_graph`), rendering with the built-in bufferless-triangle
+/// graph (`expand_into`), rendering with the built-in bufferless-triangle
 /// vertex stage into the connected color attachment. The required pins are
 /// `pub` typed fields to connect directly; `new` reflects the fragment's entire
 /// bind-group interface into one flat, name-addressed pin per shader entry - a
 /// texture, a sampler, or an individual uniform-buffer field - reached through
-/// the inherited `DataNode::input_pin(name)`, exactly like an `Irn*` node's pins:
+/// the inherited `DataNode::input_pin(name)`, exactly like an atomic node's pins:
 ///
 /// ```ignore
 /// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
@@ -47,7 +47,7 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass.color_attachment.connect(initial_color_attachment(...));
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
-/// let color = pass.add_to_graph(&mut graph)?;
+/// let color = pass.expand_into(&mut graph)?;
 /// ```
 pub struct DtnFullscreenPass {
     pub label: Option<String>,
@@ -67,7 +67,7 @@ pub struct DtnFullscreenPass {
     fragment_wgsl: String,
     /// Reflected across the built-in vertex + the fragment, group-index dense.
     bind_group_layouts: Vec<ir::BindGroupLayout>,
-    /// One per uniform-buffer binding; `add_to_graph` builds each into an
+    /// One per uniform-buffer binding; `expand_into` builds each into an
     /// `DtnUniformBuffer` holding that buffer's field pins.
     ubos: Vec<UboBinding>,
 }
@@ -184,7 +184,7 @@ impl DtnFullscreenPass {
     /// pins must be connected first: the shader-input producers are forwarded
     /// into the bind groups here, the UBO field pins move into their
     /// `DtnUniformBuffer`, and `render_size` moves into the render pass.
-    pub fn add_to_graph(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let label_prefix = self
             .label
             .as_deref()
@@ -206,7 +206,7 @@ impl DtnFullscreenPass {
                 } => {
                     let producer = input.pin.producer().ok_or_else(|| {
                         format!(
-                            "the '{}' input is unplugged - connect it before add_to_graph",
+                            "the '{}' input is unplugged - connect it before expand_into",
                             input.pin.name
                         )
                     })?;
@@ -230,7 +230,7 @@ impl DtnFullscreenPass {
             let uniform_buffer = {
                 let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
                 uniform_buffer.label = Some(format!("{label_prefix} {}", ubo.binding_name));
-                // The Cfn pins were built from the same reflected layout, in
+                // These pins were built from the same reflected layout, in
                 // field order - move them in wholesale, connections included.
                 uniform_buffer.uniforms = field_pins;
                 graph.add_node(uniform_buffer)
@@ -270,7 +270,7 @@ impl DtnFullscreenPass {
         let color_attachment = self
             .color_attachment
             .producer()
-            .ok_or("the 'color_attachment' pin is unplugged - connect it before add_to_graph")?;
+            .ok_or("the 'color_attachment' pin is unplugged - connect it before expand_into")?;
         render_pass.add_color_attachment("color", color_attachment);
         // Bufferless: three vertices, no vertex or index buffer.
         render_pass
@@ -334,7 +334,7 @@ fn verify_input_names_are_unique(inputs: &[ShaderInput]) -> Result<()> {
     for input in inputs {
         if !seen.insert(input.pin.name.as_str()) {
             return Err(format!(
-                "duplicate shader input name '{}' (a uniform field colliding with a binding, or with a Cfn pin name) - rename it in the shader",
+                "duplicate shader input name '{}' (a uniform field colliding with a binding, or with a built-in pin name) - rename it in the shader",
                 input.pin.name
             )
             .into());
@@ -475,14 +475,14 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 .unwrap()
                 .connect(graph.add_node_constant(Vec4Value(glam::Vec4::ONE)))
                 .unwrap();
-            pass.add_to_graph(&mut graph).unwrap()
+            pass.expand_into(&mut graph).unwrap()
         };
         graph.set_output(pass);
 
         assert!(codegen(&graph.into_node()).is_ok());
     }
 
-    /// An unplugged shader input is caught by `add_to_graph` (its producer is
+    /// An unplugged shader input is caught by `expand_into` (its producer is
     /// forwarded there, so it can't wait for codegen).
     #[test]
     fn unplugged_shader_input_errs_at_add_to_graph() {
@@ -496,6 +496,6 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             wgpu::TextureFormat::Rgba8Unorm,
             ColorValue::new(0., 0., 0., 0.),
         ));
-        assert!(pass.add_to_graph(&mut graph).is_err());
+        assert!(pass.expand_into(&mut graph).is_err());
     }
 }

@@ -32,7 +32,7 @@ pub fn convert_depth_to_image() -> Result<IrNode> {
         pass.render_size.connect(depth_size);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("depth_texture")?.connect(depth)?;
-        pass.add_to_graph(&mut graph)?
+        pass.expand_into(&mut graph)?
     };
     graph.set_output(render_pass);
     Ok(graph.into_node())

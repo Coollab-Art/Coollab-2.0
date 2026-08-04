@@ -53,8 +53,8 @@ impl OutputPinSpec {
     }
 }
 
-/// A node whose pins carry `Data` - the trait shared by every `Irn*` node
-/// (`IrNode` delegates to the inner node) and the frontend's `Cfn*` nodes.
+/// A node whose pins carry `Data` - the trait shared by every node, atomic
+/// (`IrNode` delegates to the inner node) and composite alike.
 /// Anything generic over nodes (the editor, the variables plugger) takes this
 /// and treats both families alike: enumerate/wire pins without knowing the
 /// concrete type. Named for the data-flow node family - the planned v1-style
@@ -123,7 +123,7 @@ pub enum IrNode {
     PerChannel(DtnPerChannel),
     VideoPlayer(DtnVideoPlayer),
     // Sources. The varying-data-type ones (Constant/Variable/GraphInput) store an
-    // erased `*Source` payload; their typed `Irn*<T>` builders feed `add_node`.
+    // erased `*Source` payload; their typed `Dtn*<T>` builders feed `add_node`.
     Constant(ConstantSource),
     Variable(VariableSource),
     RenderSize(DtnRenderSize),
@@ -553,10 +553,10 @@ impl IrGraph {
 
 /// Build a self-contained subgraph node: a fresh `IrGraph` populated by
 /// `build`, whose returned producer becomes the graph's output. The routine wrap
-/// for storing appended-style construction (e.g. a `Cfn` node) into the
+/// for storing appended-style construction (e.g. a composite node) into the
 /// `IrNode` container fields (`DtnSwitcher.subgraphs`,
 /// `DtnFrameHistoryRead.fallback`, `DtnPerChannel.inner`):
-/// `subgraph(|graph| cfn.add_to_graph(graph))?`.
+/// `subgraph(|graph| composite.expand_into(graph))?`.
 pub fn subgraph<P: IntoOutputPin>(
     build: impl FnOnce(&mut IrGraph) -> Result<P>,
 ) -> Result<IrNode> {

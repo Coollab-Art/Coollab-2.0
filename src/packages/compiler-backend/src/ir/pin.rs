@@ -257,7 +257,7 @@ impl<K: StaticPinKind> InputPin<K> {
 
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
-    /// producer (e.g. a `Cfn` node handing its `color_attachment` pin's producer
+    /// producer (e.g. a composite node handing its `color_attachment` pin's producer
     /// to `DtnRenderPass::add_color_attachment`).
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)

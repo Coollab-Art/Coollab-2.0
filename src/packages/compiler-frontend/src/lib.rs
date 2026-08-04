@@ -32,8 +32,8 @@ pub use square_render_size::*;
 
 // The layer/linker stack is disabled pending its full redesign (it predates the
 // IR design and its only consumer, editor-dioxus, is excluded from the
-// workspace). The files are kept intact for reference; they target pre-`Cfn`
-// APIs, so re-enabling them means updating them.
+// workspace). The files are kept intact for reference; they target APIs from
+// before the composite-node model, so re-enabling them means updating them.
 // pub mod compile_switcher;
 // pub mod link;
 pub mod isf;
