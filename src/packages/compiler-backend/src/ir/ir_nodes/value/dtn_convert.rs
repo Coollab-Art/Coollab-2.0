@@ -2,8 +2,8 @@ use crate::ir::{
     DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
     OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
-use ir_derive::NodePins;
 use derivative::Derivative;
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 

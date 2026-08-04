@@ -652,14 +652,15 @@ impl Codegen {
             // a `PerChannel` inner) nobody has - it stays a parameter the
             // container supplies per call, which is what `Source::GraphInput`
             // is. See `85-IrGraph and OpList.md`.
-            IrNode::GraphInput(source) => GeneratedNode::Single(
-                match view.input_refs.get(source.slot) {
+            IrNode::GraphInput(source) => {
+                GeneratedNode::Single(match view.input_refs.get(source.slot) {
                     Some(supplied) => *supplied,
                     None => OutputPinRef::Source(
-                        self.out.add_source(Source::GraphInput { slot: source.slot }),
+                        self.out
+                            .add_source(Source::GraphInput { slot: source.slot }),
                     ),
-                },
-            ),
+                })
+            }
         };
         memo.nodes.insert(index, generated.clone());
         Ok(generated)

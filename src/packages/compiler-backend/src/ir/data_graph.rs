@@ -1,6 +1,6 @@
 use crate::ir::{
     AnyDataNode, DataNode, DtnGraphInput, InputPin, InputPinView, IrGraph, NodeIndex, NodeOutputs,
-    OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
+    OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use runtime::operations::prelude::WithDataType;
 use utils::Result;
@@ -68,24 +68,19 @@ impl DataGraph {
     /// pins from this graph's address space to the target's real producers
     /// first - so a child is expanded already wired. Children push straight into
     /// the target, so there is no index-offset splice step.
-    fn expand_children(self, graph: &mut IrGraph) -> Result<Vec<NodeOutputs>> {
-        let mut expanded: Vec<NodeOutputs> = Vec::with_capacity(self.nodes.len());
-        for (index, mut node) in self.nodes.into_iter().enumerate() {
+    fn expand_children(
+        nodes: Vec<Box<dyn AnyDataNode>>,
+        graph: &mut IrGraph,
+    ) -> Result<Vec<NodeOutputs>> {
+        let mut expanded: Vec<NodeOutputs> = Vec::with_capacity(nodes.len());
+        for (index, mut node) in nodes.into_iter().enumerate() {
             for pin in node.input_pins_mut() {
                 let Some(from) = pin.from() else { continue };
-                // A child may only read a child added before it.
-                let Some(producer) = expanded
-                    .get(from.node.0)
-                    .map(|outputs: &NodeOutputs| outputs.at(from.output))
-                    .transpose()?
-                else {
-                    return Err(format!(
-                        "node {index}'s '{}' pin reads node {} , which is not (yet) in this graph - a node may only read one added before it",
-                        pin.name(),
-                        from.node.0
-                    )
-                    .into());
-                };
+                let producer = translate(
+                    &expanded,
+                    from,
+                    &format!("node {index}'s '{}' pin", pin.name()),
+                )?;
                 pin.connect(producer)?;
             }
             expanded.push(node.expand_into_dyn(graph)?);
@@ -101,13 +96,8 @@ impl DataGraph {
         outputs
             .into_iter()
             .map(|(name, output)| {
-                let address = output.address;
-                let producer = expanded
-                    .get(address.node.0)
-                    .ok_or_else(|| {
-                        format!("the '{name}' output reads a node that is not in this graph")
-                    })?
-                    .at(address.output)?;
+                let producer =
+                    translate(expanded, output.address, &format!("the '{name}' output"))?;
                 Ok((name, producer))
             })
             .collect::<Result<Vec<_>>>()
@@ -115,12 +105,34 @@ impl DataGraph {
     }
 }
 
+/// This graph's address space -> the target's producers. `reader` names who is
+/// reading, for the error. A node addressed past what has been expanded is a
+/// forward reference: a child may only read one added before it.
+fn translate(
+    expanded: &[NodeOutputs],
+    address: OutputPinAddress,
+    reader: &str,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    expanded
+        .get(address.node.0)
+        .ok_or_else(|| {
+            format!(
+                "{reader} reads node {}, which is not (yet) in this graph - a node may only read one added before it",
+                address.node.0
+            )
+        })?
+        .at(address.output)
+}
+
 impl DataNode for DataGraph {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.inputs.iter().map(|pin| pin as &dyn InputPinView).collect()
+        self.inputs
+            .iter()
+            .map(|pin| pin as &dyn InputPinView)
+            .collect()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         self.inputs
@@ -139,8 +151,8 @@ impl DataNode for DataGraph {
 impl TypedDataNode for DataGraph {
     type Outputs = Result<NodeOutputs>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let outputs = self.outputs.clone();
-        let expanded = self.expand_children(graph)?;
+        let Self { nodes, outputs, .. } = self;
+        let expanded = Self::expand_children(nodes, graph)?;
         Self::resolve_outputs(outputs, &expanded)
     }
 }
@@ -173,7 +185,11 @@ mod tests {
         let outputs = graph.add_node(data_graph).unwrap();
         graph.set_output(outputs.sole().unwrap());
 
-        assert_eq!(graph.nodes.len(), 3, "the children land in the target graph");
+        assert_eq!(
+            graph.nodes.len(),
+            3,
+            "the children land in the target graph"
+        );
         assert!(codegen(&graph).is_ok());
     }
 

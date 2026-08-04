@@ -223,17 +223,12 @@ pub trait TypedDataNode: DataNode {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs;
 }
 
-/// The object-safe erased form of `TypedDataNode`, so a container can hold a
-/// `Box<dyn AnyDataNode>` of *any* node (`DtnSwitcher`'s scenes, a `DataGraph`'s
-/// children). **Nobody implements this by hand** - the blanket impl below
-/// derives it from the one `expand_into` a node writes, which is legal precisely
-/// because nothing else implements it.
-///
-/// It cannot be merged into `TypedDataNode`: `dyn Trait` requires every
-/// associated type to be *specified*, so a merged trait would force
-/// `Box<dyn TypedDataNode<Outputs = ..>>` and a heterogeneous collection would
-/// become impossible. (The by-value `self` is not the blocker - that can be
-/// hidden from a vtable with `where Self: Sized`.) See `135-Dtn Nodes and Compiler Phases.md`.
+/// The object-safe erased form of `TypedDataNode`, letting a container hold a
+/// `Box<dyn AnyDataNode>` of any node. **Nobody implements this by hand** - the
+/// blanket impl below derives it from the one `expand_into` a node writes.
+/// It cannot be merged into `TypedDataNode`, whose associated `Outputs` would
+/// have to be specified to name a `dyn` of it - see
+/// `135-Dtn Nodes and Compiler Phases.md`.
 pub trait AnyDataNode: DataNode {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs>;
     /// `IrNode`/`IrGraph` and `DataGraph` all want `Clone`, and a
@@ -456,7 +451,11 @@ impl NodeOutputs {
             .get(index)
             .map(|(_, producer)| *producer)
             .ok_or_else(|| {
-                format!("output slot {index} is out of range ({} outputs)", self.0.len()).into()
+                format!(
+                    "output slot {index} is out of range ({} outputs)",
+                    self.0.len()
+                )
+                .into()
             })
     }
 
@@ -654,10 +653,9 @@ impl IrGraph {
 /// **The whole compiler for one compilation unit**: expand `node` into a fresh
 /// `IrGraph`, then codegen that into the executable desc. Run once for the root
 /// and once per *gated* container body (a switcher scene, a frame-history
-/// fallback, a `PerChannel` inner), which is why `codegen` re-enters here - not
-/// a phase violation but a unit boundary, exactly as a compiler handles
-/// separately-compiled modules. See `135-Dtn Nodes and Compiler Phases.md`
-/// and `85-IrGraph and OpList.md`.
+/// fallback, a `PerChannel` inner) - which is why `codegen` re-enters here.
+/// Errors if the unit declares blackboard variables, which nothing collects yet.
+/// See `135-Dtn Nodes and Compiler Phases.md` and `85-IrGraph and OpList.md`.
 pub fn compile(node: Box<dyn AnyDataNode>) -> Result<RtFunctionDesc> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
@@ -683,8 +681,11 @@ pub fn verify_signature(
     parameters: &[DataType],
     outputs: &[DataType],
 ) -> Result<()> {
-    let actual_parameters: Vec<DataType> =
-        node.input_pins().iter().map(|pin| pin.data_type()).collect();
+    let actual_parameters: Vec<DataType> = node
+        .input_pins()
+        .iter()
+        .map(|pin| pin.data_type())
+        .collect();
     if actual_parameters != parameters {
         return Err(format!(
             "this container needs a body taking {parameters:?}, but the node it holds takes {actual_parameters:?}"
@@ -838,7 +839,10 @@ mod tests {
     #[test]
     fn graph_outputs_report_their_producers_data_type() {
         let mut graph = DataGraph::new();
-        let constant = graph.add_node(DtnConstant::new(FloatValue(1.0))).sole().unwrap();
+        let constant = graph
+            .add_node(DtnConstant::new(FloatValue(1.0)))
+            .sole()
+            .unwrap();
         graph.set_output(constant);
 
         assert_eq!(graph.output_pins()[0].data_type, DataType::Float);

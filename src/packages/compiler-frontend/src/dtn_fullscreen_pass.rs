@@ -168,6 +168,64 @@ impl DataNode for DtnFullscreenPass {
     }
 }
 
+/// Where each shader-input pin lands, derived by matching its name against the
+/// reflected interface (`new` verified names are unique, so the lookup is
+/// well-defined): a texture/sampler pin's producer goes straight into its
+/// group's bind-group entries, while a UBO field pin is handed back whole, to
+/// move into its buffer node.
+type EntriesPerGroup = Vec<Vec<(String, OutputPin<TypedAtConstruction>)>>;
+type UboFieldPins = HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>>;
+
+fn sort_inputs_to_destinations(
+    inputs: Vec<InputPin<TypedAtConstruction>>,
+    bind_group_layouts: &[ir::BindGroupLayout],
+    ubos: &[UboBinding],
+) -> Result<(EntriesPerGroup, UboFieldPins)> {
+    // The group whose layout declares `pin_name` as a non-buffer binding.
+    let binding_group_of = |pin_name: &str| -> Option<u32> {
+        bind_group_layouts
+            .iter()
+            .enumerate()
+            .find_map(|(group, layout)| {
+                layout
+                    .entries
+                    .iter()
+                    .any(|entry| {
+                        entry.name == pin_name
+                            && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
+                    })
+                    .then_some(group as u32)
+            })
+    };
+
+    let mut entries_per_group: EntriesPerGroup = vec![Vec::new(); bind_group_layouts.len()];
+    let mut ubo_field_pins = UboFieldPins::new();
+    for pin in inputs {
+        if let Some(group) = binding_group_of(&pin.name) {
+            let producer = pin.producer().ok_or_else(|| {
+                format!(
+                    "the '{}' input is unplugged - connect it before expanding the pass",
+                    pin.name
+                )
+            })?;
+            entries_per_group[group as usize].push((pin.name, producer));
+        } else if let Some(ubo) = ubos
+            .iter()
+            .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
+        {
+            ubo_field_pins
+                .entry((ubo.group, ubo.binding_name.clone()))
+                .or_default()
+                .push(pin);
+        } else {
+            // `new` built every pin from this same reflected interface.
+            debug_assert!(false, "pin '{}' matches no shader entry", pin.name);
+            return Err(format!("pin '{}' matches no shader entry", pin.name).into());
+        }
+    }
+    Ok((entries_per_group, ubo_field_pins))
+}
+
 /// Binding names are shader globals (unique), but UBO *field* names live in a
 /// separate namespace - a global `t_diffuse` and a struct member
 /// `Params.t_diffuse` are both legal WGSL and would collide once flattened, so
@@ -200,54 +258,8 @@ impl TypedDataNode for DtnFullscreenPass {
             .unwrap_or("Fullscreen Pass")
             .to_owned();
 
-        // Sort each shader input to where it lands, derived by matching the
-        // pin's name against the reflected interface (`new` verified names are
-        // unique, so the lookup is well-defined): a direct texture/sampler
-        // binding forwards its producer into its group's bind-group entries; a
-        // UBO field pin is collected to move into its buffer node below.
-        let mut entries_per_group: Vec<Vec<(String, OutputPin<TypedAtConstruction>)>> =
-            vec![Vec::new(); self.bind_group_layouts.len()];
-        let mut ubo_field_pins: HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>> =
-            HashMap::new();
-        let binding_of = |pin_name: &str| -> Option<u32> {
-            self.bind_group_layouts
-                .iter()
-                .enumerate()
-                .find_map(|(group, layout)| {
-                    layout
-                        .entries
-                        .iter()
-                        .any(|entry| {
-                            entry.name == pin_name
-                                && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
-                        })
-                        .then_some(group as u32)
-                })
-        };
-        for pin in self.inputs {
-            if let Some(group) = binding_of(&pin.name) {
-                let producer = pin.producer().ok_or_else(|| {
-                    format!(
-                        "the '{}' input is unplugged - connect it before expand_into",
-                        pin.name
-                    )
-                })?;
-                entries_per_group[group as usize].push((pin.name, producer));
-            } else if let Some(ubo) = self
-                .ubos
-                .iter()
-                .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
-            {
-                ubo_field_pins
-                    .entry((ubo.group, ubo.binding_name.clone()))
-                    .or_default()
-                    .push(pin);
-            } else {
-                // `new` built every pin from the same reflected interface.
-                debug_assert!(false, "pin '{}' matches no shader entry", pin.name);
-                return Err(format!("pin '{}' matches no shader entry", pin.name).into());
-            }
-        }
+        let (mut entries_per_group, mut ubo_field_pins) =
+            sort_inputs_to_destinations(self.inputs, &self.bind_group_layouts, &self.ubos)?;
         for ubo in self.ubos {
             let field_pins = ubo_field_pins
                 .remove(&(ubo.group, ubo.binding_name.clone()))
