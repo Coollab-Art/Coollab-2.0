@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoOutputPin, DataNode, OutputPinSpec, TypedAtConstruction,
+    DataNode, InputPin, InputPinView, IntoOutputPin, OutputPinSpec, TypedAtConstruction,
     impl_ir_node,
 };
 use ir_derive::NodePins;

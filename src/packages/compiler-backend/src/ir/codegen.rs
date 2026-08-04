@@ -308,14 +308,10 @@ impl Codegen {
                     InputPin::new(self.resolve_pin(view, memo, &node.magnification)?);
                 let minification =
                     InputPin::new(self.resolve_pin(view, memo, &node.minification)?);
-                let mipmap =
-                    InputPin::new(self.resolve_pin(view, memo, &node.mipmap_mode)?);
-                let address_mode_u =
-                    self.resolve_optional_pin(view, memo, &node.address_mode_u)?;
-                let address_mode_v =
-                    self.resolve_optional_pin(view, memo, &node.address_mode_v)?;
-                let address_mode_w =
-                    self.resolve_optional_pin(view, memo, &node.address_mode_w)?;
+                let mipmap = InputPin::new(self.resolve_pin(view, memo, &node.mipmap_mode)?);
+                let address_mode_u = self.resolve_optional_pin(view, memo, &node.address_mode_u)?;
+                let address_mode_v = self.resolve_optional_pin(view, memo, &node.address_mode_v)?;
+                let address_mode_w = self.resolve_optional_pin(view, memo, &node.address_mode_w)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::Sampler(OpSamplerDesc {
@@ -418,8 +414,7 @@ impl Codegen {
             }
             IrNode::ColorAttachment(op) => {
                 let image = self.resolve_pin(view, memo, &op.image)?;
-                let clear_color =
-                    self.resolve_optional_pin(view, memo, &op.clear_color)?;
+                let clear_color = self.resolve_optional_pin(view, memo, &op.clear_color)?;
                 op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
                     OpColorAttachmentDesc {
                         label: op.label.clone(),
@@ -430,8 +425,7 @@ impl Codegen {
             }
             IrNode::DepthStencilAttachment(op) => {
                 let depth = self.resolve_pin(view, memo, &op.depth)?;
-                let clear_depth =
-                    self.resolve_optional_pin(view, memo, &op.clear_depth)?;
+                let clear_depth = self.resolve_optional_pin(view, memo, &op.clear_depth)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::DepthStencilAttachment(
@@ -1049,9 +1043,7 @@ mod tests {
 
     fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
         let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-        uninit
-            .size
-            .connect(graph.add_node(DtnRenderSize));
+        uninit.size.connect(graph.add_node(DtnRenderSize));
         graph.add_node(uninit).into_output_pin()
     }
 
@@ -1236,8 +1228,7 @@ mod tests {
 
         let read = {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
-            read
-                .frames_ago
+            read.frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
             graph.add_node(read)
         };
@@ -1245,9 +1236,7 @@ mod tests {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut produced = DtnFlatColor::new();
         produced.color.connect(color);
-        produced
-            .size
-            .connect(graph.add_node(DtnRenderSize));
+        produced.size.connect(graph.add_node(DtnRenderSize));
         let produced = graph.add_node(produced);
 
         let mut write = DtnFrameHistoryWrite::new(history_id, 2);

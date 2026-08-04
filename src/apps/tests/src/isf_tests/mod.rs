@@ -2,7 +2,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrGraph, DtnLoadImage};
+use compiler_backend::ir::{DtnLoadImage, Ir, IrGraph};
 use compiler_frontend::isf::DtnIsf;
 use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
@@ -114,14 +114,13 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
         let mut load = DtnLoadImage::new();
         load.label = Some("ISF test image".to_owned());
-        load
-            .path
+        load.path
             .connect(parent.add_node_constant(PathValue::new(test_image_path)));
         parent.add_node(load)
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
-    let output = node
-        .expand_into(&mut parent)
+    let output = parent
+        .add_node(node)
         .map_err(|e| format!("Compilation failed: {e}"))?;
     parent.set_output(output);
 

@@ -251,8 +251,7 @@ pub(super) fn create_pass_nodes(
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph());
-            read
-                .frames_ago
+            read.frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
             let source = graph.add_node(read);
             named_buffer_sources.insert(buffer.name.clone(), source);
@@ -379,9 +378,7 @@ pub(super) fn create_pass_nodes(
                         let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
                         let mut flat_color = DtnFlatColor::new();
                         flat_color.color.connect(color);
-                        flat_color
-                            .size
-                            .connect(graph.add_node(DtnRenderSize));
+                        flat_color.size.connect(graph.add_node(DtnRenderSize));
                         graph.add_node(flat_color)
                     }),
                 };
@@ -504,9 +501,7 @@ fn transparent_fallback_graph() -> IrNode {
     flat_color
         .color
         .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
-    flat_color
-        .size
-        .connect(graph.add_node(DtnRenderSize));
+    flat_color.size.connect(graph.add_node(DtnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()

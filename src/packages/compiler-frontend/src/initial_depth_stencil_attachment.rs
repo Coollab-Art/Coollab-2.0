@@ -1,6 +1,4 @@
-use compiler_backend::ir::{
-    DtnDepthStencilAttachment, IrGraph, DtnUninitializedDepth, OutputPin,
-};
+use compiler_backend::ir::{DtnDepthStencilAttachment, DtnUninitializedDepth, IrGraph, OutputPin};
 use runtime::operations::prelude::{DtyDepthStencilAttachment, DtyImageSize};
 use runtime::operations::wgpu;
 use values::prelude::FloatValue;
@@ -21,9 +19,7 @@ pub fn initial_depth_stencil_attachment(
     let uninitialized_depth = graph.add_node(uninitialized_depth);
 
     let mut depth_stencil_attachment = DtnDepthStencilAttachment::new();
-    depth_stencil_attachment
-        .depth
-        .connect(uninitialized_depth);
+    depth_stencil_attachment.depth.connect(uninitialized_depth);
     depth_stencil_attachment.set_clear_depth(graph.add_node_constant(FloatValue(1.0)));
     graph.add_node(depth_stencil_attachment)
 }

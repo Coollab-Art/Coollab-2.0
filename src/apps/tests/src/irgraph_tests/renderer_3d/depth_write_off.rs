@@ -60,7 +60,7 @@ pub fn test() -> Result<Ir> {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(final_pass_1.get("color")?)?;
         side_by_side.add_image(final_pass_2.get("color")?)?;
-        side_by_side.expand_into(&mut graph)?
+        graph.add_node(side_by_side)?
     };
     graph.set_output(side_by_side);
 

@@ -1,6 +1,6 @@
 // See `90-DtnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
-use crate::ir::{InputPin, InputPinView, DataNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 

@@ -5,7 +5,7 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, DtnBindGroup, DtnBindGroupLayout, IrGraph, DtnRenderPipeline, OutputPin,
+    self, DtnBindGroup, DtnBindGroupLayout, DtnRenderPipeline, IrGraph, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};

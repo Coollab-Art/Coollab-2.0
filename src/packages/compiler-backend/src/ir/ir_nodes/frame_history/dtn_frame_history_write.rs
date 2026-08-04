@@ -1,4 +1,6 @@
-use crate::ir::{InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex};
+use crate::ir::{
+    DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPinSpec, TypedDataNode,
+};
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
@@ -43,9 +45,15 @@ impl DataNode for DtnFrameHistoryWrite {
 
 // An output-less sink: `add_node` returns `()`.
 impl IntoIrNode for DtnFrameHistoryWrite {
-    type Outputs = ();
     fn into_node(self) -> IrNode {
         IrNode::FrameHistoryWrite(self)
     }
-    fn make_outputs(_base: NodeIndex, _node: &IrNode) -> Self::Outputs {}
+}
+
+/// A sink: it captures a frame and produces nothing.
+impl TypedDataNode for DtnFrameHistoryWrite {
+    type Outputs = ();
+    fn expand_into(self, graph: &mut IrGraph) {
+        graph.push(self.into_node());
+    }
 }

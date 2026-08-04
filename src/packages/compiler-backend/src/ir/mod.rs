@@ -17,13 +17,13 @@
 //! `125-Multi-Output Operations.md`.
 
 mod bind_group_layout;
-mod ir_nodes;
 mod codegen;
+mod ir_nodes;
 mod pin;
 mod ubo_layout;
 pub use bind_group_layout::*;
-pub use ir_nodes::*;
 pub use codegen::codegen;
+pub use ir_nodes::*;
 pub(crate) use pin::connected_pin;
 pub use pin::{
     ConnectInto, InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
@@ -189,31 +189,96 @@ impl DataNode for IrNode {
     }
 }
 
-/// A node that can be added to an `IrGraph` via `graph.add_node`, producing the
-/// handle to the added *node* (not its pin): `OutputPin<DataType>` for a
-/// single-output node, `()` for an output-less sink (e.g. `DtnFrameHistoryWrite`),
-/// or (later) a node-defined struct for a multi-output node. Read a single output
-/// via `OutputPin::output_pin` or the implicit `OutputPin<T>` coercion at a `connect`
-/// site. Implemented by every node whose output shape is statically known:
-/// single-output operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`),
-/// the typed source builders (`DtnVariable<T>`, `DtnConstant<V>`, `DtnGraphInput<T>`),
-/// and the output-less `DtnFrameHistoryWrite`. See `94-Typed Node Creation.md`,
-/// `104-Zero-Output IrNodes.md`, and `108-Pin-Model Overhaul.md`.
-pub trait IntoIrNode {
+/// **The one insertion method every node writes.** Expanding a node means
+/// putting it into a graph: an atomic pushes its single `IrNode`, a composite
+/// appends the many nodes it stands for. `Outputs` is what the caller gets back,
+/// per node: `OutputPin<T>` for a single statically-typed output, `()` for a
+/// sink (`DtnFrameHistoryWrite`), `NodeOutputs` when the output *set* is only
+/// known at build time (a render pass, a graph), and `Result<..>` for a
+/// composite, whose expansion can fail. Keeping it an associated type is what
+/// makes `pin.connect(graph.add_node(node))` a *compile*-time type check.
+/// See `94-Typed Node Creation.md`, `104-Zero-Output IrNodes.md`,
+/// `108-Pin-Model Overhaul.md`, and `117-Typed Producers.md`.
+pub trait TypedDataNode: DataNode {
     type Outputs;
-    fn into_node(self) -> IrNode;
-    /// Build the handle to a node placed at `base` (its `OutputPin`, `()`, ...).
-    /// `node` is the just-erased node, so a dynamically-typed handle
-    /// (`NodeOutputs`) can capture its output data type.
-    fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs;
 }
 
-/// For a single-output node: implements `IntoIrNode` (the typed `add_node` handle,
-/// the `IrNode` enum variant, `make_outputs`) *and* the node's `output_pins`
-/// descriptor, both from one output-type token - so the data type is declared once,
-/// in the node's own file. `boxed` wraps the enum payload in a `Box`. Invoke it
-/// next to the struct; a node whose output type isn't a single fixed token (`DtnConvertTo`,
-/// `IrGraph`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+/// The object-safe erased form of `TypedDataNode`, so a container can hold a
+/// `Box<dyn AnyDataNode>` of *any* node (`DtnSwitcher`'s scenes, a `DataGraph`'s
+/// children). **Nobody implements this by hand** - the blanket impl below
+/// derives it from the one `expand_into` a node writes, which is legal precisely
+/// because nothing else implements it.
+///
+/// It cannot be merged into `TypedDataNode`: `dyn Trait` requires every
+/// associated type to be *specified*, so a merged trait would force
+/// `Box<dyn TypedDataNode<Outputs = ..>>` and a heterogeneous collection would
+/// become impossible. (The by-value `self` is not the blocker - that can be
+/// hidden from a vtable with `where Self: Sized`.)
+pub trait AnyDataNode: DataNode {
+    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs>;
+}
+
+impl<N> AnyDataNode for N
+where
+    N: TypedDataNode + 'static,
+    N::Outputs: ErasedOutputs,
+{
+    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs> {
+        (*self).expand_into(graph).erase()
+    }
+}
+
+/// Erases any `TypedDataNode::Outputs` shape into the universal named producer
+/// set. Implemented once per *shape*, never per node.
+pub trait ErasedOutputs {
+    fn erase(self) -> Result<NodeOutputs>;
+}
+
+impl<K: PinKind> ErasedOutputs for OutputPin<K> {
+    fn erase(self) -> Result<NodeOutputs> {
+        Ok(NodeOutputs::new(vec![(
+            "output".to_owned(),
+            self.into_output_pin(),
+        )]))
+    }
+}
+
+/// A sink node produces nothing.
+impl ErasedOutputs for () {
+    fn erase(self) -> Result<NodeOutputs> {
+        Ok(NodeOutputs::default())
+    }
+}
+
+impl ErasedOutputs for NodeOutputs {
+    fn erase(self) -> Result<NodeOutputs> {
+        Ok(self)
+    }
+}
+
+/// A composite's fallible expansion.
+impl<T: ErasedOutputs> ErasedOutputs for Result<T> {
+    fn erase(self) -> Result<NodeOutputs> {
+        self?.erase()
+    }
+}
+
+/// Erasure into the `IrNode` enum - how an *atomic* node reaches the graph's
+/// `Vec<IrNode>`. Generated by `impl_ir_node!`; a composite has none (it has no
+/// single variant to be).
+pub trait IntoIrNode {
+    fn into_node(self) -> IrNode;
+}
+
+/// For a single-output atomic node: implements `IntoIrNode` (its `IrNode` enum
+/// variant), `TypedDataNode` (the typed `add_node` handle) *and* the node's
+/// `output_pins` descriptor, all from one output-type token - so the data type is
+/// declared once, in the node's own file. `boxed` wraps the enum payload in a
+/// `Box`. Invoke it next to the struct, iff the type is an atomic node: that
+/// invocation *is* the atomic/composite distinction. A node whose output shape
+/// isn't a single fixed token (`DtnConvertTo`, `DtnRenderPass`, `IrGraph`)
+/// hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
@@ -224,12 +289,15 @@ macro_rules! impl_ir_node {
     (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
         pastey::paste! {
             impl $crate::ir::IntoIrNode for $ty {
-                type Outputs = $crate::ir::OutputPin<[<Dty $data_type>]>;
                 fn into_node($self) -> $crate::ir::IrNode {
                     $into
                 }
-                fn make_outputs(base: $crate::ir::NodeIndex, _node: &$crate::ir::IrNode) -> Self::Outputs {
-                    $crate::ir::OutputPin::new($crate::ir::OutputPinAddress::new(base))
+            }
+            impl $crate::ir::TypedDataNode for $ty {
+                type Outputs = $crate::ir::OutputPin<[<Dty $data_type>]>;
+                fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
+                    let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                    $crate::ir::OutputPin::new($crate::ir::OutputPinAddress::new(index))
                 }
             }
             impl $ty {
@@ -322,10 +390,7 @@ impl NodeOutputs {
                 .map(|(output, spec)| {
                     (
                         spec.name,
-                        OutputPin::new_typed(
-                            OutputPinAddress { node, output },
-                            spec.data_type,
-                        ),
+                        OutputPin::new_typed(OutputPinAddress { node, output }, spec.data_type),
                     )
                 })
                 .collect(),
@@ -368,24 +433,33 @@ impl NodeOutputs {
 }
 
 impl IntoIrNode for IrGraph {
-    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         IrNode::Graph(Box::new(self))
     }
-    fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeOutputs::of_node(base, node)
+}
+
+impl TypedDataNode for IrGraph {
+    type Outputs = NodeOutputs;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let node = self.into_node();
+        let index = graph.push(node.clone());
+        NodeOutputs::of_node(index, &node)
     }
 }
 
-/// A pre-erased node nests via `add_node` like any other; its output type is not
+/// A pre-erased node nests via `add_node` like any other; its output set is not
 /// statically known, so the handle is the runtime-typed `NodeOutputs`.
 impl IntoIrNode for IrNode {
-    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         self
     }
-    fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeOutputs::of_node(base, node)
+}
+
+impl TypedDataNode for IrNode {
+    type Outputs = NodeOutputs;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let index = graph.push(self.clone());
+        NodeOutputs::of_node(index, &self)
     }
 }
 
@@ -415,15 +489,6 @@ impl IrGraph {
         Self::default()
     }
 
-    /// Add a node, returning the handle to the added *node*: a `OutputPin<DataType>`
-    /// for a single-output node, `()` for an output-less sink (e.g.
-    /// `DtnFrameHistoryWrite`). A single-output `OutputPin` plugs straight into a
-    /// same-data-type pin (`InputPin::connect` accepts it), or yields its
-    /// `OutputPin<T>` via ``. Sources whose data type is
-    /// value-dependent are built with `DtnVariable::<T>::new` /
-    /// `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
-    /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
-    /// `108-Pin-Model Overhaul.md`.
     /// The graph's program-global registrations (blackboard variables,
     /// frame-history ids); construction code registers through this.
     pub fn ctx(&self) -> &IrConstructionCtx {
@@ -433,12 +498,24 @@ impl IrGraph {
         &mut self.ctx
     }
 
-    pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> N::Outputs {
-        let node = node.into_node();
+    /// Expand `node` into this graph - **one syntax for every node**, atomic or
+    /// composite - returning that node's own `Outputs`: an `OutputPin<T>` for a
+    /// single statically-typed output, `()` for a sink, `NodeOutputs` when the
+    /// output set is build-time-variable, `Result<..>` for a composite. Sources
+    /// whose data type is value-dependent are built with `DtnVariable::<T>::new`
+    /// / `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
+    /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
+    /// `108-Pin-Model Overhaul.md`.
+    pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
+        node.expand_into(self)
+    }
+
+    /// Append one already-erased node, returning where it landed. The primitive
+    /// every atomic's `expand_into` is built on.
+    pub(crate) fn push(&mut self, node: IrNode) -> NodeIndex {
         let index = NodeIndex(self.nodes.len());
-        let outputs = N::make_outputs(index, &node);
         self.nodes.push(node);
-        outputs
+        index
     }
 
     /// Add a constant-value source, returning its typed node handle. Sugar for
@@ -534,9 +611,7 @@ impl IrGraph {
 /// `IrNode` container fields (`DtnSwitcher.subgraphs`,
 /// `DtnFrameHistoryRead.fallback`, `DtnPerChannel.inner`):
 /// `subgraph(|graph| composite.expand_into(graph))?`.
-pub fn subgraph<P: IntoOutputPin>(
-    build: impl FnOnce(&mut IrGraph) -> Result<P>,
-) -> Result<IrNode> {
+pub fn subgraph<P: IntoOutputPin>(build: impl FnOnce(&mut IrGraph) -> Result<P>) -> Result<IrNode> {
     let mut graph = IrGraph::new();
     let output = build(&mut graph)?;
     graph.set_output(output);

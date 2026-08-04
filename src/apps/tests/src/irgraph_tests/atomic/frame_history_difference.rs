@@ -18,7 +18,7 @@ pub fn test() -> Result<Ir> {
     let mut main = IrGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let moving_disk = DtnShadertoy::new(
+    let moving_disk = main.add_node(DtnShadertoy::new(
         r"
 void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
@@ -26,8 +26,7 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
 }",
-    )
-    .expand_into(&mut main)?;
+    ))?;
 
     // Capture each frame; we only ever read 1 frame ago.
     let history_id = main.ctx_mut().allocate_frame_history_id();
@@ -66,7 +65,7 @@ void main() {
         )?;
         node.input_pin("current")?.connect(moving_disk)?;
         node.input_pin("previous")?.connect(previous)?;
-        node.expand_into(&mut main)?
+        main.add_node(node)?
     };
 
     main.set_output(difference);

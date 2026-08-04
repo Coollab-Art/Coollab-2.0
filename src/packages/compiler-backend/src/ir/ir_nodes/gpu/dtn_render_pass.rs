@@ -1,6 +1,6 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeOutputs,
-    NodeIndex, connected_pin,
+    ConnectInto, DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, NodeOutputs,
+    OutputPinSpec, TypedDataNode, connected_pin,
 };
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
@@ -57,7 +57,8 @@ impl DtnRenderPass {
     /// derived from the `DtnBindGroupLayout` it was built on. Order-independent;
     /// an empty group simply has no entry.
     pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin(format!("bind_group_{}", self.bind_groups.len()), producer);
+        let (pin, result) =
+            connected_pin(format!("bind_group_{}", self.bind_groups.len()), producer);
         self.bind_groups.push(pin);
         result
     }
@@ -158,11 +159,16 @@ impl DataNode for DtnRenderPass {
 /// `get(name)` (or `sole()` when there is exactly one).
 /// See `125-Multi-Output Operations.md`.
 impl IntoIrNode for DtnRenderPass {
-    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         IrNode::RenderPass(Box::new(self))
     }
-    fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeOutputs::of_node(base, node)
+}
+
+impl TypedDataNode for DtnRenderPass {
+    type Outputs = NodeOutputs;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let node = self.into_node();
+        let index = graph.push(node.clone());
+        NodeOutputs::of_node(index, &node)
     }
 }

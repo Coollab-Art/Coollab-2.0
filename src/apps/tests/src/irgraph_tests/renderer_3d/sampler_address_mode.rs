@@ -69,7 +69,7 @@ pub fn test() -> Result<Ir> {
         ));
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;
-        pass.expand_into(&mut graph)?
+        graph.add_node(pass)?
     };
     graph.set_output(render_pass);
 

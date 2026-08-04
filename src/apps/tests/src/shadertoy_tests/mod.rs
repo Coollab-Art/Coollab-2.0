@@ -70,8 +70,8 @@ fn build_ir_graph(path: &Path) -> Result<Ir> {
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
     let mut graph = IrGraph::new();
-    let image = DtnShadertoy::new(isf_content)
-        .expand_into(&mut graph)
+    let image = graph
+        .add_node(DtnShadertoy::new(isf_content))
         .map_err(|e| format!("Compilation failed: {e}"))?;
     graph.set_output(image);
     Ok(Ir::from_graph(graph))

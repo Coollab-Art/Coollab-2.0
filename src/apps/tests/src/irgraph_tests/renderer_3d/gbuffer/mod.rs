@@ -27,7 +27,7 @@ pub fn test() -> Result<Ir> {
         depth_vis
             .depth
             .connect(gbuffer_pass.get("depth")?)?;
-        depth_vis.expand_into(&mut graph)?
+        graph.add_node(depth_vis)?
     };
 
     let side_by_side = {
@@ -36,7 +36,7 @@ pub fn test() -> Result<Ir> {
         side_by_side.add_image(gbuffer_pass.get("albedo")?)?;
         side_by_side.add_image(gbuffer_pass.get("normal")?)?;
         side_by_side.add_image(depth_vis);
-        side_by_side.expand_into(&mut graph)?
+        graph.add_node(side_by_side)?
     };
     graph.set_output(side_by_side);
     Ok(Ir::from_graph(graph))
@@ -233,7 +233,7 @@ fn lighting_pass(
     pass.input_pin("normal_texture")?
         .connect(gbuffer_pass.get("normal")?)?;
     pass.input_pin("samp")?.connect(sampler)?;
-    Ok(pass.expand_into(graph)?)
+    Ok(graph.add_node(pass)?)
 }
 
 // TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?

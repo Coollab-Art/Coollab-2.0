@@ -98,9 +98,7 @@ pub fn reflect_ubo_layout_of_binding(
             continue;
         }
         let naga::ir::TypeInner::Struct { members, span } = &ty.inner else {
-            return Err(
-                format!("uniform binding '{binding_name}' is not a struct block").into(),
-            );
+            return Err(format!("uniform binding '{binding_name}' is not a struct block").into());
         };
         return ubo_layout_from_struct(module, members, *span, binding_name);
     }

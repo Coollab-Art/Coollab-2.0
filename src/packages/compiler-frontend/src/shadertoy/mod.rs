@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
     DataNode, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
     DtnShaderModule, DtnUniformBuffer, DtnVariable, InputPinView, IntoOutputPin, IrGraph,
-    OutputPin, OutputPinSpec,
+    OutputPin, OutputPinSpec, TypedDataNode,
 };
 use ir_derive::NodePins;
 use runtime::operations::{
@@ -44,42 +44,6 @@ impl DtnShadertoy {
         Self {
             shader_code: shader_code.into(),
         }
-    }
-
-    /// Appends the shader's whole pass (UBO, pipeline, render pass) into
-    /// `graph`, returning the rendered image.
-    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-        // image-dependent passes (image-call expansion, sampler aliasing) run later in
-        // `ShaderCodeBuilder::build`, once the image names are known.
-        let fragment_tu =
-            parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
-
-        let isf_name = "some_shadertoy"; // TODO
-
-        let fragment_code = ast::emit(&fragment_tu);
-
-        let ShaderCodeBuildOutput {
-            code_builder,
-            uniforms,
-        } = build_shader_code(
-            &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
-            graph,
-            isf_name,
-        )?;
-
-        let shader_code = code_builder.build(&fragment_code)?;
-
-        let fragment_module = glsl_to_naga_module(
-            &shader_code,
-            naga::ShaderStage::Fragment,
-            Default::default(),
-        )?;
-        let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, graph)?;
-
-        // TODO(ISF) debug option to print the graph and surface the output
-
-        create_render_pass_node(isf_name, &fragment_module, ubo, graph)
     }
 }
 
@@ -183,14 +147,28 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer, graph_desc)?;
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iTime",
+                producer,
+                graph_desc,
+            )?;
         }
         if uses_timedelta {
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer, graph_desc)?;
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iTimeDelta",
+                producer,
+                graph_desc,
+            )?;
         }
         if uses_framerate {
             // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
@@ -199,7 +177,14 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
             convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer, graph_desc)?;
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iFrameRate",
+                producer,
+                graph_desc,
+            )?;
         }
     }
 
@@ -216,17 +201,38 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             },
         );
         let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(code_builder, uniforms, "int", "iFrame", producer, graph_desc)?;
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "int",
+            "iFrame",
+            producer,
+            graph_desc,
+        )?;
     }
 
     if contains_keyword(shader_code, "iDate") {
         let producer =
             graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer, graph_desc)?;
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "iDate",
+            producer,
+            graph_desc,
+        )?;
     }
     if contains_keyword(shader_code, "iMouse") {
         let producer = graph_desc.add_node_constant(Vec4Value::new(0., 0., 0., 0.));
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer, graph_desc)?;
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "iMouse",
+            producer,
+            graph_desc,
+        )?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
@@ -395,7 +401,44 @@ pub(super) fn create_render_pass_node(
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };
-    render_pass
-        .get("color")?
-        .try_typed::<DtyImage>()
+    render_pass.get("color")?.try_typed::<DtyImage>()
+}
+
+impl TypedDataNode for DtnShadertoy {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    /// Appends the shader's whole pass (UBO, pipeline, render pass) into
+    /// `graph`, returning the rendered image.
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
+        // image-dependent passes (image-call expansion, sampler aliasing) run later in
+        // `ShaderCodeBuilder::build`, once the image names are known.
+        let fragment_tu =
+            parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
+
+        let isf_name = "some_shadertoy"; // TODO
+
+        let fragment_code = ast::emit(&fragment_tu);
+
+        let ShaderCodeBuildOutput {
+            code_builder,
+            uniforms,
+        } = build_shader_code(
+            &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
+            graph,
+            isf_name,
+        )?;
+
+        let shader_code = code_builder.build(&fragment_code)?;
+
+        let fragment_module = glsl_to_naga_module(
+            &shader_code,
+            naga::ShaderStage::Fragment,
+            Default::default(),
+        )?;
+        let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, graph)?;
+
+        // TODO(ISF) debug option to print the graph and surface the output
+
+        create_render_pass_node(isf_name, &fragment_module, ubo, graph)
+    }
 }

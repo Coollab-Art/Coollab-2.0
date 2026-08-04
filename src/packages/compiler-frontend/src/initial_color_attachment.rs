@@ -1,6 +1,4 @@
-use compiler_backend::ir::{
-    DtnColorAttachment, IrGraph, DtnUninitializedImage, OutputPin,
-};
+use compiler_backend::ir::{DtnColorAttachment, DtnUninitializedImage, IrGraph, OutputPin};
 use runtime::operations::prelude::{DtyColorAttachment, DtyImageSize};
 use runtime::operations::wgpu;
 use values::prelude::ColorValue;

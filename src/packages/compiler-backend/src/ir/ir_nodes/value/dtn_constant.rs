@@ -1,4 +1,7 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, OutputPin, OutputPinAddress, StaticPinKind};
+use crate::ir::{
+    DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
+    OutputPinSpec, StaticPinKind, TypedDataNode,
+};
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
@@ -15,18 +18,34 @@ impl<V: TypedValue> DtnConstant<V> {
     }
 }
 
+/// A source: no inputs, one output typed by `V` - the same single source of
+/// truth `into_node` bakes into the erased `ConstantSource`.
+impl<V: TypedValue> DataNode for DtnConstant<V>
+where
+    V::DataType: WithDataType,
+{
+    fn label(&self) -> Option<&str> {
+        None
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", V::DataType::DATA_TYPE)]
+    }
+}
+
 impl<V: TypedValue> IntoIrNode for DtnConstant<V>
 where
     V::DataType: StaticPinKind,
 {
-    type Outputs = OutputPin<V::DataType>;
     fn into_node(self) -> IrNode {
         IrNode::Constant(ConstantSource {
             value: self.value.into_value(),
         })
-    }
-    fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
-        OutputPin::new(OutputPinAddress::new(base))
     }
 }
 
@@ -48,6 +67,20 @@ impl DataNode for ConstantSource {
         vec![]
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", DataType::of_value(&self.value))]
+        vec![OutputPinSpec::new(
+            "output",
+            DataType::of_value(&self.value),
+        )]
+    }
+}
+
+impl<V: TypedValue> TypedDataNode for DtnConstant<V>
+where
+    V::DataType: StaticPinKind + WithDataType,
+{
+    type Outputs = OutputPin<V::DataType>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let index = graph.push(self.into_node());
+        OutputPin::new(OutputPinAddress::new(index))
     }
 }

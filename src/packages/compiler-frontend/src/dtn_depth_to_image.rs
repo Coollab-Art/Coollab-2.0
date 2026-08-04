@@ -25,34 +25,6 @@ impl DtnDepthToImage {
             depth: InputPin::new("depth"),
         }
     }
-
-    /// Appends the visualization's IR nodes into `graph`, returning the
-    /// grayscale image. The `depth` pin must be connected first.
-    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let depth = self
-            .depth
-            .producer()
-            .ok_or("the 'depth' pin is unplugged - connect it before expand_into")?;
-        let depth_size = graph.add_node(DtnImageSize::new(depth));
-
-        // No clear color: the fullscreen pass overwrites every pixel anyway, so
-        // the attachment loads the uninitialized image rather than clearing it.
-        let color_attachment = {
-            let mut init_image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-            init_image.size.connect(depth_size);
-            let init_image = graph.add_node(init_image);
-            let mut color_attachment = DtnColorAttachment::new();
-            color_attachment.image.connect(init_image);
-            graph.add_node(color_attachment)
-        };
-
-        let mut pass = DtnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
-        pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
-        pass.render_size.connect(depth_size);
-        pass.color_attachment.connect(color_attachment);
-        pass.input_pin("depth_texture")?.connect(depth)?;
-        pass.expand_into(graph)
-    }
 }
 
 impl DataNode for DtnDepthToImage {
@@ -81,3 +53,34 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(vec3f(depth), 1.0);
 }
 ";
+
+impl TypedDataNode for DtnDepthToImage {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    /// Appends the visualization's IR nodes into `graph`, returning the
+    /// grayscale image. The `depth` pin must be connected first.
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let depth = self
+            .depth
+            .producer()
+            .ok_or("the 'depth' pin is unplugged - connect it before expand_into")?;
+        let depth_size = graph.add_node(DtnImageSize::new(depth));
+
+        // No clear color: the fullscreen pass overwrites every pixel anyway, so
+        // the attachment loads the uninitialized image rather than clearing it.
+        let color_attachment = {
+            let mut init_image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+            init_image.size.connect(depth_size);
+            let init_image = graph.add_node(init_image);
+            let mut color_attachment = DtnColorAttachment::new();
+            color_attachment.image.connect(init_image);
+            graph.add_node(color_attachment)
+        };
+
+        let mut pass = DtnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
+        pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
+        pass.render_size.connect(depth_size);
+        pass.color_attachment.connect(color_attachment);
+        pass.input_pin("depth_texture")?.connect(depth)?;
+        graph.add_node(pass)
+    }
+}

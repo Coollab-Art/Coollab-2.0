@@ -1,4 +1,7 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, OutputPin, OutputPinAddress, StaticPinKind};
+use crate::ir::{
+    DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
+    OutputPinSpec, StaticPinKind, TypedDataNode,
+};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -42,15 +45,36 @@ impl<T> DtnGraphInput<T> {
     }
 }
 
+/// A source: no inputs, one output typed by `T` - the same `T::DATA_TYPE`
+/// `into_node` bakes into the erased payload.
+impl<T: WithDataType> DataNode for DtnGraphInput<T> {
+    fn label(&self) -> Option<&str> {
+        None
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", T::DATA_TYPE)]
+    }
+}
+
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnGraphInput<T> {
-    type Outputs = OutputPin<T>;
     fn into_node(self) -> IrNode {
         IrNode::GraphInput(GraphInputSource {
             slot: self.slot,
             data_type: T::DATA_TYPE,
         })
     }
-    fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
-        OutputPin::new(OutputPinAddress::new(base))
+}
+
+impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnGraphInput<T> {
+    type Outputs = OutputPin<T>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let index = graph.push(self.into_node());
+        OutputPin::new(OutputPinAddress::new(index))
     }
 }

@@ -145,10 +145,7 @@ mod tests {
         let mut node = {
             let mut graph = IrGraph::new();
             graph.add_boundary_input::<DtyImage>("inputImage");
-            let wired = InputPin::new_connected(
-                "wired",
-                graph.add_node_constant(FloatValue(1.0)),
-            );
+            let wired = InputPin::new_connected("wired", graph.add_node_constant(FloatValue(1.0)));
             graph.inputs.push(wired);
             graph.into_node()
         };

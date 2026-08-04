@@ -1,6 +1,6 @@
 use crate::isf::DtnIsf;
 use compiler_backend::ir::{
-    ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec,
+    ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec, TypedDataNode,
 };
 use ir_derive::NodePins;
 use runtime::operations::prelude::{DataType, DtyImage};
@@ -34,10 +34,28 @@ impl DtnSideBySide {
         self.images.push(pin);
         result
     }
+}
 
+impl DataNode for DtnSideBySide {
+    fn label(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.input_pins_impl()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        self.input_pins_mut_impl()
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
+}
+
+impl TypedDataNode for DtnSideBySide {
+    type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends the compositing pass into `graph`, returning the combined image.
     /// All image pins must be connected (`add_image` connects on the spot).
-    pub fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let image_count = self.images.len();
         debug_assert!(image_count >= 2, "DtnSideBySide needs at least two images");
 
@@ -74,25 +92,15 @@ void main() {{
         let mut isf_node = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
         for (i, image) in self.images.into_iter().enumerate() {
             let producer = image.producer().ok_or_else(|| {
-                format!("the '{}' pin is unplugged - connect it before expand_into", image.name)
+                format!(
+                    "the '{}' pin is unplugged - connect it before expand_into",
+                    image.name
+                )
             })?;
-            isf_node.input_pin(&format!("image_{i}"))?.connect(producer)?;
+            isf_node
+                .input_pin(&format!("image_{i}"))?
+                .connect(producer)?;
         }
-        isf_node.expand_into(graph)
-    }
-}
-
-impl DataNode for DtnSideBySide {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::Image)]
+        graph.add_node(isf_node)
     }
 }

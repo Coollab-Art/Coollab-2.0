@@ -9,17 +9,17 @@
 //! node stays here at the root. See `131-IrNode and Operation Folders.md`.
 
 mod audio;
+mod dtn_switcher;
+mod dtn_video_player;
 mod frame_history;
 mod gpu;
 mod image;
-mod dtn_switcher;
-mod dtn_video_player;
 mod value;
 
 pub use audio::*;
+pub use dtn_switcher::*;
+pub use dtn_video_player::*;
 pub use frame_history::*;
 pub use gpu::*;
 pub use image::*;
-pub use dtn_switcher::*;
-pub use dtn_video_player::*;
 pub use value::*;

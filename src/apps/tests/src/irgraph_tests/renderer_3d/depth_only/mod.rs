@@ -105,7 +105,7 @@ pub fn test() -> Result<Ir> {
         depth_vis
             .depth
             .connect(depth_pass.get("depth")?)?;
-        depth_vis.expand_into(&mut graph)?
+        graph.add_node(depth_vis)?
     };
     graph.set_output(depth_vis);
 

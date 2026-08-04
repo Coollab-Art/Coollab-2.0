@@ -85,7 +85,7 @@ fn main() -> @location(0) vec4f {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(blue.into_output_pin())?;
         side_by_side.add_image(render_pass.get("color")?)?;
-        side_by_side.expand_into(&mut graph)?
+        graph.add_node(side_by_side)?
     };
     graph.set_output(side_by_side);
 

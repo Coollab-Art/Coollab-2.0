@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    InputPin, IrRenderSize, IrGraph, DtnRenderSize, DtnRenderSizeExpression, OutputPin,
+    DtnRenderSize, DtnRenderSizeExpression, InputPin, IrGraph, IrRenderSize, OutputPin,
 };
 use runtime::operations::prelude::DtyImageSize;
 

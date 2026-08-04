@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, DataNode, OutputPinSpec, connected_pin, impl_ir_node,
+    ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
 };
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;

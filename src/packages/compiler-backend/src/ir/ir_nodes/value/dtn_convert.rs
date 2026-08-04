@@ -1,6 +1,6 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, OutputPin, OutputPinAddress, StaticPinKind,
-    TypedAtConstruction,
+    DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
+    OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
@@ -56,15 +56,36 @@ impl<To: WithDataType> DtnConvertTo<To> {
     }
 }
 
+/// One producer pin in, one `To`-typed output - the same `To::DATA_TYPE`
+/// `into_node` bakes into the erased `ConvertNode`.
+impl<To: WithDataType> DataNode for DtnConvertTo<To> {
+    fn label(&self) -> Option<&str> {
+        None
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![&self.input]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![&mut self.input]
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", To::DATA_TYPE)]
+    }
+}
+
 impl<To: WithDataType + StaticPinKind> IntoIrNode for DtnConvertTo<To> {
-    type Outputs = OutputPin<To>;
     fn into_node(self) -> IrNode {
         IrNode::Convert(ConvertNode {
             input: self.input,
             to: To::DATA_TYPE,
         })
     }
-    fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
-        OutputPin::new(OutputPinAddress::new(base))
+}
+
+impl<To: WithDataType + StaticPinKind> TypedDataNode for DtnConvertTo<To> {
+    type Outputs = OutputPin<To>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let index = graph.push(self.into_node());
+        OutputPin::new(OutputPinAddress::new(index))
     }
 }

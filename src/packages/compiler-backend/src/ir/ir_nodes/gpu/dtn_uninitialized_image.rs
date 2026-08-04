@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, DataNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;

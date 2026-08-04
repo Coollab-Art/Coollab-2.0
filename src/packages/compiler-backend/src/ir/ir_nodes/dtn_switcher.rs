@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{InputPinView, IrNode, DataNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, InputPinView, IrNode, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 

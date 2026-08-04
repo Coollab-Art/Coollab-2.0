@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, DataNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, InputPinView, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 

@@ -17,10 +17,9 @@ pub fn test() -> Result<Ir> {
     let mut main = IrGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
-    let image = DtnShadertoy::new(
+    let image = main.add_node(DtnShadertoy::new(
         "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
-    )
-    .expand_into(&mut main)?;
+    ))?;
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
     let history_id = main.ctx_mut().allocate_frame_history_id();

@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, DataNode, OutputPinSpec, TypedAtConstruction, impl_ir_node,
+    DataNode, InputPin, InputPinView, OutputPinSpec, TypedAtConstruction, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -25,11 +25,7 @@ impl IrRenderSize {
         if let Some(render_size) = &self.render_size {
             pins.push(render_size);
         }
-        pins.extend(
-            self.named_inputs
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
+        pins.extend(self.named_inputs.iter().map(|pin| pin as &dyn InputPinView));
         pins
     }
 

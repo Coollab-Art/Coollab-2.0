@@ -51,13 +51,27 @@ pub(super) fn add_builtin_isf_uniforms(
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "TIMEDELTA", producer, graph_desc)?;
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "TIMEDELTA",
+                producer,
+                graph_desc,
+            )?;
         }
         if uses_time {
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "TIME", producer, graph_desc)?;
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "TIME",
+                producer,
+                graph_desc,
+            )?;
         }
     }
 
@@ -74,7 +88,14 @@ pub(super) fn add_builtin_isf_uniforms(
             },
         );
         let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(code_builder, uniforms, "int", "FRAMEINDEX", producer, graph_desc)?;
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "int",
+            "FRAMEINDEX",
+            producer,
+            graph_desc,
+        )?;
     }
 
     if contains_keyword(combined_code, "DATE") {
@@ -330,13 +351,11 @@ fn add_audio_input(
     input_duration: Duration,
     output_sample_count: Option<u32>,
 ) -> OutputPin<DtyMultiChannelBuffer> {
-    graph
-        .add_node(DtnAudioInput {
-            label: Some(format!("Audio input for '{name}'")),
-            input_duration,
-            output_sample_count,
-        })
-        
+    graph.add_node(DtnAudioInput {
+        label: Some(format!("Audio input for '{name}'")),
+        input_duration,
+        output_sample_count,
+    })
 }
 
 /// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
@@ -403,9 +422,7 @@ pub(super) fn input_pin_of_isf_input(
     input: &isf::VariableBlueprint,
 ) -> Result<Option<InputPin<TypedAtConstruction>>> {
     Ok(match &input.metadata {
-        isf::Metadata::Image {} => {
-            Some(InputPin::new_typed(input.NAME.clone(), DataType::Image))
-        }
+        isf::Metadata::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::Image)),
         isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => None,
         _ => {
             let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
