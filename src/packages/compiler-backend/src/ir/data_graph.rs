@@ -148,7 +148,7 @@ impl TypedDataNode for DataGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnFlatColor, DtnRenderSize, IntoIrNode, codegen};
+    use crate::ir::{DtnConstant, DtnFlatColor, DtnRenderSize, codegen};
     use values::prelude::ColorValue;
 
     /// Two children wired to each other flatten into one `IrGraph`, and the

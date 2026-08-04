@@ -721,46 +721,6 @@ out vec4 gl_FragColor;
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn passindex_in_directive_is_rejected() {
-        // A directive branching on PASSINDEX would bake in the wrong pass - reject it.
-        assert!(
-            check_no_pass_index_in_directives("#if PASSINDEX == 0\nvoid main() {}\n#endif")
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn passindex_in_runtime_if_is_allowed() {
-        // The spec-compliant usage: PASSINDEX in a runtime `if`, not a directive.
-        assert!(
-            check_no_pass_index_in_directives("void main() { if (PASSINDEX == 0) {} }").is_ok()
-        );
-    }
-
-    #[test]
-    #[allow(clippy::field_reassign_with_default)]
-    fn test_has_custom_size() {
-        let mut pass = isf::Pass::default();
-        pass.WIDTH = None;
-        pass.HEIGHT = None;
-        assert!(!has_custom_size(&pass));
-        pass.WIDTH = Some("$WIDTH".into());
-        pass.HEIGHT = None;
-        assert!(!has_custom_size(&pass));
-        pass.WIDTH = Some("$HEIGHT".into());
-        pass.HEIGHT = None;
-        assert!(has_custom_size(&pass));
-        pass.WIDTH = Some("$WIDTH*2".into());
-        pass.HEIGHT = None;
-        assert!(has_custom_size(&pass));
-    }
-}
-
 impl TypedDataNode for DtnIsf {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends the whole compiled ISF (UBOs, pipelines, one render pass per
@@ -876,5 +836,45 @@ impl TypedDataNode for DtnIsf {
             &render_size_expressions,
             graph,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passindex_in_directive_is_rejected() {
+        // A directive branching on PASSINDEX would bake in the wrong pass - reject it.
+        assert!(
+            check_no_pass_index_in_directives("#if PASSINDEX == 0\nvoid main() {}\n#endif")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn passindex_in_runtime_if_is_allowed() {
+        // The spec-compliant usage: PASSINDEX in a runtime `if`, not a directive.
+        assert!(
+            check_no_pass_index_in_directives("void main() { if (PASSINDEX == 0) {} }").is_ok()
+        );
+    }
+
+    #[test]
+    #[allow(clippy::field_reassign_with_default)]
+    fn test_has_custom_size() {
+        let mut pass = isf::Pass::default();
+        pass.WIDTH = None;
+        pass.HEIGHT = None;
+        assert!(!has_custom_size(&pass));
+        pass.WIDTH = Some("$WIDTH".into());
+        pass.HEIGHT = None;
+        assert!(!has_custom_size(&pass));
+        pass.WIDTH = Some("$HEIGHT".into());
+        pass.HEIGHT = None;
+        assert!(has_custom_size(&pass));
+        pass.WIDTH = Some("$WIDTH*2".into());
+        pass.HEIGHT = None;
+        assert!(has_custom_size(&pass));
     }
 }

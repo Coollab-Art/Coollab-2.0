@@ -186,6 +186,138 @@ fn verify_input_names_are_unique(inputs: &[InputPin<TypedAtConstruction>]) -> Re
     Ok(())
 }
 
+impl TypedDataNode for DtnFullscreenPass {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    /// Appends the pass's IR nodes (shader modules, layouts, bind groups, UBOs,
+    /// pipeline, render pass) into `graph`, returning the rendered image. All
+    /// pins must be connected first: the shader-input producers are forwarded
+    /// into the bind groups here, the UBO field pins move into their
+    /// `DtnUniformBuffer`, and `render_size` moves into the render pass.
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let label_prefix = self
+            .label
+            .as_deref()
+            .unwrap_or("Fullscreen Pass")
+            .to_owned();
+
+        // Sort each shader input to where it lands, derived by matching the
+        // pin's name against the reflected interface (`new` verified names are
+        // unique, so the lookup is well-defined): a direct texture/sampler
+        // binding forwards its producer into its group's bind-group entries; a
+        // UBO field pin is collected to move into its buffer node below.
+        let mut entries_per_group: Vec<Vec<(String, OutputPin<TypedAtConstruction>)>> =
+            vec![Vec::new(); self.bind_group_layouts.len()];
+        let mut ubo_field_pins: HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>> =
+            HashMap::new();
+        let binding_of = |pin_name: &str| -> Option<u32> {
+            self.bind_group_layouts
+                .iter()
+                .enumerate()
+                .find_map(|(group, layout)| {
+                    layout
+                        .entries
+                        .iter()
+                        .any(|entry| {
+                            entry.name == pin_name
+                                && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
+                        })
+                        .then_some(group as u32)
+                })
+        };
+        for pin in self.inputs {
+            if let Some(group) = binding_of(&pin.name) {
+                let producer = pin.producer().ok_or_else(|| {
+                    format!(
+                        "the '{}' input is unplugged - connect it before expand_into",
+                        pin.name
+                    )
+                })?;
+                entries_per_group[group as usize].push((pin.name, producer));
+            } else if let Some(ubo) = self
+                .ubos
+                .iter()
+                .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
+            {
+                ubo_field_pins
+                    .entry((ubo.group, ubo.binding_name.clone()))
+                    .or_default()
+                    .push(pin);
+            } else {
+                // `new` built every pin from the same reflected interface.
+                debug_assert!(false, "pin '{}' matches no shader entry", pin.name);
+                return Err(format!("pin '{}' matches no shader entry", pin.name).into());
+            }
+        }
+        for ubo in self.ubos {
+            let field_pins = ubo_field_pins
+                .remove(&(ubo.group, ubo.binding_name.clone()))
+                .unwrap_or_default();
+            let uniform_buffer = {
+                let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
+                uniform_buffer.label = Some(format!("{label_prefix} {}", ubo.binding_name));
+                // These pins were built from the same reflected layout, in
+                // field order - move them in wholesale, connections included.
+                uniform_buffer.uniforms = field_pins;
+                graph.add_node(uniform_buffer)
+            };
+            entries_per_group[ubo.group as usize]
+                .push((ubo.binding_name, uniform_buffer.into_output_pin()));
+        }
+
+        let mut layouts =
+            BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, &label_prefix);
+
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = vec![self.color_format.into()];
+            pipeline
+                .vertex_shader
+                .connect(graph.add_node(DtnShaderModule::wgsl(
+                    FULLSCREEN_VERTEX_WGSL,
+                    ShaderStage::Vertex,
+                )));
+            pipeline
+                .fragment_shader
+                .connect(graph.add_node(DtnShaderModule::wgsl(
+                    self.fragment_wgsl,
+                    ShaderStage::Fragment,
+                )));
+            layouts.connect_to_pipeline(&mut pipeline);
+            graph.add_node(pipeline)
+        };
+
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.label = self.label;
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size = self.render_size;
+        let color_attachment = self
+            .color_attachment
+            .producer()
+            .ok_or("the 'color_attachment' pin is unplugged - connect it before expand_into")?;
+        render_pass.add_color_attachment("color", color_attachment);
+        // Bufferless: three vertices, no vertex or index buffer.
+        render_pass
+            .vertex_end
+            .connect(graph.add_node_constant(UintValue(3)));
+        for (group_index, entries) in entries_per_group.into_iter().enumerate() {
+            if entries.is_empty() {
+                continue; // An empty group has no layout node and needs no bind group.
+            }
+            let bind_group = layouts.build_bind_group(
+                graph,
+                group_index as u32,
+                Some(format!("{label_prefix} bind group {group_index}")),
+                entries,
+            )?;
+            render_pass.add_bind_group(bind_group);
+        }
+        layouts.verify_all_bind_groups_created()?;
+
+        let render_pass = graph.add_node(render_pass);
+        render_pass.get("color")?.try_typed::<DtyImage>()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,137 +475,5 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             ColorValue::new(0., 0., 0., 0.),
         ));
         assert!(graph.add_node(pass).is_err());
-    }
-}
-
-impl TypedDataNode for DtnFullscreenPass {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the pass's IR nodes (shader modules, layouts, bind groups, UBOs,
-    /// pipeline, render pass) into `graph`, returning the rendered image. All
-    /// pins must be connected first: the shader-input producers are forwarded
-    /// into the bind groups here, the UBO field pins move into their
-    /// `DtnUniformBuffer`, and `render_size` moves into the render pass.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let label_prefix = self
-            .label
-            .as_deref()
-            .unwrap_or("Fullscreen Pass")
-            .to_owned();
-
-        // Sort each shader input to where it lands, derived by matching the
-        // pin's name against the reflected interface (`new` verified names are
-        // unique, so the lookup is well-defined): a direct texture/sampler
-        // binding forwards its producer into its group's bind-group entries; a
-        // UBO field pin is collected to move into its buffer node below.
-        let mut entries_per_group: Vec<Vec<(String, OutputPin<TypedAtConstruction>)>> =
-            vec![Vec::new(); self.bind_group_layouts.len()];
-        let mut ubo_field_pins: HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>> =
-            HashMap::new();
-        let binding_of = |pin_name: &str| -> Option<u32> {
-            self.bind_group_layouts
-                .iter()
-                .enumerate()
-                .find_map(|(group, layout)| {
-                    layout
-                        .entries
-                        .iter()
-                        .any(|entry| {
-                            entry.name == pin_name
-                                && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
-                        })
-                        .then_some(group as u32)
-                })
-        };
-        for pin in self.inputs {
-            if let Some(group) = binding_of(&pin.name) {
-                let producer = pin.producer().ok_or_else(|| {
-                    format!(
-                        "the '{}' input is unplugged - connect it before expand_into",
-                        pin.name
-                    )
-                })?;
-                entries_per_group[group as usize].push((pin.name, producer));
-            } else if let Some(ubo) = self
-                .ubos
-                .iter()
-                .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
-            {
-                ubo_field_pins
-                    .entry((ubo.group, ubo.binding_name.clone()))
-                    .or_default()
-                    .push(pin);
-            } else {
-                // `new` built every pin from the same reflected interface.
-                debug_assert!(false, "pin '{}' matches no shader entry", pin.name);
-                return Err(format!("pin '{}' matches no shader entry", pin.name).into());
-            }
-        }
-        for ubo in self.ubos {
-            let field_pins = ubo_field_pins
-                .remove(&(ubo.group, ubo.binding_name.clone()))
-                .unwrap_or_default();
-            let uniform_buffer = {
-                let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
-                uniform_buffer.label = Some(format!("{label_prefix} {}", ubo.binding_name));
-                // These pins were built from the same reflected layout, in
-                // field order - move them in wholesale, connections included.
-                uniform_buffer.uniforms = field_pins;
-                graph.add_node(uniform_buffer)
-            };
-            entries_per_group[ubo.group as usize]
-                .push((ubo.binding_name, uniform_buffer.into_output_pin()));
-        }
-
-        let mut layouts =
-            BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, &label_prefix);
-
-        let pipeline = {
-            let mut pipeline = DtnRenderPipeline::new();
-            pipeline.color_targets = vec![self.color_format.into()];
-            pipeline
-                .vertex_shader
-                .connect(graph.add_node(DtnShaderModule::wgsl(
-                    FULLSCREEN_VERTEX_WGSL,
-                    ShaderStage::Vertex,
-                )));
-            pipeline
-                .fragment_shader
-                .connect(graph.add_node(DtnShaderModule::wgsl(
-                    self.fragment_wgsl,
-                    ShaderStage::Fragment,
-                )));
-            layouts.connect_to_pipeline(&mut pipeline);
-            graph.add_node(pipeline)
-        };
-
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.label = self.label;
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size = self.render_size;
-        let color_attachment = self
-            .color_attachment
-            .producer()
-            .ok_or("the 'color_attachment' pin is unplugged - connect it before expand_into")?;
-        render_pass.add_color_attachment("color", color_attachment);
-        // Bufferless: three vertices, no vertex or index buffer.
-        render_pass
-            .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
-        for (group_index, entries) in entries_per_group.into_iter().enumerate() {
-            if entries.is_empty() {
-                continue; // An empty group has no layout node and needs no bind group.
-            }
-            let bind_group = layouts.build_bind_group(
-                graph,
-                group_index as u32,
-                Some(format!("{label_prefix} bind group {group_index}")),
-                entries,
-            )?;
-            render_pass.add_bind_group(bind_group);
-        }
-        layouts.verify_all_bind_groups_created()?;
-
-        let render_pass = graph.add_node(render_pass);
-        render_pass.get("color")?.try_typed::<DtyImage>()
     }
 }
