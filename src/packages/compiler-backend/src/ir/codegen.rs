@@ -1009,12 +1009,12 @@ mod tests {
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
-    /// attachment per producer, in order), returning its `NodeHandle`. Shader
+    /// attachment per producer, in order), returning its `NodeOutputs`. Shader
     /// source is never compiled by `codegen`, so a placeholder suffices.
     fn add_render_pass(
         graph: &mut IrGraph,
         attachment_images: Vec<OutputPin<TypedAtConstruction>>,
-    ) -> NodeHandle {
+    ) -> NodeOutputs {
         let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
         let pipeline = {
@@ -1085,7 +1085,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.output_pin().unwrap());
+        graph.set_output(pass.sole().unwrap());
         assert!(codegen(&graph.into_node()).is_err());
     }
 
@@ -1102,14 +1102,14 @@ mod tests {
     }
 
     /// Consuming a multi-output node's second output resolves to the generated
-    /// op's output index 1 (guards `NodeHandle::producer` + `resolve_pin_ref`).
+    /// op's output index 1 (guards `NodeOutputs::producer` + `resolve_pin_ref`).
     #[test]
     fn consuming_a_second_output_addresses_output_index_1() {
         let mut graph = IrGraph::new();
         let image_a = add_uninitialized_image(&mut graph);
         let image_b = add_uninitialized_image(&mut graph);
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
-        graph.set_output(pass.output_pin_named("attachment_1").unwrap());
+        graph.set_output(pass.get("attachment_1").unwrap());
 
         let seq = codegen(&graph.into_node()).unwrap();
 
@@ -1135,7 +1135,7 @@ mod tests {
         let pass = add_render_pass(&mut graph, vec![image]);
         // Another reader of the same image.
         graph.add_node(DtnImageSize::new(image));
-        graph.set_output(pass.output_pin_named("attachment_0").unwrap());
+        graph.set_output(pass.get("attachment_0").unwrap());
 
         let seq = codegen(&graph.into_node()).unwrap();
 
@@ -1166,7 +1166,7 @@ mod tests {
         let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
         let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
-        let converted: NodeRef<DtyVec2> = graph.add_node(convert);
+        let converted: OutputPin<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
         let seq = codegen(&graph.into_node()).unwrap();
         let convert = seq
@@ -1323,7 +1323,7 @@ mod tests {
         parent_write.image.connect(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner);
-        parent.set_output(subgraph.output_pin().unwrap());
+        parent.set_output(subgraph.sole().unwrap());
 
         let seq = codegen(&parent.into_node()).unwrap();
 
@@ -1410,7 +1410,7 @@ mod tests {
             .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.output_pin().unwrap());
+        graph.set_output(pass.sole().unwrap());
 
         let seq = codegen(&graph.into_node()).unwrap();
 
@@ -1482,7 +1482,7 @@ mod tests {
 
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
-    fn empty_ubo(graph: &mut IrGraph) -> NodeRef<DtyUniformBuffer> {
+    fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
         graph.add_node(DtnUniformBuffer::new(UboLayout {
             size: 16,
             fields: vec![],
@@ -1490,7 +1490,7 @@ mod tests {
     }
 
     /// A `FlatColor` producer to feed a bind group's texture entry pin.
-    fn flat_color(graph: &mut IrGraph) -> NodeRef<DtyImage> {
+    fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut flat = DtnFlatColor::new();
         flat.color.connect(color);
@@ -1550,7 +1550,7 @@ mod tests {
             .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.output_pin().unwrap());
+        graph.set_output(pass.sole().unwrap());
 
         let seq = codegen(&graph.into_node()).unwrap();
 
@@ -1684,7 +1684,7 @@ mod tests {
                 .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
-            graph.set_output(pass.output_pin().unwrap());
+            graph.set_output(pass.sole().unwrap());
             codegen(&graph.into_node())
         };
 
@@ -1773,7 +1773,7 @@ mod tests {
                 .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
-            graph.set_output(pass.output_pin().unwrap());
+            graph.set_output(pass.sole().unwrap());
             codegen(&graph.into_node())
         };
 

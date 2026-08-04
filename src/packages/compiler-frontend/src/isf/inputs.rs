@@ -245,7 +245,7 @@ fn add_image_node(
     let node = graph.add_node(load_image);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
-        producer: node.output_pin(),
+        producer: node,
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
@@ -310,7 +310,7 @@ fn add_audio_node(
     to_image.buffer.connect(audio);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
-        producer: graph.add_node(to_image).output_pin(),
+        producer: graph.add_node(to_image),
     });
     match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => {
@@ -336,7 +336,7 @@ fn add_audio_input(
             input_duration,
             output_sample_count,
         })
-        .output_pin()
+        
 }
 
 /// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
@@ -351,7 +351,7 @@ fn add_per_channel(
     let mut per_channel = DtnPerChannel::new(inner);
     per_channel.label = label;
     per_channel.audio.connect(capture);
-    graph.add_node(per_channel).output_pin()
+    graph.add_node(per_channel)
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input and records

@@ -121,7 +121,7 @@ impl OutputPin<TypedAtConstruction> {
 /// feed the object-safe connect path. A dedicated trait rather than
 /// `Into<OutputPin<TypedAtConstruction>>` because the erasing blanket `From`
 /// impls would overlap (coherence) with the same-type ones. Implemented by both
-/// `OutputPin` flavors, `NodeRef`, and `NodeHandle`. See `117-Typed Producers.md`.
+/// `OutputPin` flavors, `OutputPin`, and `NodeOutputs`. See `117-Typed Producers.md`.
 pub trait IntoOutputPin {
     fn into_output_pin(self) -> OutputPin<TypedAtConstruction>;
 }
@@ -214,10 +214,10 @@ impl<K: PinKind> InputPin<K> {
     /// happens: `()` for a statically-typed producer into a pin of the same
     /// static kind (a mismatch is a compile error), `Result<()>` when a
     /// runtime-typed end forces a connect-time `DataType` check. Accepts an
-    /// `OutputPin<K>` or a single-output `NodeRef<K>`, so
-    /// `pin.connect(graph.add_node(node))` needs no `.output_pin()`. A
-    /// multi-output-capable `NodeHandle` (nested graph / erased node) does not
-    /// coerce - select its output with `.output_pin()`/`.output_pin_named()`
+    /// `OutputPin<K>` or a single-output `OutputPin<K>`, so
+    /// `pin.connect(graph.add_node(node))` needs no ``. A
+    /// multi-output-capable `NodeOutputs` (nested graph / erased node) does not
+    /// coerce - select its output with ``/`.get()`
     /// first. See `ConnectInto` and `119-Unified Pin Connect.md`.
     pub fn connect<P: ConnectInto<K>>(&mut self, producer: P) -> P::Output {
         producer.connect_into(self)

@@ -19,7 +19,7 @@ pub fn test() -> Result<Ir> {
     let render_size = square_render_size(&mut graph); // Square size so the two situations fit side-by-side undistorted
 
     // First situation: depth_write_off (Magenta depth write OFF, Cyan depth write ON)
-    let mut current_pass_1: Option<NodeHandle> = None;
+    let mut current_pass_1: Option<NodeOutputs> = None;
     add_triangle_to_graph(
         &mut graph,
         render_size,
@@ -38,7 +38,7 @@ pub fn test() -> Result<Ir> {
     )?;
 
     // Second situation: depth_write_on (Magenta depth write ON, Cyan depth write ON)
-    let mut current_pass_2: Option<NodeHandle> = None;
+    let mut current_pass_2: Option<NodeOutputs> = None;
     add_triangle_to_graph(
         &mut graph,
         render_size,
@@ -58,8 +58,8 @@ pub fn test() -> Result<Ir> {
 
     let side_by_side = {
         let mut side_by_side = DtnSideBySide::new();
-        side_by_side.add_image(final_pass_1.output_pin_named("color")?)?;
-        side_by_side.add_image(final_pass_2.output_pin_named("color")?)?;
+        side_by_side.add_image(final_pass_1.get("color")?)?;
+        side_by_side.add_image(final_pass_2.get("color")?)?;
         side_by_side.expand_into(&mut graph)?
     };
     graph.set_output(side_by_side);
@@ -69,12 +69,12 @@ pub fn test() -> Result<Ir> {
 
 fn add_triangle_to_graph(
     graph: &mut IrGraph,
-    render_size: NodeRef<DtyImageSize>,
-    current_pass: &mut Option<NodeHandle>,
+    render_size: OutputPin<DtyImageSize>,
+    current_pass: &mut Option<NodeOutputs>,
     color: [f32; 3],
     position_offset: [f32; 3],
     enable_depth_write: bool,
-) -> Result<NodeHandle> {
+) -> Result<NodeOutputs> {
     let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         7 * 4,
         wgpu::VertexStepMode::Vertex,
@@ -183,7 +183,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         let mut attachment = DtnDepthStencilAttachment::new();
         attachment
             .depth
-            .connect(prev.output_pin_named("depth")?)?;
+            .connect(prev.get("depth")?)?;
         graph.add_node(attachment)
     } else {
         initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float)
@@ -193,7 +193,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         let mut attachment = DtnColorAttachment::new();
         attachment
             .image
-            .connect(prev.output_pin_named("color")?)?;
+            .connect(prev.get("color")?)?;
         graph.add_node(attachment)
     } else {
         initial_color_attachment(

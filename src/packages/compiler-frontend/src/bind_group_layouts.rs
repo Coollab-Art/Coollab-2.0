@@ -5,7 +5,7 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, DtnBindGroup, DtnBindGroupLayout, IrGraph, DtnRenderPipeline, NodeRef, OutputPin,
+    self, DtnBindGroup, DtnBindGroupLayout, IrGraph, DtnRenderPipeline, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
@@ -22,7 +22,7 @@ use utils::Result;
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
-    layout_nodes: Vec<Option<NodeRef<DtyBindGroupLayout>>>,
+    layout_nodes: Vec<Option<OutputPin<DtyBindGroupLayout>>>,
     /// Parallel to `layout_nodes`; set by `build_bind_group`.
     built: Vec<bool>,
 }
@@ -60,7 +60,7 @@ impl BindGroupLayouts {
     /// needs no link).
     pub fn connect_to_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
         for node in self.layout_nodes.iter().flatten() {
-            pipeline.add_bind_group_layout(node.output_pin());
+            pipeline.add_bind_group_layout(*node);
         }
     }
 
@@ -95,7 +95,7 @@ impl BindGroupLayouts {
         for (binding_name, producer) in entries {
             bind_group.add_entry(binding_name, producer);
         }
-        Ok(graph.add_node(bind_group).output_pin())
+        Ok(graph.add_node(bind_group))
     }
 
     /// Errs listing any non-empty group that never got a bind group - wgpu

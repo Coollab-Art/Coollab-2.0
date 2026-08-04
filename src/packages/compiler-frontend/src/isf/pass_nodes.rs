@@ -93,7 +93,7 @@ pub(super) fn create_render_size_expressions(
             label: Some(label),
             render_size: render_size_expr,
         });
-        expressions.insert(key, producer.output_pin());
+        expressions.insert(key, producer);
     }
     Ok(expressions)
 }
@@ -114,7 +114,7 @@ pub(super) fn create_shared_ubo_node(
     for entry in shared_image_entries {
         let mut image_size = DtnImageSize::new(entry.producer);
         image_size.label = Some(format!("Size of '{}' ({isf_name})", entry.name));
-        let producer = graph.add_node(image_size).output_pin();
+        let producer = graph.add_node(image_size);
         uniforms.push((
             size_field_name(&entry.name),
             producer_for_field(graph, producer, "vec2")?,
@@ -144,7 +144,7 @@ pub(super) fn create_shared_ubo_node(
     let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Shared UBO ({isf_name})"));
     connect_uniforms(&mut ubo, uniforms)?;
-    Ok(Some(graph.add_node(ubo).output_pin()))
+    Ok(Some(graph.add_node(ubo)))
 }
 
 /// Builds the IR render-size expression, wiring an `DtnRenderSize` source into
@@ -255,7 +255,7 @@ pub(super) fn create_pass_nodes(
                 .frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
             let source = graph.add_node(read);
-            named_buffer_sources.insert(buffer.name.clone(), source.output_pin());
+            named_buffer_sources.insert(buffer.name.clone(), source);
         }
     }
     // The magenta debug fallback for transient buffers read before being
@@ -382,7 +382,7 @@ pub(super) fn create_pass_nodes(
                         flat_color
                             .size
                             .connect(graph.add_node(DtnRenderSize));
-                        graph.add_node(flat_color).output_pin()
+                        graph.add_node(flat_color)
                     }),
                 };
                 entries.push((
@@ -445,7 +445,7 @@ pub(super) fn create_pass_nodes(
             }
             graph
                 .add_node(render_pass)
-                .output_pin_named("color")?
+                .get("color")?
                 .try_typed::<DtyImage>()?
         };
 
@@ -495,7 +495,7 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
     sampler
         .mipmap_mode
         .connect(graph.add_node_constant(MipmapMode::Off));
-    graph.add_node(sampler).output_pin()
+    graph.add_node(sampler)
 }
 
 fn transparent_fallback_graph() -> IrNode {

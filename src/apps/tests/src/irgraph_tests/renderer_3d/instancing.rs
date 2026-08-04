@@ -133,7 +133,7 @@ fn main() -> @location(0) vec4f {
         graph.add_node(render_pass)
     };
 
-    graph.set_output(render_pass.output_pin_named("color")?);
+    graph.set_output(render_pass.get("color")?);
 
     Ok(Ir::from_graph(graph))
 }

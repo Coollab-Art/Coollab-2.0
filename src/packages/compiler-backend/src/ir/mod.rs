@@ -6,14 +6,14 @@
 //! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
 //! a node (`IrNode::Graph`, its pins the inner graph's boundary ports); sources
 //! have no inputs and one typed output. `add_node` returns a handle to the added
-//! node - `NodeRef<T>` for a single-output node, `NodeHandle` (explicit output
+//! node - `OutputPin<T>` for a single-output node, `NodeOutputs` (explicit output
 //! selection) for a multi-output node or graph, `()` for a sink; a producer is
 //! always a typed `OutputPin` handle (the bare `OutputPinAddress` is only the
 //! stored edge address); `codegen` turns a root node into a runnable
 //! `RtFunctionDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrGraph`/boundary-port model),
-//! `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`), and
+//! `108-Pin-Model Overhaul.md` (the pin sub-structs + `OutputPin`), and
 //! `125-Multi-Output Operations.md`.
 
 mod bind_group_layout;
@@ -32,7 +32,6 @@ pub use pin::{
 pub use ubo_layout::*;
 
 use runtime::operations::prelude::*;
-use std::marker::PhantomData;
 use utils::Result;
 use variables::prelude::{NamedVariable, VariableId};
 
@@ -191,10 +190,10 @@ impl DataNode for IrNode {
 }
 
 /// A node that can be added to an `IrGraph` via `graph.add_node`, producing the
-/// handle to the added *node* (not its pin): `NodeRef<DataType>` for a
+/// handle to the added *node* (not its pin): `OutputPin<DataType>` for a
 /// single-output node, `()` for an output-less sink (e.g. `DtnFrameHistoryWrite`),
 /// or (later) a node-defined struct for a multi-output node. Read a single output
-/// via `NodeRef::output_pin` or the implicit `OutputPin<T>` coercion at a `connect`
+/// via `OutputPin::output_pin` or the implicit `OutputPin<T>` coercion at a `connect`
 /// site. Implemented by every node whose output shape is statically known:
 /// single-output operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`),
 /// the typed source builders (`DtnVariable<T>`, `DtnConstant<V>`, `DtnGraphInput<T>`),
@@ -203,9 +202,9 @@ impl DataNode for IrNode {
 pub trait IntoIrNode {
     type Outputs;
     fn into_node(self) -> IrNode;
-    /// Build the handle to a node placed at `base` (its `NodeRef`, `()`, ...).
+    /// Build the handle to a node placed at `base` (its `OutputPin`, `()`, ...).
     /// `node` is the just-erased node, so a dynamically-typed handle
-    /// (`NodeHandle`) can capture its output data type.
+    /// (`NodeOutputs`) can capture its output data type.
     fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs;
 }
 
@@ -225,12 +224,12 @@ macro_rules! impl_ir_node {
     (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
         pastey::paste! {
             impl $crate::ir::IntoIrNode for $ty {
-                type Outputs = $crate::ir::NodeRef<[<Dty $data_type>]>;
+                type Outputs = $crate::ir::OutputPin<[<Dty $data_type>]>;
                 fn into_node($self) -> $crate::ir::IrNode {
                     $into
                 }
                 fn make_outputs(base: $crate::ir::NodeIndex, _node: &$crate::ir::IrNode) -> Self::Outputs {
-                    $crate::ir::NodeRef::new(base)
+                    $crate::ir::OutputPin::new($crate::ir::OutputPinAddress::new(base))
                 }
             }
             impl $ty {
@@ -298,137 +297,95 @@ impl DataNode for IrGraph {
     }
 }
 
-/// Typed handle to a just-added single-output node - the value `add_node` returns.
-/// `add_node` hands back the *node*, not a pin: get its output pin with
-/// `.output_pin()`, or rely on `ConnectInto` at a `connect` site / the
-/// `IntoOutputPin` erasure at a producer-accepting API
-/// (offered only for single-output nodes, where it's unambiguous). A future
-/// multi-output node returns a node-defined struct instead. See
-/// `108-Pin-Model Overhaul.md`.
-#[derive(Debug, Clone, Copy)]
-pub struct NodeRef<T> {
-    node: NodeIndex,
-    data_type: PhantomData<T>,
-}
+/// A node's outputs as a named producer set - what inserting a node whose
+/// output set is only known at build time hands back (a render pass, one image
+/// per color attachment added; a graph; a composite whose outputs depend on its
+/// input data). Address-free by construction: each entry is already a producer,
+/// so it serves a multi-output *composite* - whose outputs sit at unrelated
+/// addresses after expansion - as well as a multi-output atomic.
+///
+/// It deliberately does NOT coerce to a producer: pick one explicitly - `sole()`
+/// for a single-output node, `get(name)` when there are several - so a
+/// multi-output node can never silently connect through its first port.
+/// See `122-NodeOutputs No Implicit Coercion.md`.
+#[derive(Debug, Clone, Default)]
+pub struct NodeOutputs(Vec<(String, OutputPin<TypedAtConstruction>)>);
 
-impl<T> NodeRef<T> {
-    pub fn new(node: NodeIndex) -> Self {
-        Self {
-            node,
-            data_type: PhantomData,
-        }
-    }
-}
-
-impl<T: StaticPinKind> NodeRef<T> {
-    /// This node's output pin (the explicit form of the `OutputPin<T>` coercion).
-    pub fn output_pin(self) -> OutputPin<T> {
-        OutputPin::new(OutputPinAddress::new(self.node))
-    }
-}
-
-impl<T: StaticPinKind> From<NodeRef<T>> for OutputPin<T> {
-    fn from(handle: NodeRef<T>) -> Self {
-        handle.output_pin()
-    }
-}
-
-impl<T: StaticPinKind> IntoOutputPin for NodeRef<T> {
-    fn into_output_pin(self) -> OutputPin<TypedAtConstruction> {
-        self.output_pin().into_output_pin()
-    }
-}
-
-/// A single-output node connects like its output pin (so
-/// `pin.connect(graph.add_node(node))` needs no `.output_pin()`).
-impl<T, K> ConnectInto<K> for NodeRef<T>
-where
-    T: StaticPinKind,
-    K: PinKind,
-    OutputPin<T>: ConnectInto<K>,
-{
-    type Output = <OutputPin<T> as ConnectInto<K>>::Output;
-    fn connect_into(self, pin: &mut InputPin<K>) -> Self::Output {
-        self.output_pin().connect_into(pin)
-    }
-}
-
-/// Handle to a node whose output type isn't known at compile time - a nested
-/// graph (`IrNode::Graph`) or a pre-erased `IrNode`, which may expose several
-/// named outputs. Unlike a single-output `NodeRef`, it deliberately does NOT
-/// implicitly coerce to a producer: pick an output explicitly - `output_pin()`
-/// for a sole-output node, `output_pin_named(name)` when there are several - so
-/// a multi-output node can never silently connect through its first port. Wire
-/// the node's own inputs by name before nesting it (`IrNode::input_pin`).
-/// See `122-NodeHandle No Implicit Coercion.md`.
-#[derive(Debug, Clone)]
-pub struct NodeHandle {
-    node: NodeIndex,
-    /// Every boundary output, in declaration order; a producer is selected from
-    /// one of these by `output_pin`/`output_pin_named`.
-    outputs: Vec<OutputPinSpec>,
-}
-
-impl NodeHandle {
-    pub fn new(node: NodeIndex, added: &IrNode) -> Self {
-        Self {
-            node,
-            outputs: added.output_pins(),
-        }
+impl NodeOutputs {
+    /// The outputs of a just-inserted node, in declaration order.
+    pub fn of_node(node: NodeIndex, added: &IrNode) -> Self {
+        Self(
+            added
+                .output_pins()
+                .into_iter()
+                .enumerate()
+                .map(|(output, spec)| {
+                    (
+                        spec.name,
+                        OutputPin::new_typed(
+                            OutputPinAddress { node, output },
+                            spec.data_type,
+                        ),
+                    )
+                })
+                .collect(),
+        )
     }
 
-    /// The sole output as a runtime-typed producer. A node exposing several
-    /// outputs must select one by name (`output_pin_named`); this errs unless
-    /// there is exactly one.
-    pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
-        match self.outputs.as_slice() {
-            [_] => Ok(self.producer(0)),
+    pub fn new(outputs: Vec<(String, OutputPin<TypedAtConstruction>)>) -> Self {
+        Self(outputs)
+    }
+
+    /// The sole output. A node exposing several must select one by name
+    /// (`get`); this errs unless there is exactly one.
+    pub fn sole(&self) -> Result<OutputPin<TypedAtConstruction>> {
+        match self.0.as_slice() {
+            [(_, producer)] => Ok(*producer),
             outputs => Err(format!(
-                "output_pin() needs exactly one output but the node has {}; select one with output_pin_named",
+                "sole() needs exactly one output but the node has {}; select one with get(name)",
                 outputs.len()
             )
             .into()),
         }
     }
 
-    /// A named output as a runtime-typed producer. Errs if no output has `name`.
-    pub fn output_pin_named(&self, name: &str) -> Result<OutputPin<TypedAtConstruction>> {
-        let Some(index) = self.outputs.iter().position(|output| output.name == name) else {
-            return Err(format!("no output named '{name}'").into());
-        };
-        Ok(self.producer(index))
+    /// The output named `name`. Errs if there is none.
+    pub fn get(&self, name: &str) -> Result<OutputPin<TypedAtConstruction>> {
+        self.0
+            .iter()
+            .find(|(output_name, _)| output_name == name)
+            .map(|(_, producer)| *producer)
+            .ok_or_else(|| format!("no output named '{name}'").into())
     }
 
-    fn producer(&self, output: usize) -> OutputPin<TypedAtConstruction> {
-        OutputPin::new_typed(
-            OutputPinAddress {
-                node: self.node,
-                output,
-            },
-            self.outputs[output].data_type,
-        )
+    /// Names and data types, for checking against a node's declared `output_pins()`.
+    pub fn specs(&self) -> Vec<OutputPinSpec> {
+        self.0
+            .iter()
+            .map(|(name, producer)| OutputPinSpec::new(name.clone(), producer.data_type()))
+            .collect()
     }
 }
 
 impl IntoIrNode for IrGraph {
-    type Outputs = NodeHandle;
+    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         IrNode::Graph(Box::new(self))
     }
     fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeHandle::new(base, node)
+        NodeOutputs::of_node(base, node)
     }
 }
 
 /// A pre-erased node nests via `add_node` like any other; its output type is not
-/// statically known, so the handle is the runtime-typed `NodeHandle`.
+/// statically known, so the handle is the runtime-typed `NodeOutputs`.
 impl IntoIrNode for IrNode {
-    type Outputs = NodeHandle;
+    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         self
     }
     fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeHandle::new(base, node)
+        NodeOutputs::of_node(base, node)
     }
 }
 
@@ -458,11 +415,11 @@ impl IrGraph {
         Self::default()
     }
 
-    /// Add a node, returning the handle to the added *node*: a `NodeRef<DataType>`
+    /// Add a node, returning the handle to the added *node*: a `OutputPin<DataType>`
     /// for a single-output node, `()` for an output-less sink (e.g.
-    /// `DtnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a
+    /// `DtnFrameHistoryWrite`). A single-output `OutputPin` plugs straight into a
     /// same-data-type pin (`InputPin::connect` accepts it), or yields its
-    /// `OutputPin<T>` via `.output_pin()`. Sources whose data type is
+    /// `OutputPin<T>` via ``. Sources whose data type is
     /// value-dependent are built with `DtnVariable::<T>::new` /
     /// `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
     /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
@@ -486,7 +443,10 @@ impl IrGraph {
 
     /// Add a constant-value source, returning its typed node handle. Sugar for
     /// `add_node(DtnConstant::new(value))` so `DtnConstant` is rarely spelled out.
-    pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> NodeRef<V::DataType> {
+    pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> OutputPin<V::DataType>
+    where
+        V::DataType: StaticPinKind,
+    {
         self.add_node(DtnConstant::new(value))
     }
 
@@ -507,7 +467,10 @@ impl IrGraph {
     /// Register a named, typed boundary input and add the `DtnGraphInput` source
     /// node that reads it, returning the producer handle for use inside the body.
     /// From outside, the parent wires this port (by name via `connect`).
-    pub fn add_boundary_input<T: WithDataType>(&mut self, name: impl Into<String>) -> NodeRef<T> {
+    pub fn add_boundary_input<T: WithDataType + StaticPinKind>(
+        &mut self,
+        name: impl Into<String>,
+    ) -> OutputPin<T> {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
         self.add_node(DtnGraphInput::<T>::new(slot))
@@ -531,7 +494,7 @@ impl IrGraph {
 
     /// Push a single-output source whose data type is only known at runtime,
     /// building its producer directly rather than through the multi-output-aware
-    /// `NodeHandle`.
+    /// `NodeOutputs`.
     fn add_erased_source_node(
         &mut self,
         node: IrNode,
@@ -680,7 +643,7 @@ mod tests {
 
         let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph);
-        let output = subgraph.output_pin().unwrap();
+        let output = subgraph.sole().unwrap();
         assert_eq!(output.data_type(), DataType::Float);
         assert!(output.try_typed::<DtyImage>().is_err());
         assert!(output.try_typed::<DtyFloat>().is_ok());

@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    DtnDepthStencilAttachment, IrGraph, DtnUninitializedDepth, NodeRef, OutputPin,
+    DtnDepthStencilAttachment, IrGraph, DtnUninitializedDepth, OutputPin,
 };
 use runtime::operations::prelude::{DtyDepthStencilAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -15,7 +15,7 @@ pub fn initial_depth_stencil_attachment(
     graph: &mut IrGraph,
     size: impl Into<OutputPin<DtyImageSize>>,
     format: wgpu::TextureFormat,
-) -> NodeRef<DtyDepthStencilAttachment> {
+) -> OutputPin<DtyDepthStencilAttachment> {
     let mut uninitialized_depth = DtnUninitializedDepth::new(format);
     uninitialized_depth.size.connect(size.into());
     let uninitialized_depth = graph.add_node(uninitialized_depth);

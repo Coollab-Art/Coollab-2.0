@@ -26,15 +26,15 @@ pub fn test() -> Result<Ir> {
         let mut depth_vis = DtnDepthToImage::new();
         depth_vis
             .depth
-            .connect(gbuffer_pass.output_pin_named("depth")?)?;
+            .connect(gbuffer_pass.get("depth")?)?;
         depth_vis.expand_into(&mut graph)?
     };
 
     let side_by_side = {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(lighting_pass);
-        side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
-        side_by_side.add_image(gbuffer_pass.output_pin_named("normal")?)?;
+        side_by_side.add_image(gbuffer_pass.get("albedo")?)?;
+        side_by_side.add_image(gbuffer_pass.get("normal")?)?;
         side_by_side.add_image(depth_vis);
         side_by_side.expand_into(&mut graph)?
     };
@@ -43,9 +43,9 @@ pub fn test() -> Result<Ir> {
 }
 
 struct Mesh {
-    vertex_buffer: NodeRef<DtyVertexBuffer>,
-    vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
-    index_buffer: NodeRef<DtyIndexBuffer>,
+    vertex_buffer: OutputPin<DtyVertexBuffer>,
+    vertex_buffer_layout: OutputPin<DtyVertexBufferLayout>,
+    index_buffer: OutputPin<DtyIndexBuffer>,
     index_count: u32,
 }
 
@@ -132,8 +132,8 @@ fn cube_mesh(graph: &mut IrGraph) -> Mesh {
 
 fn gbuffer_pipeline(
     graph: &mut IrGraph,
-    vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
-) -> NodeRef<DtyRenderPipeline> {
+    vertex_buffer_layout: OutputPin<DtyVertexBufferLayout>,
+) -> OutputPin<DtyRenderPipeline> {
     let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./gbuffer_vertex.wgsl"),
         ShaderStage::Vertex,
@@ -159,10 +159,10 @@ fn gbuffer_pipeline(
 
 fn gbuffer_pass(
     graph: &mut IrGraph,
-    render_size: NodeRef<DtyImageSize>,
+    render_size: OutputPin<DtyImageSize>,
     cube_mesh: &Mesh,
-    gbuffer_pipeline: NodeRef<DtyRenderPipeline>,
-) -> NodeHandle {
+    gbuffer_pipeline: OutputPin<DtyRenderPipeline>,
+) -> NodeOutputs {
     let depth_stencil_attachment =
         initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float);
 
@@ -196,13 +196,13 @@ fn gbuffer_pass(
     graph.add_node(render_pass)
 
     // TODO should helper functions like side_by_side really take the graph as param just the add their node to the graph ? Maybe yes if it allows them to more strongly type they node/pin they return ?
-    // TODO naming is weird: what is the connection between NodeRef<DtyX> and IrNode and NodeHandle ? Why doesn't NodeRef have the Ir prefix ? Shouldn't NodeRef be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time? Eg side_byside returns a OutputPin<TypedAtConstruction> instead of an Image
+    // TODO naming is weird: what is the connection between OutputPin<DtyX> and IrNode and NodeOutputs ? Why doesn't OutputPin have the Ir prefix ? Shouldn't OutputPin be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time? Eg side_byside returns a OutputPin<TypedAtConstruction> instead of an Image
 }
 
 fn lighting_pass(
     graph: &mut IrGraph,
-    render_size: NodeRef<DtyImageSize>,
-    gbuffer_pass: &NodeHandle,
+    render_size: OutputPin<DtyImageSize>,
+    gbuffer_pass: &NodeOutputs,
 ) -> Result<OutputPin<DtyImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = {
@@ -229,9 +229,9 @@ fn lighting_pass(
         ColorValue::new(0.0, 0.0, 0.0, 0.0),
     ));
     pass.input_pin("albedo_texture")?
-        .connect(gbuffer_pass.output_pin_named("albedo")?)?;
+        .connect(gbuffer_pass.get("albedo")?)?;
     pass.input_pin("normal_texture")?
-        .connect(gbuffer_pass.output_pin_named("normal")?)?;
+        .connect(gbuffer_pass.get("normal")?)?;
     pass.input_pin("samp")?.connect(sampler)?;
     Ok(pass.expand_into(graph)?)
 }

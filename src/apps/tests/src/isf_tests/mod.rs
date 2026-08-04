@@ -117,7 +117,7 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
         load
             .path
             .connect(parent.add_node_constant(PathValue::new(test_image_path)));
-        parent.add_node(load).output_pin()
+        parent.add_node(load)
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
     let output = node

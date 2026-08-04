@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef,
+    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, OutputPin, OutputPinAddress, StaticPinKind,
     TypedAtConstruction,
 };
 use ir_derive::NodePins;
@@ -56,8 +56,8 @@ impl<To: WithDataType> DtnConvertTo<To> {
     }
 }
 
-impl<To: WithDataType> IntoIrNode for DtnConvertTo<To> {
-    type Outputs = NodeRef<To>;
+impl<To: WithDataType + StaticPinKind> IntoIrNode for DtnConvertTo<To> {
+    type Outputs = OutputPin<To>;
     fn into_node(self) -> IrNode {
         IrNode::Convert(ConvertNode {
             input: self.input,
@@ -65,6 +65,6 @@ impl<To: WithDataType> IntoIrNode for DtnConvertTo<To> {
         })
     }
     fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
-        NodeRef::new(base)
+        OutputPin::new(OutputPinAddress::new(base))
     }
 }

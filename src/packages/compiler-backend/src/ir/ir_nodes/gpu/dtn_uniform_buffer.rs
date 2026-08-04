@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
+        let producer = graph.add_node_constant(FloatValue(0.0));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.data_type(), DataType::Float);
@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0)).output_pin();
+        let producer = graph.add_node_constant(FloatValue(0.0));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }

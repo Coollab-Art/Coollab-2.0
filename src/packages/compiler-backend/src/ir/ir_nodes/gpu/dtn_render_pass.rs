@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeHandle,
+    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeOutputs,
     NodeIndex, connected_pin,
 };
 use ir_derive::NodePins;
@@ -63,9 +63,9 @@ impl DtnRenderPass {
     }
 
     /// Add a color attachment the pass renders into. `name` also names the
-    /// matching output pin (select it later with `output_pin_named(name)`).
+    /// matching output pin (select it later with `get(name)`).
     /// Returns `()` for a statically-typed producer, `Result` for a
-    /// runtime-typed one (e.g. another pass's `output_pin_named`).
+    /// runtime-typed one (e.g. another pass's `get(name)`).
     pub fn add_color_attachment<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
@@ -78,7 +78,7 @@ impl DtnRenderPass {
 
     /// Set the depth attachment the pass renders into.
     /// Returns `()` for a statically-typed producer, `Result` for a
-    /// runtime-typed one (e.g. another pass's `output_pin_named`).
+    /// runtime-typed one (e.g. another pass's `get(name)`).
     pub fn set_depth_stencil_attachment<P: ConnectInto<DtyDepthStencilAttachment>>(
         &mut self,
         producer: P,
@@ -154,15 +154,15 @@ impl DataNode for DtnRenderPass {
     }
 }
 
-/// Multi-output: `add_node` hands back a `NodeHandle`; select an output with
-/// `output_pin_named` (or `output_pin()` when there is exactly one).
+/// Multi-output: `add_node` hands back a `NodeOutputs`; select an output with
+/// `get(name)` (or `sole()` when there is exactly one).
 /// See `125-Multi-Output Operations.md`.
 impl IntoIrNode for DtnRenderPass {
-    type Outputs = NodeHandle;
+    type Outputs = NodeOutputs;
     fn into_node(self) -> IrNode {
         IrNode::RenderPass(Box::new(self))
     }
     fn make_outputs(base: NodeIndex, node: &IrNode) -> Self::Outputs {
-        NodeHandle::new(base, node)
+        NodeOutputs::of_node(base, node)
     }
 }

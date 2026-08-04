@@ -328,7 +328,7 @@ fn create_ubo_node(
     let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Uniforms ({isf_name})"));
     connect_uniforms(&mut ubo, uniforms)?;
-    Ok(graph.add_node(ubo).output_pin())
+    Ok(graph.add_node(ubo))
 }
 
 pub(super) fn create_render_pass_node(
@@ -396,6 +396,6 @@ pub(super) fn create_render_pass_node(
         graph.add_node(render_pass)
     };
     render_pass
-        .output_pin_named("color")?
+        .get("color")?
         .try_typed::<DtyImage>()
 }

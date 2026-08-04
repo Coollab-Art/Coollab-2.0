@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    DtnColorAttachment, IrGraph, DtnUninitializedImage, NodeRef, OutputPin,
+    DtnColorAttachment, IrGraph, DtnUninitializedImage, OutputPin,
 };
 use runtime::operations::prelude::{DtyColorAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -15,7 +15,7 @@ pub fn initial_color_attachment(
     size: impl Into<OutputPin<DtyImageSize>>,
     format: wgpu::TextureFormat,
     clear_color: ColorValue,
-) -> NodeRef<DtyColorAttachment> {
+) -> OutputPin<DtyColorAttachment> {
     let mut init_color = DtnUninitializedImage::new(format);
     init_color.size.connect(size.into());
     let init_color = graph.add_node(init_color);

@@ -222,7 +222,7 @@ impl DtnFullscreenPass {
             };
             entries_per_group[ubo.group as usize].push((
                 ubo.binding_name,
-                uniform_buffer.output_pin().into_output_pin(),
+                uniform_buffer.into_output_pin(),
             ));
         }
 
@@ -277,7 +277,7 @@ impl DtnFullscreenPass {
 
         let render_pass = graph.add_node(render_pass);
         render_pass
-            .output_pin_named("color")?
+            .get("color")?
             .try_typed::<DtyImage>()
     }
 }
