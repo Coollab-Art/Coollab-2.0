@@ -18,7 +18,7 @@ pub struct IrnRenderPipeline {
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
     /// Each layout paired with the `@group(N)` index it is linked at.
-    /// Order-independent. An empty group simply has no entry. Lowering rebuilds
+    /// Order-independent. An empty group simply has no entry. Codegen rebuilds
     /// the positional array wgpu wants. See `130-Node Construction API.md`.
     pub(crate) bind_group_layouts: Vec<(u32, InputPin<DtyBindGroupLayout>)>,
     /// Built via `add_vertex_buffer_layout` so the node owns each pin's name

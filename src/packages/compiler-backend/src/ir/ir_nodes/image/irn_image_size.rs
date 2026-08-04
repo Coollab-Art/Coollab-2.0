@@ -6,7 +6,7 @@ use runtime::operations::prelude::*;
 
 /// Reads the pixel size of a texture. The input is a `TypedAtConstruction` pin so
 /// it accepts either a color image or a depth texture (both are `Data::Image` at
-/// runtime, and `.size()` is format-agnostic); `lower` validates it is one of
+/// runtime, and `.size()` is format-agnostic); `codegen` validates it is one of
 /// those. Built via `new`, which types the pin from its producer.
 #[derive(Debug, Clone)]
 pub struct IrnImageSize {

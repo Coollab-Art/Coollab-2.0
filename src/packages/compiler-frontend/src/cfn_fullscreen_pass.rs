@@ -393,7 +393,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     }
 
     /// A wrongly-typed producer fails at connect time (the pin's standard
-    /// `DataType` check), not at lowering.
+    /// `DataType` check), not at codegen.
     #[test]
     fn wrongly_typed_producer_errs_at_connect_time() {
         let mut pass = CfnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
@@ -428,9 +428,9 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
     }
 
     /// The UBO path end-to-end: field pins move into an `IrnUniformBuffer` and
-    /// the appended pass lowers.
+    /// the appended pass codegens.
     #[test]
-    fn ubo_fragment_builds_a_lowerable_graph() {
+    fn ubo_fragment_builds_a_graph_that_codegens() {
         let mut graph = IrnGraph::new();
 
         let image = {
@@ -479,11 +479,11 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         };
         graph.set_output(pass);
 
-        assert!(lower(&graph.into_node()).is_ok());
+        assert!(codegen(&graph.into_node()).is_ok());
     }
 
     /// An unplugged shader input is caught by `add_to_graph` (its producer is
-    /// forwarded there, so it can't wait for lowering).
+    /// forwarded there, so it can't wait for codegen).
     #[test]
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrnGraph::new();

@@ -4,7 +4,7 @@ use crate::ir::{
 use runtime::operations::prelude::*;
 
 /// IR form of an ISF render-size expression: the raw `WIDTH`/`HEIGHT` strings plus
-/// the pins feeding the values they reference. Lowered to a `RenderSizeDesc`.
+/// the pins feeding the values they reference. Turned by codegen into a `RenderSizeDesc`.
 /// The payload of `IrnRenderSizeExpression` (its only consumer; see
 /// `100-Render Pass Output Size Pin.md`).
 #[derive(Debug, Clone, Default)]

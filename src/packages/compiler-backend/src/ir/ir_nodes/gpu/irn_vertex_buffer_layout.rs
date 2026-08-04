@@ -3,7 +3,7 @@ use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 
 /// A declarative node describing a `VertexBufferLayout`.
-/// Since this evaluates entirely at compile-time during the lowering pass,
+/// Since this evaluates entirely at compile-time during the codegen pass,
 /// it does not emit an operation but uses `impl_ir_node!` to register into `IrnGraph`.
 #[derive(Debug, Clone)]
 pub struct IrnVertexBufferLayout {

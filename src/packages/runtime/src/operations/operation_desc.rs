@@ -1,4 +1,4 @@
-//! The lowered, executable operation descriptors. `OperationDesc` is the closed
+//! The generated, executable operation descriptors. `OperationDesc` is the closed
 //! opcode set the runtime materializes into live `Op*` operations. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
@@ -16,7 +16,7 @@ pub use super::op_switcher::OpSwitcherDesc;
 pub use super::value::OpRenderSizeDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `lower` (no variant). Each variant
+/// here); subgraphs are inlined away by `codegen` (no variant). Each variant
 /// materializes into a concrete `Op*` runtime operation.
 #[derive(Debug, Clone)]
 pub enum OperationDesc {

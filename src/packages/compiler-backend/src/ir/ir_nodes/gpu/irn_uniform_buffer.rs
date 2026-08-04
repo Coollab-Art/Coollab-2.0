@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 /// A single uniform buffer, which may be shared between several render passes.
 /// Its fields are value pins derived from the reflected shader block (`new`),
 /// each typed from the block's declared GLSL type and **named after the field it
-/// fills**: lowering matches each pin to its `layout` field by name. Wire each
+/// fills**: codegen matches each pin to its `layout` field by name. Wire each
 /// by name (`ubo.input_pin(NAME)?.connect(producer)`).
 /// See `6-Uniform Buffer as Operation.md`,
 /// `95-Uniform Buffer Pins and Backend Layout.md`,

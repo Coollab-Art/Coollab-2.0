@@ -3,13 +3,13 @@
 //! execution list, sources to the resolved-on-reference pool - and **subgraphs
 //! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
 //! redirected to the producers the parent wired to them). A `Graph` root inlines
-//! like any other node. An unplugged pin is a lowering error. See
+//! like any other node. An unplugged pin is a codegen error. See
 //! `85-IrGraph and OpList.md`.
 
 use super::*;
 #[cfg(test)]
 use crate::ir;
-// The lowered, thin pin - not the IR's fat `ir::InputPin` (see
+// The generated, thin pin - not the IR's fat `ir::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
@@ -17,22 +17,22 @@ use std::collections::HashMap;
 use utils::Result;
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
-/// Switcher scene or a FrameHistoryRead fallback is lowered the same way). The
+/// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
 /// node has no parent inputs; its primary output is the sequence output. See
 /// `107-Ir Holds a Node.md`.
-pub fn lower(root: &IrNode) -> Result<RtFunctionDesc> {
-    let mut lowering = Lowering::default();
-    let output = lowering.flatten(
+pub fn codegen(root: &IrNode) -> Result<RtFunctionDesc> {
+    let mut codegen = Codegen::default();
+    let output = codegen.flatten(
         std::slice::from_ref(root),
         OutputPinAddress::new(NodeIndex(0)),
         &[],
     )?;
-    lowering.out.output = Some(output);
-    Ok(lowering.out)
+    codegen.out.output = Some(output);
+    Ok(codegen.out)
 }
 
 #[derive(Default)]
-struct Lowering {
+struct Codegen {
     out: RtFunctionDesc,
 }
 
@@ -43,13 +43,13 @@ struct GraphView<'a> {
     input_refs: &'a [OutputPinRef],
 }
 
-/// How an IR node lowered; decides how a requested output index on it is
-/// addressed. An operation's outputs live on the one lowered op (indexed by
+/// How an IR node generated; decides how a requested output index on it is
+/// addressed. An operation's outputs live on the one generated op (indexed by
 /// `output`); an inlined subgraph's named outputs each map to a *different*
 /// inner producer, so grafting an index onto one ref would be wrong.
 /// See `125-Multi-Output Operations.md`.
 #[derive(Clone)]
-enum LoweredNode {
+enum GeneratedNode {
     Operation(OpIndex),
     /// A single-output producer whose ref is used as-is: a source, or a
     /// `GraphInput` fed by the parent.
@@ -58,13 +58,13 @@ enum LoweredNode {
     InlinedGraph(Vec<OutputPinRef>),
 }
 
-/// IR `NodeIndex` -> its lowered form, per graph instance.
+/// IR `NodeIndex` -> its generated form, per graph instance.
 #[derive(Default)]
 struct Memo {
-    nodes: HashMap<NodeIndex, LoweredNode>,
+    nodes: HashMap<NodeIndex, GeneratedNode>,
 }
 
-impl Lowering {
+impl Codegen {
     /// Flatten `nodes` into the shared `out`, returning the `OutputPinRef` of the
     /// requested `output` pin. `input_refs` supplies a producer per `GraphInput`
     /// slot.
@@ -113,7 +113,7 @@ impl Lowering {
             .collect()
     }
 
-    /// Resolve an IR pin address (node + output index) to its lowered producer.
+    /// Resolve an IR pin address (node + output index) to its generated producer.
     fn resolve_pin_ref(
         &mut self,
         view: &GraphView,
@@ -121,11 +121,11 @@ impl Lowering {
         pin: OutputPinAddress,
     ) -> Result<OutputPinRef> {
         match self.resolve_node(view, memo, pin.node)? {
-            LoweredNode::Operation(op) => Ok(OutputPinRef::Operation {
+            GeneratedNode::Operation(op) => Ok(OutputPinRef::Operation {
                 op,
                 output: pin.output,
             }),
-            LoweredNode::Single(reference) => {
+            GeneratedNode::Single(reference) => {
                 debug_assert!(
                     pin.output == 0,
                     "single-output producer addressed at output {} (compiler bug)",
@@ -133,7 +133,7 @@ impl Lowering {
                 );
                 Ok(reference)
             }
-            LoweredNode::InlinedGraph(outputs) => {
+            GeneratedNode::InlinedGraph(outputs) => {
                 outputs.get(pin.output).copied().ok_or_else(|| {
                     format!(
                         "graph output {} requested but the graph exposes {} outputs",
@@ -146,9 +146,9 @@ impl Lowering {
         }
     }
 
-    /// Resolve a node (by index) to its lowered form: append the lowered
+    /// Resolve a node (by index) to its generated form: append the generated
     /// operation (or inline a subgraph), or add the source to the pool.
-    /// This is where lowering hardcodes what to do with each kind of node, and
+    /// This is where codegen hardcodes what to do with each kind of node, and
     /// where the operation/source distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`. Memoized per graph instance.
     fn resolve_node(
@@ -156,11 +156,11 @@ impl Lowering {
         view: &GraphView,
         memo: &mut Memo,
         index: NodeIndex,
-    ) -> Result<LoweredNode> {
-        if let Some(lowered) = memo.nodes.get(&index) {
-            return Ok(lowered.clone());
+    ) -> Result<GeneratedNode> {
+        if let Some(generated) = memo.nodes.get(&index) {
+            return Ok(generated.clone());
         }
-        let lowered = match &view.nodes[index.0] {
+        let generated = match &view.nodes[index.0] {
             // --- Operations: appended to the ordered execution list ---
             IrNode::RenderPass(render_pass) => {
                 let pipeline =
@@ -229,9 +229,9 @@ impl Lowering {
             }
             IrNode::FrameHistoryRead(node) => {
                 let frames_ago = self.resolve_pin(view, memo, &node.input_pins.frames_ago)?;
-                // The fallback is a generator (no parent inputs), lowered as its own
+                // The fallback is a generator (no parent inputs), generated as its own
                 // self-contained sequence - like a Switcher scene.
-                let fallback = lower(&node.fallback)?;
+                let fallback = codegen(&node.fallback)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
                         history_id: node.history_id,
@@ -269,7 +269,7 @@ impl Lowering {
                 )))
             }
             IrNode::BindGroup(bind_group) => {
-                let desc = self.lower_bind_group(view, memo, bind_group)?;
+                let desc = self.codegen_bind_group(view, memo, bind_group)?;
                 op_ref(self.out.add_operation(OperationDesc::BindGroup(desc)))
             }
             IrNode::Sampler(node) => {
@@ -472,7 +472,7 @@ impl Lowering {
                 )
             }
             IrNode::RenderSizeExpression(op) => {
-                let render_size = self.lower_render_size(view, memo, &op.render_size)?;
+                let render_size = self.codegen_render_size(view, memo, &op.render_size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::RenderSize(OpRenderSizeDesc {
@@ -548,7 +548,7 @@ impl Lowering {
                 let scenes = switcher
                     .subgraphs
                     .iter()
-                    .map(lower)
+                    .map(codegen)
                     .collect::<Result<Vec<_>>>()?;
                 op_ref(
                     self.out
@@ -573,7 +573,7 @@ impl Lowering {
                 for port in &inner.inputs {
                     inner_input_refs.push(self.resolve_pin(view, memo, port)?);
                 }
-                LoweredNode::InlinedGraph(self.flatten_graph(inner, &inner_input_refs)?)
+                GeneratedNode::InlinedGraph(self.flatten_graph(inner, &inner_input_refs)?)
             }
             IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
                 OpAudioInputDesc {
@@ -634,17 +634,17 @@ impl Lowering {
                 )
             }
             // --- Sources: added to the resolved-on-reference pool ---
-            IrNode::Constant(source) => LoweredNode::Single(OutputPinRef::Source(
+            IrNode::Constant(source) => GeneratedNode::Single(OutputPinRef::Source(
                 self.out.add_source(Source::Constant(source.value.clone())),
             )),
-            IrNode::Variable(source) => LoweredNode::Single(OutputPinRef::Source(
+            IrNode::Variable(source) => GeneratedNode::Single(OutputPinRef::Source(
                 self.out.add_source(Source::Variable(source.id.clone())),
             )),
-            IrNode::RenderSize(_) => LoweredNode::Single(OutputPinRef::Source(
+            IrNode::RenderSize(_) => GeneratedNode::Single(OutputPinRef::Source(
                 self.out.add_source(Source::RenderSize),
             )),
             IrNode::CurrentDate(_) => {
-                LoweredNode::Single(OutputPinRef::Source(self.out.add_source(Source::Date)))
+                GeneratedNode::Single(OutputPinRef::Source(self.out.add_source(Source::Date)))
             }
             IrNode::VertexBufferLayout(_) => {
                 return Err(
@@ -653,16 +653,16 @@ impl Lowering {
             }
             // GraphInput is fed by the enclosing context (the parent's producer).
             IrNode::GraphInput(source) => {
-                LoweredNode::Single(*view.input_refs.get(source.slot).ok_or_else(|| {
+                GeneratedNode::Single(*view.input_refs.get(source.slot).ok_or_else(|| {
                     format!("GraphInput slot {} has no supplied input", source.slot)
                 })?)
             }
         };
-        memo.nodes.insert(index, lowered.clone());
-        Ok(lowered)
+        memo.nodes.insert(index, generated.clone());
+        Ok(generated)
     }
 
-    /// Resolve a single input pin to its lowered producer reference, erroring if
+    /// Resolve a single input pin to its generated producer reference, erroring if
     /// the pin is left unplugged.
     fn resolve_pin(
         &mut self,
@@ -676,8 +676,8 @@ impl Lowering {
         self.resolve_pin_ref(view, memo, from)
     }
 
-    /// Resolve an optional input pin to its lowered pin: absent stays `None`,
-    /// present lowers like `resolve_pin`.
+    /// Resolve an optional input pin to its generated pin: absent stays `None`,
+    /// present codegens like `resolve_pin`.
     fn resolve_optional_pin<P: InputPinView, T>(
         &mut self,
         view: &GraphView,
@@ -692,7 +692,7 @@ impl Lowering {
 
     /// Lower an `IrRenderSize` (raw expressions + pins) to a `RenderSizeDesc`
     /// (expressions + resolved producer references).
-    fn lower_render_size(
+    fn codegen_render_size(
         &mut self,
         view: &GraphView,
         memo: &mut Memo,
@@ -726,13 +726,13 @@ impl Lowering {
     /// in here, and the runtime binds positionally without ever seeing a name.
     /// The Err paths validate that the entry pins cover the layout's interface
     /// exactly: a binding with no pin, a pin matching no binding, or a kind
-    /// mismatch all fail at lowering instead of as an uncaptured wgpu device
-    /// error at render time. This is the one place lowering reads a *connected*
+    /// mismatch all fail at codegen instead of as an uncaptured wgpu device
+    /// error at render time. This is the one place codegen reads a *connected*
     /// node's config - the layout node is the single source of truth for
     /// name->binding, the same shape as the UBO arm resolving its pins against
     /// its shader-block layout. See `115-Bind Groups and Layouts as IR Nodes.md`
     /// and `114-Positional Runtime Bind Groups.md`.
-    fn lower_bind_group(
+    fn codegen_bind_group(
         &mut self,
         view: &GraphView,
         memo: &mut Memo,
@@ -744,7 +744,7 @@ impl Lowering {
             .ok_or("input pin 'layout' is unplugged")?;
         let IrNode::BindGroupLayout(layout_node) = &view.nodes[layout_from.node.0] else {
             return Err(format!(
-                "a bind group's 'layout' pin must be fed directly by a BindGroupLayout node in the same graph (lowering reads its named entries to resolve bindings), got {:?}",
+                "a bind group's 'layout' pin must be fed directly by a BindGroupLayout node in the same graph (codegen reads its named entries to resolve bindings), got {:?}",
                 view.nodes[layout_from.node.0]
             )
             .into());
@@ -838,7 +838,7 @@ impl Lowering {
     /// a mis-indexed list is a late captured device error, or a silent wrong
     /// render when the layouts happen to match. Every `Some` pipeline slot
     /// needs exactly one bind group (wgpu's `MissingBindGroup` check); a `None`
-    /// slot (empty group) must have none. Runs on the lowered, flat references,
+    /// slot (empty group) must have none. Runs on the generated, flat references,
     /// so it sees through graph boundaries.
     /// See `115-Bind Groups and Layouts as IR Nodes.md` and
     /// `121-Render Pass Bind Group Indices.md`.
@@ -893,19 +893,19 @@ impl Lowering {
     }
 }
 
-/// The lowered form of a freshly-added operation (its outputs are addressed by
+/// The generated form of a freshly-added operation (its outputs are addressed by
 /// index on the one `OpIndex`).
-fn op_ref(op: OpIndex) -> LoweredNode {
-    LoweredNode::Operation(op)
+fn op_ref(op: OpIndex) -> GeneratedNode {
+    GeneratedNode::Operation(op)
 }
 
-/// The primary-output reference of a lowered operation - for the few places
+/// The primary-output reference of a generated operation - for the few places
 /// that build a sequence output directly (not through `resolve_pin_ref`).
 fn op_output_ref(op: OpIndex) -> OutputPinRef {
     OutputPinRef::Operation { op, output: 0 }
 }
 
-/// Whether a node lowers to an operation (vs. a source). Drives the pre-pass that
+/// Whether a node codegens to an operation (vs. a source). Drives the pre-pass that
 /// force-adds every operation in node order; sources are added on reference.
 fn is_operation(node: &IrNode) -> bool {
     // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
@@ -987,7 +987,7 @@ mod tests {
 
     /// A minimal render pass writing into `attachment_images` (one color
     /// attachment per producer, in order), returning its `NodeHandle`. Shader
-    /// source is never compiled by `lower`, so a placeholder suffices.
+    /// source is never compiled by `codegen`, so a placeholder suffices.
     fn add_render_pass(
         graph: &mut IrnGraph,
         attachment_images: Vec<OutputPin<TypedAtConstruction>>,
@@ -1042,7 +1042,7 @@ mod tests {
         render_pass.add_color_attachment("color", graph.add_node(color_attachment));
     }
 
-    /// `vertex_end` is a required pin, so leaving it unplugged is a lowering
+    /// `vertex_end` is a required pin, so leaving it unplugged is a codegen
     /// error (nothing tells the pass how many elements to draw).
     #[test]
     fn render_pass_without_vertex_end_errors() {
@@ -1064,7 +1064,7 @@ mod tests {
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
@@ -1079,7 +1079,7 @@ mod tests {
         indices[0]
     }
 
-    /// Consuming a multi-output node's second output resolves to the lowered
+    /// Consuming a multi-output node's second output resolves to the generated
     /// op's output index 1 (guards `NodeHandle::producer` + `resolve_pin_ref`).
     #[test]
     fn consuming_a_second_output_addresses_output_index_1() {
@@ -1089,7 +1089,7 @@ mod tests {
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
         graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
         assert_eq!(
@@ -1101,8 +1101,8 @@ mod tests {
         );
     }
 
-    /// Lowering never rewrites the wiring for in-place mutation: a producer
-    /// shared between a render pass's attachment and another reader lowers with
+    /// Codegen never rewrites the wiring for in-place mutation: a producer
+    /// shared between a render pass's attachment and another reader codegens with
     /// both consumers referencing it directly. Correctness is the runtime's job:
     /// the pass renders into a private deep copy of each attachment
     /// (copy-on-consume; see `126-In-Place Attachment Mutation and Copy Insertion.md`).
@@ -1115,7 +1115,7 @@ mod tests {
         graph.add_node(IrnImageSize::new(image));
         graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         let uninit = op_index_where(&seq, |op| {
             matches!(op, OperationDesc::UninitializedImage(_))
@@ -1136,17 +1136,17 @@ mod tests {
         assert_eq!(image_size_desc.image.from, uninit_ref);
     }
 
-    /// The typed convert builder returns a statically-typed handle and lowers
+    /// The typed convert builder returns a statically-typed handle and codegens
     /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
     #[test]
-    fn convert_node_lowers_with_its_target_type() {
+    fn convert_node_codegens_with_its_target_type() {
         let mut graph = IrnGraph::new();
         let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
         let mut convert = IrnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
         let converted: NodeRef<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
         let convert = seq
             .operations
             .iter()
@@ -1159,16 +1159,16 @@ mod tests {
     }
 
     /// The dedicated Time -> Float node carries its component/unit config into
-    /// its lowered desc.
+    /// its generated desc.
     #[test]
-    fn convert_time_to_float_lowers_with_its_config() {
+    fn convert_time_to_float_codegens_with_its_config() {
         let mut graph = IrnGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
         let mut node = IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
         node.input_pins.time.connect(time).unwrap();
         let node = graph.add_node(node);
         graph.set_output(node);
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
         let desc = seq
             .operations
             .iter()
@@ -1181,16 +1181,16 @@ mod tests {
         assert!(matches!(desc.unit, TimeUnit::Milliseconds));
     }
 
-    /// An unsupported `from -> to` pair is rejected at lower time.
+    /// An unsupported `from -> to` pair is rejected at codegen time.
     #[test]
-    fn unsupported_conversion_fails_to_lower() {
+    fn unsupported_conversion_fails_to_codegen() {
         let mut graph = IrnGraph::new();
         let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
         let mut convert = IrnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
         let converted = graph.add_node(convert);
         graph.set_output(converted);
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     fn transparent_generator() -> IrNode {
@@ -1205,10 +1205,10 @@ mod tests {
     }
 
     /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`
-    /// serving it back both lower to operations sharing the buffer id; the read's
-    /// fallback lowers to its own nested sub-sequence.
+    /// serving it back both codegen to operations sharing the buffer id; the read's
+    /// fallback codegens to its own nested sub-sequence.
     #[test]
-    fn lowers_frame_history_read_and_write() {
+    fn codegens_frame_history_read_and_write() {
         let mut graph = IrnGraph::new();
         let history_id = IrConstructionCtx::default().allocate_frame_history_id();
 
@@ -1235,7 +1235,7 @@ mod tests {
 
         graph.set_output(read);
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         let write_desc = seq
             .operations
@@ -1306,7 +1306,7 @@ mod tests {
         let subgraph = parent.add_node(inner);
         parent.set_output(subgraph.output_pin().unwrap());
 
-        let seq = lower(&parent.into_node()).unwrap();
+        let seq = codegen(&parent.into_node()).unwrap();
 
         let history_ids: Vec<u64> = seq
             .operations
@@ -1326,7 +1326,7 @@ mod tests {
     /// Constant sources fold into the pool; the operation references them, and
     /// the LoadImage operation is the sequence output.
     #[test]
-    fn lowers_a_constant_fed_load_image() {
+    fn codegens_a_constant_fed_load_image() {
         let mut graph = IrnGraph::new();
         let path = graph.add_node_constant(PathValue::new("a.png"));
         let load = {
@@ -1337,7 +1337,7 @@ mod tests {
         };
         graph.set_output(load);
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         assert_eq!(seq.operations.len(), 1);
         assert_eq!(seq.sources.len(), 1);
@@ -1359,14 +1359,14 @@ mod tests {
         let mut graph = IrnGraph::new();
         let load = graph.add_node(IrnLoadImage::new());
         graph.set_output(load);
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
-    /// The shader -> pipeline -> render-pass chain lowers so the render pass's
+    /// The shader -> pipeline -> render-pass chain codegens so the render pass's
     /// `pipeline` pin references a `RenderPipeline` op, whose two shader pins
     /// reference `ShaderModule` ops.
     #[test]
-    fn lowers_shader_pipeline_render_pass_chain() {
+    fn codegens_shader_pipeline_render_pass_chain() {
         use runtime::operations::prelude::ShaderStage;
         use runtime::operations::wgpu;
 
@@ -1393,7 +1393,7 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         // The render pass's pipeline pin -> a RenderPipeline op.
         let render_pass_desc = seq
@@ -1479,14 +1479,14 @@ mod tests {
         graph.add_node(flat)
     }
 
-    /// The layout -> {pipeline, bind group} -> render pass chain lowers with the
+    /// The layout -> {pipeline, bind group} -> render pass chain codegens with the
     /// pins wired through: the pipeline's layout pin and the bind group's layout
     /// pin reference the *same* `BindGroupLayout` op (shared by identity), the
     /// render pass's bind-group pin references the `BindGroup` op, and the bind
     /// group's entries come out in layout order with baked binding numbers -
     /// even though the entry pins were wired in the reverse order.
     #[test]
-    fn lowers_bind_group_layout_and_bind_group_chain() {
+    fn codegens_bind_group_layout_and_bind_group_chain() {
         use runtime::operations::prelude::ShaderStage;
 
         let mut graph = IrnGraph::new();
@@ -1532,7 +1532,7 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
 
         let render_pass_desc = seq
             .operations
@@ -1600,10 +1600,10 @@ mod tests {
     }
 
     /// Each render-pass bind group carries the `@group(N)` it is set at;
-    /// lowering asserts the bind group at group N sits on the *same* layout op
+    /// codegen asserts the bind group at group N sits on the *same* layout op
     /// its pipeline links there, every non-empty group is covered exactly once,
     /// and nothing is set at an empty/out-of-range group - so a wrong index
-    /// fails at lowering instead of as a late wgpu device error (or a silent
+    /// fails at codegen instead of as a late wgpu device error (or a silent
     /// wrong render). The Vec order itself is irrelevant.
     #[test]
     fn render_pass_bind_groups_mismatching_pipeline_layouts_error() {
@@ -1663,7 +1663,7 @@ mod tests {
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
-            lower(&graph.into_node())
+            codegen(&graph.into_node())
         };
 
         assert!(build(&[(0, 0), (1, 1)]).is_ok());
@@ -1736,7 +1736,7 @@ mod tests {
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
-            lower(&graph.into_node())
+            codegen(&graph.into_node())
         };
 
         let seq = build(false).unwrap();
@@ -1773,7 +1773,7 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     #[test]
@@ -1794,7 +1794,7 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     #[test]
@@ -1814,13 +1814,13 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     /// Each value pin fills the layout field of the same name - pin order
     /// doesn't matter (here the pins are wired in the reverse of the fields).
     #[test]
-    fn lowers_uniform_buffer_matching_fields_by_name() {
+    fn codegens_uniform_buffer_matching_fields_by_name() {
         use variables::prelude::VariableId;
 
         let mut graph = IrnGraph::new();
@@ -1855,7 +1855,7 @@ mod tests {
         };
         graph.set_output(ubo);
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
         let desc = seq
             .operations
             .iter()
@@ -1875,7 +1875,7 @@ mod tests {
         assert_eq!(desc.size, 32);
     }
 
-    /// A pin whose name matches no layout field is a compiler bug, caught at lowering.
+    /// A pin whose name matches no layout field is a compiler bug, caught at codegen.
     #[test]
     fn uniform_buffer_pin_with_no_matching_field_errors() {
         use variables::prelude::VariableId;
@@ -1899,13 +1899,13 @@ mod tests {
         };
         graph.set_output(ubo);
 
-        assert!(lower(&graph.into_node()).is_err());
+        assert!(codegen(&graph.into_node()).is_err());
     }
 
     /// A render-size expression reads no ambient state: its `$WIDTH`/`$HEIGHT` and
     /// each `$name` resolve to source-fed pins (resolved on reference).
     #[test]
-    fn lowers_render_size_expression_to_source_fed_pins() {
+    fn codegens_render_size_expression_to_source_fed_pins() {
         use variables::prelude::VariableId;
 
         let mut graph = IrnGraph::new();
@@ -1933,7 +1933,7 @@ mod tests {
         });
         graph.set_output(expr);
 
-        let seq = lower(&graph.into_node()).unwrap();
+        let seq = codegen(&graph.into_node()).unwrap();
         let desc = seq
             .operations
             .iter()

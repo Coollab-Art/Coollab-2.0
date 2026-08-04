@@ -324,7 +324,7 @@ fn add_audio_input(
 }
 
 /// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
-/// `capture`. The inner operation's audio pin is left unplugged - `lower`
+/// `capture`. The inner operation's audio pin is left unplugged - `codegen`
 /// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
 fn add_per_channel(
     graph: &mut IrnGraph,

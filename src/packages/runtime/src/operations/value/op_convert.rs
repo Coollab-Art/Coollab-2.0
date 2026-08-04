@@ -97,7 +97,7 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
 }
 
 /// Whether `convert_value` supports `from -> to`. Lets the compiler reject an
-/// impossible conversion at lower time rather than at frame time. Keep in sync
+/// impossible conversion at codegen time rather than at frame time. Keep in sync
 /// with `convert_value`.
 pub fn is_convertible(from: DataType, to: DataType) -> bool {
     matches!(

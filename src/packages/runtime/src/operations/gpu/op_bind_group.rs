@@ -19,7 +19,7 @@ pub enum BindingResourceDesc {
 /// pin (the same layout object the pipeline linked against - shared by
 /// identity), resolving each entry's producer and binding it at the entry's
 /// baked binding number. Name->binding resolution and kind validation happened
-/// at graph build (lowering `IrnBindGroup`); none here. The group flows out as
+/// at graph build (codegen `IrnBindGroup`); none here. The group flows out as
 /// `Data::BindGroup` for `OpRenderPass` to set. See
 /// `115-Bind Groups and Layouts as IR Nodes.md` and
 /// `114-Positional Runtime Bind Groups.md`.

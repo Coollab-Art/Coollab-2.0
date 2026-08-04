@@ -6,7 +6,7 @@ use values::prelude::Value;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
-/// generator sub-sequence lowered like a `Switcher` scene.
+/// generator sub-sequence generated like a `Switcher` scene.
 #[derive(Debug, Clone)]
 pub struct OpFrameHistoryReadDesc {
     pub history_id: FrameHistoryId,

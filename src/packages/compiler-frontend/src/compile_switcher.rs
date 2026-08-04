@@ -46,7 +46,7 @@ pub struct SwitcherSource {
 }
 
 pub struct CompiledSwitcher {
-    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to lower
+    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to codegen
     /// and hand to `Runtime::set_rt_function`.
     pub graph: IrnGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
@@ -102,7 +102,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
 }
 
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
-/// `link_chain`'s contract). Returns the scene as a single (not-yet-lowered)
+/// `link_chain`'s contract). Returns the scene as a single (not-yet-generated)
 /// `IrNode` for embedding as an `IrnSwitcher` subgraph, plus its Blackboard
 /// variables.
 fn compile_scene(

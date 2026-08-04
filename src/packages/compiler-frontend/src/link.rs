@@ -8,7 +8,7 @@
 //! `IrnGraph`, returned as a single `IrNode`. Each leaf is nested as a node; a
 //! Modifier's primary image input (`inputImage`) is wired to the previous layer's
 //! output, and any image input no composition drives is plugged with the magenta
-//! debug fallback so the graph lowers. Layer roles (Generator / Modifier /
+//! debug fallback so the graph codegens. Layer roles (Generator / Modifier /
 //! Transition) are derived from the leaves' image-input pin names, by convention
 //! (replacing the retired `CompiledModule`/`ModuleSignature`). Background in
 //! `85-IrGraph and OpList.md`, `105-Graph as Node and Ir Wrapper.md`, and
@@ -337,9 +337,9 @@ mod tests {
     }
 
     /// A modifier with an auxiliary image input (not driven by the chain) gets it
-    /// plugged with the magenta fallback, and the result lowers.
+    /// plugged with the magenta fallback, and the result codegens.
     #[test]
-    fn auxiliary_image_pins_get_magenta_and_lower() {
+    fn auxiliary_image_pins_get_magenta_and_codegen() {
         let mut graph = generator_graph("gen");
         graph.add_boundary_input::<DtyImage>("inputImage");
         graph.add_boundary_input::<DtyImage>("aux");
@@ -364,7 +364,7 @@ mod tests {
             .expect("aux pin should be plugged with magenta");
         assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColor(_)));
 
-        // The whole scene lowers (every pin is plugged).
-        assert!(lower(&scene.into_node()).is_ok());
+        // The whole scene codegens (every pin is plugged).
+        assert!(codegen(&scene.into_node()).is_ok());
     }
 }

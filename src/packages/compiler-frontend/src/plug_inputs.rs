@@ -130,7 +130,7 @@ mod tests {
     }
 
     /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
-    /// the data type alone), so it must NOT become a variable - lowering will
+    /// the data type alone), so it must NOT become a variable - codegen will
     /// error on the unplugged pin instead of the user getting an empty dropdown.
     #[test]
     fn enum_port_without_metadata_is_not_exposed() {

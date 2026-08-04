@@ -6,9 +6,9 @@ pub struct OpIndex(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SourceIndex(pub usize);
 
-/// Where a lowered input pin gets its value: a cached operation output (which
+/// Where a generated input pin gets its value: a cached operation output (which
 /// creates a toposort edge + is gathered), or a source resolved on reference (no
-/// edge). The lowered counterpart of compiler-backend's `OutputPinAddress`.
+/// edge). The generated counterpart of compiler-backend's `OutputPinAddress`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutputPinRef {
     Operation { op: OpIndex, output: usize },

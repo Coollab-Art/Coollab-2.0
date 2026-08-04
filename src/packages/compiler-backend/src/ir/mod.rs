@@ -1,6 +1,6 @@
 //! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
-//! distinction between them (that is `lower`'s job). Each node is a concrete
+//! distinction between them (that is `codegen`'s job). Each node is a concrete
 //! type implementing `DataNode`, holding its compile-time-known input pins in a
 //! `#[derive(IrInputPins)]` `input_pins` sub-struct (fixed-arity ops) or a typed
 //! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
@@ -9,7 +9,7 @@
 //! node - `NodeRef<T>` for a single-output node, `NodeHandle` (explicit output
 //! selection) for a multi-output node or graph, `()` for a sink; a producer is
 //! always a typed `OutputPin` handle (the bare `OutputPinAddress` is only the
-//! stored edge address); `lower` turns a root node into a runnable
+//! stored edge address); `codegen` turns a root node into a runnable
 //! `RtFunctionDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model),
@@ -18,12 +18,12 @@
 
 mod bind_group_layout;
 mod ir_nodes;
-mod lower;
+mod codegen;
 mod pin;
 mod ubo_layout;
 pub use bind_group_layout::*;
 pub use ir_nodes::*;
-pub use lower::lower;
+pub use codegen::codegen;
 pub(crate) use pin::connected_pin;
 pub use pin::{
     ConnectInto, InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
@@ -79,7 +79,7 @@ pub trait DataNode {
 }
 
 /// Every node in the editable IR - operations and sources alike, with no
-/// distinction between them (that is `lower`'s job: operations become ordered
+/// distinction between them (that is `codegen`'s job: operations become ordered
 /// `OperationDesc`s, sources become the resolved-on-reference pool, a nested
 /// `Graph` is inlined away).
 #[derive(Debug, Clone)]
@@ -115,7 +115,7 @@ pub enum IrNode {
     ConvertTimeToFloat(IrnConvertTimeToFloat),
     Switcher(IrnSwitcher),
     // A nested graph used as a node (its pins are the inner graph's boundary
-    // ports); inlined away by `lower`.
+    // ports); inlined away by `codegen`.
     Graph(Box<IrnGraph>),
     AudioInput(IrnAudioInput),
     Fft(IrnFft),
@@ -256,7 +256,7 @@ pub struct GraphOutput {
 #[derive(Debug, Clone, Default)]
 pub struct IrnGraph {
     /// Every node - operations and sources alike, undistinguished (that is
-    /// `lower`'s job). Addressed by `NodeIndex` / `OutputPinAddress`.
+    /// `codegen`'s job). Addressed by `NodeIndex` / `OutputPinAddress`.
     pub nodes: Vec<IrNode>,
     /// Named outputs. When this graph is used as a node (`IrNode::Graph`), these
     /// are its output pins; the top-level graph presents them as the program
@@ -617,7 +617,7 @@ impl IrConstructionCtx {
     }
 
     /// Allocate a fresh `FrameHistoryId`, unique across everything built with this
-    /// ctx (program-global). Because a single `RtFunction` is lowered from one
+    /// ctx (program-global). Because a single `RtFunction` is generated from one
     /// ctx, ids are unique within it by construction - no per-inline offset. See
     /// the IR construction redesign plan.
     pub fn allocate_frame_history_id(&mut self) -> FrameHistoryId {

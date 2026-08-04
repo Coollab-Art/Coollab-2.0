@@ -1,14 +1,14 @@
 //! The editable IR input pin and the object-safe `InputPinView` trait the editor
-//! iterates over. Unlike the lowered, thin `InputPin<T>` (just a concrete
+//! iterates over. Unlike the generated, thin `InputPin<T>` (just a concrete
 //! `from`), the IR pin is "fat": it also carries the display name, description,
-//! and the value-editing metadata the editor needs. `lower` validates that the
+//! and the value-editing metadata the editor needs. `codegen` validates that the
 //! pin is plugged and erases this to the thin pin. One generic pin covers both
 //! typings via `PinKind`: `InputPin<DtyFloat>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
 //! error), `Result<()>` when a runtime-typed end forces a connect-time check.
-//! No unchecked connect exists. Referenced as `ir::InputPin` where the lowered
+//! No unchecked connect exists. Referenced as `ir::InputPin` where the generated
 //! `InputPin<T>` is also in scope. See `87-Typed Operation Pins.md`,
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
@@ -18,14 +18,14 @@ use utils::Result;
 use values::prelude::ValueMetadata;
 
 /// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
-/// are not distinguished here - that is `lower`'s job).
+/// are not distinguished here - that is `codegen`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);
 
 /// Where an IR input pin gets its value: node `node`, output `output`. The
 /// internal edge address stored in a connected pin's `from` - never a producer
 /// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
-/// lowered counterpart is `runtime`'s `OutputPinRef`.
+/// generated counterpart is `runtime`'s `OutputPinRef`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputPinAddress {
     pub node: NodeIndex,
@@ -189,8 +189,8 @@ fn connect_checked<K: PinKind>(
     Ok(())
 }
 
-/// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
-/// turns a plugged pin into a thin lowered `InputPin<T>` and errors on an
+/// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
+/// turns a plugged pin into a thin generated `InputPin<T>` and errors on an
 /// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
 /// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
 #[derive(Debug, Clone)]
@@ -242,7 +242,7 @@ impl<K: PinKind> InputPin<K> {
 impl<K: StaticPinKind> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its kind's default
     /// metadata (`PinKind::default_metadata`); call `.connect()` to wire it.
-    /// Lowering errors if it is left unplugged. Operations build their pins (and
+    /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     pub fn new(name: impl Into<String>) -> Self {
         Self {

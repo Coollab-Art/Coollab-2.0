@@ -72,7 +72,7 @@ impl OpRenderPassDesc {
 
         // The pipeline carries the output format we allocate the target with.
         // Bind groups arrive already built, each tagged with the `@group(N)` it
-        // is set at (lowering verified it matches the pipeline's layout there).
+        // is set at (codegen verified it matches the pipeline's layout there).
         let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
 
         let mut vertex_buffers_data = Vec::with_capacity(self.vertex_buffers.len());

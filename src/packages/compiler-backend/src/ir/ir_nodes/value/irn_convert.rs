@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
 /// `to`. Built via the typed `IrnConvertTo<To>`. The conversion itself lives
-/// in `convert_value` (runtime); `lower` rejects an unsupported `from -> to`.
+/// in `convert_value` (runtime); `codegen` rejects an unsupported `from -> to`.
 #[derive(Debug, Clone)]
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,
@@ -37,7 +37,7 @@ impl DataNode for ConvertNode {
 /// convert.input.connect(producer)?;
 /// let converted = graph.add_node(convert);
 /// ```
-/// Whether the `from -> to` conversion is supported is validated at lower time
+/// Whether the `from -> to` conversion is supported is validated at codegen time
 /// (`is_convertible`). When the target type is only known at runtime, reify it
 /// with `convert_to` (compiler-frontend). See `120-Convert Redesign.md`.
 pub struct IrnConvertTo<To: WithDataType> {

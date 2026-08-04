@@ -3,7 +3,7 @@ use runtime::operations::prelude::*;
 
 /// The layout shape is build-time config (the frontend reflects it from the shader's declared
 /// globals - changing it means a different binding interface, i.e. a graph
-/// recompile); the entries keep their shader-side names, which lowering
+/// recompile); the entries keep their shader-side names, which codegen
 /// `IrnBindGroup` resolves against. See `115-Bind Groups and Layouts as IR Nodes.md`.
 #[derive(Debug, Clone)]
 pub struct IrnBindGroupLayout {

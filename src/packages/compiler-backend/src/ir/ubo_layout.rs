@@ -1,7 +1,7 @@
 use runtime::operations::prelude::DataType;
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
-/// shader's block declaration at graph-build time. Consumed at lowering (each
+/// shader's block declaration at graph-build time. Consumed at codegen (each
 /// value pin resolves to its field's `offset`); the runtime only sees baked
 /// offsets. See `110-Bind Groups from Shader Reflection.md`.
 #[derive(Debug, Clone, PartialEq)]

@@ -1,6 +1,6 @@
 //! The wgpu-decoupled op descriptors the `compiler` builds and the `runtime`
-//! executes: the lowered flat `RtFunctionDesc`, typed pins, sources, and the
-//! `*Desc` types. The editable `IrnGraph` and `lower` (which turns it into an
+//! executes: the generated flat `RtFunctionDesc`, typed pins, sources, and the
+//! `*Desc` types. The editable `IrnGraph` and `codegen` (which turns it into an
 //! `RtFunctionDesc`) live in the `compiler` crate. These hold no live wgpu
 //! handles (the runtime materializes them), and are kept structurally separate
 //! from the wgpu execution code elsewhere in `runtime`. See "Desc Pattern" in
@@ -8,7 +8,7 @@
 //! the IR moved to `compiler`).
 //!
 //! Operations are grouped by domain into the folders below, mirroring
-//! `compiler-backend`'s `ir_nodes` one-for-one (an `IrnX` lowers to an
+//! `compiler-backend`'s `ir_nodes` one-for-one (an `IrnX` codegens to an
 //! `OpXDesc`). An op is filed by what it *operates on*, not by what it outputs;
 //! a domain earns a folder once it has two files, and a lone op stays flat here
 //! alongside the cross-cutting foundation shared by every domain. See

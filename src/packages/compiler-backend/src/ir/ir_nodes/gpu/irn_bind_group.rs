@@ -5,7 +5,7 @@ use crate::ir::{
 use runtime::operations::prelude::*;
 
 /// Entries are name-only: each pin is named after the shader binding it fills,
-/// and lowering resolves name -> binding number against the connected
+/// and codegen resolves name -> binding number against the connected
 /// IrnBindGroupLayout`'s named entries. See `115-Bind Groups and Layouts as IR Nodes.md`
 /// and `110-Bind Groups from Shader Reflection.md`.
 #[derive(Debug, Clone)]

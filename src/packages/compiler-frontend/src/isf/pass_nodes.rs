@@ -263,7 +263,7 @@ pub(super) fn create_pass_nodes(
         }
     }
     // The magenta debug fallback for transient buffers read before being
-    // written. Created lazily and reused (source nodes fold at lowering).
+    // written. Created lazily and reused (source nodes fold at codegen).
     let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
 
     // One sampler node per texture, shared by every pass's bind group.

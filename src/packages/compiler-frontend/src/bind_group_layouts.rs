@@ -73,7 +73,7 @@ impl BindGroupLayouts {
     /// Add the `IrnBindGroup` for one group index, on that group's shared layout
     /// node, returning the producer to feed `IrnRenderPass::add_bind_group`.
     /// Each entry is `(binding_name, producer)`; the `Vec`'s order is
-    /// irrelevant - lowering matches each entry by name against the layout.
+    /// irrelevant - codegen matches each entry by name against the layout.
     /// Errs if the shader declares no binding in `group_index` (nothing to
     /// build a bind group for).
     pub fn build_bind_group(
