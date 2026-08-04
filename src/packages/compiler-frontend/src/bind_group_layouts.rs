@@ -200,7 +200,7 @@ mod tests {
             // The pipeline gets a layout pin at groups 0 and 2, none at the hole.
             let mut pipeline = IrnRenderPipeline::new();
             layouts.connect_to_pipeline(&mut pipeline);
-            use compiler_backend::ir::IrNodeView;
+            use compiler_backend::ir::DataNode;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
             assert!(pin_names.contains(&"bind_group_layout_0"));
             assert!(!pin_names.contains(&"bind_group_layout_1"));

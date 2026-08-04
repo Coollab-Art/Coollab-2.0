@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -16,7 +16,7 @@ pub struct MultiChannelBufferToImagePins {
     pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
-impl IrNodeView for IrnMultiChannelBufferToImage {
+impl DataNode for IrnMultiChannelBufferToImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

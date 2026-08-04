@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex, NodeRef};
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
@@ -11,7 +11,7 @@ pub struct GraphInputSource {
     pub data_type: DataType,
 }
 
-impl IrNodeView for GraphInputSource {
+impl DataNode for GraphInputSource {
     fn label(&self) -> Option<&str> {
         None
     }

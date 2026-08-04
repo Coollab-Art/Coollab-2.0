@@ -1,4 +1,4 @@
-use crate::ir::{BindGroupLayout, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{BindGroupLayout, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The layout shape is build-time config (the frontend reflects it from the shader's declared
@@ -11,7 +11,7 @@ pub struct IrnBindGroupLayout {
     pub layout: BindGroupLayout,
 }
 
-impl IrNodeView for IrnBindGroupLayout {
+impl DataNode for IrnBindGroupLayout {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

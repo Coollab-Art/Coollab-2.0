@@ -1,7 +1,7 @@
 //! The intermediate graph (`IrnGraph`): the compiler's editable working form, a
 //! single `Vec<IrNode>` of nodes - operations and sources alike, with no
 //! distinction between them (that is `lower`'s job). Each node is a concrete
-//! type implementing `IrNodeView`, holding its compile-time-known input pins in a
+//! type implementing `DataNode`, holding its compile-time-known input pins in a
 //! `#[derive(IrInputPins)]` `input_pins` sub-struct (fixed-arity ops) or a typed
 //! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
 //! a node (`IrNode::Graph`, its pins the inner graph's boundary ports); sources
@@ -53,10 +53,14 @@ impl IrOutputPin {
     }
 }
 
-/// Uniform view over any IR node - operation or source. Each concrete node type
-/// implements it (so the editor can enumerate/wire pins without knowing the
-/// type); `IrNode` delegates to the inner node.
-pub trait IrNodeView {
+/// A node whose pins carry `Data` - the trait shared by every `Irn*` node
+/// (`IrNode` delegates to the inner node) and the frontend's `Cfn*` nodes.
+/// Anything generic over nodes (the editor, the variables plugger) takes this
+/// and treats both families alike: enumerate/wire pins without knowing the
+/// concrete type. Named for the data-flow node family - the planned v1-style
+/// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
+/// and will not implement it.
+pub trait DataNode {
     fn label(&self) -> Option<&str>;
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
@@ -171,7 +175,7 @@ macro_rules! with_node {
     };
 }
 
-impl IrNodeView for IrNode {
+impl DataNode for IrNode {
     fn label(&self) -> Option<&str> {
         with_node!(self, node => node.label())
     }
@@ -230,7 +234,7 @@ macro_rules! impl_ir_node {
                 }
             }
             impl $ty {
-                /// The node's single output pin descriptor (feeds `IrNodeView::output_pins`).
+                /// The node's single output pin descriptor (feeds `DataNode::output_pins`).
                 pub(crate) fn output_pins_impl() -> Vec<$crate::ir::IrOutputPin> {
                     vec![$crate::ir::IrOutputPin::new("output", DataType::$data_type)]
                 }
@@ -240,16 +244,24 @@ macro_rules! impl_ir_node {
 }
 pub(crate) use impl_ir_node;
 
+/// A named graph output: which inner producer it reads, and that producer's
+/// data type (captured by `set_output`/`add_output`, reported by `output_pins()`).
+#[derive(Debug, Clone)]
+pub struct GraphOutput {
+    pub name: String,
+    pub from: OutputPinAddress,
+    pub data_type: DataType,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct IrnGraph {
     /// Every node - operations and sources alike, undistinguished (that is
     /// `lower`'s job). Addressed by `NodeIndex` / `OutputPinAddress`.
     pub nodes: Vec<IrNode>,
-    /// Named outputs (producer address per name). When this graph is used as a
-    /// node (`IrNode::Graph`), these are its output pins; the top-level graph
-    /// presents them as the program outputs (the runtime uses the first as
-    /// primary).
-    pub outputs: Vec<(String, OutputPinAddress)>,
+    /// Named outputs. When this graph is used as a node (`IrNode::Graph`), these
+    /// are its output pins; the top-level graph presents them as the program
+    /// outputs (the runtime uses the first as primary).
+    pub outputs: Vec<GraphOutput>,
     /// Named, dynamically-typed boundary inputs the parent feeds when this graph
     /// is used as a node. `IrnGraphInput` nodes inside the body read them by
     /// index; each port's `from` (set by the parent) is the external producer.
@@ -260,7 +272,7 @@ pub struct IrnGraph {
     pub label: Option<String>,
 }
 
-impl IrNodeView for IrnGraph {
+impl DataNode for IrnGraph {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -274,16 +286,9 @@ impl IrNodeView for IrnGraph {
             .collect()
     }
     fn output_pins(&self) -> Vec<IrOutputPin> {
-        // TODO(Compiler) this claims Image for every graph output, so a nested
-        // graph outputting a Depth or a Float is silently mistyped - and the
-        // `try_typed::<DtyImage>()` calls on nested-graph outputs (shadertoy,
-        // isf/pass_nodes) therefore succeed by fiat rather than by evidence.
-        // `set_output`/`add_output` receive an `OutputPin<TypedAtConstruction>`
-        // that knows its `data_type()` and throw it away: record it in `outputs`
-        // and report it here.
         self.outputs
             .iter()
-            .map(|(name, _)| IrOutputPin::new(name.clone(), DataType::Image))
+            .map(|output| IrOutputPin::new(output.name.clone(), output.data_type))
             .collect()
     }
 }
@@ -422,7 +427,7 @@ impl IntoIrNode for IrNode {
     }
 }
 
-/// A located input pin, handed out by `IrNodeView::input_pin` for fluent
+/// A located input pin, handed out by `DataNode::input_pin` for fluent
 /// by-name wiring: `node.input_pin("x")?.connect(producer)`. The dynamic
 /// mirror of a fixed-arity node's typed pin field - always a valid pin
 /// (existence is checked at lookup), so only the connect-time type check can
@@ -525,20 +530,40 @@ impl IrnGraph {
 
     /// The graph's primary output producer address (first named output), if any.
     pub fn output(&self) -> Option<OutputPinAddress> {
-        self.outputs.first().map(|(_, pin)| *pin)
+        self.outputs.first().map(|output| output.from)
     }
 
     /// Set the single (primary) output, named `"output"`. For a graph with
     /// several named outputs, use `add_output`.
     pub fn set_output(&mut self, output: impl IntoOutputPin) {
-        self.outputs = vec![("output".to_owned(), output.into_output_pin().address)];
+        self.outputs.clear();
+        self.add_output("output", output);
     }
 
     /// Add a named output producer (for a graph exposing several outputs).
     pub fn add_output(&mut self, name: impl Into<String>, output: impl IntoOutputPin) {
-        self.outputs
-            .push((name.into(), output.into_output_pin().address));
+        let output = output.into_output_pin();
+        self.outputs.push(GraphOutput {
+            name: name.into(),
+            from: output.address,
+            data_type: output.data_type(),
+        });
     }
+}
+
+/// Build a self-contained subgraph node: a fresh `IrnGraph` populated by
+/// `build`, whose returned producer becomes the graph's output. The routine wrap
+/// for storing appended-style construction (e.g. a `Cfn` node) into the
+/// `IrNode` container fields (`IrnSwitcher.subgraphs`,
+/// `IrnFrameHistoryRead.fallback`, `IrnPerChannel.inner`):
+/// `subgraph(|graph| cfn.add_to_graph(graph))?`.
+pub fn subgraph<P: IntoOutputPin>(
+    build: impl FnOnce(&mut IrnGraph) -> Result<P>,
+) -> Result<IrNode> {
+    let mut graph = IrnGraph::new();
+    let output = build(&mut graph)?;
+    graph.set_output(output);
+    Ok(graph.into_node())
 }
 
 /// The top-level compiled unit the compiler produces and the runtime
@@ -614,5 +639,29 @@ impl IrConstructionCtx {
             node: node.into_node(),
             variables: self.variables,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use values::prelude::FloatValue;
+
+    /// A graph output reports its producer's real data type - a Float-outputting
+    /// subgraph must not pass for an Image (`try_typed` errs).
+    #[test]
+    fn graph_outputs_report_their_producers_data_type() {
+        let mut graph = IrnGraph::new();
+        let constant = graph.add_node_constant(FloatValue(1.0));
+        graph.set_output(constant);
+
+        assert_eq!(graph.output_pins()[0].data_type, DataType::Float);
+
+        let mut parent = IrnGraph::new();
+        let subgraph = parent.add_node(graph);
+        let output = subgraph.output_pin().unwrap();
+        assert_eq!(output.data_type(), DataType::Float);
+        assert!(output.try_typed::<DtyImage>().is_err());
+        assert!(output.try_typed::<DtyFloat>().is_ok());
     }
 }

@@ -1,6 +1,6 @@
 // See `90-IrnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -36,7 +36,7 @@ impl IrnLoadImage {
     }
 }
 
-impl IrNodeView for IrnLoadImage {
+impl DataNode for IrnLoadImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

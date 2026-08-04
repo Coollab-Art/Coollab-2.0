@@ -6,7 +6,7 @@
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
 
 use compiler_backend::ir::{
-    InputPinView, IrConstructionCtx, IrNode, IrNodeView, IrnGraph, OutputPin,
+    InputPinView, IrConstructionCtx, IrNode, DataNode, IrnGraph, OutputPin,
 };
 use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;

@@ -1,3 +1,8 @@
+//! DISABLED (not compiled - its `mod` declaration in `lib.rs` is commented out)
+//! pending the full layer/linker redesign, together with `link.rs`. It predates
+//! the IR design; its only consumer (`editor-dioxus`) is excluded from the
+//! workspace. It targets pre-`Cfn` APIs, so re-enabling it means updating it.
+
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
 use compiler_backend::ir::*;

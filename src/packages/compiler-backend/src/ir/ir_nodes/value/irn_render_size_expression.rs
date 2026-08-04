@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction, impl_ir_node,
+    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -62,7 +62,7 @@ pub struct IrnRenderSizeExpression {
     pub render_size: IrRenderSize,
 }
 
-impl IrNodeView for IrnRenderSizeExpression {
+impl DataNode for IrnRenderSizeExpression {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

@@ -254,9 +254,24 @@ impl<K: StaticPinKind> InputPin<K> {
             stored: (),
         }
     }
+
+    /// The producer wired into this pin, if any - the inverse of `connect`. Lets
+    /// a holder of a pin forward its connection into an API that takes a
+    /// producer (e.g. a `Cfn` node handing its `color_attachment` pin's producer
+    /// to `IrnRenderPass::add_color_attachment`).
+    pub fn producer(&self) -> Option<OutputPin<K>> {
+        self.from.map(OutputPin::new)
+    }
 }
 
 impl InputPin<TypedAtConstruction> {
+    /// The producer wired into this pin, if any - the runtime-typed counterpart
+    /// of the statically-typed `producer()` above.
+    pub fn producer(&self) -> Option<OutputPin<TypedAtConstruction>> {
+        self.from
+            .map(|address| OutputPin::new_typed(address, self.data_type()))
+    }
+
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
     /// that type's default metadata; wire it with `connect` (checked at connect
     /// time).

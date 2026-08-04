@@ -3,7 +3,7 @@
 //! `ImageSize`, ...) to the shader's representation types.
 
 use compiler_backend::ir::{
-    IntoOutputPin, IrNodeView, IrnConvertTo, IrnGraph, IrnUniformBuffer, OutputPin,
+    IntoOutputPin, DataNode, IrnConvertTo, IrnGraph, IrnUniformBuffer, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::*;

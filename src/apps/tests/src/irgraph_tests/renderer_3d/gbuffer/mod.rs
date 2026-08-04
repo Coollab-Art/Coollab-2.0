@@ -1,10 +1,10 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    BindGroupLayouts, convert_depth_to_image, initial_color_attachment,
-    initial_depth_stencil_attachment, reflect_bind_group_layouts, side_by_side, square_render_size,
+    CfnFullscreenPass, convert_depth_to_image, initial_color_attachment,
+    initial_depth_stencil_attachment, side_by_side, square_render_size,
 };
-use runtime::operations::prelude::{DtyImageSize, MipmapMode, SamplerFilter};
+use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::{
     prelude::{
         DtyIndexBuffer, DtyRenderPipeline, DtyVertexBuffer, DtyVertexBufferLayout, ShaderStage,
@@ -21,13 +21,7 @@ pub fn test() -> Result<Ir> {
     let cube_mesh = cube_mesh(&mut graph);
     let gbuffer_pipeline = gbuffer_pipeline(&mut graph, cube_mesh.vertex_buffer_layout);
     let gbuffer_pass = gbuffer_pass(&mut graph, render_size, &cube_mesh, gbuffer_pipeline);
-    let mut lighting_pipeline = lighting_pipeline(&mut graph)?;
-    let lighting_pass = lighting_pass(
-        &mut graph,
-        render_size,
-        &mut lighting_pipeline,
-        &gbuffer_pass,
-    )?;
+    let lighting_pass = lighting_pass(&mut graph, render_size, &gbuffer_pass)?;
 
     let depth_vis = {
         let mut depth_vis = convert_depth_to_image()?;
@@ -41,7 +35,7 @@ pub fn test() -> Result<Ir> {
         &mut graph,
         &mut ctx,
         vec![
-            lighting_pass.output_pin_named("color")?,
+            lighting_pass.into_output_pin(),
             gbuffer_pass.output_pin_named("albedo")?,
             gbuffer_pass.output_pin_named("normal")?,
             depth_vis.output_pin()?,
@@ -208,47 +202,11 @@ fn gbuffer_pass(
     // TODO naming is weird: what is the connection between NodeRef<DtyX> and IrNode and NodeHandle ? Why doesn't NodeRef have the Ir prefix ? Shouldn't NodeRef be SingleOutputNode ? Or OutputPinRef ? Maybe it's time to more strongly type the nodes we return from functions, to avoid having to return an abstract IrNode most of the time? Eg side_byside returns a OutputPin<TypedAtConstruction> instead of an Image
 }
 
-struct LightingPipeline {
-    pipeline: NodeRef<DtyRenderPipeline>,
-    bind_group_layouts: BindGroupLayouts,
-}
-
-fn lighting_pipeline(graph: &mut IrnGraph) -> Result<LightingPipeline> {
-    const VERTEX_WGSL: &str = include_str!("./lighting_vertex.wgsl");
-    const FRAGMENT_WGSL: &str = include_str!("./lighting_fragment.wgsl");
-    let parsed_vertex = naga::front::wgsl::parse_str(VERTEX_WGSL).unwrap();
-    let parsed_fragment = naga::front::wgsl::parse_str(FRAGMENT_WGSL).unwrap();
-
-    let bind_group_layouts = BindGroupLayouts::add_to_graph(
-        graph,
-        reflect_bind_group_layouts(&[
-            (&parsed_vertex, wgpu::ShaderStages::VERTEX),
-            (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
-        ])?,
-        "Lighting Pass",
-    );
-
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
-    let fragment_shader =
-        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
-
-    let mut pipeline = IrnRenderPipeline::new();
-    pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-    pipeline.vertex_shader.connect(vertex_shader);
-    pipeline.fragment_shader.connect(fragment_shader);
-    bind_group_layouts.connect_to_pipeline(&mut pipeline);
-    Ok(LightingPipeline {
-        pipeline: graph.add_node(pipeline),
-        bind_group_layouts,
-    })
-}
-
 fn lighting_pass(
     graph: &mut IrnGraph,
     render_size: NodeRef<DtyImageSize>,
-    lighting_pipeline: &mut LightingPipeline,
     gbuffer_pass: &NodeHandle,
-) -> Result<NodeHandle> {
+) -> Result<OutputPin<DtyImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = {
         let mut sampler = IrnSampler::new();
@@ -262,43 +220,24 @@ fn lighting_pass(
         graph.add_node(sampler)
     };
 
-    let color_attachment_final = initial_color_attachment(
+    let mut pass = CfnFullscreenPass::new(
+        include_str!("./lighting_fragment.wgsl"),
+        wgpu::TextureFormat::Rgba8Unorm,
+    )?;
+    pass.label = Some("Lighting Pass".into());
+    pass.render_size.connect(render_size);
+    pass.color_attachment.connect(initial_color_attachment(
         graph,
         render_size,
         wgpu::TextureFormat::Rgba8Unorm,
         ColorValue::new(0.0, 0.0, 0.0, 0.0),
-    );
-
-    let lighting_bind_group = lighting_pipeline.bind_group_layouts.build_bind_group(
-        graph,
-        0,
-        Some("Lighting Pass Bind Group".into()),
-        vec![
-            (
-                "albedo_texture".to_owned(),
-                gbuffer_pass.output_pin_named("albedo")?, // TODO shouldn't we unwrap those instead of having the function return Result ? Because we know these can't fail (some reasoning whether we ar ein tests or in production code btw)
-            ),
-            (
-                "normal_texture".to_owned(),
-                gbuffer_pass.output_pin_named("normal")?,
-            ),
-            ("samp".to_owned(), sampler.into_output_pin()),
-        ],
-    )?;
-    lighting_pipeline
-        .bind_group_layouts
-        .verify_all_bind_groups_created()?;
-
-    let mut lighting_pass = IrnRenderPass::new();
-    lighting_pass.label = Some("Lighting Pass".into());
-    lighting_pass.add_bind_group(0, lighting_bind_group);
-    lighting_pass.pipeline.connect(lighting_pipeline.pipeline);
-    lighting_pass.render_size.connect(render_size);
-    lighting_pass
-        .vertex_end
-        .connect(graph.add_node_constant(UintValue(3))); // Bufferless fullscreen triangle
-    lighting_pass.add_color_attachment("color", color_attachment_final);
-    Ok(graph.add_node(lighting_pass))
+    ));
+    pass.input_pin("albedo_texture")?
+        .connect(gbuffer_pass.output_pin_named("albedo")?)?;
+    pass.input_pin("normal_texture")?
+        .connect(gbuffer_pass.output_pin_named("normal")?)?;
+    pass.input_pin("samp")?.connect(sampler)?;
+    Ok(pass.add_to_graph(graph)?)
 }
 
 // TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?

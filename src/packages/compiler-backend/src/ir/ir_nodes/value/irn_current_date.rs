@@ -1,11 +1,11 @@
-use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The ambient wall-clock date.
 #[derive(Debug, Clone)]
 pub struct IrnCurrentDate;
 
-impl IrNodeView for IrnCurrentDate {
+impl DataNode for IrnCurrentDate {
     fn label(&self) -> Option<&str> {
         None
     }

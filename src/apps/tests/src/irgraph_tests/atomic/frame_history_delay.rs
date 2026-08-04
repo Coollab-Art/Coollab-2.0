@@ -35,7 +35,7 @@ pub fn test() -> Result<Ir> {
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
     let read = {
-        let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback());
+        let mut read = IrnFrameHistoryRead::new(history_id, magenta_fallback()?);
         read.input_pins
             .frames_ago
             .connect(main.add_node_constant(IntValue(FRAMES_AGO)));
@@ -46,18 +46,15 @@ pub fn test() -> Result<Ir> {
     Ok(ctx.finish(main))
 }
 
-fn magenta_fallback() -> IrNode {
-    let mut graph = IrnGraph::new();
-    let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
-    let flat_color = {
+fn magenta_fallback() -> Result<IrNode> {
+    Ok(subgraph(|graph| {
+        let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
         let mut flat_color = IrnFlatColor::new();
         flat_color.input_pins.color.connect(color);
         flat_color
             .input_pins
             .size
             .connect(graph.add_node(IrnRenderSize));
-        graph.add_node(flat_color)
-    };
-    graph.set_output(flat_color);
-    graph.into_node()
+        Ok(graph.add_node(flat_color))
+    })?)
 }

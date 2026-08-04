@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -28,7 +28,7 @@ impl IrnConvertTimeToFloat {
     }
 }
 
-impl IrNodeView for IrnConvertTimeToFloat {
+impl DataNode for IrnConvertTimeToFloat {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

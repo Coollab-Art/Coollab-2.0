@@ -1,4 +1,4 @@
-use crate::ir::{IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -22,7 +22,7 @@ impl Default for IrnVertexBuffer {
     }
 }
 
-impl IrNodeView for IrnVertexBuffer {
+impl DataNode for IrnVertexBuffer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

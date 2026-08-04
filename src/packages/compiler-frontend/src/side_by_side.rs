@@ -1,6 +1,6 @@
 use crate::isf;
 use compiler_backend::ir::{
-    IrConstructionCtx, IrNodeView, IrnGraph, OutputPin, TypedAtConstruction,
+    IrConstructionCtx, DataNode, IrnGraph, OutputPin, TypedAtConstruction,
 };
 use std::path::Path;
 use utils::Result;

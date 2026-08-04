@@ -1,3 +1,9 @@
+//! DISABLED (not compiled - its `mod` declaration in `lib.rs` is commented out)
+//! pending the full layer/linker redesign. It predates the IR design; its only
+//! consumer (`editor-dioxus`) is excluded from the workspace. It targets
+//! pre-`Cfn` APIs (nesting blackbox `IrNode` layers), so re-enabling it means
+//! updating it to the `Cfn*` append model.
+//!
 //! Linker: composes blackbox `IrNode` leaves (ISF shaders, videos) into a scene
 //! `IrnGraph`, returned as a single `IrNode`. Each leaf is nested as a node; a
 //! Modifier's primary image input (`inputImage`) is wired to the previous layer's

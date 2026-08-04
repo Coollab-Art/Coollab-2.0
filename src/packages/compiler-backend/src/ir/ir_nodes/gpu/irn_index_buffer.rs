@@ -1,4 +1,4 @@
-use crate::ir::{IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -22,7 +22,7 @@ impl Default for IrnIndexBuffer {
     }
 }
 
-impl IrNodeView for IrnIndexBuffer {
+impl DataNode for IrnIndexBuffer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

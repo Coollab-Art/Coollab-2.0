@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -26,7 +26,7 @@ pub struct UninitializedDepthPins {
     pub size: InputPin<DtyImageSize>,
 }
 
-impl IrNodeView for IrnUninitializedDepth {
+impl DataNode for IrnUninitializedDepth {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

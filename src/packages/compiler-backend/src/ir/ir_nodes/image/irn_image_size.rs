@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoOutputPin, IrNodeView, IrOutputPin, TypedAtConstruction,
+    InputPin, InputPinView, IntoOutputPin, DataNode, IrOutputPin, TypedAtConstruction,
     impl_ir_node,
 };
 use runtime::operations::prelude::*;
@@ -23,7 +23,7 @@ impl IrnImageSize {
     }
 }
 
-impl IrNodeView for IrnImageSize {
+impl DataNode for IrnImageSize {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

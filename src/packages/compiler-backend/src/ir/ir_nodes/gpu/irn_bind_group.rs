@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoOutputPin, IrNodeView, IrOutputPin, TypedAtConstruction,
+    InputPin, InputPinView, IntoOutputPin, DataNode, IrOutputPin, TypedAtConstruction,
     impl_ir_node,
 };
 use runtime::operations::prelude::*;
@@ -40,7 +40,7 @@ impl IrnBindGroup {
     }
 }
 
-impl IrNodeView for IrnBindGroup {
+impl DataNode for IrnBindGroup {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

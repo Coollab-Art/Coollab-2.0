@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex, NodeRef};
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef};
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use variables::prelude::VariableId;
@@ -12,7 +12,7 @@ pub struct VariableSource {
     pub data_type: DataType,
 }
 
-impl IrNodeView for VariableSource {
+impl DataNode for VariableSource {
     fn label(&self) -> Option<&str> {
         None
     }

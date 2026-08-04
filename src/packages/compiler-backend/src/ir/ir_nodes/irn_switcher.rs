@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{InputPinView, IrNode, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, IrNode, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 
@@ -15,7 +15,7 @@ pub struct IrnSwitcher {
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 
-impl IrNodeView for IrnSwitcher {
+impl DataNode for IrnSwitcher {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

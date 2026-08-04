@@ -73,25 +73,60 @@ pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<Ubo
         if ty.name.as_deref() == Some(block_name)
             && let naga::ir::TypeInner::Struct { members, span } = &ty.inner
         {
-            let fields = members
-                .iter()
-                .map(|member| {
-                    Ok(UboFieldDesc {
-                        name: member.name.clone().ok_or_else(|| {
-                            format!("unnamed field in uniform block '{block_name}'")
-                        })?,
-                        offset: member.offset,
-                        data_type: reflect_field_data_type(module, member.ty, block_name)?,
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
-            return Ok(UboLayoutDesc {
-                size: *span,
-                fields,
-            });
+            return ubo_layout_from_struct(module, members, *span, block_name);
         }
     }
     Err(format!("uniform block '{block_name}' not found in the shader").into())
+}
+
+/// Like `reflect_ubo_layout`, but looks the block up by its *binding* name - the
+/// name `reflect_bind_group_layouts` reports (the global's own name, or its
+/// type's for an instance-less GLSL block). Needed for WGSL, where
+/// `var<uniform> params: Params` binds as `params` while the struct type is
+/// `Params`, so a type-name lookup would miss it.
+pub fn reflect_ubo_layout_of_binding(
+    module: &naga::Module,
+    binding_name: &str,
+) -> Result<UboLayoutDesc> {
+    for (_, global) in module.global_variables.iter() {
+        if global.binding.is_none() {
+            continue;
+        }
+        let ty = &module.types[global.ty];
+        // The same naming rule as `reflect_global`.
+        if global.name.as_deref().or(ty.name.as_deref()) != Some(binding_name) {
+            continue;
+        }
+        let naga::ir::TypeInner::Struct { members, span } = &ty.inner else {
+            return Err(
+                format!("uniform binding '{binding_name}' is not a struct block").into(),
+            );
+        };
+        return ubo_layout_from_struct(module, members, *span, binding_name);
+    }
+    Err(format!("uniform binding '{binding_name}' not found in the shader").into())
+}
+
+fn ubo_layout_from_struct(
+    module: &naga::Module,
+    members: &[naga::ir::StructMember],
+    span: u32,
+    block_name: &str,
+) -> Result<UboLayoutDesc> {
+    let fields = members
+        .iter()
+        .map(|member| {
+            Ok(UboFieldDesc {
+                name: member
+                    .name
+                    .clone()
+                    .ok_or_else(|| format!("unnamed field in uniform block '{block_name}'"))?,
+                offset: member.offset,
+                data_type: reflect_field_data_type(module, member.ty, block_name)?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(UboLayoutDesc { size: span, fields })
 }
 
 /// Maps a UBO field's naga type to its GLSL-representation `DataType`. Only the

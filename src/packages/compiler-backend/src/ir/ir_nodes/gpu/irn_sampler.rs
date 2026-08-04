@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, connected_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, DataNode, IrOutputPin, connected_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -98,7 +98,7 @@ impl Default for SamplerPins {
     }
 }
 
-impl IrNodeView for IrnSampler {
+impl DataNode for IrnSampler {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

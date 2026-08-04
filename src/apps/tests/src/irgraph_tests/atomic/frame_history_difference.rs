@@ -42,7 +42,7 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous = {
-        let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback());
+        let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback()?);
         read.input_pins
             .frames_ago
             .connect(main.add_node_constant(IntValue(1)));
@@ -77,9 +77,8 @@ void main() {
     Ok(ctx.finish(main))
 }
 
-fn transparent_fallback() -> IrNode {
-    let mut graph = IrnGraph::new();
-    let flat_color = {
+fn transparent_fallback() -> Result<IrNode> {
+    Ok(subgraph(|graph| {
         let mut flat_color = IrnFlatColor::new();
         flat_color
             .input_pins
@@ -89,8 +88,6 @@ fn transparent_fallback() -> IrNode {
             .input_pins
             .size
             .connect(graph.add_node(IrnRenderSize));
-        graph.add_node(flat_color)
-    };
-    graph.set_output(flat_color);
-    graph.into_node()
+        Ok(graph.add_node(flat_color))
+    })?)
 }

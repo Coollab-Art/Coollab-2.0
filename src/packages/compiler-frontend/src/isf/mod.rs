@@ -1,6 +1,5 @@
 //! ISF (Interactive Shader Format) parsing and compilation. Entry point:
-//! [`compile`] returns a single blackbox `IrNode`, nested by the caller or
-//! composed into a scene by [`crate::link::link_chain`]. See
+//! [`compile`] returns a single blackbox `IrNode`, nested by the caller. See
 //! `105-Graph as Node and Ir Wrapper.md`.
 
 mod compile;

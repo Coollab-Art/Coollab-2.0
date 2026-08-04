@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex, NodeRef};
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef};
 use runtime::operations::prelude::*;
 use values::prelude::Value;
 
@@ -34,7 +34,7 @@ pub struct ConstantSource {
     pub value: Value,
 }
 
-impl IrNodeView for ConstantSource {
+impl DataNode for ConstantSource {
     fn label(&self) -> Option<&str> {
         None
     }

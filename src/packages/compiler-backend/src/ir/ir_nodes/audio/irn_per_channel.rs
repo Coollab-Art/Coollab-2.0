@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNode, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, IrNode, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -26,7 +26,7 @@ impl IrnPerChannel {
     }
 }
 
-impl IrNodeView for IrnPerChannel {
+impl DataNode for IrnPerChannel {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

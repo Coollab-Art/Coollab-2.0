@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -25,7 +25,7 @@ pub struct ResizeImagePins {
     pub target_size: InputPin<DtyImageSize>,
 }
 
-impl IrNodeView for IrnResizeImage {
+impl DataNode for IrnResizeImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

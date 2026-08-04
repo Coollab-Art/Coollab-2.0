@@ -109,7 +109,7 @@ impl Lowering {
         graph
             .outputs
             .iter()
-            .map(|(_, address)| self.resolve_pin_ref(&view, &mut memo, *address))
+            .map(|output| self.resolve_pin_ref(&view, &mut memo, output.from))
             .collect()
     }
 

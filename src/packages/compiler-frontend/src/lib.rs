@@ -3,16 +3,14 @@
 //! into an `OpSequenceDesc` the `runtime` crate can execute. This is the
 //! app-specific frontend; the IR and its lowering live in `compiler-backend`.
 //!
-//! Entry points: `isf::compile` (single ISF -> blackbox `IrNode`),
-//! `link::link_chain` (compose nodes into a scene), `compile_switcher`
-//! (multi-scene + post-layers). See `85-IrGraph and OpList.md` and
-//! `93-Compiler Frontend Backend Split.md`.
+//! Entry point: `isf::compile` (single ISF -> blackbox `IrNode`). See
+//! `85-IrGraph and OpList.md` and `93-Compiler Frontend Backend Split.md`.
 
 mod bind_group_layouts;
+mod cfn_fullscreen_pass;
 mod color_spaces;
 mod convert_depth_to_image;
 mod convgraph;
-mod fullscreen_pass;
 mod glsl;
 mod initial_color_attachment;
 mod initial_depth_stencil_attachment;
@@ -23,8 +21,8 @@ mod square_render_size;
 mod uniforms;
 
 pub use bind_group_layouts::*;
+pub use cfn_fullscreen_pass::*;
 pub use convert_depth_to_image::*;
-pub use fullscreen_pass::*;
 pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use initial_color_attachment::*;
 pub use initial_depth_stencil_attachment::*;
@@ -32,9 +30,13 @@ pub use plug_inputs::*;
 pub use side_by_side::*;
 pub use square_render_size::*;
 
-pub mod compile_switcher;
+// The layer/linker stack is disabled pending its full redesign (it predates the
+// IR design and its only consumer, editor-dioxus, is excluded from the
+// workspace). The files are kept intact for reference; they target pre-`Cfn`
+// APIs, so re-enabling them means updating them.
+// pub mod compile_switcher;
+// pub mod link;
 pub mod isf;
-pub mod link;
 // TODO(Compiler) should be public?
 pub mod nodeslib;
 pub mod shadertoy;

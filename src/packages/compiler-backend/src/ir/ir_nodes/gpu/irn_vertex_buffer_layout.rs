@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 
@@ -28,7 +28,7 @@ impl IrnVertexBufferLayout {
     }
 }
 
-impl IrNodeView for IrnVertexBufferLayout {
+impl DataNode for IrnVertexBufferLayout {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

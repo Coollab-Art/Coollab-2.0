@@ -1,6 +1,6 @@
 // See `66-Video Playback Node.md`
 
-use crate::ir::{InputPin, InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -29,7 +29,7 @@ impl IrnVideoPlayer {
     }
 }
 
-impl IrNodeView for IrnVideoPlayer {
+impl DataNode for IrnVideoPlayer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

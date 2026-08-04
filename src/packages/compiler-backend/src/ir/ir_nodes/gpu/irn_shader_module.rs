@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Compiles one shader stage into a reusable shader module. All fields are
@@ -39,7 +39,7 @@ impl IrnShaderModule {
     }
 }
 
-impl IrNodeView for IrnShaderModule {
+impl DataNode for IrnShaderModule {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

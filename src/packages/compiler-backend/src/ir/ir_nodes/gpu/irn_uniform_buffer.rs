@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IrNodeView, IrOutputPin, TypedAtConstruction, UboLayoutDesc,
+    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, UboLayoutDesc,
     impl_ir_node,
 };
 use runtime::operations::prelude::*;
@@ -41,7 +41,7 @@ impl IrnUniformBuffer {
     }
 }
 
-impl IrNodeView for IrnUniformBuffer {
+impl DataNode for IrnUniformBuffer {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

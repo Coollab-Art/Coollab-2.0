@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derives the pin enumeration for a node's `input_pins` sub-struct - every field
 /// is an `ir::InputPin<T>` with a `Dty*` marker. Generates `views()`/`views_mut()`
-/// (the `Vec<&dyn InputPinView>` pair a node's `IrNodeView` impl delegates to) plus
+/// (the `Vec<&dyn InputPinView>` pair a node's `DataNode` impl delegates to) plus
 /// a `Default` that names each pin from its field identifier (`color: InputPin::new("color")`),
 /// so the pin names can't drift from the fields. See `108-Pin-Model Overhaul.md`.
 /// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.

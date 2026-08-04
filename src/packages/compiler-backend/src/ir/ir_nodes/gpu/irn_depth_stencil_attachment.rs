@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, connected_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, DataNode, IrOutputPin, connected_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 
@@ -41,7 +41,7 @@ impl Default for DepthStencilAttachmentPins {
     }
 }
 
-impl IrNodeView for IrnDepthStencilAttachment {
+impl DataNode for IrnDepthStencilAttachment {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

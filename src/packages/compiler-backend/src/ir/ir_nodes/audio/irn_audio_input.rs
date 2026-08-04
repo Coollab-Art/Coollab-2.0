@@ -1,4 +1,4 @@
-use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ pub struct IrnAudioInput {
     pub output_sample_count: Option<u32>,
 }
 
-impl IrNodeView for IrnAudioInput {
+impl DataNode for IrnAudioInput {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

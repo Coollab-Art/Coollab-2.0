@@ -1,4 +1,4 @@
-use crate::ir::{InputPin, InputPinView, IrNode, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPin, InputPinView, IrNode, DataNode, IrOutputPin, impl_ir_node};
 use ir_derive::IrInputPins;
 use runtime::operations::prelude::*;
 
@@ -28,7 +28,7 @@ impl IrnFrameHistoryRead {
     }
 }
 
-impl IrNodeView for IrnFrameHistoryRead {
+impl DataNode for IrnFrameHistoryRead {
     fn label(&self) -> Option<&str> {
         None
     }

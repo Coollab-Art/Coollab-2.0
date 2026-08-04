@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeIndex, NodeRef,
+    InputPin, InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeIndex, NodeRef,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
@@ -14,7 +14,7 @@ pub struct ConvertNode {
     pub to: DataType,
 }
 
-impl IrNodeView for ConvertNode {
+impl DataNode for ConvertNode {
     fn label(&self) -> Option<&str> {
         None
     }

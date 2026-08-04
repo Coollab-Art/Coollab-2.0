@@ -1,11 +1,11 @@
-use crate::ir::{InputPinView, IrNodeView, IrOutputPin, impl_ir_node};
+use crate::ir::{InputPinView, DataNode, IrOutputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The ambient per-frame render size.
 #[derive(Debug, Clone)]
 pub struct IrnRenderSize;
 
-impl IrNodeView for IrnRenderSize {
+impl DataNode for IrnRenderSize {
     fn label(&self) -> Option<&str> {
         None
     }

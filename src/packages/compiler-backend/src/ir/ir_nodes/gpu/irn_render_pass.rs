@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, IrNodeView, IrOutputPin, NodeHandle,
+    ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, IrOutputPin, NodeHandle,
     NodeIndex, connected_pin,
 };
 use runtime::operations::prelude::*;
@@ -129,7 +129,7 @@ impl IrnRenderPass {
     }
 }
 
-impl IrNodeView for IrnRenderPass {
+impl DataNode for IrnRenderPass {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }

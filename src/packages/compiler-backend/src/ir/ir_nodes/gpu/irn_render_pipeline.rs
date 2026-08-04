@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, InputPin, InputPinView, IrNodeView, IrOutputPin, connected_pin, impl_ir_node,
+    ConnectInto, InputPin, InputPinView, DataNode, IrOutputPin, connected_pin, impl_ir_node,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -86,7 +86,7 @@ pub fn default_depth_stencil_state(format: wgpu::TextureFormat) -> wgpu::DepthSt
     }
 }
 
-impl IrNodeView for IrnRenderPipeline {
+impl DataNode for IrnRenderPipeline {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
