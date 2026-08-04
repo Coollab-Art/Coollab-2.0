@@ -1,12 +1,12 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{convert_depth_to_image, initial_depth_stencil_attachment};
+use compiler_frontend::{DtnDepthToImage, initial_depth_stencil_attachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::UintValue;
 
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
-/// grayscale via `convert_depth_to_image` so it can be snapshot-tested.
+/// grayscale via `DtnDepthToImage` so it can be snapshot-tested.
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
 
@@ -101,13 +101,13 @@ pub fn test() -> Result<Ir> {
 
     // Visualize the depth-only pass's depth output as grayscale for the snapshot.
     let depth_vis = {
-        let mut depth_vis = convert_depth_to_image()?;
+        let mut depth_vis = DtnDepthToImage::new();
         depth_vis
-            .input_pin("depth")?
+            .depth
             .connect(depth_pass.output_pin_named("depth")?)?;
-        graph.add_node(depth_vis)
+        depth_vis.expand_into(&mut graph)?
     };
-    graph.set_output(depth_vis.output_pin()?);
+    graph.set_output(depth_vis);
 
     Ok(Ir::from_node(graph))
 }

@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnFullscreenPass, convert_depth_to_image, initial_color_attachment,
+    DtnDepthToImage, DtnFullscreenPass, initial_color_attachment,
     initial_depth_stencil_attachment, side_by_side, square_render_size,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
@@ -24,11 +24,11 @@ pub fn test() -> Result<Ir> {
     let lighting_pass = lighting_pass(&mut graph, render_size, &gbuffer_pass)?;
 
     let depth_vis = {
-        let mut depth_vis = convert_depth_to_image()?;
+        let mut depth_vis = DtnDepthToImage::new();
         depth_vis
-            .input_pin("depth")?
+            .depth
             .connect(gbuffer_pass.output_pin_named("depth")?)?;
-        graph.add_node(depth_vis)
+        depth_vis.expand_into(&mut graph)?
     };
 
     let side_by_side = side_by_side(
@@ -38,7 +38,7 @@ pub fn test() -> Result<Ir> {
             lighting_pass.into_output_pin(),
             gbuffer_pass.output_pin_named("albedo")?,
             gbuffer_pass.output_pin_named("normal")?,
-            depth_vis.output_pin()?,
+            depth_vis.into_output_pin(),
         ],
     )?;
     graph.set_output(side_by_side);
