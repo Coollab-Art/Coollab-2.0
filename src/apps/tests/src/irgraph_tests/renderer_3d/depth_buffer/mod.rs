@@ -66,7 +66,7 @@ pub fn test() -> Result<Ir> {
     }
     indices.extend(indices2);
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         6 * 4, // array_stride: 6 floats (X,Y,Z, Nx,Ny,Nz) * 4 bytes each
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -83,28 +83,28 @@ pub fn test() -> Result<Ir> {
         ],
     ));
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
     let index_count = indices.len() as u32;
     let index_buffer = {
-        let mut index_buffer = IrnIndexBuffer::new();
+        let mut index_buffer = DtnIndexBuffer::new();
         index_buffer.data = indices;
         graph.add_node(index_buffer)
     };
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./vertex.wgsl"),
         ShaderStage::Vertex,
     ));
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
+    let fragment = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./fragment.wgsl"),
         ShaderStage::Fragment,
     ));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.depth_stencil_state = Some(default_depth_stencil_state(
             wgpu::TextureFormat::Depth32Float,
@@ -115,7 +115,7 @@ pub fn test() -> Result<Ir> {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let depth_stencil_attachment = initial_depth_stencil_attachment(
         &mut graph,
@@ -131,7 +131,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.set_depth_stencil_attachment(depth_stencil_attachment);

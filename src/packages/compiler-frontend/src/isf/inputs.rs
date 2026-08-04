@@ -46,16 +46,16 @@ pub(super) fn add_builtin_isf_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
-        let time = graph_desc.add_node(IrnVariable::<DtyTime>::new(time_var_id));
+        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(time_var_id));
         if uses_timedelta {
             let mut convert =
-                IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
+                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "TIMEDELTA", producer);
         }
         if uses_time {
-            let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+            let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "TIME", producer);
@@ -223,7 +223,7 @@ fn add_image_node(
 ) {
     let path_source = graph.add_node_constant(PathValue::new(path));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
-    let mut load_image = IrnLoadImage::new();
+    let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);
     load_image.input_pins.path.connect(path_source);
     let node = graph.add_node(load_image);
@@ -262,7 +262,7 @@ fn add_audio_node(
             add_per_channel(
                 graph,
                 capture,
-                IrNode::Fft(IrnFft::new(output_sample_count).labeled(format!("FFT for '{name}'"))),
+                IrNode::Fft(DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'"))),
             )
         }
         AudioNodeKind::Volume => {
@@ -273,7 +273,7 @@ fn add_audio_node(
                 graph,
                 capture,
                 IrNode::AudioVolume(
-                    IrnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
+                    DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
                 ),
             )
         }
@@ -287,7 +287,7 @@ fn add_audio_node(
 
     // Audio nodes produce a MultiChannelBuffer; wrap it in a ToImage node so it
     // binds as a real Image (type-honest - see `111-Audio as Image Node.md`).
-    let mut to_image = IrnMultiChannelBufferToImage {
+    let mut to_image = DtnMultiChannelBufferToImage {
         label: Some(format!("Audio texture for '{name}'")),
         ..Default::default()
     };
@@ -315,7 +315,7 @@ fn add_audio_input(
     output_sample_count: Option<u32>,
 ) -> OutputPin<DtyMultiChannelBuffer> {
     graph
-        .add_node(IrnAudioInput {
+        .add_node(DtnAudioInput {
             label: Some(format!("Audio input for '{name}'")),
             input_duration,
             output_sample_count,
@@ -332,7 +332,7 @@ fn add_per_channel(
     inner: IrNode,
 ) -> OutputPin<DtyMultiChannelBuffer> {
     let label = inner.label().map(str::to_owned);
-    let mut per_channel = IrnPerChannel::new(inner);
+    let mut per_channel = DtnPerChannel::new(inner);
     per_channel.label = label;
     per_channel.input_pins.audio.connect(capture);
     graph.add_node(per_channel).output_pin()

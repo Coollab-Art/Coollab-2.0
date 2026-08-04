@@ -35,14 +35,14 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     // Capture each frame; we only ever read 1 frame ago.
     let history_id = ctx.allocate_frame_history_id();
     {
-        let mut write_frame = IrnFrameHistoryWrite::new(history_id, 1);
+        let mut write_frame = DtnFrameHistoryWrite::new(history_id, 1);
         write_frame.input_pins.image.connect(moving_disk)?;
         main.add_node(write_frame);
     }
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous = {
-        let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback()?);
+        let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback()?);
         read.input_pins
             .frames_ago
             .connect(main.add_node_constant(IntValue(1)));
@@ -79,7 +79,7 @@ void main() {
 
 fn transparent_fallback() -> Result<IrNode> {
     Ok(subgraph(|graph| {
-        let mut flat_color = IrnFlatColor::new();
+        let mut flat_color = DtnFlatColor::new();
         flat_color
             .input_pins
             .color
@@ -87,7 +87,7 @@ fn transparent_fallback() -> Result<IrNode> {
         flat_color
             .input_pins
             .size
-            .connect(graph.add_node(IrnRenderSize));
+            .connect(graph.add_node(DtnRenderSize));
         Ok(graph.add_node(flat_color))
     })?)
 }

@@ -42,7 +42,7 @@ impl RenderSizeDesc {
 
 /// Evaluates an ISF render-size expression (`$WIDTH/2`, etc.) to an `ImageSize`
 /// each frame. The render size and referenced values flow in through pins (a
-/// pure op); convert to `Vec2` via an `IrnConvert` node where a float is wanted.
+/// pure op); convert to `Vec2` via an `DtnConvert` node where a float is wanted.
 #[derive(Debug, Clone)]
 pub struct OpRenderSizeDesc {
     pub label: Option<String>,

@@ -5,13 +5,13 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, IrnBindGroup, IrnBindGroupLayout, IrGraph, IrnRenderPipeline, NodeRef, OutputPin,
+    self, DtnBindGroup, DtnBindGroupLayout, IrGraph, DtnRenderPipeline, NodeRef, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
 use utils::Result;
 
-/// A shader's bind-group interface as added `IrnBindGroupLayout` nodes (one per
+/// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no bind group, and
 /// no pipeline link). The single source both the pipeline
 /// (`add_to_pipeline`) and the bind groups (`build_bind_group`) draw from,
@@ -28,7 +28,7 @@ pub struct BindGroupLayouts {
 }
 
 impl BindGroupLayouts {
-    /// Add one `IrnBindGroupLayout` node per non-empty reflected layout (dense,
+    /// Add one `DtnBindGroupLayout` node per non-empty reflected layout (dense,
     /// group-index ordered; an empty layout yields a `None` slot) and return
     /// the tracker.
     pub fn add_to_graph(
@@ -43,7 +43,7 @@ impl BindGroupLayouts {
                 if layout.entries.is_empty() {
                     return None;
                 }
-                Some(graph.add_node(IrnBindGroupLayout {
+                Some(graph.add_node(DtnBindGroupLayout {
                     label: Some(format!("{label_prefix} group {group_index} layout")),
                     layout,
                 }))
@@ -57,7 +57,7 @@ impl BindGroupLayouts {
 
     /// Connect every non-empty group's layout into the pipeline, at its group
     /// index (an empty group needs no link).
-    pub fn connect_to_pipeline(&self, pipeline: &mut IrnRenderPipeline) {
+    pub fn connect_to_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
         for (group_index, node) in self.layout_nodes.iter().enumerate() {
             if let Some(node) = node {
                 pipeline.add_bind_group_layout(group_index as u32, node.output_pin());
@@ -70,8 +70,8 @@ impl BindGroupLayouts {
         matches!(self.layout_nodes.get(group_index as usize), Some(Some(_)))
     }
 
-    /// Add the `IrnBindGroup` for one group index, on that group's shared layout
-    /// node, returning the producer to feed `IrnRenderPass::add_bind_group`.
+    /// Add the `DtnBindGroup` for one group index, on that group's shared layout
+    /// node, returning the producer to feed `DtnRenderPass::add_bind_group`.
     /// Each entry is `(binding_name, producer)`; the `Vec`'s order is
     /// irrelevant - codegen matches each entry by name against the layout.
     /// Errs if the shader declares no binding in `group_index` (nothing to
@@ -90,7 +90,7 @@ impl BindGroupLayouts {
             .into());
         };
         self.built[group_index as usize] = true;
-        let mut bind_group = IrnBindGroup::new();
+        let mut bind_group = DtnBindGroup::new();
         bind_group.label = label;
         bind_group.layout.connect(*layout_node);
         for (binding_name, producer) in entries {
@@ -198,7 +198,7 @@ mod tests {
         assert!(layouts.has_group(2));
         {
             // The pipeline gets a layout pin at groups 0 and 2, none at the hole.
-            let mut pipeline = IrnRenderPipeline::new();
+            let mut pipeline = DtnRenderPipeline::new();
             layouts.connect_to_pipeline(&mut pipeline);
             use compiler_backend::ir::DataNode;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();

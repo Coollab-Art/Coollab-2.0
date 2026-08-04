@@ -10,7 +10,7 @@ use crate::operations::pin::WithDataType;
 use values::prelude::*;
 
 /// A concrete value type whose pin data type is known at compile time. Lets
-/// `IrnConstant<V>` produce a typed output without the caller naming the
+/// `DtnConstant<V>` produce a typed output without the caller naming the
 /// data type.
 pub trait TypedValue {
     type DataType: WithDataType;

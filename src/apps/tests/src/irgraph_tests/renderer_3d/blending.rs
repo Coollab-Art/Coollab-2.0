@@ -23,7 +23,7 @@ pub fn test() -> Result<Ir> {
 
     let indices = vec![0, 1, 2, 3, 4, 5];
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         6 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -40,18 +40,18 @@ pub fn test() -> Result<Ir> {
         ],
     ));
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
     let index_count = indices.len() as u32;
     let index_buffer = {
-        let mut index_buffer = IrnIndexBuffer::new();
+        let mut index_buffer = DtnIndexBuffer::new();
         index_buffer.data = indices;
         graph.add_node(index_buffer)
     };
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex = graph.add_node(DtnShaderModule::wgsl(
         r#"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
@@ -71,7 +71,7 @@ fn main(
         ShaderStage::Vertex,
     ));
 
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
+    let fragment = graph.add_node(DtnShaderModule::wgsl(
         r#"
 @fragment
 fn main(@location(0) color: vec4f) -> @location(0) vec4f {
@@ -82,7 +82,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     ));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::ColorTargetState {
             format: wgpu::TextureFormat::Rgba8Unorm,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -94,7 +94,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         &mut graph,
@@ -104,7 +104,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);

@@ -1,9 +1,9 @@
-//! Wires collected uniform producers into an `IrnUniformBuffer`, inserting the
-//! generic `IrnConvertTo` nodes bridging logical producers (a `Bool`, an
+//! Wires collected uniform producers into an `DtnUniformBuffer`, inserting the
+//! generic `DtnConvertTo` nodes bridging logical producers (a `Bool`, an
 //! `ImageSize`, ...) to the shader's representation types.
 
 use compiler_backend::ir::{
-    IntoOutputPin, DataNode, IrnConvertTo, IrGraph, IrnUniformBuffer, OutputPin,
+    IntoOutputPin, DataNode, DtnConvertTo, IrGraph, DtnUniformBuffer, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::*;
@@ -11,15 +11,15 @@ use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
 /// building the shader source (before the block is reflected); wired into the
-/// `IrnUniformBuffer` afterwards via `connect_uniforms`.
+/// `DtnUniformBuffer` afterwards via `connect_uniforms`.
 pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 
 /// Feeds each producer into the UBO field of the same name, bridging a
-/// differently-typed producer through an inserted `IrnConvertTo` node. Errs
+/// differently-typed producer through an inserted `DtnConvertTo` node. Errs
 /// when a field name is unknown or no conversion to its type exists.
 pub fn connect_uniforms(
     graph: &mut IrGraph,
-    ubo: &mut IrnUniformBuffer,
+    ubo: &mut DtnUniformBuffer,
     uniforms: UniformProducers,
 ) -> Result<()> {
     for (field_name, producer) in uniforms {
@@ -43,7 +43,7 @@ pub fn connect_uniforms(
 
 macro_rules! define_convert_to {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        /// Inserts an `IrnConvertTo` node converting `producer` to `to`, for a
+        /// Inserts an `DtnConvertTo` node converting `producer` to `to`, for a
         /// target type only known at runtime (e.g. a reflected UBO field) -
         /// reifies the `DataType` into the statically-typed node. Errs on a
         /// non-value target (there is no conversion *to* an `Image`, a
@@ -58,7 +58,7 @@ macro_rules! define_convert_to {
             Ok(match to {
                 $(
                     DataType::$variant => pastey::paste! {{
-                        let mut convert = IrnConvertTo::<[<Dty $variant>]>::new_from(from);
+                        let mut convert = DtnConvertTo::<[<Dty $variant>]>::new_from(from);
                         convert.input.connect(producer)?;
                         graph.add_node(convert).into_output_pin()
                     }},
@@ -113,7 +113,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
         let node_count = graph.nodes.len();
-        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
         assert_eq!(
@@ -132,7 +132,7 @@ mod tests {
                 height: 1,
             }))
             .into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
         connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         let from = ubo.uniforms[0].from.expect("field should be connected");
         assert_ne!(
@@ -145,12 +145,12 @@ mod tests {
     fn inconvertible_type_errors() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
-        let mut ubo = IrnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(connect_uniforms(&mut graph, &mut ubo, vec![("a".to_owned(), producer)]).is_err());
     }
 
     /// `convert_to` reifies a runtime `DataType` into the statically-typed
-    /// `IrnConvertTo` node - same graph shape as spelling the type at compile
+    /// `DtnConvertTo` node - same graph shape as spelling the type at compile
     /// time.
     #[test]
     fn convert_to_reifies_the_runtime_data_type() {

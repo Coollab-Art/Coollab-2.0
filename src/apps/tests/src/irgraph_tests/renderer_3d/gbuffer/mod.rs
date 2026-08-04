@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    CfnFullscreenPass, convert_depth_to_image, initial_color_attachment,
+    DtnFullscreenPass, convert_depth_to_image, initial_color_attachment,
     initial_depth_stencil_attachment, side_by_side, square_render_size,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
@@ -96,7 +96,7 @@ fn cube_mesh(graph: &mut IrGraph) -> Mesh {
         20, 21, 22, 22, 23, 20, // Bottom face
     ];
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         6 * 4, // array_stride: 6 floats (X,Y,Z, Nx,Ny,Nz) * 4 bytes each
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -113,14 +113,14 @@ fn cube_mesh(graph: &mut IrGraph) -> Mesh {
         ],
     ));
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
 
     let index_count = indices.len() as u32;
     let index_buffer = {
-        let mut index_buffer = IrnIndexBuffer::new();
+        let mut index_buffer = DtnIndexBuffer::new();
         index_buffer.data = indices;
         graph.add_node(index_buffer)
     };
@@ -137,16 +137,16 @@ fn gbuffer_pipeline(
     graph: &mut IrGraph,
     vertex_buffer_layout: NodeRef<DtyVertexBufferLayout>,
 ) -> NodeRef<DtyRenderPipeline> {
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./gbuffer_vertex.wgsl"),
         ShaderStage::Vertex,
     ));
-    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./gbuffer_fragment.wgsl"),
         ShaderStage::Fragment,
     ));
 
-    let mut pipeline = IrnRenderPipeline::new();
+    let mut pipeline = DtnRenderPipeline::new();
     pipeline.color_targets = vec![
         wgpu::TextureFormat::Rgba8Unorm.into(),
         wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -183,7 +183,7 @@ fn gbuffer_pass(
         ColorValue::new(0.0, 0.0, 0.0, 0.0),
     );
 
-    let mut render_pass = IrnRenderPass::new();
+    let mut render_pass = DtnRenderPass::new();
     render_pass.label = Some("G-Buffer Pass".into());
     render_pass.pipeline.connect(gbuffer_pipeline);
     render_pass.render_size.connect(render_size);
@@ -209,7 +209,7 @@ fn lighting_pass(
 ) -> Result<OutputPin<DtyImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = {
-        let mut sampler = IrnSampler::new();
+        let mut sampler = DtnSampler::new();
         let linear = graph.add_node_constant(SamplerFilter::Linear);
         sampler.input_pins.magnification.connect(linear);
         sampler.input_pins.minification.connect(linear);
@@ -220,7 +220,7 @@ fn lighting_pass(
         graph.add_node(sampler)
     };
 
-    let mut pass = CfnFullscreenPass::new(
+    let mut pass = DtnFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
     )?;

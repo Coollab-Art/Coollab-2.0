@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    IrnDepthStencilAttachment, IrGraph, IrnUninitializedDepth, NodeRef, OutputPin,
+    DtnDepthStencilAttachment, IrGraph, DtnUninitializedDepth, NodeRef, OutputPin,
 };
 use runtime::operations::prelude::{DtyDepthStencilAttachment, DtyImageSize};
 use runtime::operations::wgpu;
@@ -9,18 +9,18 @@ use values::prelude::FloatValue;
 /// depth attachment that clears to 1.0 (the far plane) at the pass's start - the
 /// common case for a pass that owns its depth buffer. Returns the attachment node
 /// to feed `render_pass.set_depth_stencil_attachment(...)`. For cross-pass depth reuse,
-/// wire an `IrnDepthStencilAttachment` by hand instead (no clear value -> the pass loads
+/// wire an `DtnDepthStencilAttachment` by hand instead (no clear value -> the pass loads
 /// the incoming depth).
 pub fn initial_depth_stencil_attachment(
     graph: &mut IrGraph,
     size: impl Into<OutputPin<DtyImageSize>>,
     format: wgpu::TextureFormat,
 ) -> NodeRef<DtyDepthStencilAttachment> {
-    let mut uninitialized_depth = IrnUninitializedDepth::new(format);
+    let mut uninitialized_depth = DtnUninitializedDepth::new(format);
     uninitialized_depth.input_pins.size.connect(size.into());
     let uninitialized_depth = graph.add_node(uninitialized_depth);
 
-    let mut depth_stencil_attachment = IrnDepthStencilAttachment::new();
+    let mut depth_stencil_attachment = DtnDepthStencilAttachment::new();
     depth_stencil_attachment
         .input_pins
         .depth

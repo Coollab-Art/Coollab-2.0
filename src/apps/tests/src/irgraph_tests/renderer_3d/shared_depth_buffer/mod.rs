@@ -27,7 +27,7 @@ pub fn test() -> Result<Ir> {
     ];
     let quad_indices = vec![0, 1, 2, 0, 2, 3];
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         3 * 4, // array_stride: 3 floats (X, Y, Z) * 4 bytes each
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -37,14 +37,14 @@ pub fn test() -> Result<Ir> {
         }],
     ));
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex = graph.add_node(DtnShaderModule::wgsl(
         include_str!("./vertex.wgsl"),
         ShaderStage::Vertex,
     ));
 
     let make_pipeline = |graph: &mut IrGraph, fragment_src: &str| {
-        let fragment = graph.add_node(IrnShaderModule::wgsl(fragment_src, ShaderStage::Fragment));
-        let mut pipeline = IrnRenderPipeline::new();
+        let fragment = graph.add_node(DtnShaderModule::wgsl(fragment_src, ShaderStage::Fragment));
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.depth_stencil_state = Some(default_depth_stencil_state(
             wgpu::TextureFormat::Depth32Float,
@@ -57,17 +57,17 @@ pub fn test() -> Result<Ir> {
     let pipeline_yellow = make_pipeline(&mut graph, include_str!("./yellow.wgsl"));
     let pipeline_blue = make_pipeline(&mut graph, include_str!("./blue.wgsl"));
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     // Pass 1: near yellow triangle, clearing depth (to 1.0) and color.
     let vertex_buffer_yellow = {
-        let mut vertex_buffer_yellow = IrnVertexBuffer::new();
+        let mut vertex_buffer_yellow = DtnVertexBuffer::new();
         vertex_buffer_yellow.data = triangle_near;
         graph.add_node(vertex_buffer_yellow)
     };
     let triangle_index_count = triangle_indices.len() as u32;
     let index_buffer_yellow = {
-        let mut index_buffer_yellow = IrnIndexBuffer::new();
+        let mut index_buffer_yellow = DtnIndexBuffer::new();
         index_buffer_yellow.data = triangle_indices;
         graph.add_node(index_buffer_yellow)
     };
@@ -85,7 +85,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let pass_1 = {
-        let mut pass_1 = IrnRenderPass::new();
+        let mut pass_1 = DtnRenderPass::new();
         pass_1.label = Some("Near yellow triangle".into());
         pass_1.pipeline.connect(pipeline_yellow);
         pass_1.render_size.connect(render_size);
@@ -102,19 +102,19 @@ pub fn test() -> Result<Ir> {
     // Pass 2: farther blue quad over the whole screen, LOADING pass 1's depth and
     // color (no clear) - so the depth test rejects blue where the triangle is nearer.
     let vertex_buffer_blue = {
-        let mut vertex_buffer_blue = IrnVertexBuffer::new();
+        let mut vertex_buffer_blue = DtnVertexBuffer::new();
         vertex_buffer_blue.data = quad_far;
         graph.add_node(vertex_buffer_blue)
     };
     let quad_index_count = quad_indices.len() as u32;
     let index_buffer_blue = {
-        let mut index_buffer_blue = IrnIndexBuffer::new();
+        let mut index_buffer_blue = DtnIndexBuffer::new();
         index_buffer_blue.data = quad_indices;
         graph.add_node(index_buffer_blue)
     };
 
     let depth_stencil_attachment_2 = {
-        let mut depth_stencil_attachment_2 = IrnDepthStencilAttachment::new();
+        let mut depth_stencil_attachment_2 = DtnDepthStencilAttachment::new();
         depth_stencil_attachment_2
             .input_pins
             .depth
@@ -123,7 +123,7 @@ pub fn test() -> Result<Ir> {
     };
 
     let color_attachment_2 = {
-        let mut color_attachment_2 = IrnColorAttachment::new();
+        let mut color_attachment_2 = DtnColorAttachment::new();
         color_attachment_2
             .input_pins
             .image
@@ -132,7 +132,7 @@ pub fn test() -> Result<Ir> {
     };
 
     let pass_2 = {
-        let mut pass_2 = IrnRenderPass::new();
+        let mut pass_2 = DtnRenderPass::new();
         pass_2.label = Some("Far blue quad".into());
         pass_2.pipeline.connect(pipeline_blue);
         pass_2.render_size.connect(render_size);

@@ -12,14 +12,14 @@ mod audio;
 mod frame_history;
 mod gpu;
 mod image;
-mod irn_switcher;
-mod irn_video_player;
+mod dtn_switcher;
+mod dtn_video_player;
 mod value;
 
 pub use audio::*;
 pub use frame_history::*;
 pub use gpu::*;
 pub use image::*;
-pub use irn_switcher::*;
-pub use irn_video_player::*;
+pub use dtn_switcher::*;
+pub use dtn_video_player::*;
 pub use value::*;

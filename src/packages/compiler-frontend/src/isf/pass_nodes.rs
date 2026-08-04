@@ -22,7 +22,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// A pass's raw `(WIDTH, HEIGHT)` expression pair - passes sharing one share a
 /// render-size expression.
 type RenderSizeKey = (Option<String>, Option<String>);
-/// The deduplicated `IrnRenderSizeExpression` producer per distinct size.
+/// The deduplicated `DtnRenderSizeExpression` producer per distinct size.
 type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 /// The per-pass RENDERSIZE-to-shared-UBO-field mapping, derivable from `passes`
@@ -67,7 +67,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
     }
 }
 
-/// One `IrnRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
+/// One `DtnRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
 /// sharing a size share the node, so it's evaluated once per frame). Feeds each
 /// pass's `render_size` pin and the shared UBO's size fields (named-buffer sizes
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
@@ -89,7 +89,7 @@ pub(super) fn create_render_size_expressions(
             _ => format!("RENDERSIZE ({isf_name})"),
         };
         let render_size_expr = build_render_size(pass, value_input_producers, graph)?;
-        let producer = graph.add_node(IrnRenderSizeExpression {
+        let producer = graph.add_node(DtnRenderSizeExpression {
             label: Some(label),
             render_size: render_size_expr,
         });
@@ -112,7 +112,7 @@ pub(super) fn create_shared_ubo_node(
     // Size fields are declared `vec2` but fed by `ImageSize` producers;
     // `connect_uniforms` inserts the `ImageSize -> Vec2` convert.
     for entry in shared_image_entries {
-        let mut image_size = IrnImageSize::new(entry.producer);
+        let mut image_size = DtnImageSize::new(entry.producer);
         image_size.label = Some(format!("Size of '{}' ({isf_name})", entry.name));
         let producer = graph.add_node(image_size);
         uniforms.push((
@@ -141,13 +141,13 @@ pub(super) fn create_shared_ubo_node(
         return Ok(None);
     }
     let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
-    let mut ubo = IrnUniformBuffer::new(layout);
+    let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Shared UBO ({isf_name})"));
     connect_uniforms(graph, &mut ubo, uniforms)?;
     Ok(Some(graph.add_node(ubo).output_pin()))
 }
 
-/// Builds the IR render-size expression, wiring an `IrnRenderSize` source into
+/// Builds the IR render-size expression, wiring an `DtnRenderSize` source into
 /// the render-size pin (when `$WIDTH`/`$HEIGHT` or a `None` dimension needs it)
 /// and the referenced value input's boundary-port producer into one pin per `$name`.
 fn build_render_size(
@@ -189,7 +189,7 @@ fn build_render_size(
 
     let render_size = depends_on_render_size.then(|| {
         let mut pin = InputPin::new("render_size");
-        pin.connect(graph.add_node(IrnRenderSize));
+        pin.connect(graph.add_node(DtnRenderSize));
         pin
     });
 
@@ -254,7 +254,7 @@ pub(super) fn create_pass_nodes(
     let mut named_buffer_sources: HashMap<String, OutputPin<DtyImage>> = HashMap::new();
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
-            let mut read = IrnFrameHistoryRead::new(history_id, transparent_fallback_graph());
+            let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph());
             read.input_pins
                 .frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
@@ -384,12 +384,12 @@ pub(super) fn create_pass_nodes(
                     Some(node) => *node,
                     None => *magenta.get_or_insert_with(|| {
                         let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
-                        let mut flat_color = IrnFlatColor::new();
+                        let mut flat_color = DtnFlatColor::new();
                         flat_color.input_pins.color.connect(color);
                         flat_color
                             .input_pins
                             .size
-                            .connect(graph.add_node(IrnRenderSize));
+                            .connect(graph.add_node(DtnRenderSize));
                         graph.add_node(flat_color).output_pin()
                     }),
                 };
@@ -416,16 +416,16 @@ pub(super) fn create_pass_nodes(
         // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
         // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
         // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-        let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
+        let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
             naga_module_to_wgsl(&vertex_module)?,
             ShaderStage::Vertex,
         ));
-        let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+        let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
             naga_module_to_wgsl(&fragment_module)?,
             ShaderStage::Fragment,
         ));
         let pipeline = {
-            let mut pipeline = IrnRenderPipeline::new();
+            let mut pipeline = DtnRenderPipeline::new();
             pipeline.label = Some(format!("{label} pipeline"));
             pipeline.color_targets = vec![output_format.into()];
             pipeline.vertex_shader.connect(vertex_shader);
@@ -443,11 +443,11 @@ pub(super) fn create_pass_nodes(
 
         // The pass's sole output (one color attachment, no depth).
         let node = {
-            let mut render_pass = IrnRenderPass::new();
+            let mut render_pass = DtnRenderPass::new();
             render_pass.label = Some(label);
             render_pass.vertex_end.connect(vertex_end);
             render_pass.pipeline.connect(pipeline);
-            // The render size is fed by the same `IrnRenderSizeExpression` that feeds
+            // The render size is fed by the same `DtnRenderSizeExpression` that feeds
             // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
             render_pass.render_size.connect(render_size_producer);
             render_pass.add_color_attachment("color", color_attachment);
@@ -469,7 +469,7 @@ pub(super) fn create_pass_nodes(
                 .and_then(|b| b.persistent_history_id)
         }) {
             // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
-            let mut write = IrnFrameHistoryWrite::new(history_id, 1);
+            let mut write = DtnFrameHistoryWrite::new(history_id, 1);
             write.input_pins.image.connect(node);
             graph.add_node(write);
         }
@@ -499,7 +499,7 @@ pub(super) fn create_pass_nodes(
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
 fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
-    let mut sampler = IrnSampler::new();
+    let mut sampler = DtnSampler::new();
     let filter = graph.add_node_constant(filter);
     sampler.input_pins.magnification.connect(filter);
     sampler.input_pins.minification.connect(filter);
@@ -512,7 +512,7 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
 
 fn transparent_fallback_graph() -> IrNode {
     let mut graph = IrGraph::new();
-    let mut flat_color = IrnFlatColor::new();
+    let mut flat_color = DtnFlatColor::new();
     flat_color
         .input_pins
         .color
@@ -520,7 +520,7 @@ fn transparent_fallback_graph() -> IrNode {
     flat_color
         .input_pins
         .size
-        .connect(graph.add_node(IrnRenderSize));
+        .connect(graph.add_node(DtnRenderSize));
     let output = graph.add_node(flat_color);
     graph.set_output(output);
     graph.into_node()

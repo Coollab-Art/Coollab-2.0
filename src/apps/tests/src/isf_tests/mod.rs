@@ -2,7 +2,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx, IrGraph, IrnLoadImage};
+use compiler_backend::ir::{Ir, IrConstructionCtx, IrGraph, DtnLoadImage};
 use compiler_frontend::isf;
 use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ fn isf_test_spec(path: PathBuf) -> TestDef {
     }
 }
 
-/// Every ISF image input pin is wired to a single shared `IrnLoadImage`
+/// Every ISF image input pin is wired to a single shared `DtnLoadImage`
 /// node feeding the same default test image
 /// (matches the official ISF preview website).
 /// Every value input pin becomes a blackboard variable, so the sidecar
@@ -118,7 +118,7 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent| {
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
-        let mut load = IrnLoadImage::new();
+        let mut load = DtnLoadImage::new();
         load.label = Some("ISF test image".to_owned());
         load.input_pins
             .path

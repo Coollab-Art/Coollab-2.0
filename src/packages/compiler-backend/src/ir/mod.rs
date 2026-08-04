@@ -85,49 +85,49 @@ pub trait DataNode {
 #[derive(Debug, Clone)]
 pub enum IrNode {
     // Operations.
-    RenderPass(Box<IrnRenderPass>),
-    FrameHistoryRead(IrnFrameHistoryRead),
-    FrameHistoryWrite(IrnFrameHistoryWrite),
+    RenderPass(Box<DtnRenderPass>),
+    FrameHistoryRead(DtnFrameHistoryRead),
+    FrameHistoryWrite(DtnFrameHistoryWrite),
     // Boxed: the inline shader source / fat IR pins make them much larger than
     // the other variants.
-    ShaderModule(Box<IrnShaderModule>),
-    BindGroupLayout(IrnBindGroupLayout),
-    BindGroup(IrnBindGroup),
+    ShaderModule(Box<DtnShaderModule>),
+    BindGroupLayout(DtnBindGroupLayout),
+    BindGroup(DtnBindGroup),
     // Boxed: 4 fat IR pins make it much larger than the other variants.
-    Sampler(Box<IrnSampler>),
-    RenderPipeline(Box<IrnRenderPipeline>),
-    FlatColor(IrnFlatColor),
-    UninitializedDepth(IrnUninitializedDepth),
-    UninitializedImage(IrnUninitializedImage),
-    ColorAttachment(IrnColorAttachment),
-    DepthStencilAttachment(IrnDepthStencilAttachment),
-    LoadImage(IrnLoadImage),
-    VertexBuffer(IrnVertexBuffer),
-    VertexBufferLayout(IrnVertexBufferLayout),
-    IndexBuffer(IrnIndexBuffer),
-    UniformBuffer(IrnUniformBuffer),
-    RenderSizeExpression(IrnRenderSizeExpression),
+    Sampler(Box<DtnSampler>),
+    RenderPipeline(Box<DtnRenderPipeline>),
+    FlatColor(DtnFlatColor),
+    UninitializedDepth(DtnUninitializedDepth),
+    UninitializedImage(DtnUninitializedImage),
+    ColorAttachment(DtnColorAttachment),
+    DepthStencilAttachment(DtnDepthStencilAttachment),
+    LoadImage(DtnLoadImage),
+    VertexBuffer(DtnVertexBuffer),
+    VertexBufferLayout(DtnVertexBufferLayout),
+    IndexBuffer(DtnIndexBuffer),
+    UniformBuffer(DtnUniformBuffer),
+    RenderSizeExpression(DtnRenderSizeExpression),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
-    ResizeImage(Box<IrnResizeImage>),
-    ImageSize(IrnImageSize),
-    MultiChannelBufferToImage(IrnMultiChannelBufferToImage),
+    ResizeImage(Box<DtnResizeImage>),
+    ImageSize(DtnImageSize),
+    MultiChannelBufferToImage(DtnMultiChannelBufferToImage),
     Convert(ConvertNode),
-    ConvertTimeToFloat(IrnConvertTimeToFloat),
-    Switcher(IrnSwitcher),
+    ConvertTimeToFloat(DtnConvertTimeToFloat),
+    Switcher(DtnSwitcher),
     // A nested graph used as a node (its pins are the inner graph's boundary
     // ports); inlined away by `codegen`.
     Graph(Box<IrGraph>),
-    AudioInput(IrnAudioInput),
-    Fft(IrnFft),
-    AudioVolume(IrnAudioVolume),
-    PerChannel(IrnPerChannel),
-    VideoPlayer(IrnVideoPlayer),
+    AudioInput(DtnAudioInput),
+    Fft(DtnFft),
+    AudioVolume(DtnAudioVolume),
+    PerChannel(DtnPerChannel),
+    VideoPlayer(DtnVideoPlayer),
     // Sources. The varying-data-type ones (Constant/Variable/GraphInput) store an
     // erased `*Source` payload; their typed `Irn*<T>` builders feed `add_node`.
     Constant(ConstantSource),
     Variable(VariableSource),
-    RenderSize(IrnRenderSize),
-    CurrentDate(IrnCurrentDate),
+    RenderSize(DtnRenderSize),
+    CurrentDate(DtnCurrentDate),
     GraphInput(GraphInputSource),
 }
 
@@ -192,13 +192,13 @@ impl DataNode for IrNode {
 
 /// A node that can be added to an `IrGraph` via `graph.add_node`, producing the
 /// handle to the added *node* (not its pin): `NodeRef<DataType>` for a
-/// single-output node, `()` for an output-less sink (e.g. `IrnFrameHistoryWrite`),
+/// single-output node, `()` for an output-less sink (e.g. `DtnFrameHistoryWrite`),
 /// or (later) a node-defined struct for a multi-output node. Read a single output
 /// via `NodeRef::output_pin` or the implicit `OutputPin<T>` coercion at a `connect`
 /// site. Implemented by every node whose output shape is statically known:
 /// single-output operations, the fixed-data-type sources (`RenderSize`/`CurrentDate`),
-/// the typed source builders (`IrnVariable<T>`, `IrnConstant<V>`, `IrnGraphInput<T>`),
-/// and the output-less `IrnFrameHistoryWrite`. See `94-Typed Node Creation.md`,
+/// the typed source builders (`DtnVariable<T>`, `DtnConstant<V>`, `DtnGraphInput<T>`),
+/// and the output-less `DtnFrameHistoryWrite`. See `94-Typed Node Creation.md`,
 /// `104-Zero-Output IrNodes.md`, and `108-Pin-Model Overhaul.md`.
 pub trait IntoIrNode {
     type Outputs;
@@ -213,7 +213,7 @@ pub trait IntoIrNode {
 /// the `IrNode` enum variant, `make_outputs`) *and* the node's `output_pins`
 /// descriptor, both from one output-type token - so the data type is declared once,
 /// in the node's own file. `boxed` wraps the enum payload in a `Box`. Invoke it
-/// next to the struct; a node whose output type isn't a single fixed token (`IrnConvertTo`,
+/// next to the struct; a node whose output type isn't a single fixed token (`DtnConvertTo`,
 /// `IrGraph`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => $data_type:ident, $variant:ident) => {
@@ -263,10 +263,10 @@ pub struct IrGraph {
     /// outputs (the runtime uses the first as primary).
     pub outputs: Vec<GraphOutput>,
     /// Named, dynamically-typed boundary inputs the parent feeds when this graph
-    /// is used as a node. `IrnGraphInput` nodes inside the body read them by
+    /// is used as a node. `DtnGraphInput` nodes inside the body read them by
     /// index; each port's `from` (set by the parent) is the external producer.
     /// This is the Input/Output unification: a boundary input is an input pin
-    /// from outside and (via `IrnGraphInput`) a producer from inside.
+    /// from outside and (via `DtnGraphInput`) a producer from inside.
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Shown as the node's label when this graph is used as a node.
     pub label: Option<String>,
@@ -455,12 +455,12 @@ impl IrGraph {
 
     /// Add a node, returning the handle to the added *node*: a `NodeRef<DataType>`
     /// for a single-output node, `()` for an output-less sink (e.g.
-    /// `IrnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a
+    /// `DtnFrameHistoryWrite`). A single-output `NodeRef` plugs straight into a
     /// same-data-type pin (`InputPin::connect` accepts it), or yields its
     /// `OutputPin<T>` via `.output_pin()`. Sources whose data type is
-    /// value-dependent are built with `IrnVariable::<T>::new` /
-    /// `IrnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
-    /// than spelling out `IrnConstant`. See `94-Typed Node Creation.md` and
+    /// value-dependent are built with `DtnVariable::<T>::new` /
+    /// `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
+    /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: IntoIrNode>(&mut self, node: N) -> N::Outputs {
         let node = node.into_node();
@@ -471,14 +471,14 @@ impl IrGraph {
     }
 
     /// Add a constant-value source, returning its typed node handle. Sugar for
-    /// `add_node(IrnConstant::new(value))` so `IrnConstant` is rarely spelled out.
+    /// `add_node(DtnConstant::new(value))` so `DtnConstant` is rarely spelled out.
     pub fn add_node_constant<V: TypedValue>(&mut self, value: V) -> NodeRef<V::DataType> {
-        self.add_node(IrnConstant::new(value))
+        self.add_node(DtnConstant::new(value))
     }
 
     /// Add a `Variable` source node reading `id`, typed dynamically. For callers
     /// that only know the data type at runtime (e.g. ISF inputs); prefer the typed
-    /// `add_node(IrnVariable::<T>::new(id))` where `T` is statically known.
+    /// `add_node(DtnVariable::<T>::new(id))` where `T` is statically known.
     pub fn add_variable_node(
         &mut self,
         id: VariableId,
@@ -490,13 +490,13 @@ impl IrGraph {
         )
     }
 
-    /// Register a named, typed boundary input and add the `IrnGraphInput` source
+    /// Register a named, typed boundary input and add the `DtnGraphInput` source
     /// node that reads it, returning the producer handle for use inside the body.
     /// From outside, the parent wires this port (by name via `connect`).
     pub fn add_boundary_input<T: WithDataType>(&mut self, name: impl Into<String>) -> NodeRef<T> {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
-        self.add_node(IrnGraphInput::<T>::new(slot))
+        self.add_node(DtnGraphInput::<T>::new(slot))
     }
 
     /// The dynamically-typed counterpart of `add_boundary_input`, for ports whose
@@ -554,8 +554,8 @@ impl IrGraph {
 /// Build a self-contained subgraph node: a fresh `IrGraph` populated by
 /// `build`, whose returned producer becomes the graph's output. The routine wrap
 /// for storing appended-style construction (e.g. a `Cfn` node) into the
-/// `IrNode` container fields (`IrnSwitcher.subgraphs`,
-/// `IrnFrameHistoryRead.fallback`, `IrnPerChannel.inner`):
+/// `IrNode` container fields (`DtnSwitcher.subgraphs`,
+/// `DtnFrameHistoryRead.fallback`, `DtnPerChannel.inner`):
 /// `subgraph(|graph| cfn.add_to_graph(graph))?`.
 pub fn subgraph<P: IntoOutputPin>(
     build: impl FnOnce(&mut IrGraph) -> Result<P>,
@@ -610,7 +610,7 @@ pub struct IrConstructionCtx {
 }
 
 impl IrConstructionCtx {
-    /// Register a blackboard variable (distinct from adding an `IrnVariable<T>`
+    /// Register a blackboard variable (distinct from adding an `DtnVariable<T>`
     /// node, which *reads* one).
     pub fn register_variable(&mut self, id: VariableId, desc: NamedVariable) {
         self.variables.push((id, desc));

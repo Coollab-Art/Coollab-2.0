@@ -22,7 +22,7 @@ pub fn test() -> Result<Ir> {
 
     // The shared producer: a blue flat color (aliases the ImageLibrary cache).
     let blue = {
-        let mut flat_color = IrnFlatColor::new();
+        let mut flat_color = DtnFlatColor::new();
         flat_color
             .input_pins
             .color
@@ -33,7 +33,7 @@ pub fn test() -> Result<Ir> {
 
     // A pass drawing a yellow triangle over the blue image (LoadOp::Load - no
     // clear color on the attachment - so the blue background must survive).
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex = graph.add_node(DtnShaderModule::wgsl(
         r"
 @vertex
 fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -46,7 +46,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 }",
         ShaderStage::Vertex,
     ));
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
+    let fragment = graph.add_node(DtnShaderModule::wgsl(
         r"
 @fragment
 fn main() -> @location(0) vec4f {
@@ -55,7 +55,7 @@ fn main() -> @location(0) vec4f {
         ShaderStage::Fragment,
     ));
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
@@ -63,13 +63,13 @@ fn main() -> @location(0) vec4f {
     };
 
     let color_attachment = {
-        let mut color_attachment = IrnColorAttachment::new();
+        let mut color_attachment = DtnColorAttachment::new();
         color_attachment.input_pins.image.connect(blue);
         graph.add_node(color_attachment)
     };
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.label = Some("triangle over blue".into());
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);

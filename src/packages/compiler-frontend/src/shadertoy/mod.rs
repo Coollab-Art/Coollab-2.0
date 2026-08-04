@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConvertTimeToFloat, IrGraph,
-    IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
-    IrnVariable, OutputPin,
+    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, DtnConvertTimeToFloat, IrGraph,
+    DtnRenderPass, DtnRenderPipeline, DtnRenderSize, DtnShaderModule, DtnUniformBuffer,
+    DtnVariable, OutputPin,
 };
 use runtime::operations::{
     prelude::{
@@ -153,16 +153,16 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
         );
-        let time = graph_desc.add_node(IrnVariable::<DtyTime>::new(time_var_id));
+        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(time_var_id));
         if uses_time {
-            let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+            let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer);
         }
         if uses_timedelta {
             let mut convert =
-                IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
+                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer);
@@ -171,7 +171,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
             // focused Time pass should give it its own derived-value node.
             let mut convert =
-                IrnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
+                DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
             convert.input_pins.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer);
@@ -208,7 +208,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     {
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
         // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
-        let render_size = graph_desc.add_node(IrnRenderSize);
+        let render_size = graph_desc.add_node(DtnRenderSize);
         add_builtin_uniform(
             code_builder,
             uniforms,
@@ -295,7 +295,7 @@ fn create_ubo_node(
     graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyUniformBuffer>> {
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
-    let mut ubo = IrnUniformBuffer::new(layout);
+    let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Uniforms ({isf_name})"));
     connect_uniforms(graph, &mut ubo, uniforms)?;
     Ok(graph.add_node(ubo).output_pin())
@@ -314,8 +314,8 @@ pub(super) fn create_render_pass_node(
     // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
     // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
     const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
-    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,
     ));
@@ -334,7 +334,7 @@ pub(super) fn create_render_pass_node(
     )?;
     layouts.verify_all_bind_groups_created()?;
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.label = Some(format!("{label} pipeline"));
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex_shader);
@@ -343,7 +343,7 @@ pub(super) fn create_render_pass_node(
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         graph,
@@ -353,7 +353,7 @@ pub(super) fn create_render_pass_node(
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.label = Some(label);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);

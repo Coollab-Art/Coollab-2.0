@@ -44,22 +44,22 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let source = graph.add_node(IrnVariable::<DtyPath>::new(source_id));
+    let source = graph.add_node(DtnVariable::<DtyPath>::new(source_id));
     let load_image = {
-        let mut load_image = IrnLoadImage::new();
+        let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".to_owned());
         load_image.input_pins.path.connect(source);
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_node(IrnVariable::<DtyResizePlacement>::new(placement_id));
-    let filter = graph.add_node(IrnVariable::<DtyInterpolationFilter>::new(filter_id));
+    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id));
+    let filter = graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(filter_id));
     let target_size = graph.add_node_constant(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,
     }));
     let resize = {
-        let mut resize = IrnResizeImage::new();
+        let mut resize = DtnResizeImage::new();
         resize.input_pins.image.connect(load_image);
         resize.input_pins.placement.connect(placement);
         resize.input_pins.filter.connect(filter);

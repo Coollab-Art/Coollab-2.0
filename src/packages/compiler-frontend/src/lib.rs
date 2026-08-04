@@ -7,7 +7,7 @@
 //! `85-IrGraph and OpList.md` and `93-Compiler Frontend Backend Split.md`.
 
 mod bind_group_layouts;
-mod cfn_fullscreen_pass;
+mod dtn_fullscreen_pass;
 mod color_spaces;
 mod convert_depth_to_image;
 mod convgraph;
@@ -21,7 +21,7 @@ mod square_render_size;
 mod uniforms;
 
 pub use bind_group_layouts::*;
-pub use cfn_fullscreen_pass::*;
+pub use dtn_fullscreen_pass::*;
 pub use convert_depth_to_image::*;
 pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use initial_color_attachment::*;

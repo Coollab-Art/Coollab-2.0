@@ -23,7 +23,7 @@ pub fn test() -> Result<Ir> {
         0.0, 1.0, 1.0, // cyan
     ];
 
-    let position_vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let position_vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -34,12 +34,12 @@ pub fn test() -> Result<Ir> {
     ));
     let vertex_count = positions.len() as u32 / 2; // 2 floats per vertex (X, Y)
     let position_vertex_buffer = {
-        let mut vertex_buffer_pos = IrnVertexBuffer::new();
+        let mut vertex_buffer_pos = DtnVertexBuffer::new();
         vertex_buffer_pos.data = positions;
         graph.add_node(vertex_buffer_pos)
     };
 
-    let color_vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let color_vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         3 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -49,12 +49,12 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let color_vertex_buffer = {
-        let mut vertex_buffer_col = IrnVertexBuffer::new();
+        let mut vertex_buffer_col = DtnVertexBuffer::new();
         vertex_buffer_col.data = colors;
         graph.add_node(vertex_buffer_col)
     };
 
-    let vertex = graph.add_node(IrnShaderModule::wgsl(
+    let vertex = graph.add_node(DtnShaderModule::wgsl(
         r#"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
@@ -74,7 +74,7 @@ fn main(
         "#,
         ShaderStage::Vertex,
     ));
-    let fragment = graph.add_node(IrnShaderModule::wgsl(
+    let fragment = graph.add_node(DtnShaderModule::wgsl(
         r#"
 @fragment
 fn main(@location(0) color: vec3f) -> @location(0) vec4f {
@@ -85,7 +85,7 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
     ));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
@@ -94,7 +94,7 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         &mut graph,
@@ -104,7 +104,7 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);

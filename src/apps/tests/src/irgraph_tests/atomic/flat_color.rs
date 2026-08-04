@@ -20,14 +20,14 @@ pub fn test() -> Result<Ir> {
         },
     );
 
-    let color = graph.add_node(IrnVariable::<DtyColor>::new(color_id));
+    let color = graph.add_node(DtnVariable::<DtyColor>::new(color_id));
     let flat_color = {
-        let mut flat_color = IrnFlatColor::new();
+        let mut flat_color = DtnFlatColor::new();
         flat_color.input_pins.color.connect(color);
         flat_color
             .input_pins
             .size
-            .connect(graph.add_node(IrnRenderSize));
+            .connect(graph.add_node(DtnRenderSize));
         graph.add_node(flat_color)
     };
     graph.set_output(flat_color);

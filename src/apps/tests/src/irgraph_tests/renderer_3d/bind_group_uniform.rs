@@ -32,7 +32,7 @@ fn main() -> @location(0) vec4f {
 }
 "#;
 
-/// Tests passing data from the CPU to the GPU via an `IrnUniformBuffer` + `IrnBindGroup`,
+/// Tests passing data from the CPU to the GPU via an `DtnUniformBuffer` + `DtnBindGroup`,
 /// with the UBO and bind-group layouts reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
@@ -43,7 +43,7 @@ pub fn test() -> Result<Ir> {
         0.5, -0.5, // bottom right
     ];
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -54,7 +54,7 @@ pub fn test() -> Result<Ir> {
     ));
     let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y)
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
@@ -66,7 +66,7 @@ pub fn test() -> Result<Ir> {
     let color_val = graph.add_node_constant(Vec4Value([1.0, 0.0, 1.0, 1.0].into()));
     let uniform_buffer = {
         let mut uniform_buffer =
-            IrnUniformBuffer::new(reflect_ubo_layout(&fragment_module, "ColorBlock")?);
+            DtnUniformBuffer::new(reflect_ubo_layout(&fragment_module, "ColorBlock")?);
         uniform_buffer.label = Some("Color UBO".into());
         uniform_buffer
             .input_pin("u_color")
@@ -92,12 +92,12 @@ pub fn test() -> Result<Ir> {
     )?;
     layouts.verify_all_bind_groups_created()?;
 
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
     let fragment_shader =
-        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
+        graph.add_node(DtnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex_shader);
         pipeline.fragment_shader.connect(fragment_shader);
@@ -106,7 +106,7 @@ pub fn test() -> Result<Ir> {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         &mut graph,
@@ -116,7 +116,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.add_bind_group(0, bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);

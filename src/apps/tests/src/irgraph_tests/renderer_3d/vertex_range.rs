@@ -48,7 +48,7 @@ pub fn test() -> Result<Ir> {
         ]);
     }
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         2 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![wgpu::VertexAttribute {
@@ -58,12 +58,12 @@ pub fn test() -> Result<Ir> {
         }],
     ));
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
 
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
         r"
 @vertex
 fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
@@ -72,7 +72,7 @@ fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
         ",
         ShaderStage::Vertex,
     ));
-    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         r"
 @fragment
 fn main() -> @location(0) vec4f {
@@ -83,7 +83,7 @@ fn main() -> @location(0) vec4f {
     ));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex_shader);
         pipeline.fragment_shader.connect(fragment_shader);
@@ -91,7 +91,7 @@ fn main() -> @location(0) vec4f {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         &mut graph,
@@ -101,15 +101,15 @@ fn main() -> @location(0) vec4f {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
         render_pass.add_vertex_buffer(vertex_buffer);
-        render_pass.set_vertex_start(graph.add_node(IrnVariable::<DtyUint>::new(start_id)));
+        render_pass.set_vertex_start(graph.add_node(DtnVariable::<DtyUint>::new(start_id)));
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnVariable::<DtyUint>::new(end_id)));
+            .connect(graph.add_node(DtnVariable::<DtyUint>::new(end_id)));
         graph.add_node(render_pass)
     };
 

@@ -1,4 +1,4 @@
-use crate::CfnFullscreenPass;
+use crate::DtnFullscreenPass;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::DtyDepth;
 use runtime::operations::wgpu;
@@ -13,21 +13,21 @@ pub fn convert_depth_to_image() -> Result<IrNode> {
     let mut graph = IrGraph::new();
 
     let depth = graph.add_boundary_input::<DtyDepth>("depth");
-    let depth_size = graph.add_node(IrnImageSize::new(depth));
+    let depth_size = graph.add_node(DtnImageSize::new(depth));
 
     // No clear color: the fullscreen pass overwrites every pixel anyway, so the
     // attachment loads the uninitialized image rather than clearing it.
     let color_attachment = {
-        let mut init_image = IrnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut init_image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
         init_image.input_pins.size.connect(depth_size);
         let init_image = graph.add_node(init_image);
-        let mut color_attachment = IrnColorAttachment::new();
+        let mut color_attachment = DtnColorAttachment::new();
         color_attachment.input_pins.image.connect(init_image);
         graph.add_node(color_attachment)
     };
 
     let render_pass = {
-        let mut pass = CfnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass = DtnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some("Depth Visualization".into());
         pass.render_size.connect(depth_size);
         pass.color_attachment.connect(color_attachment);

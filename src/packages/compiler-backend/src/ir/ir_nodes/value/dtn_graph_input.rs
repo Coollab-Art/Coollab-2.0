@@ -1,0 +1,56 @@
+use crate::ir::{InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef};
+use runtime::operations::prelude::*;
+use std::marker::PhantomData;
+
+/// The erased `GraphInput` payload stored in the graph, read by `slot`.
+/// `data_type` is what the parent wires (Image for a subgraph image input, Buffer
+/// for a PerChannel channel). Built via the typed `DtnGraphInput<T>`.
+#[derive(Debug, Clone)]
+pub struct GraphInputSource {
+    pub slot: usize,
+    pub data_type: DataType,
+}
+
+impl DataNode for GraphInputSource {
+    fn label(&self) -> Option<&str> {
+        None
+    }
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        vec![]
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        vec![]
+    }
+    fn output_pins(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.data_type)]
+    }
+}
+
+/// Supplied by the enclosing context (a Switcher scene / PerChannel loop). The
+/// data type `T` is what the parent wires into this slot.
+pub struct DtnGraphInput<T> {
+    pub slot: usize,
+    data_type: PhantomData<T>,
+}
+
+impl<T> DtnGraphInput<T> {
+    pub fn new(slot: usize) -> Self {
+        Self {
+            slot,
+            data_type: PhantomData,
+        }
+    }
+}
+
+impl<T: WithDataType> IntoIrNode for DtnGraphInput<T> {
+    type Outputs = NodeRef<T>;
+    fn into_node(self) -> IrNode {
+        IrNode::GraphInput(GraphInputSource {
+            slot: self.slot,
+            data_type: T::DATA_TYPE,
+        })
+    }
+    fn make_outputs(base: NodeIndex, _node: &IrNode) -> Self::Outputs {
+        NodeRef::new(base)
+    }
+}

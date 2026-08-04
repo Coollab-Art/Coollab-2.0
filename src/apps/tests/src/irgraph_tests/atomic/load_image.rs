@@ -6,7 +6,7 @@ use values::prelude::PathValue;
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
     let load_image = {
-        let mut load_image = IrnLoadImage::new();
+        let mut load_image = DtnLoadImage::new();
         load_image
             .input_pins
             .path

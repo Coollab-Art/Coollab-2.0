@@ -35,7 +35,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 }
 "#;
 
-/// Tests sampling an image texture in a shader via an `IrnBindGroup`, with the
+/// Tests sampling an image texture in a shader via an `DtnBindGroup`, with the
 /// bind-group layout reflected from the shaders rather than hand-written.
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
@@ -48,7 +48,7 @@ pub fn test() -> Result<Ir> {
     ];
     let indices = vec![0, 1, 2, 2, 1, 3];
 
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         4 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -65,20 +65,20 @@ pub fn test() -> Result<Ir> {
         ],
     ));
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
     let index_count = indices.len() as u32;
     let index_buffer = {
-        let mut index_buffer = IrnIndexBuffer::new();
+        let mut index_buffer = DtnIndexBuffer::new();
         index_buffer.data = indices;
         graph.add_node(index_buffer)
     };
 
     // Image loading
     let image = {
-        let mut load = IrnLoadImage::new();
+        let mut load = DtnLoadImage::new();
         load.input_pins
             .path
             .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
@@ -87,7 +87,7 @@ pub fn test() -> Result<Ir> {
 
     // Sampler: textured geometry can minify, so it wants the mip chain.
     let sampler = {
-        let mut sampler = IrnSampler::new();
+        let mut sampler = DtnSampler::new();
         let linear = graph.add_node_constant(SamplerFilter::Linear);
         sampler.input_pins.magnification.connect(linear);
         sampler.input_pins.minification.connect(linear);
@@ -120,12 +120,12 @@ pub fn test() -> Result<Ir> {
     )?;
     layouts.verify_all_bind_groups_created()?;
 
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
     let fragment_shader =
-        graph.add_node(IrnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
+        graph.add_node(DtnShaderModule::wgsl(FRAGMENT_WGSL, ShaderStage::Fragment));
 
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex_shader);
         pipeline.fragment_shader.connect(fragment_shader);
@@ -134,7 +134,7 @@ pub fn test() -> Result<Ir> {
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = initial_color_attachment(
         &mut graph,
@@ -144,7 +144,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.add_bind_group(0, bind_group);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);

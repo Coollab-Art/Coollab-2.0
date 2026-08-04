@@ -78,7 +78,7 @@ fn add_triangle_to_graph(
     position_offset: [f32; 3],
     enable_depth_write: bool,
 ) -> Result<NodeHandle> {
-    let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
+    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
         7 * 4,
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -95,7 +95,7 @@ fn add_triangle_to_graph(
         ],
     ));
 
-    let vertex_shader_module = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader_module = graph.add_node(DtnShaderModule::wgsl(
         r#"
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
@@ -115,7 +115,7 @@ fn main(
         ShaderStage::Vertex,
     ));
 
-    let fragment_shader_module = graph.add_node(IrnShaderModule::wgsl(
+    let fragment_shader_module = graph.add_node(DtnShaderModule::wgsl(
         r#"
 @fragment
 fn main(@location(0) color: vec4f) -> @location(0) vec4f {
@@ -126,7 +126,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     ));
 
     let pipeline_node = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::ColorTargetState {
             format: wgpu::TextureFormat::Rgba8Unorm,
             blend: if enable_depth_write {
@@ -172,18 +172,18 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     let indices = vec![0, 1, 2];
 
     let vertex_buffer = {
-        let mut vertex_buffer = IrnVertexBuffer::new();
+        let mut vertex_buffer = DtnVertexBuffer::new();
         vertex_buffer.data = vertices;
         graph.add_node(vertex_buffer)
     };
     let index_buffer = {
-        let mut index_buffer = IrnIndexBuffer::new();
+        let mut index_buffer = DtnIndexBuffer::new();
         index_buffer.data = indices;
         graph.add_node(index_buffer)
     };
 
     let depth_attachment = if let Some(prev) = current_pass {
-        let mut attachment = IrnDepthStencilAttachment::new();
+        let mut attachment = DtnDepthStencilAttachment::new();
         attachment
             .input_pins
             .depth
@@ -194,7 +194,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     };
 
     let color_attachment = if let Some(prev) = current_pass {
-        let mut attachment = IrnColorAttachment::new();
+        let mut attachment = DtnColorAttachment::new();
         attachment
             .input_pins
             .image
@@ -210,7 +210,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     };
 
     let pass_node = {
-        let mut pass = IrnRenderPass::new();
+        let mut pass = DtnRenderPass::new();
         pass.label = Some(if enable_depth_write {
             "Opaque Pass".into()
         } else {

@@ -1,7 +1,7 @@
 use crate::Result;
 use crate::irgraph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
-use compiler_frontend::{CfnFullscreenPass, initial_color_attachment};
+use compiler_frontend::{DtnFullscreenPass, initial_color_attachment};
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,
@@ -35,7 +35,7 @@ pub fn test() -> Result<Ir> {
     );
 
     let image = {
-        let mut load = IrnLoadImage::new();
+        let mut load = DtnLoadImage::new();
         load.input_pins
             .path
             .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
@@ -43,7 +43,7 @@ pub fn test() -> Result<Ir> {
     };
 
     let sampler = {
-        let mut sampler = IrnSampler::new();
+        let mut sampler = DtnSampler::new();
         let linear = graph.add_node_constant(SamplerFilter::Linear);
         sampler.input_pins.magnification.connect(linear);
         sampler.input_pins.minification.connect(linear);
@@ -53,14 +53,14 @@ pub fn test() -> Result<Ir> {
             .mipmap_mode
             .connect(graph.add_node_constant(MipmapMode::Linear));
         sampler.set_address_mode(
-            graph.add_node(IrnVariable::<DtySamplerAddressMode>::new(address_mode_id)),
+            graph.add_node(DtnVariable::<DtySamplerAddressMode>::new(address_mode_id)),
         );
         graph.add_node(sampler)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
     let render_pass = {
-        let mut pass = CfnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some("Address Mode".into());
         pass.render_size.connect(render_size);
         pass.color_attachment.connect(initial_color_attachment(
