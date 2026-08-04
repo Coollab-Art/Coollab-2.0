@@ -1464,7 +1464,7 @@ mod tests {
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
     /// feed a bind group's UBO entry pin.
     fn empty_ubo(graph: &mut IrnGraph) -> NodeRef<DtyUniformBuffer> {
-        graph.add_node(IrnUniformBuffer::new(UboLayoutDesc {
+        graph.add_node(IrnUniformBuffer::new(UboLayout {
             size: 16,
             fields: vec![],
         }))
@@ -1832,15 +1832,15 @@ mod tests {
         let mut vec4_pin = ir::InputPin::new_typed("b", DataType::Vec4);
         vec4_pin.connect(vec4_var).unwrap();
 
-        let layout = UboLayoutDesc {
+        let layout = UboLayout {
             size: 32,
             fields: vec![
-                UboFieldDesc {
+                UboField {
                     name: "a".to_owned(),
                     offset: 0,
                     data_type: DataType::Float,
                 },
-                UboFieldDesc {
+                UboField {
                     name: "b".to_owned(),
                     offset: 16,
                     data_type: DataType::Vec4,
@@ -1886,9 +1886,9 @@ mod tests {
         pin.connect(float_var).unwrap();
 
         let ubo = {
-            let mut ubo = IrnUniformBuffer::new(UboLayoutDesc {
+            let mut ubo = IrnUniformBuffer::new(UboLayout {
                 size: 4,
-                fields: vec![UboFieldDesc {
+                fields: vec![UboField {
                     name: "a".to_owned(),
                     offset: 0,
                     data_type: DataType::Float,

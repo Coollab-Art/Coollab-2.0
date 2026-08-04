@@ -1,5 +1,5 @@
 use crate::ir::{
-    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, UboLayoutDesc,
+    InputPin, InputPinView, DataNode, IrOutputPin, TypedAtConstruction, UboLayout,
     impl_ir_node,
 };
 use runtime::operations::prelude::*;
@@ -18,7 +18,7 @@ pub struct IrnUniformBuffer {
     pub label: Option<String>,
     /// The shader block's std140 byte layout, reflected off the consuming
     /// shader at graph build (`reflect_ubo_layout`).
-    pub layout: UboLayoutDesc,
+    pub layout: UboLayout,
     /// Dynamic-arity: one value pin per layout field, typed from the layout.
     pub uniforms: Vec<InputPin<TypedAtConstruction>>,
 }
@@ -27,7 +27,7 @@ impl IrnUniformBuffer {
     /// Derives one unconnected value pin per shader-block field, each typed from
     /// the *reflected layout* (not its future producer), so wiring type-checks
     /// against the shader's declared uniforms.
-    pub fn new(layout: UboLayoutDesc) -> Self {
+    pub fn new(layout: UboLayout) -> Self {
         let pins = layout
             .fields
             .iter()
@@ -66,15 +66,15 @@ impl_ir_node!(IrnUniformBuffer => UniformBuffer, UniformBuffer);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{IrnGraph, UboFieldDesc};
+    use crate::ir::{IrnGraph, UboField};
     use values::prelude::FloatValue;
 
-    fn layout(fields: Vec<(&str, DataType)>) -> UboLayoutDesc {
-        UboLayoutDesc {
+    fn layout(fields: Vec<(&str, DataType)>) -> UboLayout {
+        UboLayout {
             size: 0,
             fields: fields
                 .into_iter()
-                .map(|(name, data_type)| UboFieldDesc {
+                .map(|(name, data_type)| UboField {
                     name: name.to_owned(),
                     offset: 0,
                     data_type,

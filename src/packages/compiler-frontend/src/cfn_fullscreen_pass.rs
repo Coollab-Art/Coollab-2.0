@@ -89,7 +89,7 @@ enum InputTarget {
 struct UboBinding {
     group: u32,
     binding_name: String,
-    layout: UboLayoutDesc,
+    layout: UboLayout,
 }
 
 impl CfnFullscreenPass {

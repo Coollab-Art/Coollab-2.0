@@ -89,16 +89,16 @@ values::for_each_value_variant!(define_convert_to);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::{UboFieldDesc, UboLayoutDesc};
+    use compiler_backend::ir::{UboField, UboLayout};
     use utils::ImageSize;
     use values::prelude::{FloatValue, ImageSizeValue};
 
-    fn layout(fields: Vec<(&str, DataType)>) -> UboLayoutDesc {
-        UboLayoutDesc {
+    fn layout(fields: Vec<(&str, DataType)>) -> UboLayout {
+        UboLayout {
             size: 0,
             fields: fields
                 .into_iter()
-                .map(|(name, data_type)| UboFieldDesc {
+                .map(|(name, data_type)| UboField {
                     name: name.to_owned(),
                     offset: 0,
                     data_type,
