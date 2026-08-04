@@ -300,7 +300,7 @@ fn build_shader_code(
         &mut code_builder,
         &mut shared_image_entries,
         graph_desc,
-    );
+    )?;
     add_imported_images(
         isf,
         path_to_folder_containing_node,

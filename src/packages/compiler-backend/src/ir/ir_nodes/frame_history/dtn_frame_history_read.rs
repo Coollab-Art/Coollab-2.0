@@ -1,4 +1,4 @@
-use crate::ir::{DataNode, InputPin, InputPinView, IrNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{AnyDataNode, DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
@@ -10,12 +10,15 @@ use runtime::operations::prelude::*;
 #[pins(manual_default)]
 pub struct DtnFrameHistoryRead {
     pub history_id: FrameHistoryId,
-    pub fallback: Box<IrNode>,
+    /// The generator run on a miss - a separate compilation unit, held
+    /// **unexpanded** so `codegen` puts it through the whole chain (see
+    /// `compile`). Signature: no parameters, one Image out.
+    pub fallback: Box<dyn AnyDataNode>,
     pub frames_ago: InputPin<DtyInt>,
 }
 
 impl DtnFrameHistoryRead {
-    pub fn new(history_id: FrameHistoryId, fallback: IrNode) -> Self {
+    pub fn new(history_id: FrameHistoryId, fallback: impl AnyDataNode + 'static) -> Self {
         Self {
             frames_ago: InputPin::new("frames_ago"),
             history_id,

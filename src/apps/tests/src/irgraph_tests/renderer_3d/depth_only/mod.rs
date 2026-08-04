@@ -109,5 +109,5 @@ pub fn test() -> Result<Ir> {
     };
     graph.set_output(depth_vis);
 
-    Ok(Ir::from_node(graph))
+    Ok(Ir::from_graph(graph))
 }

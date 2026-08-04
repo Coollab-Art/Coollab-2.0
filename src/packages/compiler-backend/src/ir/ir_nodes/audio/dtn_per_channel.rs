@@ -1,4 +1,4 @@
-use crate::ir::{DataNode, InputPin, InputPinView, IrNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{AnyDataNode, DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
 use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
@@ -8,12 +8,16 @@ use runtime::operations::prelude::*;
 #[pins(manual_default)]
 pub struct DtnPerChannel {
     pub label: Option<String>,
-    pub inner: Box<IrNode>,
+    /// Run once per channel - a separate compilation unit, held **unexpanded**
+    /// (see `compile`). Signature: one Buffer parameter (the channel the
+    /// decorator feeds each iteration), one Buffer out. Any node with that
+    /// signature qualifies, not just an FFT or a volume.
+    pub inner: Box<dyn AnyDataNode>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl DtnPerChannel {
-    pub fn new(inner: IrNode) -> Self {
+    pub fn new(inner: impl AnyDataNode + 'static) -> Self {
         Self {
             audio: InputPin::new("audio"),
             label: None,

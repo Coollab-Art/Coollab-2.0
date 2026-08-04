@@ -67,17 +67,15 @@ pub fn plug_unwired_image_inputs_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::{InputPin, IntoIrNode, IrGraph, IrNode, TypedAtConstruction};
+    use compiler_backend::ir::{DataGraph, InputPin, TypedAtConstruction};
     use values::prelude::*;
 
-    /// A node (a nested graph) exposing the given boundary input pins, labeled "test node".
-    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> IrNode {
-        let mut graph = IrGraph::new();
+    /// A node exposing the given boundary input pins, labeled "test node".
+    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
+        let mut graph = DataGraph::new();
         graph.label = Some("test node".to_owned());
-        for pin in pins {
-            graph.add_boundary_input_dyn(pin);
-        }
-        graph.into_node()
+        graph.inputs.extend(pins);
+        graph
     }
 
     #[test]
@@ -142,12 +140,18 @@ mod tests {
 
     #[test]
     fn wired_and_image_pins_are_left_alone() {
+        // An unwired image port and an already-wired value port.
         let mut node = {
-            let mut graph = IrGraph::new();
-            graph.add_boundary_input::<DtyImage>("inputImage");
-            let wired = InputPin::new_connected("wired", graph.add_node_constant(FloatValue(1.0)));
-            graph.inputs.push(wired);
-            graph.into_node()
+            let mut graph = DataGraph::new();
+            graph.add_boundary_input::<DtyImage>("inputImage").unwrap();
+            let constant = graph
+                .add_node(compiler_backend::ir::DtnConstant::new(FloatValue(1.0)))
+                .sole()
+                .unwrap();
+            graph
+                .inputs
+                .push(InputPin::new_connected("wired", constant));
+            graph
         };
 
         let mut parent = IrGraph::new();

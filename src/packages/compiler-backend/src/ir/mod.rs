@@ -115,9 +115,6 @@ pub enum IrNode {
     Convert(ConvertNode),
     ConvertTimeToFloat(DtnConvertTimeToFloat),
     Switcher(DtnSwitcher),
-    // A nested graph used as a node (its pins are the inner graph's boundary
-    // ports); inlined away by `codegen`.
-    Graph(Box<IrGraph>),
     AudioInput(DtnAudioInput),
     Fft(DtnFft),
     AudioVolume(DtnAudioVolume),
@@ -161,7 +158,6 @@ macro_rules! with_node {
             IrNode::Convert($node) => $body,
             IrNode::ConvertTimeToFloat($node) => $body,
             IrNode::Switcher($node) => $body,
-            IrNode::Graph($node) => $body,
             IrNode::AudioInput($node) => $body,
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
@@ -452,21 +448,6 @@ impl NodeOutputs {
     }
 }
 
-impl IntoIrNode for IrGraph {
-    fn into_node(self) -> IrNode {
-        IrNode::Graph(Box::new(self))
-    }
-}
-
-impl TypedDataNode for IrGraph {
-    type Outputs = NodeOutputs;
-    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let node = self.into_node();
-        let index = graph.push(node.clone());
-        NodeOutputs::of_node(index, &node)
-    }
-}
-
 /// A pre-erased node nests via `add_node` like any other; its output set is not
 /// statically known, so the handle is the runtime-typed `NodeOutputs`.
 impl IntoIrNode for IrNode {
@@ -649,17 +630,57 @@ impl IrGraph {
     }
 }
 
-/// Build a self-contained subgraph node: a fresh `IrGraph` populated by
-/// `build`, whose returned producer becomes the graph's output. The routine wrap
-/// for storing appended-style construction (e.g. a composite node) into the
-/// `IrNode` container fields (`DtnSwitcher.subgraphs`,
-/// `DtnFrameHistoryRead.fallback`, `DtnPerChannel.inner`):
-/// `subgraph(|graph| composite.expand_into(graph))?`.
-pub fn subgraph<P: IntoOutputPin>(build: impl FnOnce(&mut IrGraph) -> Result<P>) -> Result<IrNode> {
+/// **The whole compiler for one compilation unit**: expand `node` into a fresh
+/// `IrGraph`, then codegen that into the executable desc. Run once for the root
+/// and once per *gated* container body (a switcher scene, a frame-history
+/// fallback, a `PerChannel` inner), which is why `codegen` re-enters here - not
+/// a phase violation but a unit boundary, exactly as a compiler handles
+/// separately-compiled modules. See `85-IrGraph and OpList.md`.
+pub fn compile(node: Box<dyn AnyDataNode>) -> Result<RtFunctionDesc> {
     let mut graph = IrGraph::new();
-    let output = build(&mut graph)?;
-    graph.set_output(output);
-    Ok(graph.into_node())
+    let outputs = node.expand_into_dyn(&mut graph)?;
+    graph.set_output(outputs.sole()?);
+    // A gated unit's own blackboard variables would have nowhere to go: the
+    // parent's `Ir` collects only its own graph's. Nothing registers any today
+    // (the fallbacks are flat colors), so fail loud rather than drop them.
+    if !graph.ctx().variables().is_empty() {
+        debug_assert!(false, "a gated compilation unit registered variables");
+        return Err(
+            "a gated compilation unit declared blackboard variables, which are not yet collected - register them on the parent graph instead".into(),
+        );
+    }
+    codegen(&graph)
+}
+
+/// Verify a gated container's body against the signature the container needs:
+/// its declared input pins are the unit's *parameters* (the container feeds one
+/// per call, so they are legitimately unconnected - anything else unconnected is
+/// a codegen error), and its outputs are what the container reads back.
+pub fn verify_signature(
+    node: &dyn DataNode,
+    parameters: &[DataType],
+    outputs: &[DataType],
+) -> Result<()> {
+    let actual_parameters: Vec<DataType> =
+        node.input_pins().iter().map(|pin| pin.data_type()).collect();
+    if actual_parameters != parameters {
+        return Err(format!(
+            "this container needs a body taking {parameters:?}, but the node it holds takes {actual_parameters:?}"
+        )
+        .into());
+    }
+    let actual_outputs: Vec<DataType> = node
+        .output_pins()
+        .iter()
+        .map(|spec| spec.data_type)
+        .collect();
+    if actual_outputs != outputs {
+        return Err(format!(
+            "this container needs a body returning {outputs:?}, but the node it holds returns {actual_outputs:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// The top-level compiled unit the compiler produces and the runtime
@@ -672,21 +693,11 @@ pub fn subgraph<P: IntoOutputPin>(build: impl FnOnce(&mut IrGraph) -> Result<P>)
 /// root is any `IrNode`, not specifically an `IrGraph`).
 #[derive(Debug, Clone)]
 pub struct Ir {
-    pub node: IrNode,
+    pub graph: IrGraph,
     variables: Vec<(VariableId, NamedVariable)>,
 }
 
 impl Ir {
-    /// A node that declares no blackboard variables (e.g. a hand-built test
-    /// graph or a pure generator). For nodes that register variables, build
-    /// through `IrConstructionCtx` and call `finish`.
-    pub fn from_node(node: impl IntoIrNode) -> Self {
-        Self {
-            node: node.into_node(),
-            variables: Vec::new(),
-        }
-    }
-
     /// Assemble the `Ir` from a root graph, collecting the variables its
     /// construction registered (through `IrGraph::ctx_mut`).
     pub fn from_graph(mut graph: IrGraph) -> Self {
@@ -735,11 +746,11 @@ impl IrConstructionCtx {
         &self.variables
     }
 
-    /// Assemble the finished `Ir` from the built root node and the registered
+    /// Assemble the finished `Ir` from the built root graph and the registered
     /// globals.
-    pub fn finish(self, node: impl IntoIrNode) -> Ir {
+    pub fn finish(self, graph: IrGraph) -> Ir {
         Ir {
-            node: node.into_node(),
+            graph,
             variables: self.variables,
         }
     }
@@ -754,14 +765,14 @@ mod tests {
     /// subgraph must not pass for an Image (`try_typed` errs).
     #[test]
     fn graph_outputs_report_their_producers_data_type() {
-        let mut graph = IrGraph::new();
-        let constant = graph.add_node_constant(FloatValue(1.0));
+        let mut graph = DataGraph::new();
+        let constant = graph.add_node(DtnConstant::new(FloatValue(1.0))).sole().unwrap();
         graph.set_output(constant);
 
         assert_eq!(graph.output_pins()[0].data_type, DataType::Float);
 
         let mut parent = IrGraph::new();
-        let subgraph = parent.add_node(graph);
+        let subgraph = parent.add_node(graph).unwrap();
         let output = subgraph.sole().unwrap();
         assert_eq!(output.data_type(), DataType::Float);
         assert!(output.try_typed::<DtyImage>().is_err());

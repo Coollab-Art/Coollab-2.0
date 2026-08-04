@@ -364,6 +364,6 @@ mod tests {
         assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColor(_)));
 
         // The whole scene codegens (every pin is plugged).
-        assert!(codegen(&scene.into_node()).is_ok());
+        assert!(codegen(&scene).is_ok());
     }
 }

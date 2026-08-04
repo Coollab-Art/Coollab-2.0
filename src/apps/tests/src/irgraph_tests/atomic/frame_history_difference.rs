@@ -72,15 +72,14 @@ void main() {
     Ok(Ir::from_graph(main))
 }
 
-fn transparent_fallback() -> Result<IrNode> {
-    Ok(subgraph(|graph| {
-        let mut flat_color = DtnFlatColor::new();
-        flat_color
-            .color
-            .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
-        flat_color
-            .size
-            .connect(graph.add_node(DtnRenderSize));
-        Ok(graph.add_node(flat_color))
-    })?)
+fn transparent_fallback() -> Result<DataGraph> {
+    let mut graph = DataGraph::new();
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).sole()?;
+    let size = graph.add_node(DtnRenderSize).sole()?;
+    let mut flat_color = DtnFlatColor::new();
+    flat_color.color.connect(color)?;
+    flat_color.size.connect(size)?;
+    let output = graph.add_node(flat_color).sole()?;
+    graph.set_output(output);
+    Ok(graph)
 }

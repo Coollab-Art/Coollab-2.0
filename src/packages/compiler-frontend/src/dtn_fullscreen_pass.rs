@@ -324,7 +324,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         };
         graph.set_output(pass);
 
-        assert!(codegen(&graph.into_node()).is_ok());
+        assert!(codegen(&graph).is_ok());
     }
 
     /// An unplugged shader input is caught by `expand_into` (its producer is

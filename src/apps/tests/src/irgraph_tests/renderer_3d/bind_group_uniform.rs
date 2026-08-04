@@ -130,5 +130,5 @@ pub fn test() -> Result<Ir> {
 
     graph.set_output(render_pass.get("color")?);
 
-    Ok(Ir::from_node(graph))
+    Ok(Ir::from_graph(graph))
 }

@@ -237,7 +237,7 @@ fn run_single_test_case(
 
     // Lower the IR graph to the executable desc, then set it (after reset, to
     // regenerate resources).
-    let desc = match compiler_backend::ir::codegen(&ir.node) {
+    let desc = match compiler_backend::ir::codegen(&ir.graph) {
         Ok(desc) => desc,
         Err(e) => {
             results.push(failed(None, format!("Failed to codegen graph: {e}")));

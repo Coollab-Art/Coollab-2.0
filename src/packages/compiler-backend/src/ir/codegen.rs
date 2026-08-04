@@ -1,10 +1,11 @@
-//! Lowers a root `IrNode` (IR) to the flat, executable `RtFunctionDesc`. Each IR
-//! node resolves to an `OutputPinRef` - operations append to the ordered
-//! execution list, sources to the resolved-on-reference pool - and **subgraphs
-//! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
-//! redirected to the producers the parent wired to them). A `Graph` root inlines
-//! like any other node. An unplugged pin is a codegen error. See
-//! `85-IrGraph and OpList.md`.
+//! Generates the flat, executable `RtFunctionDesc` from one unit's `IrGraph`.
+//! Each IR node resolves to an `OutputPinRef` - operations append to the ordered
+//! execution list, sources to the resolved-on-reference pool - and a graph input
+//! becomes this function's *parameter* (`Source::GraphInput`). A **gated
+//! container** (a switcher scene, a frame-history fallback, a `PerChannel`
+//! inner) holds an unexpanded node and is a separate compilation unit, so this
+//! re-enters `compile` for it - a unit boundary, not a phase violation. An
+//! unplugged pin is a codegen error. See `85-IrGraph and OpList.md`.
 
 use super::*;
 #[cfg(test)]
@@ -20,14 +21,10 @@ use utils::Result;
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
 /// node has no parent inputs; its primary output is the sequence output. See
 /// `107-Ir Holds a Node.md`.
-pub fn codegen(root: &IrNode) -> Result<RtFunctionDesc> {
+pub fn codegen(root: &IrGraph) -> Result<RtFunctionDesc> {
     let mut codegen = Codegen::default();
-    let output = codegen.flatten(
-        std::slice::from_ref(root),
-        OutputPinAddress::new(NodeIndex(0)),
-        &[],
-    )?;
-    codegen.out.output = Some(output);
+    let outputs = codegen.flatten_graph(root, &[])?;
+    codegen.out.output = outputs.first().copied();
     Ok(codegen.out)
 }
 
@@ -74,8 +71,6 @@ enum GeneratedNode {
     /// A single-output producer whose ref is used as-is: a source, or a
     /// `GraphInput` fed by the parent.
     Single(OutputPinRef),
-    /// An inlined subgraph: one inner producer per named graph output.
-    InlinedGraph(Vec<OutputPinRef>),
 }
 
 /// IR `NodeIndex` -> its generated form, per graph instance.
@@ -85,21 +80,6 @@ struct Memo {
 }
 
 impl Codegen {
-    /// Flatten `nodes` into the shared `out`, returning the `OutputPinRef` of the
-    /// requested `output` pin. `input_refs` supplies a producer per `GraphInput`
-    /// slot.
-    fn flatten(
-        &mut self,
-        nodes: &[IrNode],
-        output: OutputPinAddress,
-        input_refs: &[OutputPinRef],
-    ) -> Result<OutputPinRef> {
-        let view = GraphView { nodes, input_refs };
-        let mut memo = Memo::default();
-        self.flatten_nodes(&view, &mut memo)?;
-        self.resolve_pin_ref(&view, &mut memo, output)
-    }
-
     /// Force-resolve every operation node (preserves side-effecting / unreferenced
     /// ones), in node order; sources are added lazily when first referenced.
     fn flatten_nodes(&mut self, view: &GraphView, memo: &mut Memo) -> Result<()> {
@@ -153,21 +133,11 @@ impl Codegen {
                 );
                 Ok(reference)
             }
-            GeneratedNode::InlinedGraph(outputs) => {
-                outputs.get(pin.output).copied().ok_or_else(|| {
-                    format!(
-                        "graph output {} requested but the graph exposes {} outputs",
-                        pin.output,
-                        outputs.len()
-                    )
-                    .into()
-                })
-            }
         }
     }
 
     /// Resolve a node (by index) to its generated form: append the generated
-    /// operation (or inline a subgraph), or add the source to the pool.
+    /// operation, or add the source to the pool.
     /// This is where codegen hardcodes what to do with each kind of node, and
     /// where the operation/source distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`. Memoized per graph instance.
@@ -262,7 +232,8 @@ impl Codegen {
                 let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
                 // The fallback is a generator (no parent inputs), generated as its own
                 // self-contained sequence - like a Switcher scene.
-                let fallback = codegen(&node.fallback)?;
+                verify_signature(node.fallback.as_ref(), &[], &[DataType::Image])?;
+                let fallback = compile(node.fallback.clone_box())?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
                         history_id: node.history_id,
@@ -575,7 +546,10 @@ impl Codegen {
                 let scenes = switcher
                     .subgraphs
                     .iter()
-                    .map(codegen)
+                    .map(|scene| {
+                        verify_signature(scene.as_ref(), &[], &[DataType::Image])?;
+                        compile(scene.clone_box())
+                    })
                     .collect::<Result<Vec<_>>>()?;
                 op_ref(
                     self.out
@@ -591,16 +565,6 @@ impl Codegen {
                                 .clone(),
                         })),
                 )
-            }
-            IrNode::Graph(inner) => {
-                // Inline: resolve the producers the parent wired to this graph
-                // node's boundary ports, then splice the inner graph in with its
-                // GraphInputs redirected to them.
-                let mut inner_input_refs = Vec::with_capacity(inner.inputs.len());
-                for port in &inner.inputs {
-                    inner_input_refs.push(self.resolve_pin(view, memo, port)?);
-                }
-                GeneratedNode::InlinedGraph(self.flatten_graph(inner, &inner_input_refs)?)
             }
             IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
                 OpAudioInputDesc {
@@ -640,7 +604,11 @@ impl Codegen {
             }
             IrNode::PerChannel(op) => {
                 let audio = self.resolve_pin(view, memo, &op.audio)?;
-                let inner_seq = build_per_channel_inner(&op.inner)?;
+                // The first real user of `RtFunction` parameters: the inner is
+                // a function Buffer -> Buffer, called once per channel with a
+                // different argument.
+                verify_signature(op.inner.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
+                let inner_seq = compile(op.inner.clone_box())?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::PerChannel(OpPerChannelDesc {
@@ -678,12 +646,20 @@ impl Codegen {
                     "VertexBufferLayout node should only be evaluated via RenderPipeline".into(),
                 );
             }
-            // GraphInput is fed by the enclosing context (the parent's producer).
-            IrNode::GraphInput(source) => {
-                GeneratedNode::Single(*view.input_refs.get(source.slot).ok_or_else(|| {
-                    format!("GraphInput slot {} has no supplied input", source.slot)
-                })?)
-            }
+            // A graph input is this unit's *parameter*. Inside a graph being
+            // spliced into a parent it resolves to the producer the parent
+            // wired; at the top of its own compilation unit (a switcher scene,
+            // a `PerChannel` inner) nobody has - it stays a parameter the
+            // container supplies per call, which is what `Source::GraphInput`
+            // is. See `85-IrGraph and OpList.md`.
+            IrNode::GraphInput(source) => GeneratedNode::Single(
+                match view.input_refs.get(source.slot) {
+                    Some(supplied) => *supplied,
+                    None => OutputPinRef::Source(
+                        self.out.add_source(Source::GraphInput { slot: source.slot }),
+                    ),
+                },
+            ),
         };
         memo.nodes.insert(index, generated.clone());
         Ok(generated)
@@ -916,12 +892,6 @@ fn op_ref(op: OpIndex) -> GeneratedNode {
     GeneratedNode::Operation(op)
 }
 
-/// The primary-output reference of a generated operation - for the few places
-/// that build a sequence output directly (not through `resolve_pin_ref`).
-fn op_output_ref(op: OpIndex) -> OutputPinRef {
-    OutputPinRef::Operation { op, output: 0 }
-}
-
 /// Whether a node codegens to an operation (vs. a source). Drives the pre-pass that
 /// force-adds every operation in node order; sources are added on reference.
 fn is_operation(node: &IrNode) -> bool {
@@ -951,7 +921,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Convert(_)
         | IrNode::ConvertTimeToFloat(_)
         | IrNode::Switcher(_)
-        | IrNode::Graph(_)
         | IrNode::AudioInput(_)
         | IrNode::Fft(_)
         | IrNode::AudioVolume(_)
@@ -964,36 +933,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::VertexBufferLayout(_)
         | IrNode::GraphInput(_) => false,
     }
-}
-
-/// Build a `PerChannel` decorator's inner sequence: a single `GraphInput` source
-/// (the channel buffer the decorator supplies each iteration) feeding the inner
-/// FFT/Volume operation.
-fn build_per_channel_inner(inner: &IrNode) -> Result<RtFunctionDesc> {
-    let mut seq = RtFunctionDesc::default();
-    let channel = OutputPinRef::Source(seq.add_source(Source::GraphInput { slot: 0 }));
-    let audio = InputPin::new(channel);
-    let op = match inner {
-        IrNode::Fft(op) => seq.add_operation(OperationDesc::Fft(OpFftDesc {
-            label: op.label.clone(),
-            audio,
-            output_sample_count: op.output_sample_count,
-        })),
-        IrNode::AudioVolume(op) => {
-            seq.add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
-                label: op.label.clone(),
-                audio,
-            }))
-        }
-        other => {
-            return Err(format!(
-                "PerChannel inner operation must be FFT or AudioVolume, got {other:?}"
-            )
-            .into());
-        }
-    };
-    seq.output = Some(op_output_ref(op));
-    Ok(seq)
 }
 
 #[cfg(test)]
@@ -1078,7 +1017,7 @@ mod tests {
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.sole().unwrap());
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
@@ -1103,7 +1042,7 @@ mod tests {
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
         graph.set_output(pass.get("attachment_1").unwrap());
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
         assert_eq!(
@@ -1129,7 +1068,7 @@ mod tests {
         graph.add_node(DtnImageSize::new(image));
         graph.set_output(pass.get("attachment_0").unwrap());
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         let uninit = op_index_where(&seq, |op| {
             matches!(op, OperationDesc::UninitializedImage(_))
@@ -1160,7 +1099,7 @@ mod tests {
         convert.input.connect(producer).unwrap();
         let converted: OutputPin<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
         let convert = seq
             .operations
             .iter()
@@ -1182,7 +1121,7 @@ mod tests {
         node.time.connect(time).unwrap();
         let node = graph.add_node(node);
         graph.set_output(node);
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
         let desc = seq
             .operations
             .iter()
@@ -1204,18 +1143,24 @@ mod tests {
         convert.input.connect(producer).unwrap();
         let converted = graph.add_node(convert);
         graph.set_output(converted);
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
-    fn transparent_generator() -> IrNode {
-        let mut graph = IrGraph::new();
-        let color = graph.add_node_constant(ColorValue::new(0., 0., 0., 0.));
+    /// A generator unit (no parameters, one Image out) - what a frame-history
+    /// fallback needs.
+    fn transparent_generator() -> DataGraph {
+        let mut graph = DataGraph::new();
+        let color = graph
+            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
+            .sole()
+            .unwrap();
+        let size = graph.add_node(DtnRenderSize).sole().unwrap();
         let mut flat = DtnFlatColor::new();
-        flat.color.connect(color);
-        flat.size.connect(graph.add_node(DtnRenderSize));
-        let out = graph.add_node(flat);
+        flat.color.connect(color).unwrap();
+        flat.size.connect(size).unwrap();
+        let out = graph.add_node(flat).sole().unwrap();
         graph.set_output(out);
-        graph.into_node()
+        graph
     }
 
     /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`
@@ -1245,7 +1190,7 @@ mod tests {
 
         graph.set_output(read);
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         let write_desc = seq
             .operations
@@ -1283,19 +1228,25 @@ mod tests {
     /// store); program-global allocation makes them unique by construction, with no
     /// per-inline offset.
     #[test]
-    fn frame_history_ids_stay_distinct_across_inlined_subgraph() {
+    fn frame_history_ids_stay_distinct_across_a_nested_data_graph() {
         let mut ctx = IrConstructionCtx::default();
 
         // Inner generator: allocates a buffer id and writes to it.
         let inner_id = ctx.allocate_frame_history_id();
-        let mut inner = IrGraph::new();
+        let mut inner = DataGraph::new();
         let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
             .frames_ago
-            .connect(inner.add_node_constant(IntValue(1)));
-        let inner_read = inner.add_node(inner_read);
+            .connect(
+                inner
+                    .add_node(DtnConstant::new(IntValue(1)))
+                    .sole()
+                    .unwrap(),
+            )
+            .unwrap();
+        let inner_read = inner.add_node(inner_read).sole().unwrap();
         let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.image.connect(inner_read);
+        inner_write.image.connect(inner_read).unwrap();
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
@@ -1311,10 +1262,10 @@ mod tests {
         let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
         parent_write.image.connect(parent_read);
         parent.add_node(parent_write);
-        let subgraph = parent.add_node(inner);
+        let subgraph = parent.add_node(inner).unwrap();
         parent.set_output(subgraph.sole().unwrap());
 
-        let seq = codegen(&parent.into_node()).unwrap();
+        let seq = codegen(&parent).unwrap();
 
         let history_ids: Vec<u64> = seq
             .operations
@@ -1345,7 +1296,7 @@ mod tests {
         };
         graph.set_output(load);
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         assert_eq!(seq.operations.len(), 1);
         assert_eq!(seq.sources.len(), 1);
@@ -1367,7 +1318,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let load = graph.add_node(DtnLoadImage::new());
         graph.set_output(load);
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     /// The shader -> pipeline -> render-pass chain codegens so the render pass's
@@ -1401,7 +1352,7 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.sole().unwrap());
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         // The render pass's pipeline pin -> a RenderPipeline op.
         let render_pass_desc = seq
@@ -1541,7 +1492,7 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.sole().unwrap());
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
 
         let render_pass_desc = seq
             .operations
@@ -1674,7 +1625,7 @@ mod tests {
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.sole().unwrap());
-            codegen(&graph.into_node())
+            codegen(&graph)
         };
 
         assert!(build(&[0, 1]).is_ok());
@@ -1763,7 +1714,7 @@ mod tests {
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.sole().unwrap());
-            codegen(&graph.into_node())
+            codegen(&graph)
         };
 
         let seq = build(false).unwrap();
@@ -1801,7 +1752,7 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     #[test]
@@ -1823,7 +1774,7 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     #[test]
@@ -1844,7 +1795,7 @@ mod tests {
             graph.add_node(bind_group)
         };
         graph.set_output(bind_group);
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     /// Each value pin fills the layout field of the same name - pin order
@@ -1885,7 +1836,7 @@ mod tests {
         };
         graph.set_output(ubo);
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
         let desc = seq
             .operations
             .iter()
@@ -1929,7 +1880,7 @@ mod tests {
         };
         graph.set_output(ubo);
 
-        assert!(codegen(&graph.into_node()).is_err());
+        assert!(codegen(&graph).is_err());
     }
 
     /// A render-size expression reads no ambient state: its `$WIDTH`/`$HEIGHT` and
@@ -1960,7 +1911,7 @@ mod tests {
         });
         graph.set_output(expr);
 
-        let seq = codegen(&graph.into_node()).unwrap();
+        let seq = codegen(&graph).unwrap();
         let desc = seq
             .operations
             .iter()

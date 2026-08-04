@@ -42,14 +42,14 @@ pub fn test() -> Result<Ir> {
     Ok(Ir::from_graph(main))
 }
 
-fn magenta_fallback() -> Result<IrNode> {
-    Ok(subgraph(|graph| {
-        let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
-        let mut flat_color = DtnFlatColor::new();
-        flat_color.color.connect(color);
-        flat_color
-            .size
-            .connect(graph.add_node(DtnRenderSize));
-        Ok(graph.add_node(flat_color))
-    })?)
+fn magenta_fallback() -> Result<DataGraph> {
+    let mut graph = DataGraph::new();
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).sole()?;
+    let size = graph.add_node(DtnRenderSize).sole()?;
+    let mut flat_color = DtnFlatColor::new();
+    flat_color.color.connect(color)?;
+    flat_color.size.connect(size)?;
+    let output = graph.add_node(flat_color).sole()?;
+    graph.set_output(output);
+    Ok(graph)
 }

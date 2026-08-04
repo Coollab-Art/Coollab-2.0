@@ -13,5 +13,5 @@ pub fn test() -> Result<Ir> {
         graph.add_node(load_image)
     };
     graph.set_output(load_image);
-    Ok(Ir::from_node(graph))
+    Ok(Ir::from_graph(graph))
 }

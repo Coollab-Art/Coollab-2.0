@@ -187,7 +187,7 @@ pub(super) fn add_isf_audio_inputs(
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph_desc: &mut IrGraph,
-) {
+) -> Result<()> {
     for input in isf.meta.INPUTS.iter() {
         let (kind, max) = match &input.metadata {
             isf::Metadata::Audio { MAX } => {
@@ -210,8 +210,9 @@ pub(super) fn add_isf_audio_inputs(
             kind,
             shared_image_entries,
             graph_desc,
-        );
+        )?;
     }
+    Ok(())
 }
 
 pub(super) fn add_imported_images(
@@ -286,7 +287,7 @@ fn add_audio_node(
     kind: AudioNodeKind,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
-) {
+) -> Result<()> {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
 
@@ -299,8 +300,9 @@ fn add_audio_node(
             add_per_channel(
                 graph,
                 capture,
-                IrNode::Fft(DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'"))),
-            )
+                DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
+                |node| &mut node.audio,
+            )?
         }
         AudioNodeKind::Volume => {
             // Use PerChannel(AudioVolume) to compute RMS on each channel, producing a
@@ -309,10 +311,9 @@ fn add_audio_node(
             add_per_channel(
                 graph,
                 capture,
-                IrNode::AudioVolume(
-                    DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
-                ),
-            )
+                DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
+                |node| &mut node.audio,
+            )?
         }
         AudioNodeKind::Waveform => add_audio_input(
             graph,
@@ -343,6 +344,7 @@ fn add_audio_node(
             code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP);
         }
     }
+    Ok(())
 }
 
 fn add_audio_input(
@@ -358,19 +360,28 @@ fn add_audio_input(
     })
 }
 
-/// Wraps `inner` (an `Fft` / `AudioVolume`) in a PerChannel decorator fed by
-/// `capture`. The inner operation's audio pin is left unplugged - `codegen`
-/// re-derives it from the decorator's `GraphInput`. See `85-IrGraph and OpList.md`.
-fn add_per_channel(
+/// Wraps `inner` in a PerChannel decorator fed by `capture`. The decorator's
+/// body is a compilation unit with the signature PerChannel requires - one
+/// Buffer parameter (the channel, fed per iteration) and one Buffer out - so
+/// `inner` goes into a `DataGraph` whose boundary port feeds the pin
+/// `audio_pin_of` picks out. See `85-IrGraph and OpList.md`.
+fn add_per_channel<N: AnyDataNode + Clone + 'static>(
     graph: &mut IrGraph,
     capture: OutputPin<DtyMultiChannelBuffer>,
-    inner: IrNode,
-) -> OutputPin<DtyMultiChannelBuffer> {
+    mut inner: N,
+    audio_pin_of: impl FnOnce(&mut N) -> &mut InputPin<DtyBuffer>,
+) -> Result<OutputPin<DtyMultiChannelBuffer>> {
     let label = inner.label().map(str::to_owned);
-    let mut per_channel = DtnPerChannel::new(inner);
+    let mut body = DataGraph::new();
+    let channel = body.add_boundary_input::<DtyBuffer>("channel")?;
+    audio_pin_of(&mut inner).connect(channel)?;
+    let output = body.add_node(inner).sole()?;
+    body.set_output(output);
+
+    let mut per_channel = DtnPerChannel::new(body);
     per_channel.label = label;
     per_channel.audio.connect(capture);
-    graph.add_node(per_channel)
+    Ok(graph.add_node(per_channel))
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input and records

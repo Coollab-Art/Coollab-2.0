@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{DataNode, InputPinView, IrNode, OutputPinSpec, impl_ir_node};
+use crate::ir::{AnyDataNode, DataNode, InputPinView, OutputPinSpec, impl_ir_node};
 use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 
@@ -9,7 +9,9 @@ use variables::prelude::VariableId;
 #[derive(Debug, Clone)]
 pub struct DtnSwitcher {
     pub label: Option<String>,
-    pub subgraphs: Vec<IrNode>,
+    /// One scene per switchable branch - each a separate compilation unit, held
+    /// **unexpanded** (see `compile`). Signature: no parameters, one Image out.
+    pub subgraphs: Vec<Box<dyn AnyDataNode>>,
     pub active_subgraph_variable_id: VariableId,
     pub variables_per_subgraph: Vec<Vec<VariableId>>,
     pub reset_time_on_scene_change_variable_id: VariableId,

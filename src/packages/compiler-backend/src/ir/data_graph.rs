@@ -174,7 +174,7 @@ mod tests {
         graph.set_output(outputs.sole().unwrap());
 
         assert_eq!(graph.nodes.len(), 3, "the children land in the target graph");
-        assert!(codegen(&graph.into_node()).is_ok());
+        assert!(codegen(&graph).is_ok());
     }
 
     /// A nested `DataGraph` is flattened too - nesting is not a compilation
@@ -207,6 +207,6 @@ mod tests {
         let outputs = graph.add_node(outer).unwrap();
         graph.set_output(outputs.sole().unwrap());
         assert_eq!(graph.nodes.len(), 3, "no nesting survives expansion");
-        assert!(codegen(&graph.into_node()).is_ok());
+        assert!(codegen(&graph).is_ok());
     }
 }
