@@ -1,5 +1,5 @@
 ﻿use crate::audio::MultiChannelBufferData;
-use crate::graph::OpSequence;
+use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 use variables::prelude::VariableStore;
@@ -10,7 +10,7 @@ use variables::prelude::VariableStore;
 #[derive(Debug, Clone)]
 pub struct OpPerChannelDesc {
     pub audio: InputPin<DtyBuffer>,
-    pub inner: OpSequenceDesc,
+    pub inner: RtFunctionDesc,
 }
 
 impl OpPerChannelDesc {
@@ -21,13 +21,13 @@ impl OpPerChannelDesc {
 
 /// Applies an inner operation (Buffer -> Buffer or Buffer -> a Float value) to
 /// each channel of a MultiChannelBuffer. The inner is a one-operation
-/// `OpSequence` whose single `GraphInput` is fed the channel buffer each
+/// `RtFunction` whose single `GraphInput` is fed the channel buffer each
 /// iteration. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug)]
 pub struct OpPerChannel {
     label: String,
     audio: InputPin<DtyBuffer>,
-    inner: OpSequence,
+    inner: RtFunction,
 }
 
 impl OpPerChannel {
@@ -36,7 +36,7 @@ impl OpPerChannel {
         Ok(Self {
             label,
             audio: desc.audio,
-            inner: OpSequence::new(wgpu, &desc.inner)?,
+            inner: RtFunction::new(wgpu, &desc.inner)?,
         })
     }
 }

@@ -1,4 +1,4 @@
-//! Materializes a `crate::operations::OpSequenceDesc` into actual GPU/CPU
+//! Materializes a `crate::operations::RtFunctionDesc` into actual GPU/CPU
 //! resources (textures, pipelines, audio captures, video decoders, NDI senders)
 //! and runs the operation sequence each frame. `Runtime::render` is the
 //! per-frame entry. App-agnostic: every app (editor, MapGyver, future tools)

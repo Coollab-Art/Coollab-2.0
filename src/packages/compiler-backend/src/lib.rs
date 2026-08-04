@@ -1,5 +1,5 @@
 //! The intermediate graph (`ir::IrnGraph`) and its lowering to the flat,
-//! executable `OpSequenceDesc` the `runtime` crate runs - the app-agnostic
+//! executable `RtFunctionDesc` the `runtime` crate runs - the app-agnostic
 //! compilation backend, shareable across apps. A frontend (e.g.
 //! `compiler-frontend`) produces an `IrnGraph` from app-specific sources; the
 //! irgraph tests build one by hand. Entry point: `ir::lower`. See

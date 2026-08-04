@@ -1,4 +1,4 @@
-﻿// See `33-Resize Node in OpSequence.md`, `81-Render Size at the Output Boundary.md`,
+﻿// See `33-Resize Node in RtFunction.md`, `81-Render Size at the Output Boundary.md`,
 // and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;

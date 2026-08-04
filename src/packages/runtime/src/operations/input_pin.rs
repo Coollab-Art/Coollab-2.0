@@ -1,7 +1,7 @@
 use crate::operations::pin::OutputPinRef;
 use std::marker::PhantomData;
 
-/// A consumer's typed input. In the lowered `OpSequenceDesc` it is always
+/// A consumer's typed input. In the lowered `RtFunctionDesc` it is always
 /// plugged (`from` is concrete); the editable IR uses its own optional pin type.
 ///
 /// Deliberately kept out of `prelude` (unlike the rest of `pin`): compiler-backend's

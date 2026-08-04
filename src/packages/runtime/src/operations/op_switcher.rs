@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::graph::OpSequence;
+use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
@@ -10,7 +10,7 @@ use variables::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpSwitcherDesc {
     pub label: Option<String>,
-    pub scenes: Vec<OpSequenceDesc>,
+    pub scenes: Vec<RtFunctionDesc>,
     pub active_subgraph_variable_id: VariableId,
     /// Variable IDs per scene, used to reset Time/FrameIndex on scene change.
     pub variables_per_subgraph: Vec<Vec<VariableId>>,
@@ -27,13 +27,13 @@ impl OpSwitcherDesc {
     }
 }
 
-/// Runtime materialization of `OpSwitcherDesc`. Owns one `OpSequence` per
+/// Runtime materialization of `OpSwitcherDesc`. Owns one `RtFunction` per
 /// scene and forwards execution to whichever subgraph is currently selected
 /// via the active-subgraph variable. Resets Time/FrameIndex on scene change.
 #[derive(Debug)]
 pub struct OpSwitcher {
     label: String,
-    subgraphs: Vec<OpSequence>,
+    subgraphs: Vec<RtFunction>,
     active_subgraph_variable_id: VariableId,
     variables_per_subgraph: Vec<Vec<VariableId>>,
     reset_time_on_scene_change_variable_id: VariableId,
@@ -44,7 +44,7 @@ impl OpSwitcher {
     pub fn new(wgpu: &WgpuContext, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(OpSequence::new(wgpu, scene_desc)?);
+            subgraphs.push(RtFunction::new(wgpu, scene_desc)?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),

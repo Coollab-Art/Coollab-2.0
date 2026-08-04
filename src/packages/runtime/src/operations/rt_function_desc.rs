@@ -1,5 +1,5 @@
-//! `OpSequenceDesc`: the compiler's wgpu-free, flat, topologically-ordered
-//! output that the runtime instantiates into a live `OpSequence`. Operations are
+//! `RtFunctionDesc`: the compiler's wgpu-free, flat, topologically-ordered
+//! output that the runtime instantiates into a live `RtFunction`. Operations are
 //! the executed/cached sequence; sources are an unordered pool resolved on
 //! reference. Subgraphs are inlined away before this form. See
 //! `85-IrGraph and OpList.md`.
@@ -7,7 +7,7 @@
 use crate::operations::prelude::*;
 
 #[derive(Debug, Clone, Default)]
-pub struct OpSequenceDesc {
+pub struct RtFunctionDesc {
     /// Topologically ordered - the execution sequence. Indexed by `OpIndex`.
     pub operations: Vec<OperationDesc>,
     /// Unordered pool; resolved on reference, never executed. Indexed by `SourceIndex`.
@@ -16,7 +16,7 @@ pub struct OpSequenceDesc {
     pub output: Option<OutputPinRef>,
 }
 
-impl OpSequenceDesc {
+impl RtFunctionDesc {
     pub fn add_operation(&mut self, operation: OperationDesc) -> OpIndex {
         let index = OpIndex(self.operations.len());
         self.operations.push(operation);

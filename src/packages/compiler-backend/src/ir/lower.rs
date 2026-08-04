@@ -1,4 +1,4 @@
-//! Lowers a root `IrNode` (IR) to the flat, executable `OpSequenceDesc`. Each IR
+//! Lowers a root `IrNode` (IR) to the flat, executable `RtFunctionDesc`. Each IR
 //! node resolves to an `OutputPinRef` - operations append to the ordered
 //! execution list, sources to the resolved-on-reference pool - and **subgraphs
 //! are inlined** (their inner nodes spliced into the parent, `GraphInput`s
@@ -20,7 +20,7 @@ use utils::Result;
 /// Switcher scene or a FrameHistoryRead fallback is lowered the same way). The
 /// node has no parent inputs; its primary output is the sequence output. See
 /// `107-Ir Holds a Node.md`.
-pub fn lower(root: &IrNode) -> Result<OpSequenceDesc> {
+pub fn lower(root: &IrNode) -> Result<RtFunctionDesc> {
     let mut lowering = Lowering::default();
     let output = lowering.flatten(
         std::slice::from_ref(root),
@@ -33,7 +33,7 @@ pub fn lower(root: &IrNode) -> Result<OpSequenceDesc> {
 
 #[derive(Default)]
 struct Lowering {
-    out: OpSequenceDesc,
+    out: RtFunctionDesc,
 }
 
 /// Immutable view of the node list currently being flattened.
@@ -952,8 +952,8 @@ fn is_operation(node: &IrNode) -> bool {
 /// Build a `PerChannel` decorator's inner sequence: a single `GraphInput` source
 /// (the channel buffer the decorator supplies each iteration) feeding the inner
 /// FFT/Volume operation.
-fn build_per_channel_inner(inner: &IrNode) -> Result<OpSequenceDesc> {
-    let mut seq = OpSequenceDesc::default();
+fn build_per_channel_inner(inner: &IrNode) -> Result<RtFunctionDesc> {
+    let mut seq = RtFunctionDesc::default();
     let channel = OutputPinRef::Source(seq.add_source(Source::GraphInput { slot: 0 }));
     let audio = InputPin::new(channel);
     let op = match inner {
@@ -1068,7 +1068,7 @@ mod tests {
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
-    fn op_index_where(seq: &OpSequenceDesc, matches: impl Fn(&OperationDesc) -> bool) -> usize {
+    fn op_index_where(seq: &RtFunctionDesc, matches: impl Fn(&OperationDesc) -> bool) -> usize {
         let indices: Vec<usize> = seq
             .operations
             .iter()
@@ -1269,7 +1269,7 @@ mod tests {
     }
 
     /// Frame-history ids allocated from one construction ctx stay distinct after a
-    /// subgraph is inlined into its parent (both share one `OpSequence` / ring
+    /// subgraph is inlined into its parent (both share one `RtFunction` / ring
     /// store); program-global allocation makes them unique by construction, with no
     /// per-inline offset.
     #[test]

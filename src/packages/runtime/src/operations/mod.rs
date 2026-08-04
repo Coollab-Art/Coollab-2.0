@@ -1,7 +1,7 @@
 //! The wgpu-decoupled op descriptors the `compiler` builds and the `runtime`
-//! executes: the lowered flat `OpSequenceDesc`, typed pins, sources, and the
+//! executes: the lowered flat `RtFunctionDesc`, typed pins, sources, and the
 //! `*Desc` types. The editable `IrnGraph` and `lower` (which turns it into an
-//! `OpSequenceDesc`) live in the `compiler` crate. These hold no live wgpu
+//! `RtFunctionDesc`) live in the `compiler` crate. These hold no live wgpu
 //! handles (the runtime materializes them), and are kept structurally separate
 //! from the wgpu execution code elsewhere in `runtime`. See "Desc Pattern" in
 //! CLAUDE.md, `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why
@@ -20,7 +20,7 @@ mod gpu;
 mod image;
 pub mod input_pin; // Public module rather than a `prelude` re-export, so `InputPin` only enters a scope that asks for it by path - see the type's doc comment
 mod interpolation_filter;
-mod op_sequence_desc;
+mod rt_function_desc;
 mod op_switcher;
 mod op_video_player;
 mod operation_desc;

@@ -254,7 +254,7 @@ fn run_single_test_case(
         }
     };
 
-    if let Err(e) = runtime.set_op_sequence(&desc, &blackboard) {
+    if let Err(e) = runtime.set_rt_function(&desc, &blackboard) {
         results.push(failed(None, format!("Failed to set op sequence: {e}")));
         return results;
     }

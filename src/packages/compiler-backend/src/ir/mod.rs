@@ -10,7 +10,7 @@
 //! selection) for a multi-output node or graph, `()` for a sink; a producer is
 //! always a typed `OutputPin` handle (the bare `OutputPinAddress` is only the
 //! stored edge address); `lower` turns a root node into a runnable
-//! `OpSequenceDesc`. See `85-IrGraph and OpList.md`,
+//! `RtFunctionDesc`. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrnGraph`/boundary-port model),
 //! `108-Pin-Model Overhaul.md` (the pin sub-structs + `NodeRef`), and
@@ -617,7 +617,7 @@ impl IrConstructionCtx {
     }
 
     /// Allocate a fresh `FrameHistoryId`, unique across everything built with this
-    /// ctx (program-global). Because a single `OpSequence` is lowered from one
+    /// ctx (program-global). Because a single `RtFunction` is lowered from one
     /// ctx, ids are unique within it by construction - no per-inline offset. See
     /// the IR construction redesign plan.
     pub fn allocate_frame_history_id(&mut self) -> FrameHistoryId {

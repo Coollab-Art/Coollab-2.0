@@ -8,11 +8,11 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::HashMap;
 use variables::prelude::VariableStore;
 
-/// The runtime's live, executable form of an `OpSequenceDesc`: a graph of
+/// The runtime's live, executable form of an `RtFunctionDesc`: a graph of
 /// operations (executed + cached in topological order) plus a pool of sources
 /// (resolved on reference). See `85-IrGraph and OpList.md`.
 #[derive(Debug)]
-pub struct OpSequence {
+pub struct RtFunction {
     graph: DiGraph<Box<dyn Operation>, ()>,
     /// Precomputed topological execution order (dependencies come first).
     execution_order: Vec<NodeIndex>,
@@ -27,7 +27,7 @@ pub struct OpSequence {
     frame_histories: FrameHistoryStore,
 }
 
-impl OpSequence {
+impl RtFunction {
     /// Infallible counterpart to `new`, used as the initial / reset state.
     pub fn empty() -> Self {
         Self {
@@ -41,7 +41,7 @@ impl OpSequence {
         }
     }
 
-    pub fn new(wgpu: &WgpuContext, desc: &OpSequenceDesc) -> Result<Self> {
+    pub fn new(wgpu: &WgpuContext, desc: &RtFunctionDesc) -> Result<Self> {
         let mut graph = DiGraph::new();
 
         // 1. Add operations (graph node index == OpIndex == position in `operations`).
@@ -63,7 +63,7 @@ impl OpSequence {
 
         // 3. Topological sort (also detects cycles).
         let execution_order = petgraph::algo::toposort(&graph, None)
-            .map_err(|cycle| format!("Cycle detected in OpSequence: {cycle:?}"))?;
+            .map_err(|cycle| format!("Cycle detected in RtFunction: {cycle:?}"))?;
 
         Ok(Self {
             graph,
@@ -171,7 +171,7 @@ impl OpSequence {
             if node_kind == OpKind::Gpu && shared.encoder.is_none() {
                 *shared.encoder = Some(shared.wgpu.device.create_command_encoder(
                     &wgpu::CommandEncoderDescriptor {
-                        label: Some("OpSequence encoder"),
+                        label: Some("RtFunction encoder"),
                     },
                 ));
             }

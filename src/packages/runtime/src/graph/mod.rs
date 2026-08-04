@@ -1,13 +1,13 @@
 mod data;
 mod frame_history_store;
 mod gpu_context;
-mod op_sequence;
+mod rt_function;
 mod operation;
 mod resolve_context;
 
 pub use data::*;
 pub use frame_history_store::*;
 pub use gpu_context::*;
-pub use op_sequence::*;
+pub use rt_function::*;
 pub use operation::*;
 pub use resolve_context::*;

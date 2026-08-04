@@ -47,7 +47,7 @@ pub struct SwitcherSource {
 
 pub struct CompiledSwitcher {
     /// The fully compiled top-level graph (the `IrnGraph` IR), ready to lower
-    /// and hand to `Runtime::set_op_sequence`.
+    /// and hand to `Runtime::set_rt_function`.
     pub graph: IrnGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
     pub variables: Vec<(VariableId, NamedVariable)>,

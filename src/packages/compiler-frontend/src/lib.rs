@@ -1,6 +1,6 @@
 //! Compiles user-authored node graphs (ISF shaders, switchers) into a
 //! `compiler_backend::ir::IrnGraph`, which `compiler_backend::ir::lower` turns
-//! into an `OpSequenceDesc` the `runtime` crate can execute. This is the
+//! into an `RtFunctionDesc` the `runtime` crate can execute. This is the
 //! app-specific frontend; the IR and its lowering live in `compiler-backend`.
 //!
 //! Entry point: `isf::compile` (single ISF -> blackbox `IrNode`). See
