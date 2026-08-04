@@ -1,20 +1,40 @@
-//! The intermediate graph (`IrGraph`): the compiler's editable working form, a
-//! single `Vec<IrNode>` of nodes - operations and sources alike, with no
-//! distinction between them (that is `codegen`'s job). Each node is a concrete
-//! type implementing `DataNode`, holding its compile-time-known input pins in a
-//! `#[derive(IrInputPins)]` `input_pins` sub-struct (fixed-arity ops) or a typed
-//! `Vec` (the dynamic-arity `RenderPass`/`UniformBuffer`); a nested graph is itself
-//! a node (`IrNode::Graph`, its pins the inner graph's boundary ports); sources
-//! have no inputs and one typed output. `add_node` returns a handle to the added
-//! node - `OutputPin<T>` for a single-output node, `NodeOutputs` (explicit output
-//! selection) for a multi-output node or graph, `()` for a sink; a producer is
-//! always a typed `OutputPin` handle (the bare `OutputPinAddress` is only the
-//! stored edge address); `codegen` turns a root node into a runnable
-//! `RtFunctionDesc`. See `85-IrGraph and OpList.md`,
+//! The intermediate graph (`IrGraph`): one compilation unit's flat `Vec<IrNode>`
+//! of nodes - operations and sources alike, with no distinction between them
+//! (that is `codegen`'s job). It is **terminal**: produced by expansion,
+//! consumed by codegen, never nested in another graph and never expanded again -
+//! the nestable, editable form is `DataGraph`.
+//!
+//! The phases have exact names:
+//!
+//! ```text
+//!                     compiler                      |            runtime
+//! DataGraph --expand--> IrGraph --codegen--> RtFunctionDesc --instantiate--> RtFunction
+//! ```
+//!
+//! **expand** turns a node into nodes in an `IrGraph` (a composite becomes
+//! atomics) - that is what `graph.add_node(node)` does, for every node;
+//! **codegen** turns one built graph into the executable desc; **`compile`** is
+//! the composition, run once per compilation unit (the root, plus each *gated*
+//! container, which `codegen` re-enters `compile` for). **Compilation ends at
+//! the desc** - instantiation is the runtime's side of the `Desc` boundary, not
+//! a compiler phase. "Lower" is deliberately retired: it is standard for *every*
+//! step down a compiler stack, so it cannot distinguish these two (`expand` is
+//! itself a lowering).
+//!
+//! Each node is a concrete type implementing `DataNode` (its pin surface, from
+//! `#[derive(NodePins)]`) plus `TypedDataNode` (the one `expand_into` it
+//! writes); `add_node` hands back that node's own `Outputs` - `OutputPin<T>` for
+//! a single statically-typed output, `NodeOutputs` (explicit selection) when the
+//! output set is build-time-variable, `()` for a sink, `Result<..>` for a
+//! composite. A producer is always a typed `OutputPin` handle (the bare
+//! `OutputPinAddress` is only the stored edge address). An `IrGraph`'s boundary
+//! inputs are its `RtFunction`'s **parameters**, resolved at codegen: the
+//! producer a parent wired when the graph is spliced in, or a
+//! `Source::GraphInput` the container supplies per call at the top of its own
+//! unit. See `85-IrGraph and OpList.md`,
 //! `92-IR Layer in Compiler.md` (why this lives in `compiler-backend`),
 //! `105-Graph as Node and Ir Wrapper.md` (the `Ir`/`IrGraph`/boundary-port model),
-//! `108-Pin-Model Overhaul.md` (the pin sub-structs + `OutputPin`), and
-//! `125-Multi-Output Operations.md`.
+//! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod bind_group_layout;
 mod codegen;
