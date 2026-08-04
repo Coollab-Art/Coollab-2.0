@@ -249,7 +249,7 @@ impl Codegen {
                 ))))
             }
             IrNode::FrameHistoryWrite(node) => {
-                let image = self.resolve_pin(view, memo, &node.input_pins.image)?;
+                let image = self.resolve_pin(view, memo, &node.image)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
                     OpFrameHistoryWriteDesc {
                         history_id: node.history_id,
@@ -259,7 +259,7 @@ impl Codegen {
                 )))
             }
             IrNode::FrameHistoryRead(node) => {
-                let frames_ago = self.resolve_pin(view, memo, &node.input_pins.frames_ago)?;
+                let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
                 // The fallback is a generator (no parent inputs), generated as its own
                 // self-contained sequence - like a Switcher scene.
                 let fallback = codegen(&node.fallback)?;
@@ -305,17 +305,17 @@ impl Codegen {
             }
             IrNode::Sampler(node) => {
                 let magnification =
-                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.magnification)?);
+                    InputPin::new(self.resolve_pin(view, memo, &node.magnification)?);
                 let minification =
-                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.minification)?);
+                    InputPin::new(self.resolve_pin(view, memo, &node.minification)?);
                 let mipmap =
-                    InputPin::new(self.resolve_pin(view, memo, &node.input_pins.mipmap_mode)?);
+                    InputPin::new(self.resolve_pin(view, memo, &node.mipmap_mode)?);
                 let address_mode_u =
-                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_u)?;
+                    self.resolve_optional_pin(view, memo, &node.address_mode_u)?;
                 let address_mode_v =
-                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_v)?;
+                    self.resolve_optional_pin(view, memo, &node.address_mode_v)?;
                 let address_mode_w =
-                    self.resolve_optional_pin(view, memo, &node.input_pins.address_mode_w)?;
+                    self.resolve_optional_pin(view, memo, &node.address_mode_w)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::Sampler(OpSamplerDesc {
@@ -385,8 +385,8 @@ impl Codegen {
                 )))
             }
             IrNode::FlatColor(op) => {
-                let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
-                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                let color = self.resolve_pin(view, memo, &op.color)?;
+                let size = self.resolve_pin(view, memo, &op.size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::FlatColor(OpFlatColorDesc {
@@ -397,7 +397,7 @@ impl Codegen {
                 )
             }
             IrNode::UninitializedDepth(op) => {
-                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                let size = self.resolve_pin(view, memo, &op.size)?;
                 op_ref(self.out.add_operation(OperationDesc::UninitializedDepth(
                     OpUninitializedDepthDesc {
                         label: op.label.clone(),
@@ -407,7 +407,7 @@ impl Codegen {
                 )))
             }
             IrNode::UninitializedImage(op) => {
-                let size = self.resolve_pin(view, memo, &op.input_pins.size)?;
+                let size = self.resolve_pin(view, memo, &op.size)?;
                 op_ref(self.out.add_operation(OperationDesc::UninitializedImage(
                     OpUninitializedImageDesc {
                         label: op.label.clone(),
@@ -417,9 +417,9 @@ impl Codegen {
                 )))
             }
             IrNode::ColorAttachment(op) => {
-                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
+                let image = self.resolve_pin(view, memo, &op.image)?;
                 let clear_color =
-                    self.resolve_optional_pin(view, memo, &op.input_pins.clear_color)?;
+                    self.resolve_optional_pin(view, memo, &op.clear_color)?;
                 op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
                     OpColorAttachmentDesc {
                         label: op.label.clone(),
@@ -429,9 +429,9 @@ impl Codegen {
                 )))
             }
             IrNode::DepthStencilAttachment(op) => {
-                let depth = self.resolve_pin(view, memo, &op.input_pins.depth)?;
+                let depth = self.resolve_pin(view, memo, &op.depth)?;
                 let clear_depth =
-                    self.resolve_optional_pin(view, memo, &op.input_pins.clear_depth)?;
+                    self.resolve_optional_pin(view, memo, &op.clear_depth)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::DepthStencilAttachment(
@@ -444,7 +444,7 @@ impl Codegen {
                 )
             }
             IrNode::LoadImage(op) => {
-                let path = self.resolve_pin(view, memo, &op.input_pins.path)?;
+                let path = self.resolve_pin(view, memo, &op.path)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::LoadImage(OpLoadImageDesc {
@@ -515,10 +515,10 @@ impl Codegen {
                 )
             }
             IrNode::ResizeImage(op) => {
-                let image = self.resolve_pin(view, memo, &op.input_pins.image)?;
-                let placement = self.resolve_pin(view, memo, &op.input_pins.placement)?;
-                let filter = self.resolve_pin(view, memo, &op.input_pins.filter)?;
-                let target_size = self.resolve_pin(view, memo, &op.input_pins.target_size)?;
+                let image = self.resolve_pin(view, memo, &op.image)?;
+                let placement = self.resolve_pin(view, memo, &op.placement)?;
+                let filter = self.resolve_pin(view, memo, &op.filter)?;
+                let target_size = self.resolve_pin(view, memo, &op.target_size)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::ResizeImage(OpResizeImageDesc {
@@ -550,7 +550,7 @@ impl Codegen {
                 )
             }
             IrNode::MultiChannelBufferToImage(op) => {
-                let buffer = self.resolve_pin(view, memo, &op.input_pins.buffer)?;
+                let buffer = self.resolve_pin(view, memo, &op.buffer)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::MultiChannelBufferToImage(
@@ -616,7 +616,7 @@ impl Codegen {
                 },
             ))),
             IrNode::ConvertTimeToFloat(op) => {
-                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                let time = self.resolve_pin(view, memo, &op.time)?;
                 op_ref(self.out.add_operation(OperationDesc::ConvertTimeToFloat(
                     OpConvertTimeToFloatDesc {
                         label: op.label.clone(),
@@ -627,7 +627,7 @@ impl Codegen {
                 )))
             }
             IrNode::Fft(op) => {
-                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
                 op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
                     label: op.label.clone(),
                     audio: InputPin::new(audio),
@@ -635,7 +635,7 @@ impl Codegen {
                 })))
             }
             IrNode::AudioVolume(op) => {
-                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
@@ -645,7 +645,7 @@ impl Codegen {
                 )
             }
             IrNode::PerChannel(op) => {
-                let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
                 let inner_seq = build_per_channel_inner(&op.inner)?;
                 op_ref(
                     self.out
@@ -656,7 +656,7 @@ impl Codegen {
                 )
             }
             IrNode::VideoPlayer(op) => {
-                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                let time = self.resolve_pin(view, memo, &op.time)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::VideoPlayer(OpVideoPlayerDesc {
@@ -738,10 +738,10 @@ impl Codegen {
         let named_inputs = ir
             .named_inputs
             .iter()
-            .map(|input| {
+            .map(|pin| {
                 Ok(RenderSizeInput {
-                    name_in_expression: input.name_in_expression.clone(),
-                    from: self.resolve_pin(view, memo, &input.pin)?,
+                    name_in_expression: pin.name.clone(),
+                    from: self.resolve_pin(view, memo, pin)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -1038,7 +1038,7 @@ mod tests {
             .connect(graph.add_node_constant(UintValue(3)));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
-            color_attachment.input_pins.image.connect(image).unwrap();
+            color_attachment.image.connect(image).unwrap();
             render_pass.add_color_attachment(
                 format!("attachment_{index}"),
                 graph.add_node(color_attachment),
@@ -1050,7 +1050,6 @@ mod tests {
     fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
         let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
         uninit
-            .input_pins
             .size
             .connect(graph.add_node(DtnRenderSize));
         graph.add_node(uninit).into_output_pin()
@@ -1061,7 +1060,7 @@ mod tests {
     fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass) {
         let image = add_uninitialized_image(graph);
         let mut color_attachment = DtnColorAttachment::new();
-        color_attachment.input_pins.image.connect(image).unwrap();
+        color_attachment.image.connect(image).unwrap();
         render_pass.add_color_attachment("color", graph.add_node(color_attachment));
     }
 
@@ -1188,7 +1187,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
         let mut node = DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
-        node.input_pins.time.connect(time).unwrap();
+        node.time.connect(time).unwrap();
         let node = graph.add_node(node);
         graph.set_output(node);
         let seq = codegen(&graph.into_node()).unwrap();
@@ -1220,8 +1219,8 @@ mod tests {
         let mut graph = IrGraph::new();
         let color = graph.add_node_constant(ColorValue::new(0., 0., 0., 0.));
         let mut flat = DtnFlatColor::new();
-        flat.input_pins.color.connect(color);
-        flat.input_pins.size.connect(graph.add_node(DtnRenderSize));
+        flat.color.connect(color);
+        flat.size.connect(graph.add_node(DtnRenderSize));
         let out = graph.add_node(flat);
         graph.set_output(out);
         graph.into_node()
@@ -1237,7 +1236,7 @@ mod tests {
 
         let read = {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
-            read.input_pins
+            read
                 .frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
             graph.add_node(read)
@@ -1245,15 +1244,14 @@ mod tests {
 
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut produced = DtnFlatColor::new();
-        produced.input_pins.color.connect(color);
+        produced.color.connect(color);
         produced
-            .input_pins
             .size
             .connect(graph.add_node(DtnRenderSize));
         let produced = graph.add_node(produced);
 
         let mut write = DtnFrameHistoryWrite::new(history_id, 2);
-        write.input_pins.image.connect(produced);
+        write.image.connect(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read);
@@ -1304,12 +1302,11 @@ mod tests {
         let mut inner = IrGraph::new();
         let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
         inner_read
-            .input_pins
             .frames_ago
             .connect(inner.add_node_constant(IntValue(1)));
         let inner_read = inner.add_node(inner_read);
         let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.input_pins.image.connect(inner_read);
+        inner_write.image.connect(inner_read);
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
@@ -1319,12 +1316,11 @@ mod tests {
         let mut parent = IrGraph::new();
         let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
         parent_read
-            .input_pins
             .frames_ago
             .connect(parent.add_node_constant(IntValue(1)));
         let parent_read = parent.add_node(parent_read);
         let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
-        parent_write.input_pins.image.connect(parent_read);
+        parent_write.image.connect(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner);
         parent.set_output(subgraph.output_pin().unwrap());
@@ -1355,7 +1351,7 @@ mod tests {
         let load = {
             let mut load_image = DtnLoadImage::new();
             load_image.label = Some("load".to_owned());
-            load_image.input_pins.path.connect(path);
+            load_image.path.connect(path);
             graph.add_node(load_image)
         };
         graph.set_output(load);
@@ -1497,8 +1493,8 @@ mod tests {
     fn flat_color(graph: &mut IrGraph) -> NodeRef<DtyImage> {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
         let mut flat = DtnFlatColor::new();
-        flat.input_pins.color.connect(color);
-        flat.input_pins.size.connect(graph.add_node(DtnRenderSize));
+        flat.color.connect(color);
+        flat.size.connect(graph.add_node(DtnRenderSize));
         graph.add_node(flat)
     }
 
@@ -1970,10 +1966,7 @@ mod tests {
                 width: Some("$WIDTH * $scale".to_owned()),
                 height: None,
                 render_size: Some(render_size_pin),
-                named_inputs: vec![IrRenderSizeInput {
-                    name_in_expression: "scale".to_owned(),
-                    pin: variable_pin,
-                }],
+                named_inputs: vec![variable_pin],
             },
         });
         graph.set_output(expr);

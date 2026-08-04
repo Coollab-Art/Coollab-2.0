@@ -17,12 +17,11 @@ pub fn initial_depth_stencil_attachment(
     format: wgpu::TextureFormat,
 ) -> NodeRef<DtyDepthStencilAttachment> {
     let mut uninitialized_depth = DtnUninitializedDepth::new(format);
-    uninitialized_depth.input_pins.size.connect(size.into());
+    uninitialized_depth.size.connect(size.into());
     let uninitialized_depth = graph.add_node(uninitialized_depth);
 
     let mut depth_stencil_attachment = DtnDepthStencilAttachment::new();
     depth_stencil_attachment
-        .input_pins
         .depth
         .connect(uninitialized_depth);
     depth_stencil_attachment.set_clear_depth(graph.add_node_constant(FloatValue(1.0)));

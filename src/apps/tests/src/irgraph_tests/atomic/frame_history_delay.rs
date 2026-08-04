@@ -26,14 +26,14 @@ pub fn test() -> Result<Ir> {
     let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-        write.input_pins.image.connect(image);
+        write.image.connect(image);
         main.add_node(write);
     }
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
     let read = {
         let mut read = DtnFrameHistoryRead::new(history_id, magenta_fallback()?);
-        read.input_pins
+        read
             .frames_ago
             .connect(main.add_node_constant(IntValue(FRAMES_AGO)));
         main.add_node(read)
@@ -47,9 +47,8 @@ fn magenta_fallback() -> Result<IrNode> {
     Ok(subgraph(|graph| {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
         let mut flat_color = DtnFlatColor::new();
-        flat_color.input_pins.color.connect(color);
+        flat_color.color.connect(color);
         flat_color
-            .input_pins
             .size
             .connect(graph.add_node(DtnRenderSize));
         Ok(graph.add_node(flat_color))

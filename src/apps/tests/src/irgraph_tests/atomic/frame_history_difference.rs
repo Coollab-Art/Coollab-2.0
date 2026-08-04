@@ -33,14 +33,14 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     let history_id = main.ctx_mut().allocate_frame_history_id();
     {
         let mut write_frame = DtnFrameHistoryWrite::new(history_id, 1);
-        write_frame.input_pins.image.connect(moving_disk);
+        write_frame.image.connect(moving_disk);
         main.add_node(write_frame);
     }
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous = {
         let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback()?);
-        read.input_pins
+        read
             .frames_ago
             .connect(main.add_node_constant(IntValue(1)));
         main.add_node(read)
@@ -77,11 +77,9 @@ fn transparent_fallback() -> Result<IrNode> {
     Ok(subgraph(|graph| {
         let mut flat_color = DtnFlatColor::new();
         flat_color
-            .input_pins
             .color
             .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
         flat_color
-            .input_pins
             .size
             .connect(graph.add_node(DtnRenderSize));
         Ok(graph.add_node(flat_color))

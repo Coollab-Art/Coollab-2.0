@@ -47,7 +47,7 @@ pub fn test() -> Result<Ir> {
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".to_owned());
-        load_image.input_pins.path.connect(source);
+        load_image.path.connect(source);
         graph.add_node(load_image)
     };
 
@@ -59,10 +59,10 @@ pub fn test() -> Result<Ir> {
     }));
     let resize = {
         let mut resize = DtnResizeImage::new();
-        resize.input_pins.image.connect(load_image);
-        resize.input_pins.placement.connect(placement);
-        resize.input_pins.filter.connect(filter);
-        resize.input_pins.target_size.connect(target_size);
+        resize.image.connect(load_image);
+        resize.placement.connect(placement);
+        resize.filter.connect(filter);
+        resize.target_size.connect(target_size);
         graph.add_node(resize)
     };
     graph.set_output(resize);

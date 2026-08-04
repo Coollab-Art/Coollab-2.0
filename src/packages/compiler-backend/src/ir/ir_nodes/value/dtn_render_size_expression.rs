@@ -14,14 +14,9 @@ pub struct IrRenderSize {
     /// Feeds `$WIDTH`/`$HEIGHT`; `Some` iff an expression references them, or a
     /// dimension is `None` (None = use the render size for that dimension).
     pub render_size: Option<InputPin<DtyImageSize>>,
-    pub named_inputs: Vec<IrRenderSizeInput>,
-}
-
-/// A `$name` referenced in a render-size expression, with the pin feeding its value.
-#[derive(Debug, Clone)]
-pub struct IrRenderSizeInput {
-    pub name_in_expression: String,
-    pub pin: InputPin<TypedAtConstruction>,
+    /// One pin per `$name` referenced in an expression, each **named after that
+    /// `$name`** - codegen reads the name off the pin.
+    pub named_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl IrRenderSize {
@@ -33,7 +28,7 @@ impl IrRenderSize {
         pins.extend(
             self.named_inputs
                 .iter()
-                .map(|input| &input.pin as &dyn InputPinView),
+                .map(|pin| pin as &dyn InputPinView),
         );
         pins
     }
@@ -46,7 +41,7 @@ impl IrRenderSize {
         pins.extend(
             self.named_inputs
                 .iter_mut()
-                .map(|input| &mut input.pin as &mut dyn InputPinView),
+                .map(|pin| pin as &mut dyn InputPinView),
         );
         pins
     }

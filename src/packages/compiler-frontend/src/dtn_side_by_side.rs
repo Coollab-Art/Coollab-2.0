@@ -2,13 +2,15 @@ use crate::isf::DtnIsf;
 use compiler_backend::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::{DataType, DtyImage};
 use std::path::Path;
 use utils::Result;
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
-#[derive(Debug)]
+#[derive(Debug, NodePins)]
+#[pins(manual_default)]
 pub struct DtnSideBySide {
     pub label: Option<String>,
     images: Vec<InputPin<DtyImage>>,
@@ -85,13 +87,10 @@ impl DataNode for DtnSideBySide {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.images.iter().map(|pin| pin as &dyn InputPinView).collect()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.images
-            .iter_mut()
-            .map(|pin| pin as &mut dyn InputPinView)
-            .collect()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]

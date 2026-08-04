@@ -43,7 +43,6 @@ pub fn test() -> Result<Ir> {
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".to_owned());
         load_image
-            .input_pins
             .path
             .connect(graph.add_node(DtnVariable::<DtyPath>::new(source_id)));
         graph.add_node(load_image)
@@ -51,17 +50,14 @@ pub fn test() -> Result<Ir> {
 
     let resize = {
         let mut resize = DtnResizeImage::new();
-        resize.input_pins.image.connect(load_image);
+        resize.image.connect(load_image);
         resize
-            .input_pins
             .placement
             .connect(graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id)));
         resize
-            .input_pins
             .filter
             .connect(graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(filter_id)));
         resize
-            .input_pins
             .target_size
             .connect(graph.add_node(DtnRenderSize));
         graph.add_node(resize)

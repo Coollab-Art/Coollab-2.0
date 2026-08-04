@@ -1,5 +1,5 @@
 use crate::ir::{InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex};
-use ir_derive::IrInputPins;
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// An output-less side-effecting sink: captures its input image into the
@@ -8,24 +8,20 @@ use runtime::operations::prelude::*;
 /// is allowed to look (1 for ISF ping-pong feedback); the ring keeps just enough
 /// to answer that. Consumers wanting the current frame read its producer directly.
 /// See `104-Zero-Output IrNodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnFrameHistoryWrite {
     pub history_id: FrameHistoryId,
     pub max_frames_ago: usize,
-    pub input_pins: FrameHistoryWritePins,
-}
-
-#[derive(Debug, Clone, IrInputPins)]
-pub struct FrameHistoryWritePins {
     pub image: InputPin<DtyImage>,
 }
 
 impl DtnFrameHistoryWrite {
     pub fn new(history_id: FrameHistoryId, max_frames_ago: usize) -> Self {
         Self {
+            image: InputPin::new("image"),
             history_id,
             max_frames_ago,
-            input_pins: FrameHistoryWritePins::default(),
         }
     }
 }
@@ -35,10 +31,10 @@ impl DataNode for DtnFrameHistoryWrite {
         None
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![]

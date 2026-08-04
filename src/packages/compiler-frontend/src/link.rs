@@ -176,9 +176,8 @@ fn label(layer: &IrNode) -> &str {
 fn add_magenta_fallback(parent: &mut IrGraph) -> OutputPin<DtyImage> {
     let color = parent.add_node_constant(ColorValue::new(1., 0., 1., 1.));
     let mut flat_color = DtnFlatColor::new();
-    flat_color.input_pins.color.connect(color);
+    flat_color.color.connect(color);
     flat_color
-        .input_pins
         .size
         .connect(parent.add_node(DtnRenderSize));
     parent.add_node(flat_color).output_pin()
@@ -195,7 +194,7 @@ mod tests {
         let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some(label.to_owned());
-        load_image.input_pins.path.connect(path);
+        load_image.path.connect(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -222,7 +221,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let path = graph.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = DtnLoadImage::new();
-        load_image.input_pins.path.connect(path);
+        load_image.path.connect(path);
         let idx = graph.add_node(load_image);
         graph.set_output(idx);
         graph.label = Some(label.to_owned());
@@ -325,7 +324,7 @@ mod tests {
         let mut parent = IrGraph::new();
         let path = parent.add_node_constant(PathValue::new("dummy.png"));
         let mut load_image = DtnLoadImage::new();
-        load_image.input_pins.path.connect(path);
+        load_image.path.connect(path);
         let upstream = parent.add_node(load_image);
         let result = link_modifier_chain_onto(
             &mut parent,

@@ -1,27 +1,23 @@
 use crate::ir::{InputPin, InputPinView, IrNode, DataNode, OutputPinSpec, impl_ir_node};
-use ir_derive::IrInputPins;
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// Runs `inner` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding
 /// the decorator's `audio` pin.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnPerChannel {
     pub label: Option<String>,
     pub inner: Box<IrNode>,
-    pub input_pins: PerChannelPins,
-}
-
-#[derive(Debug, Clone, IrInputPins)]
-pub struct PerChannelPins {
     pub audio: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl DtnPerChannel {
     pub fn new(inner: IrNode) -> Self {
         Self {
+            audio: InputPin::new("audio"),
             label: None,
             inner: Box::new(inner),
-            input_pins: PerChannelPins::default(),
         }
     }
 }
@@ -31,10 +27,10 @@ impl DataNode for DtnPerChannel {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

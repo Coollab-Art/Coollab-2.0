@@ -23,10 +23,9 @@ pub fn test() -> Result<Ir> {
     let blue = {
         let mut flat_color = DtnFlatColor::new();
         flat_color
-            .input_pins
             .color
             .connect(graph.add_node_constant(ColorValue::new(0., 0., 1., 1.)));
-        flat_color.input_pins.size.connect(render_size);
+        flat_color.size.connect(render_size);
         graph.add_node(flat_color)
     };
 
@@ -63,7 +62,7 @@ fn main() -> @location(0) vec4f {
 
     let color_attachment = {
         let mut color_attachment = DtnColorAttachment::new();
-        color_attachment.input_pins.image.connect(blue);
+        color_attachment.image.connect(blue);
         graph.add_node(color_attachment)
     };
 

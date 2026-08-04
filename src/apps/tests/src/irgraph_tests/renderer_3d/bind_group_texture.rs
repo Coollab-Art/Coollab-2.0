@@ -79,7 +79,7 @@ pub fn test() -> Result<Ir> {
     // Image loading
     let image = {
         let mut load = DtnLoadImage::new();
-        load.input_pins
+        load
             .path
             .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
         graph.add_node(load)
@@ -89,10 +89,9 @@ pub fn test() -> Result<Ir> {
     let sampler = {
         let mut sampler = DtnSampler::new();
         let linear = graph.add_node_constant(SamplerFilter::Linear);
-        sampler.input_pins.magnification.connect(linear);
-        sampler.input_pins.minification.connect(linear);
+        sampler.magnification.connect(linear);
+        sampler.minification.connect(linear);
         sampler
-            .input_pins
             .mipmap_mode
             .connect(graph.add_node_constant(MipmapMode::Linear));
         graph.add_node(sampler)

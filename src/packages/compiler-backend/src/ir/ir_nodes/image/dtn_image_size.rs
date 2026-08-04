@@ -2,13 +2,15 @@ use crate::ir::{
     InputPin, InputPinView, IntoOutputPin, DataNode, OutputPinSpec, TypedAtConstruction,
     impl_ir_node,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// Reads the pixel size of a texture. The input is a `TypedAtConstruction` pin so
 /// it accepts either a color image or a depth texture (both are `Data::Image` at
 /// runtime, and `.size()` is format-agnostic); `codegen` validates it is one of
 /// those. Built via `new`, which types the pin from its producer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnImageSize {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
@@ -28,10 +30,10 @@ impl DataNode for DtnImageSize {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![&self.image]
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![&mut self.image]
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

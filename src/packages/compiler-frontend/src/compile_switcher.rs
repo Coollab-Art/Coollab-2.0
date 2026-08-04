@@ -161,7 +161,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // to float seconds.
     let time = graph.add_node(DtnVariable::<DtyTime>::new(time_variable_id));
     let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-    convert.input_pins.time.connect(time);
+    convert.time.connect(time);
     let time_source = graph.add_node(convert);
 
     // The video node produces frames at the video's native resolution. The runtime
@@ -171,7 +171,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     let video = {
         let mut video = DtnVideoPlayer::new(video_path.to_path_buf());
         video.label = Some(file_name.to_owned());
-        video.input_pins.time.connect(time_source);
+        video.time.connect(time_source);
         graph.add_node(video)
     };
     graph.set_output(video);

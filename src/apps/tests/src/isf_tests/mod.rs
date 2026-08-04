@@ -114,7 +114,7 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
         let mut load = DtnLoadImage::new();
         load.label = Some("ISF test image".to_owned());
-        load.input_pins
+        load
             .path
             .connect(parent.add_node_constant(PathValue::new(test_image_path)));
         parent.add_node(load).output_pin()

@@ -1,5 +1,6 @@
 use crate::DtnFullscreenPass;
 use compiler_backend::ir::*;
+use ir_derive::NodePins;
 use runtime::operations::prelude::{DataType, DtyDepth, DtyImage};
 use runtime::operations::wgpu;
 use utils::Result;
@@ -9,7 +10,8 @@ use utils::Result;
 /// can't be one directly - it is not filterable-float and can't go through the
 /// ISF sampling path `DtnSideBySide` uses). The output image takes the depth
 /// texture's own size.
-#[derive(Debug)]
+#[derive(Debug, NodePins)]
+#[pins(manual_default)]
 pub struct DtnDepthToImage {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
@@ -37,10 +39,10 @@ impl DtnDepthToImage {
         // the attachment loads the uninitialized image rather than clearing it.
         let color_attachment = {
             let mut init_image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-            init_image.input_pins.size.connect(depth_size);
+            init_image.size.connect(depth_size);
             let init_image = graph.add_node(init_image);
             let mut color_attachment = DtnColorAttachment::new();
-            color_attachment.input_pins.image.connect(init_image);
+            color_attachment.image.connect(init_image);
             graph.add_node(color_attachment)
         };
 
@@ -58,10 +60,10 @@ impl DataNode for DtnDepthToImage {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![&self.depth]
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![&mut self.depth]
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]

@@ -157,7 +157,7 @@ fn build_render_size(
 ) -> Result<IrRenderSize> {
     // None means "use render_size for that dimension" -> needs the render-size pin
     let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
-    let mut named_inputs: Vec<IrRenderSizeInput> = Vec::new();
+    let mut named_inputs: Vec<InputPin<TypedAtConstruction>> = Vec::new();
 
     for expr in [&pass.WIDTH, &pass.HEIGHT].into_iter().flatten() {
         let (depends, names_in_expression) = extract_variables_used_in_expression(expr);
@@ -167,7 +167,7 @@ fn build_render_size(
         for name_in_expression in names_in_expression {
             if named_inputs
                 .iter()
-                .any(|input| input.name_in_expression == name_in_expression)
+                .any(|pin| pin.name == name_in_expression)
             {
                 continue;
             }
@@ -179,11 +179,7 @@ fn build_render_size(
                         "The WIDTH/HEIGHT expression of a pass references '${name_in_expression}', but no INPUT with that name is declared - declare it in the INPUTS list"
                     )
                 })?;
-            let pin = InputPin::new_connected(name_in_expression.clone(), producer);
-            named_inputs.push(IrRenderSizeInput {
-                name_in_expression,
-                pin,
-            });
+            named_inputs.push(InputPin::new_connected(name_in_expression, producer));
         }
     }
 
@@ -255,7 +251,7 @@ pub(super) fn create_pass_nodes(
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph());
-            read.input_pins
+            read
                 .frames_ago
                 .connect(graph.add_node_constant(IntValue(1)));
             let source = graph.add_node(read);
@@ -307,7 +303,7 @@ pub(super) fn create_pass_nodes(
     // Group 0's producers are all shared nodes (the single UBO +
     // input/imported/audio images), so its bind group is built once and
     // connected to every pass's render pass.
-    let shared_bind_group: Option<(u32, OutputPin<DtyBindGroup>)> = 'shared: {
+    let shared_bind_group: Option<OutputPin<DtyBindGroup>> = 'shared: {
         if !layouts.has_group(SHARED_BIND_GROUP) {
             break 'shared None;
         }
@@ -322,15 +318,12 @@ pub(super) fn create_pass_nodes(
             ));
             entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
         }
-        Some((
+        Some(layouts.build_bind_group(
+            graph,
             SHARED_BIND_GROUP,
-            layouts.build_bind_group(
-                graph,
-                SHARED_BIND_GROUP,
-                Some(format!("'{isf_name}' shared bind group")),
-                entries,
-            )?,
-        ))
+            Some(format!("'{isf_name}' shared bind group")),
+            entries,
+        )?)
     };
 
     let is_multi_pass = passes.len() > 1;
@@ -373,7 +366,7 @@ pub(super) fn create_pass_nodes(
         // Group 0 is the shared bind group; group 1 (named-buffer textures) is
         // per-pass, because a buffer's producer depends on which passes ran
         // before this one (`named_buffer_sources` is updated as passes are built).
-        let mut bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)> = Vec::new();
+        let mut bind_groups: Vec<OutputPin<DtyBindGroup>> = Vec::new();
         if let Some(shared) = shared_bind_group {
             bind_groups.push(shared);
         }
@@ -385,9 +378,8 @@ pub(super) fn create_pass_nodes(
                     None => *magenta.get_or_insert_with(|| {
                         let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
                         let mut flat_color = DtnFlatColor::new();
-                        flat_color.input_pins.color.connect(color);
+                        flat_color.color.connect(color);
                         flat_color
-                            .input_pins
                             .size
                             .connect(graph.add_node(DtnRenderSize));
                         graph.add_node(flat_color).output_pin()
@@ -402,15 +394,12 @@ pub(super) fn create_pass_nodes(
                     sampler.into_output_pin(),
                 ));
             }
-            bind_groups.push((
+            bind_groups.push(layouts.build_bind_group(
+                graph,
                 PER_PASS_BIND_GROUP,
-                layouts.build_bind_group(
-                    graph,
-                    PER_PASS_BIND_GROUP,
-                    Some(format!("{label} bind group")),
-                    entries,
-                )?,
-            ));
+                Some(format!("{label} bind group")),
+                entries,
+            )?);
         }
 
         // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
@@ -451,7 +440,7 @@ pub(super) fn create_pass_nodes(
             // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
             render_pass.render_size.connect(render_size_producer);
             render_pass.add_color_attachment("color", color_attachment);
-            for (group_index, bind_group) in bind_groups {
+            for bind_group in bind_groups {
                 render_pass.add_bind_group(bind_group);
             }
             graph
@@ -470,7 +459,7 @@ pub(super) fn create_pass_nodes(
         }) {
             // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
             let mut write = DtnFrameHistoryWrite::new(history_id, 1);
-            write.input_pins.image.connect(node);
+            write.image.connect(node);
             graph.add_node(write);
         }
 
@@ -501,10 +490,9 @@ pub(super) fn create_pass_nodes(
 fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
     let mut sampler = DtnSampler::new();
     let filter = graph.add_node_constant(filter);
-    sampler.input_pins.magnification.connect(filter);
-    sampler.input_pins.minification.connect(filter);
+    sampler.magnification.connect(filter);
+    sampler.minification.connect(filter);
     sampler
-        .input_pins
         .mipmap_mode
         .connect(graph.add_node_constant(MipmapMode::Off));
     graph.add_node(sampler).output_pin()
@@ -514,11 +502,9 @@ fn transparent_fallback_graph() -> IrNode {
     let mut graph = IrGraph::new();
     let mut flat_color = DtnFlatColor::new();
     flat_color
-        .input_pins
         .color
         .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
     flat_color
-        .input_pins
         .size
         .connect(graph.add_node(DtnRenderSize));
     let output = graph.add_node(flat_color);

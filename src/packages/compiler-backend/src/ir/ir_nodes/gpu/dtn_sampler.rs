@@ -1,13 +1,24 @@
 use crate::ir::{
     ConnectInto, InputPin, InputPinView, DataNode, OutputPinSpec, connected_pin, impl_ir_node,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// See `134-Sampler as IR Node.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnSampler {
     pub label: Option<String>,
-    pub input_pins: SamplerPins,
+    /// Filtering when a fragment covers less than one texel.
+    pub magnification: InputPin<DtySamplerFilter>,
+    /// Filtering within a level when a fragment covers more than one texel.
+    pub minification: InputPin<DtySamplerFilter>,
+    pub mipmap_mode: InputPin<DtyMipmapMode>,
+    /// Per-axis wrapping, each set independently (or all at once via
+    /// `set_address_mode`); unset clamps to the edge.
+    pub address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
+    pub address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
+    pub address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
     /// Max anisotropy. `1` = off; a higher value takes effect only when every
     /// filter resolves to linear (wgpu's rule) and is only worth raising for a
     /// perspective surface sampled at a grazing angle.
@@ -18,7 +29,12 @@ impl Default for DtnSampler {
     fn default() -> Self {
         Self {
             label: None,
-            input_pins: SamplerPins::default(),
+            magnification: InputPin::new("magnification"),
+            minification: InputPin::new("minification"),
+            mipmap_mode: InputPin::new("mipmap_mode"),
+            address_mode_u: None,
+            address_mode_v: None,
+            address_mode_w: None,
             anisotropy: 1, // off
         }
     }
@@ -48,7 +64,7 @@ impl DtnSampler {
         producer: P,
     ) -> P::Output {
         let (pin, result) = connected_pin("address_mode_u", producer);
-        self.input_pins.address_mode_u = Some(pin);
+        self.address_mode_u = Some(pin);
         result
     }
 
@@ -57,7 +73,7 @@ impl DtnSampler {
         producer: P,
     ) -> P::Output {
         let (pin, result) = connected_pin("address_mode_v", producer);
-        self.input_pins.address_mode_v = Some(pin);
+        self.address_mode_v = Some(pin);
         result
     }
 
@@ -66,35 +82,8 @@ impl DtnSampler {
         producer: P,
     ) -> P::Output {
         let (pin, result) = connected_pin("address_mode_w", producer);
-        self.input_pins.address_mode_w = Some(pin);
+        self.address_mode_w = Some(pin);
         result
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct SamplerPins {
-    /// Filtering when a fragment covers less than one texel.
-    pub magnification: InputPin<DtySamplerFilter>,
-    /// Filtering within a level when a fragment covers more than one texel.
-    pub minification: InputPin<DtySamplerFilter>,
-    pub mipmap_mode: InputPin<DtyMipmapMode>,
-    /// Per-axis wrapping, each set independently (or all at once via
-    /// `set_address_mode`); unset clamps to the edge.
-    pub address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
-    pub address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
-    pub address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
-}
-
-impl Default for SamplerPins {
-    fn default() -> Self {
-        Self {
-            magnification: InputPin::new("magnification"),
-            minification: InputPin::new("minification"),
-            mipmap_mode: InputPin::new("mipmap_mode"),
-            address_mode_u: None,
-            address_mode_v: None,
-            address_mode_w: None,
-        }
     }
 }
 
@@ -103,40 +92,10 @@ impl DataNode for DtnSampler {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = vec![
-            &self.input_pins.magnification,
-            &self.input_pins.minification,
-            &self.input_pins.mipmap_mode,
-        ];
-        pins.extend(
-            [
-                &self.input_pins.address_mode_u,
-                &self.input_pins.address_mode_v,
-                &self.input_pins.address_mode_w,
-            ]
-            .into_iter()
-            .flatten()
-            .map(|pin| pin as &dyn InputPinView),
-        );
-        pins
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> = vec![
-            &mut self.input_pins.magnification,
-            &mut self.input_pins.minification,
-            &mut self.input_pins.mipmap_mode,
-        ];
-        pins.extend(
-            [
-                &mut self.input_pins.address_mode_u,
-                &mut self.input_pins.address_mode_v,
-                &mut self.input_pins.address_mode_w,
-            ]
-            .into_iter()
-            .flatten()
-            .map(|pin| pin as &mut dyn InputPinView),
-        );
-        pins
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

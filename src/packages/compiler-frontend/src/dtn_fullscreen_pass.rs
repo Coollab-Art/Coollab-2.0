@@ -1,6 +1,7 @@
 use crate::BindGroupLayouts;
 use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
 use compiler_backend::ir::{self, *};
+use ir_derive::NodePins;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, ShaderStage,
 };
@@ -49,6 +50,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
 /// let color = pass.expand_into(&mut graph)?;
 /// ```
+#[derive(NodePins)]
+#[pins(manual_default)]
 pub struct DtnFullscreenPass {
     pub label: Option<String>,
     /// The pipeline's color target format - must match the connected
@@ -284,15 +287,10 @@ impl DataNode for DtnFullscreenPass {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = vec![&self.render_size, &self.color_attachment];
-        pins.extend(self.inputs.iter().map(|pin| pin as &dyn InputPinView));
-        pins
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> =
-            vec![&mut self.render_size, &mut self.color_attachment];
-        pins.extend(self.inputs.iter_mut().map(|pin| pin as &mut dyn InputPinView));
-        pins
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", DataType::Image)]
@@ -409,7 +407,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 
         let image = {
             let mut load = DtnLoadImage::new();
-            load.input_pins
+            load
                 .path
                 .connect(graph.add_node_constant(PathValue::new("dummy.png")));
             graph.add_node(load)
@@ -417,10 +415,9 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let sampler = {
             let mut sampler = DtnSampler::new();
             let linear = graph.add_node_constant(SamplerFilter::Linear);
-            sampler.input_pins.magnification.connect(linear);
-            sampler.input_pins.minification.connect(linear);
+            sampler.magnification.connect(linear);
+            sampler.minification.connect(linear);
             sampler
-                .input_pins
                 .mipmap_mode
                 .connect(graph.add_node_constant(MipmapMode::Off));
             graph.add_node(sampler)

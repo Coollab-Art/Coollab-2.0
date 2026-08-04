@@ -3,6 +3,7 @@ use compiler_backend::ir::{
     DtnShaderModule, DtnUniformBuffer, DtnVariable, InputPinView, IntoOutputPin, IrGraph,
     OutputPin, OutputPinSpec,
 };
+use ir_derive::NodePins;
 use runtime::operations::{
     prelude::{
         DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
@@ -32,7 +33,8 @@ const BIND_GROUP_INDEX: u32 = 0;
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
-#[derive(Debug)]
+#[derive(Debug, NodePins)]
+#[pins(manual_default)]
 pub struct DtnShadertoy {
     shader_code: String,
 }
@@ -86,10 +88,10 @@ impl DataNode for DtnShadertoy {
         Some("Shadertoy")
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        Vec::new()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        Vec::new()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
@@ -179,14 +181,14 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(time_var_id));
         if uses_time {
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer, graph_desc)?;
         }
         if uses_timedelta {
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer, graph_desc)?;
         }
@@ -195,7 +197,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             // focused Time pass should give it its own derived-value node.
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer, graph_desc)?;
         }

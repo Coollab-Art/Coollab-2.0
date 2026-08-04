@@ -1,29 +1,25 @@
 use crate::ir::{InputPin, InputPinView, DataNode, OutputPinSpec, impl_ir_node};
-use ir_derive::IrInputPins;
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// The dedicated `Time -> Float` conversion node: extracts a `component` of its
 /// `Time` input in a `unit`. See `120-Convert Redesign.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnConvertTimeToFloat {
     pub label: Option<String>,
     pub component: TimeComponent,
     pub unit: TimeUnit,
-    pub input_pins: ConvertTimeToFloatPins,
-}
-
-#[derive(Debug, Clone, IrInputPins)]
-pub struct ConvertTimeToFloatPins {
     pub time: InputPin<DtyTime>,
 }
 
 impl DtnConvertTimeToFloat {
     pub fn new(component: TimeComponent, unit: TimeUnit) -> Self {
         Self {
+            time: InputPin::new("time"),
             label: None,
             component,
             unit,
-            input_pins: ConvertTimeToFloatPins::default(),
         }
     }
 }
@@ -33,10 +29,10 @@ impl DataNode for DtnConvertTimeToFloat {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

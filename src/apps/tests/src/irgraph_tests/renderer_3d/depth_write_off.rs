@@ -182,7 +182,6 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     let depth_attachment = if let Some(prev) = current_pass {
         let mut attachment = DtnDepthStencilAttachment::new();
         attachment
-            .input_pins
             .depth
             .connect(prev.output_pin_named("depth")?)?;
         graph.add_node(attachment)
@@ -193,7 +192,6 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     let color_attachment = if let Some(prev) = current_pass {
         let mut attachment = DtnColorAttachment::new();
         attachment
-            .input_pins
             .image
             .connect(prev.output_pin_named("color")?)?;
         graph.add_node(attachment)

@@ -1,14 +1,17 @@
 use crate::ir::{InputPin, InputPinView, DataNode, OutputPinSpec, impl_ir_node};
-use ir_derive::IrInputPins;
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
 /// output is fit to the requested render size - the runtime does that at the
 /// output boundary. See `81-Render Size at the Output Boundary.md`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, NodePins)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
-    pub input_pins: ResizeImagePins,
+    pub image: InputPin<DtyImage>,
+    pub placement: InputPin<DtyResizePlacement>,
+    pub filter: InputPin<DtyInterpolationFilter>,
+    pub target_size: InputPin<DtyImageSize>,
 }
 
 impl DtnResizeImage {
@@ -17,23 +20,15 @@ impl DtnResizeImage {
     }
 }
 
-#[derive(Debug, Clone, IrInputPins)]
-pub struct ResizeImagePins {
-    pub image: InputPin<DtyImage>,
-    pub placement: InputPin<DtyResizePlacement>,
-    pub filter: InputPin<DtyInterpolationFilter>,
-    pub target_size: InputPin<DtyImageSize>,
-}
-
 impl DataNode for DtnResizeImage {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins.views()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins.views_mut()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

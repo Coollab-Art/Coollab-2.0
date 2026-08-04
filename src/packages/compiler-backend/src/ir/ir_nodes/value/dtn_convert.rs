@@ -2,13 +2,15 @@ use crate::ir::{
     InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeIndex, NodeRef,
     TypedAtConstruction,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
 /// `to`. Built via the typed `DtnConvertTo<To>`. The conversion itself lives
 /// in `convert_value` (runtime); `codegen` rejects an unsupported `from -> to`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
@@ -19,10 +21,10 @@ impl DataNode for ConvertNode {
         None
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![&self.input]
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![&mut self.input]
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.to)]

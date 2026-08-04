@@ -2,6 +2,7 @@ use crate::ir::{
     InputPin, InputPinView, DataNode, OutputPinSpec, TypedAtConstruction, UboLayout,
     impl_ir_node,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
 /// A single uniform buffer, which may be shared between several render passes.
@@ -13,7 +14,8 @@ use runtime::operations::prelude::*;
 /// `95-Uniform Buffer Pins and Backend Layout.md`,
 /// `110-Bind Groups from Shader Reflection.md`, `118-UBO Field Type Checking.md`,
 /// and `120-Convert Redesign.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnUniformBuffer {
     pub label: Option<String>,
     /// The shader block's std140 byte layout, reflected off the consuming
@@ -46,16 +48,10 @@ impl DataNode for DtnUniformBuffer {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.uniforms
-            .iter()
-            .map(|pin| pin as &dyn InputPinView)
-            .collect()
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.uniforms
-            .iter_mut()
-            .map(|pin| pin as &mut dyn InputPinView)
-            .collect()
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

@@ -2,9 +2,11 @@ use crate::ir::{
     ConnectInto, InputPin, InputPinView, IntoIrNode, IrNode, DataNode, OutputPinSpec, NodeHandle,
     NodeIndex, connected_pin,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
@@ -132,76 +134,10 @@ impl DataNode for DtnRenderPass {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = vec![&self.pipeline];
-        pins.extend(
-            self.bind_groups
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
-        pins.push(&self.render_size);
-        pins.push(&self.vertex_end);
-        if let Some(pin) = &self.depth_stencil_attachment {
-            pins.push(pin as &dyn InputPinView);
-        }
-        pins.extend(
-            self.color_attachments
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
-        pins.extend(
-            self.vertex_buffers
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
-        if let Some(pin) = &self.index_buffer {
-            pins.push(pin as &dyn InputPinView);
-        }
-        if let Some(pin) = &self.vertex_start {
-            pins.push(pin as &dyn InputPinView);
-        }
-        if let Some(pin) = &self.instance_end {
-            pins.push(pin as &dyn InputPinView);
-        }
-        if let Some(pin) = &self.instance_start {
-            pins.push(pin as &dyn InputPinView);
-        }
-        pins
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> = vec![&mut self.pipeline];
-        pins.extend(
-            self.bind_groups
-                .iter_mut()
-                .map(|pin| pin as &mut dyn InputPinView),
-        );
-        pins.push(&mut self.render_size);
-        pins.push(&mut self.vertex_end);
-        if let Some(pin) = &mut self.depth_stencil_attachment {
-            pins.push(pin as &mut dyn InputPinView);
-        }
-        pins.extend(
-            self.color_attachments
-                .iter_mut()
-                .map(|pin| pin as &mut dyn InputPinView),
-        );
-        pins.extend(
-            self.vertex_buffers
-                .iter_mut()
-                .map(|pin| pin as &mut dyn InputPinView),
-        );
-        if let Some(pin) = &mut self.index_buffer {
-            pins.push(pin as &mut dyn InputPinView);
-        }
-        if let Some(pin) = &mut self.vertex_start {
-            pins.push(pin as &mut dyn InputPinView);
-        }
-        if let Some(pin) = &mut self.instance_end {
-            pins.push(pin as &mut dyn InputPinView);
-        }
-        if let Some(pin) = &mut self.instance_start {
-            pins.push(pin as &mut dyn InputPinView);
-        }
-        pins
+        self.input_pins_mut_impl()
     }
     /// One image output per color attachment (named after the attachment pin),
     /// plus `"depth"` when a depth texture is attached.

@@ -49,13 +49,13 @@ pub(super) fn add_builtin_isf_uniforms(
         if uses_timedelta {
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "TIMEDELTA", producer, graph_desc)?;
         }
         if uses_time {
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
             add_builtin_uniform(code_builder, uniforms, "float", "TIME", producer, graph_desc)?;
         }
@@ -241,7 +241,7 @@ fn add_image_node(
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);
-    load_image.input_pins.path.connect(path_source);
+    load_image.path.connect(path_source);
     let node = graph.add_node(load_image);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
@@ -307,7 +307,7 @@ fn add_audio_node(
         label: Some(format!("Audio texture for '{name}'")),
         ..Default::default()
     };
-    to_image.input_pins.buffer.connect(audio);
+    to_image.buffer.connect(audio);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image).output_pin(),
@@ -350,7 +350,7 @@ fn add_per_channel(
     let label = inner.label().map(str::to_owned);
     let mut per_channel = DtnPerChannel::new(inner);
     per_channel.label = label;
-    per_channel.input_pins.audio.connect(capture);
+    per_channel.audio.connect(capture);
     graph.add_node(per_channel).output_pin()
 }
 

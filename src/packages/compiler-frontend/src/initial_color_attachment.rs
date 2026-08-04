@@ -17,11 +17,11 @@ pub fn initial_color_attachment(
     clear_color: ColorValue,
 ) -> NodeRef<DtyColorAttachment> {
     let mut init_color = DtnUninitializedImage::new(format);
-    init_color.input_pins.size.connect(size.into());
+    init_color.size.connect(size.into());
     let init_color = graph.add_node(init_color);
 
     let mut color_attachment = DtnColorAttachment::new();
-    color_attachment.input_pins.image.connect(init_color);
+    color_attachment.image.connect(init_color);
     color_attachment.set_clear_color(graph.add_node_constant(clear_color));
     graph.add_node(color_attachment)
 }

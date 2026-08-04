@@ -208,10 +208,9 @@ fn lighting_pass(
     let sampler = {
         let mut sampler = DtnSampler::new();
         let linear = graph.add_node_constant(SamplerFilter::Linear);
-        sampler.input_pins.magnification.connect(linear);
-        sampler.input_pins.minification.connect(linear);
+        sampler.magnification.connect(linear);
+        sampler.minification.connect(linear);
         sampler
-            .input_pins
             .mipmap_mode
             .connect(graph.add_node_constant(MipmapMode::Off));
         graph.add_node(sampler)

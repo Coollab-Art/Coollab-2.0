@@ -116,7 +116,6 @@ pub fn test() -> Result<Ir> {
     let depth_stencil_attachment_2 = {
         let mut depth_stencil_attachment_2 = DtnDepthStencilAttachment::new();
         depth_stencil_attachment_2
-            .input_pins
             .depth
             .connect(pass_1.output_pin_named("depth")?)?;
         graph.add_node(depth_stencil_attachment_2)
@@ -125,7 +124,6 @@ pub fn test() -> Result<Ir> {
     let color_attachment_2 = {
         let mut color_attachment_2 = DtnColorAttachment::new();
         color_attachment_2
-            .input_pins
             .image
             .connect(pass_1.output_pin_named("color")?)?;
         graph.add_node(color_attachment_2)

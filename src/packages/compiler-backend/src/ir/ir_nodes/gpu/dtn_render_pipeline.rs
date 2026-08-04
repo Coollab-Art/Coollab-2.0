@@ -1,6 +1,7 @@
 use crate::ir::{
     ConnectInto, InputPin, InputPinView, DataNode, OutputPinSpec, connected_pin, impl_ir_node,
 };
+use ir_derive::NodePins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
@@ -9,7 +10,8 @@ use runtime::operations::wgpu;
 /// nodes the bind groups are built from, so the layout is shared by identity.
 /// Outputs a `RenderPipeline`.
 /// See `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, NodePins)]
+#[pins(manual_default)]
 pub struct DtnRenderPipeline {
     pub label: Option<String>,
     pub primitive: wgpu::PrimitiveState,
@@ -95,33 +97,10 @@ impl DataNode for DtnRenderPipeline {
         self.label.as_deref()
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        let mut pins: Vec<&dyn InputPinView> = vec![&self.vertex_shader, &self.fragment_shader];
-        pins.extend(
-            self.bind_group_layouts
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
-        pins.extend(
-            self.vertex_buffer_layouts
-                .iter()
-                .map(|pin| pin as &dyn InputPinView),
-        );
-        pins
+        self.input_pins_impl()
     }
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        let mut pins: Vec<&mut dyn InputPinView> =
-            vec![&mut self.vertex_shader, &mut self.fragment_shader];
-        pins.extend(
-            self.bind_group_layouts
-                .iter_mut()
-                .map(|pin| pin as &mut dyn InputPinView),
-        );
-        pins.extend(
-            self.vertex_buffer_layouts
-                .iter_mut()
-                .map(|pin| pin as &mut dyn InputPinView),
-        );
-        pins
+        self.input_pins_mut_impl()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
         Self::output_pins_impl()

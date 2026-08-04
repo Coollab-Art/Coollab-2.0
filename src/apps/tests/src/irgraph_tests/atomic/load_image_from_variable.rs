@@ -25,7 +25,7 @@ pub fn test() -> Result<Ir> {
     let path = graph.add_node(DtnVariable::<DtyPath>::new(path_id));
     let load_image = {
         let mut load_image = DtnLoadImage::new();
-        load_image.input_pins.path.connect(path);
+        load_image.path.connect(path);
         graph.add_node(load_image)
     };
     graph.set_output(load_image);
