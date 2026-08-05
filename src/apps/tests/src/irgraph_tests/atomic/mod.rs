@@ -29,4 +29,5 @@ irgraph_tests!(
     text_word_overflow,
     text_markdown,
     text_markdown_font,
+    text_animation,
 );

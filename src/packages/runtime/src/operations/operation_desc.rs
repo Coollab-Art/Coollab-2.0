@@ -15,6 +15,7 @@ pub struct UniformDesc {
     pub from: OutputPinRef,
 }
 
+pub use super::op_animate_text_fall::OpAnimateTextFallDesc;
 pub use super::op_markdown_to_rich_text::OpMarkdownToRichTextDesc;
 pub use super::op_per_channel::OpPerChannelDesc;
 pub use super::op_plain_text_to_rich_text::OpPlainTextToRichTextDesc;
@@ -50,6 +51,7 @@ pub enum OperationDesc {
     // Text pipeline
     PlainTextToRichText(OpPlainTextToRichTextDesc),
     MarkdownToRichText(OpMarkdownToRichTextDesc),
+    AnimateTextFall(OpAnimateTextFallDesc),
     LoadFont(OpLoadFontDesc),
     ShapeText(OpShapeTextDesc),
     GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
@@ -79,6 +81,7 @@ impl OperationDesc {
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
             OperationDesc::PlainTextToRichText(desc) => desc.label.as_deref(),
             OperationDesc::MarkdownToRichText(desc) => desc.label.as_deref(),
+            OperationDesc::AnimateTextFall(desc) => desc.label.as_deref(),
             OperationDesc::LoadFont(desc) => desc.label.as_deref(),
             OperationDesc::ShapeText(desc) => desc.label.as_deref(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
@@ -113,6 +116,7 @@ impl OperationDesc {
             OperationDesc::VideoPlayer(desc) => desc.inputs(),
             OperationDesc::PlainTextToRichText(desc) => desc.inputs(),
             OperationDesc::MarkdownToRichText(desc) => desc.inputs(),
+            OperationDesc::AnimateTextFall(desc) => desc.inputs(),
             OperationDesc::LoadFont(desc) => desc.inputs(),
             OperationDesc::ShapeText(desc) => desc.inputs(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),

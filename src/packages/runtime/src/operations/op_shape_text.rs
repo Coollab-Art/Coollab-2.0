@@ -116,6 +116,9 @@ impl Operation for OpShapeText {
         let width = if max_width > 0.0 { Some(max_width) } else { None };
         buffer.set_size(width, None);
 
+        let canvas_h = ctx.render_size.height.max(1) as f32;
+        let base_font_size = 16.0; // Standard base size for em/rem
+
         // Build spans
         let mut spans = Vec::with_capacity(rich_text.len());
         let mut current_byte = 0;
@@ -124,10 +127,16 @@ impl Operation for OpShapeText {
             let span_str = &full_text[current_byte..current_byte + char_len];
             current_byte += char_len;
 
+            let pixel_size = match rich_char.font_unit {
+                values::prelude::FontUnit::Px => rich_char.font_size,
+                values::prelude::FontUnit::Vh => (rich_char.font_size / 100.0) * canvas_h,
+                values::prelude::FontUnit::Em => rich_char.font_size * base_font_size,
+            };
+
             let attrs = cosmic_text::Attrs::new()
                 .weight(if rich_char.bold { cosmic_text::Weight::BOLD } else { cosmic_text::Weight::NORMAL })
                 .style(if rich_char.italic { cosmic_text::Style::Italic } else { cosmic_text::Style::Normal })
-                .metrics(cosmic_text::Metrics::new(rich_char.font_size, rich_char.font_size * line_height_multiplier))
+                .metrics(cosmic_text::Metrics::new(pixel_size, pixel_size * line_height_multiplier))
                 .letter_spacing(letter_spacing);
             
             spans.push((span_str, attrs));

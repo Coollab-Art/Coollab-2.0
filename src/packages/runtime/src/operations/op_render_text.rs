@@ -178,7 +178,7 @@ impl Operation for OpRenderText {
             self.sampler = Some(sampler);
         }
 
-        // --- Pass 1: compute pixel-space rectangles and bounding box ---
+        // --- Compute pixel-space rectangles ---
         // Using glyphon's formula: x = physical_x + placement.left,
         //                          y = line_y + physical_y - placement.top
         struct GlyphRect {
@@ -187,10 +187,6 @@ impl Operation for OpRenderText {
             color: [f32; 4],
         }
         let mut rects = Vec::with_capacity(layout.glyphs.len());
-        let mut min_x = f32::MAX;
-        let mut min_y = f32::MAX;
-        let mut max_x = f32::MIN;
-        let mut max_y = f32::MIN;
 
         for glyph in &layout.glyphs {
             let Some(info) = atlas.glyph_infos.get(&glyph.cache_key) else { continue };
@@ -223,11 +219,6 @@ impl Operation for OpRenderText {
             let p2 = transform_point(gx + w, gy + h); // bottom-right
             let p3 = transform_point(gx, gy + h); // bottom-left
 
-            min_x = min_x.min(p0.0).min(p1.0).min(p2.0).min(p3.0);
-            min_y = min_y.min(p0.1).min(p1.1).min(p2.1).min(p3.1);
-            max_x = max_x.max(p0.0).max(p1.0).max(p2.0).max(p3.0);
-            max_y = max_y.max(p0.1).max(p1.1).max(p2.1).max(p3.1);
-
             let base_color = match glyph.color_opt {
                 Some(c) => [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, c.a() as f32 / 255.0],
                 None => [1.0, 1.0, 1.0, 1.0],
@@ -238,36 +229,17 @@ impl Operation for OpRenderText {
                 base_color[2] * glyph.color[2],
                 base_color[3] * glyph.color[3],
             ];
+
             rects.push(GlyphRect { corners: [p0, p1, p2, p3], uv: info.uv, color });
         }
 
-        if rects.is_empty() {
-            // No visible glyphs — return a 1×1 transparent texture.
-            let texture_spec = crate::gpu::texture_pool::TextureSpec {
-                size: ImageSize { width: 1, height: 1 },
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                mip_level_count: 1,
-            };
-            let tex = {
-                let tex_ctx = ctx.texture_context();
-                tex_ctx.texture_pool.acquire(&tex_ctx.wgpu.device, &texture_spec)
-            };
-            return Ok(Data::Image(ImageData::from_gpu(
-                tex,
-                crate::image_data::ColorSpace::LinearRgb,
-                crate::prelude::DataOwnership::WontChange,
-            )));
-        }
-
-        // --- Create the output texture sized to the actual glyph bounding box ---
-        let bbox_w = (max_x - min_x).ceil().max(1.0);
-        let bbox_h = (max_y - min_y).ceil().max(1.0);
+        let canvas_w = ctx.render_size.width.max(1) as f32;
+        let canvas_h = ctx.render_size.height.max(1) as f32;
 
         let texture_spec = crate::gpu::texture_pool::TextureSpec {
             size: ImageSize {
-                width: bbox_w as u32,
-                height: bbox_h as u32,
+                width: canvas_w as u32,
+                height: canvas_h as u32,
             },
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -278,15 +250,28 @@ impl Operation for OpRenderText {
             tex_ctx.texture_pool.acquire(&tex_ctx.wgpu.device, &texture_spec)
         };
 
-        // --- Pass 2: build vertex/index buffers, normalizing into [-1, 1] clip space ---
+        if rects.is_empty() {
+            // No visible glyphs — return the cleared canvas
+            return Ok(Data::Image(ImageData::from_gpu(
+                target_texture,
+                crate::image_data::ColorSpace::LinearRgb,
+                crate::prelude::DataOwnership::WontChange,
+            )));
+        }
+
+        // --- Build vertex/index buffers, normalizing into [-1, 1] clip space ---
         let mut vertices: Vec<TextVertex> = Vec::new();
         let mut indices: Vec<u16> = Vec::new();
 
+        // Center the text layout within the canvas resolution
+        let offset_x = (canvas_w - layout.size[0]) / 2.0;
+        let offset_y = (canvas_h - layout.size[1]) / 2.0;
+
         for rect in &rects {
-            // Shift so min corner maps to 0, then normalize to [0,1], then to [-1,1].
-            let map_x = |px: f32| -> f32 { ((px - min_x) / bbox_w) * 2.0 - 1.0 };
+            // Map pixel coordinates to clip space [-1, 1]
+            let map_x = |px: f32| -> f32 { ((px + offset_x) / canvas_w) * 2.0 - 1.0 };
             // Y is flipped in clip space (top = +1, bottom = -1).
-            let map_y = |py: f32| -> f32 { 1.0 - ((py - min_y) / bbox_h) * 2.0 };
+            let map_y = |py: f32| -> f32 { 1.0 - ((py + offset_y) / canvas_h) * 2.0 };
 
             let base_index = vertices.len() as u16;
 

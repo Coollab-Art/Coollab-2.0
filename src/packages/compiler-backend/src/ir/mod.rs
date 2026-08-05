@@ -84,6 +84,7 @@ pub enum IrNode {
     LoadFont(IrnLoadFont),
     PlainTextToRichText(Box<IrnPlainTextToRichText>),
     MarkdownToRichText(Box<IrnMarkdownToRichText>),
+    AnimateTextFall(Box<ir_nodes::irn_animate_text_fall::IrnAnimateTextFall>),
     ShapeText(Box<IrnShapeText>),
     GenerateGlyphAtlas(IrnGenerateGlyphAtlas),
     ExtractGlyphAtlasImage(IrnExtractGlyphAtlasImage),
@@ -133,6 +134,7 @@ macro_rules! with_node {
             IrNode::RenderSize($node) => $body,
             IrNode::CurrentDate($node) => $body,
             IrNode::GraphInput($node) => $body,
+            IrNode::AnimateTextFall($node) => $body,
         }
     };
 }

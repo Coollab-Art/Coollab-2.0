@@ -29,7 +29,7 @@ pub fn test() -> Result<Ir> {
         NamedVariable {
             name: "size".to_owned(),
             value: ValueWithMetadata::Float(
-                FloatValue(48.0),
+                FloatValue(10.0),
                 FloatMetadata::default(),
             ),
         },
@@ -117,6 +117,20 @@ pub fn test() -> Result<Ir> {
     );
     let color_node = graph.add_node(IrnVariable::<dtype::Color>::new(color_id));
 
+    // Unit input
+    let unit_id = VariableId("unit".to_owned());
+    ctx.register_variable(
+        unit_id.clone(),
+        NamedVariable {
+            name: "unit".to_owned(),
+            value: ValueWithMetadata::String(
+                StringValue("vh".to_string()),
+                StringMetadata::default(),
+            ),
+        },
+    );
+    let unit_node = graph.add_node(IrnVariable::<dtype::String>::new(unit_id));
+
     // Pipeline: uses MarkdownToRichText
     let mut load_font = IrnLoadFont::default();
     load_font.input_pins.path.connect(font_path_node);
@@ -124,6 +138,7 @@ pub fn test() -> Result<Ir> {
 
     let mut to_rich_text = IrnMarkdownToRichText::default();
     to_rich_text.input_pins.text.connect(text_node);
+    to_rich_text.input_pins.font_unit.connect(unit_node);
     to_rich_text.input_pins.font_size.connect(size_node);
     to_rich_text.input_pins.color.connect(color_node);
     let to_rich_text_node = graph.add_node(to_rich_text);

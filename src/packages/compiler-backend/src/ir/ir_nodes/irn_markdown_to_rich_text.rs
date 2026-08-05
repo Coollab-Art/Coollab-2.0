@@ -12,6 +12,7 @@ pub struct IrnMarkdownToRichText {
 pub struct MarkdownToRichTextPins {
     pub text: IrInputPin<dtype::String>,
     pub font_size: IrInputPin<dtype::Float>,
+    pub font_unit: IrInputPin<dtype::String>,
     pub color: IrInputPin<dtype::Color>,
 }
 

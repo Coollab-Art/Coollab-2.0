@@ -184,6 +184,7 @@ impl Lowering {
             IrNode::PlainTextToRichText(op) => {
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
                 let font_size = self.resolve_pin(view, memo, &op.input_pins.font_size)?;
+                let font_unit = self.resolve_pin(view, memo, &op.input_pins.font_unit)?;
                 let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
                 op_ref(
                     self.out
@@ -191,6 +192,7 @@ impl Lowering {
                             label: op.label.clone(),
                             text: InputPin::new(text),
                             font_size: InputPin::new(font_size),
+                            font_unit: InputPin::new(font_unit),
                             color: InputPin::new(color),
                         })),
                 )
@@ -198,6 +200,7 @@ impl Lowering {
             IrNode::MarkdownToRichText(op) => {
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
                 let font_size = self.resolve_pin(view, memo, &op.input_pins.font_size)?;
+                let font_unit = self.resolve_pin(view, memo, &op.input_pins.font_unit)?;
                 let color = self.resolve_pin(view, memo, &op.input_pins.color)?;
                 op_ref(
                     self.out
@@ -205,7 +208,24 @@ impl Lowering {
                             label: op.label.clone(),
                             text: InputPin::new(text),
                             font_size: InputPin::new(font_size),
+                            font_unit: InputPin::new(font_unit),
                             color: InputPin::new(color),
+                        })),
+                )
+            }
+            IrNode::AnimateTextFall(op) => {
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.input_pins.delay_per_char)?;
+                let fall_distance = self.resolve_pin(view, memo, &op.input_pins.fall_distance)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::AnimateTextFall(OpAnimateTextFallDesc {
+                            label: op.label.clone(),
+                            text: InputPin::new(text),
+                            time: InputPin::new(time),
+                            delay_per_char: InputPin::new(delay_per_char),
+                            fall_distance: InputPin::new(fall_distance),
                         })),
                 )
             }
@@ -572,7 +592,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Time(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
-        | IrNode::GraphInput(_) => false,
+        | IrNode::GraphInput(_)
+        | IrNode::AnimateTextFall(_) => false,
     }
 }
 

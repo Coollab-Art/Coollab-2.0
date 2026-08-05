@@ -477,6 +477,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::PerChannel(_)
         | OperationDesc::PlainTextToRichText(_)
         | OperationDesc::MarkdownToRichText(_)
+        | OperationDesc::AnimateTextFall(_)
         | OperationDesc::VideoPlayer(_)
         | OperationDesc::LoadFont(_)
         | OperationDesc::ShapeText(_)
