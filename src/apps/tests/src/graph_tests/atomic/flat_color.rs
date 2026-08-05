@@ -21,7 +21,7 @@ pub fn test() -> Result<Ir> {
 
     let color = graph.add_node(DtnVariable::<DtyColor>::new(color_id));
     let flat_color = {
-        let mut flat_color = DtnFlatColor::new();
+        let mut flat_color = DtnFlatColorImage::new();
         flat_color.color.connect(color);
         flat_color
             .size

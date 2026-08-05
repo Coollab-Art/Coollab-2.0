@@ -1,31 +1,16 @@
-use crate::ir::{
-    DataNode, InputPin, InputPinView, IntoOutputPin, OutputPinSpec, TypedAtConstruction,
-    impl_ir_node,
-};
-use ir_derive::InputPins;
+use crate::ir::{DataNode, InputPin, IntoOutputPin, TypedAtConstruction, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Entries are name-only: each pin is named after the shader binding it fills,
 /// and codegen resolves name -> binding number against the connected
 /// DtnBindGroupLayout`'s named entries. See `115-Bind Groups and Layouts as IR Nodes.md`
 /// and `110-Bind Groups from Shader Reflection.md`.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnBindGroup {
     pub label: Option<String>,
     pub layout: InputPin<DtyBindGroupLayout>,
     /// Built via `add_entry` so the node owns each pin's name.
     pub(crate) entries: Vec<InputPin<TypedAtConstruction>>,
-}
-
-impl Default for DtnBindGroup {
-    fn default() -> Self {
-        Self {
-            label: None,
-            layout: InputPin::new("layout"),
-            entries: Vec::new(),
-        }
-    }
 }
 
 impl DtnBindGroup {
@@ -42,18 +27,4 @@ impl DtnBindGroup {
     }
 }
 
-impl DataNode for DtnBindGroup {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(DtnBindGroup => BindGroup, BindGroup);

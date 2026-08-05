@@ -9,7 +9,6 @@ use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::initial_color_attachment;
 use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
-use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -376,7 +375,7 @@ pub(super) fn create_pass_nodes(
                     Some(node) => *node,
                     None => *magenta.get_or_insert_with(|| {
                         let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
-                        let mut flat_color = DtnFlatColor::new();
+                        let mut flat_color = DtnFlatColorImage::new();
                         flat_color.color.connect(color);
                         flat_color.size.connect(graph.add_node(DtnRenderSize));
                         graph.add_node(flat_color)
@@ -505,7 +504,7 @@ fn transparent_fallback_graph() -> Result<DataGraph> {
         .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
         .sole()?;
     let size = graph.add_node(DtnRenderSize).sole()?;
-    let mut flat_color = DtnFlatColor::new();
+    let mut flat_color = DtnFlatColorImage::new();
     flat_color.color.connect(color)?;
     flat_color.size.connect(size)?;
     let output = graph.add_node(flat_color).sole()?;

@@ -1,10 +1,9 @@
-use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::InputPins;
+use crate::ir::{DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Computes the RMS volume of its audio buffer input.
 /// See `61-Volume Node and FloatNumber.md`.
-#[derive(Debug, Clone, InputPins)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnAudioVolume {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,
@@ -21,18 +20,4 @@ impl DtnAudioVolume {
     }
 }
 
-impl DataNode for DtnAudioVolume {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(DtnAudioVolume => Buffer, AudioVolume);

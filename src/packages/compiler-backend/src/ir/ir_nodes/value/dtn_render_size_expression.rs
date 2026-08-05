@@ -7,6 +7,8 @@ use runtime::operations::prelude::*;
 /// the pins feeding the values they reference. Turned by codegen into a `RenderSizeDesc`.
 /// The payload of `DtnRenderSizeExpression` (its only consumer; see
 /// `100-Render Pass Output Size Pin.md`).
+// A pin-bearing payload rather than a node, so it enumerates its own pins for its
+// owner to forward to.
 #[derive(Debug, Clone, Default)]
 pub struct IrRenderSize {
     pub width: Option<String>,
@@ -53,6 +55,10 @@ pub struct DtnRenderSizeExpression {
     pub render_size: IrRenderSize,
 }
 
+// The only node with a hand-written `DataNode` impl: its pins live inside the
+// `IrRenderSize` payload, which `#[derive(DataNode)]`'s field scan cannot see
+// through. Goes away with the payload, once a generic small-CPU-math-op node
+// subsumes this one.
 impl DataNode for DtnRenderSizeExpression {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
@@ -64,7 +70,8 @@ impl DataNode for DtnRenderSizeExpression {
         self.render_size.input_pins_mut()
     }
     fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
+        self.output_pins_impl()
     }
 }
+
 impl_ir_node!(DtnRenderSizeExpression => ImageSize, RenderSizeExpression);

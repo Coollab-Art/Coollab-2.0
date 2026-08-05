@@ -781,7 +781,6 @@ dependencies = [
  "compiler-backend",
  "glam",
  "glsl-lang",
- "ir_derive",
  "naga 28.0.0",
  "pastey 0.2.3",
  "petgraph 0.8.3",

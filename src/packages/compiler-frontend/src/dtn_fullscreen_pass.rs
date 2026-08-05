@@ -1,7 +1,6 @@
 use crate::BindGroupLayouts;
 use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
-use compiler_backend::ir::{self, *};
-use ir_derive::InputPins;
+use compiler_backend::ir::{self, DataNode, *};
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, ShaderStage,
 };
@@ -50,8 +49,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
 /// let color = graph.add_node(pass)?;
 /// ```
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnFullscreenPass {
     pub label: Option<String>,
     /// The pipeline's color target format - must match the connected
@@ -140,30 +139,18 @@ impl DtnFullscreenPass {
 
         verify_input_names_are_unique(&inputs)?;
 
-        Ok(Self {
+        Ok(dtn_fullscreen_pass_with_pins!({
             label: None,
             color_format,
-            render_size: InputPin::new("render_size"),
-            color_attachment: InputPin::new("color_attachment"),
             inputs,
             fragment_wgsl: fragment_wgsl.to_owned(),
             bind_group_layouts,
             ubos,
-        })
+        }))
     }
-}
 
-impl DataNode for DtnFullscreenPass {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", DataType::Image)]
     }
 }

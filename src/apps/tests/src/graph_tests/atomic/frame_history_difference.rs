@@ -76,7 +76,7 @@ fn transparent_fallback() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).sole()?;
     let size = graph.add_node(DtnRenderSize).sole()?;
-    let mut flat_color = DtnFlatColor::new();
+    let mut flat_color = DtnFlatColorImage::new();
     flat_color.color.connect(color)?;
     flat_color.size.connect(size)?;
     let output = graph.add_node(flat_color).sole()?;

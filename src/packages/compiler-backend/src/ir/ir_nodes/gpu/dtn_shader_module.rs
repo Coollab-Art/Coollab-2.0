@@ -1,4 +1,4 @@
-use crate::ir::{DataNode, InputPinView, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Compiles one shader stage into a reusable shader module. All fields are
@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 /// frontend recompile of the graph. Outputs a `Shader` for `DtnRenderPipeline`
 /// to link. See `109-Baked Shader Source.md` and
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnShaderModule {
     pub label: Option<String>,
     pub code: String,
@@ -39,18 +39,4 @@ impl DtnShaderModule {
     }
 }
 
-impl DataNode for DtnShaderModule {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(boxed DtnShaderModule => Shader, ShaderModule);

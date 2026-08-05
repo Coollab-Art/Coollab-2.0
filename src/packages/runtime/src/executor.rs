@@ -462,7 +462,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::BindGroup(_)
         | OperationDesc::Sampler(_)
         | OperationDesc::RenderPipeline(_)
-        | OperationDesc::FlatColor(_)
+        | OperationDesc::FlatColorImage(_)
         | OperationDesc::UninitializedDepth(_)
         | OperationDesc::UninitializedImage(_)
         | OperationDesc::ColorAttachment(_)

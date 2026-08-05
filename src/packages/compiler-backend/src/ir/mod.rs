@@ -22,7 +22,7 @@
 //! itself a lowering).
 //!
 //! Each node is a concrete type implementing `DataNode` (its pin surface, from
-//! `#[derive(InputPins)]`) plus `TypedDataNode` (the one `expand_into` it
+//! `#[derive(DataNode)]`) plus `TypedDataNode` (the one `expand_into` it
 //! writes); `add_node` hands back that node's own `Outputs` - `OutputPin<T>` for
 //! a single statically-typed output, `NodeOutputs` (explicit selection) when the
 //! output set is build-time-variable, `()` for a sink, `Result<..>` for a
@@ -74,6 +74,12 @@ impl OutputPinSpec {
     }
 }
 
+/// Derives everything a node needs beyond its own `expand_into`: this trait's
+/// whole impl, plus the pin constructors. Re-exported here so `use ir::DataNode`
+/// brings in the trait and its derive together (they live in separate namespaces),
+/// and `ir_derive` stays an implementation detail of this crate.
+pub use ir_derive::DataNode;
+
 /// A node whose pins carry `Data` - the trait shared by every node, atomic
 /// (`IrNode` delegates to the inner node) and composite alike.
 /// Anything generic over nodes (the editor, the variables plugger) takes this
@@ -117,7 +123,7 @@ pub enum IrNode {
     // Boxed: 4 fat IR pins make it much larger than the other variants.
     Sampler(Box<DtnSampler>),
     RenderPipeline(Box<DtnRenderPipeline>),
-    FlatColor(DtnFlatColor),
+    FlatColorImage(DtnFlatColorImage),
     UninitializedDepth(DtnUninitializedDepth),
     UninitializedImage(DtnUninitializedImage),
     ColorAttachment(DtnColorAttachment),
@@ -161,7 +167,7 @@ macro_rules! with_node {
             IrNode::BindGroup($node) => $body,
             IrNode::Sampler($node) => $body,
             IrNode::RenderPipeline($node) => $body,
-            IrNode::FlatColor($node) => $body,
+            IrNode::FlatColorImage($node) => $body,
             IrNode::UninitializedDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,
             IrNode::ColorAttachment($node) => $body,
@@ -324,7 +330,7 @@ macro_rules! impl_ir_node {
             }
             impl $ty {
                 /// The node's single output pin descriptor (feeds `DataNode::output_pins`).
-                pub(crate) fn output_pins_impl() -> Vec<$crate::ir::OutputPinSpec> {
+                pub(crate) fn output_pins_impl(&self) -> Vec<$crate::ir::OutputPinSpec> {
                     vec![$crate::ir::OutputPinSpec::new("output", DataType::$data_type)]
                 }
             }
@@ -793,7 +799,7 @@ mod tests {
         // frame-history fallback.
         let mut generator = DataGraph::new();
         let size = generator.add_node(DtnRenderSize).sole().unwrap();
-        let mut flat_color = DtnFlatColor::new();
+        let mut flat_color = DtnFlatColorImage::new();
         flat_color
             .color
             .connect(
@@ -819,7 +825,7 @@ mod tests {
     #[test]
     fn a_data_graph_child_cannot_read_a_later_node() {
         let mut graph = DataGraph::new();
-        let mut flat_color = DtnFlatColor::new();
+        let mut flat_color = DtnFlatColorImage::new();
         // An address one past the end: no node lives there yet.
         flat_color
             .size

@@ -1,6 +1,6 @@
 use crate::ir::{
-    DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
-    OutputPinSpec, StaticPinKind, TypedDataNode,
+    DataNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress, OutputPinSpec,
+    StaticPinKind, TypedDataNode,
 };
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -9,13 +9,19 @@ use values::prelude::Value;
 /// A fixed value baked into the graph. Generic over the value type so `add_node`
 /// infers the output data type (`DtnConstant::new(PathValue::new(..))` ->
 /// `OutputPin<Path>`).
-#[derive(Derivative)]
+#[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
-pub struct DtnConstant<V> {
+pub struct DtnConstant<V: TypedValue + std::fmt::Debug>
+where
+    V::DataType: WithDataType,
+{
     pub value: V,
 }
 
-impl<V: TypedValue> DtnConstant<V> {
+impl<V: TypedValue + std::fmt::Debug> DtnConstant<V>
+where
+    V::DataType: WithDataType,
+{
     pub fn new(value: V) -> Self {
         Self { value }
     }
@@ -23,27 +29,19 @@ impl<V: TypedValue> DtnConstant<V> {
 
 /// A source: no inputs, one output typed by `V` - the same single source of
 /// truth `into_node` bakes into the erased `ConstantSource`.
-impl<V: TypedValue + std::fmt::Debug> DataNode for DtnConstant<V>
+impl<V: TypedValue + std::fmt::Debug> DtnConstant<V>
 where
     V::DataType: WithDataType,
 {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", V::DataType::DATA_TYPE)]
     }
 }
 
-impl<V: TypedValue> IntoIrNode for DtnConstant<V>
+impl<V: TypedValue + std::fmt::Debug> IntoIrNode for DtnConstant<V>
 where
-    V::DataType: StaticPinKind,
+    V::DataType: StaticPinKind + WithDataType,
 {
     fn into_node(self) -> IrNode {
         IrNode::Constant(ConstantSource {
@@ -54,22 +52,14 @@ where
 
 /// The erased `Constant` payload stored in the graph: a fixed value, its
 /// data type recovered from the value. Built via the typed `DtnConstant<V>`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct ConstantSource {
     pub value: Value,
 }
 
-impl DataNode for ConstantSource {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl ConstantSource {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new(
             "output",
             DataType::of_value(&self.value),

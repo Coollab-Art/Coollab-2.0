@@ -47,10 +47,10 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     Ok(())
 }
 
-/// Declare every IrGraph test under a folder in one go. Each listed
+/// Declare every graph test under a folder in one go. Each listed
 /// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
 /// builder with the fixed signature
-/// `pub fn test() -> Result<IrGraph>`. Each spec's `file`/`folder` is
+/// `pub fn test() -> Result<Ir>`. Each spec's `file`/`folder` is
 /// derived from the file's compile-time module path. If a `<test_name>.json5`
 /// sits next to the source file, it's loaded as the test cases (same convention
 /// as ISF); cases vary purely by the variable overrides they apply, so the
@@ -61,7 +61,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// graph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
-/// pub fn test() -> Result<IrGraph> {
+/// pub fn test() -> Result<Ir> {
 ///     // build the graph
 /// }
 /// ```
@@ -84,7 +84,7 @@ macro_rules! graph_tests {
     };
 }
 
-/// Build the converged `Test` for one IrGraph test, deriving `file` and
+/// Build the converged `Test` for one graph test, deriving `file` and
 /// `folder` from `module_path!()` at the call site. For a test in
 /// `graph_tests::atomic::load_image`, this gives `file = "load_image"` and
 /// `folder = "atomic"` - the source layout is the single source of truth for
@@ -118,7 +118,7 @@ pub fn graph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -> 
     TestDef {
         file,
         folder,
-        kind: Kind::IrGraph,
+        kind: Kind::Graph,
         test_cases,
         build_graph: Box::new(build),
     }

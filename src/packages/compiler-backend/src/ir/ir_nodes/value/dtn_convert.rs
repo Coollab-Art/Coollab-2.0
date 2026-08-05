@@ -1,33 +1,24 @@
 use crate::ir::{
-    DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
-    OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
+    DataNode, InputPin, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress, OutputPinSpec,
+    StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use derivative::Derivative;
-use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
 /// `to`. Built via the typed `DtnConvertTo<To>`. The conversion itself lives
 /// in `convert_value` (runtime); `codegen` rejects an unsupported `from -> to`.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
 }
 
-impl DataNode for ConvertNode {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl ConvertNode {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.to)]
     }
 }
@@ -43,8 +34,9 @@ impl DataNode for ConvertNode {
 /// Whether the `from -> to` conversion is supported is validated at codegen time
 /// (`is_convertible`). When the target type is only known at runtime, reify it
 /// with `convert_to` (compiler-frontend). See `120-Convert Redesign.md`.
-#[derive(Derivative)]
+#[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
+#[data_node(no_default)]
 pub struct DtnConvertTo<To: WithDataType> {
     pub input: InputPin<TypedAtConstruction>,
     to: PhantomData<To>,
@@ -61,17 +53,9 @@ impl<To: WithDataType> DtnConvertTo<To> {
 
 /// One producer pin in, one `To`-typed output - the same `To::DATA_TYPE`
 /// `into_node` bakes into the erased `ConvertNode`.
-impl<To: WithDataType> DataNode for DtnConvertTo<To> {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![&self.input]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![&mut self.input]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl<To: WithDataType> DtnConvertTo<To> {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", To::DATA_TYPE)]
     }
 }

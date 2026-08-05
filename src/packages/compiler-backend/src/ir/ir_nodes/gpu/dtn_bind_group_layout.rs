@@ -1,4 +1,4 @@
-use crate::ir::{BindGroupLayout, DataNode, InputPinView, OutputPinSpec, impl_ir_node};
+use crate::ir::{BindGroupLayout, DataNode, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The layout shape is build-time config (the frontend reflects it from the shader's declared
@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 /// `DtnBindGroup` resolves against. The `@group(N)` index lives here rather than
 /// on the pins that reference it (see `135-Dtn Nodes and Compiler Phases.md`).
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnBindGroupLayout {
     pub label: Option<String>,
     /// The `@group(N)` index this layout occupies in the shader interface - the
@@ -17,18 +17,4 @@ pub struct DtnBindGroupLayout {
     pub layout: BindGroupLayout,
 }
 
-impl DataNode for DtnBindGroupLayout {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(DtnBindGroupLayout => BindGroupLayout, BindGroupLayout);

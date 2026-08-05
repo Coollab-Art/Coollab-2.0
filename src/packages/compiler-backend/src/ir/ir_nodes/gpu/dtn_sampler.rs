@@ -1,12 +1,9 @@
-use crate::ir::{
-    ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
-};
-use ir_derive::InputPins;
+use crate::ir::{ConnectInto, DataNode, InputPin, connected_pin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// See `134-Sampler as IR Node.md`.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnSampler {
     pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.
@@ -27,16 +24,13 @@ pub struct DtnSampler {
 
 impl Default for DtnSampler {
     fn default() -> Self {
-        Self {
+        dtn_sampler_with_pins!({
             label: None,
-            magnification: InputPin::new("magnification"),
-            minification: InputPin::new("minification"),
-            mipmap_mode: InputPin::new("mipmap_mode"),
             address_mode_u: None,
             address_mode_v: None,
             address_mode_w: None,
             anisotropy: 1, // off
-        }
+        })
     }
 }
 
@@ -87,18 +81,4 @@ impl DtnSampler {
     }
 }
 
-impl DataNode for DtnSampler {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(boxed DtnSampler => Sampler, Sampler);

@@ -1,6 +1,6 @@
 use crate::ir::{
-    DataNode, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
-    OutputPinSpec, StaticPinKind, TypedDataNode,
+    DataNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress, OutputPinSpec,
+    StaticPinKind, TypedDataNode,
 };
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -9,37 +9,29 @@ use std::marker::PhantomData;
 /// The erased `GraphInput` payload stored in the graph, read by `slot`.
 /// `data_type` is what the parent wires (Image for a subgraph image input, Buffer
 /// for a PerChannel channel). Built via the typed `DtnGraphInput<T>`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct GraphInputSource {
     pub slot: usize,
     pub data_type: DataType,
 }
 
-impl DataNode for GraphInputSource {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl GraphInputSource {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.data_type)]
     }
 }
 
 /// Supplied by the enclosing context (a Switcher scene / PerChannel loop). The
 /// data type `T` is what the parent wires into this slot.
-#[derive(Derivative)]
+#[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
-pub struct DtnGraphInput<T> {
+pub struct DtnGraphInput<T: WithDataType> {
     pub slot: usize,
     data_type: PhantomData<T>,
 }
 
-impl<T> DtnGraphInput<T> {
+impl<T: WithDataType> DtnGraphInput<T> {
     pub fn new(slot: usize) -> Self {
         Self {
             slot,
@@ -50,17 +42,9 @@ impl<T> DtnGraphInput<T> {
 
 /// A source: no inputs, one output typed by `T` - the same `T::DATA_TYPE`
 /// `into_node` bakes into the erased payload.
-impl<T: WithDataType> DataNode for DtnGraphInput<T> {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl<T: WithDataType> DtnGraphInput<T> {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", T::DATA_TYPE)]
     }
 }

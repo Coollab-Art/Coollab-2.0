@@ -351,17 +351,16 @@ impl Codegen {
                     },
                 )))
             }
-            IrNode::FlatColor(op) => {
+            IrNode::FlatColorImage(op) => {
                 let color = self.resolve_pin(view, memo, &op.color)?;
                 let size = self.resolve_pin(view, memo, &op.size)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::FlatColor(OpFlatColorDesc {
-                            label: op.label.clone(),
-                            color: InputPin::new(color),
-                            size: InputPin::new(size),
-                        })),
-                )
+                op_ref(self.out.add_operation(OperationDesc::FlatColorImage(
+                    OpFlatColorImageDesc {
+                        label: op.label.clone(),
+                        color: InputPin::new(color),
+                        size: InputPin::new(size),
+                    },
+                )))
             }
             IrNode::UninitializedDepth(op) => {
                 let size = self.resolve_pin(view, memo, &op.size)?;
@@ -906,7 +905,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::BindGroup(_)
         | IrNode::Sampler(_)
         | IrNode::RenderPipeline(_)
-        | IrNode::FlatColor(_)
+        | IrNode::FlatColorImage(_)
         | IrNode::UninitializedDepth(_)
         | IrNode::UninitializedImage(_)
         | IrNode::ColorAttachment(_)
@@ -1156,7 +1155,7 @@ mod tests {
             .sole()
             .unwrap();
         let size = graph.add_node(DtnRenderSize).sole().unwrap();
-        let mut flat = DtnFlatColor::new();
+        let mut flat = DtnFlatColorImage::new();
         flat.color.connect(color).unwrap();
         flat.size.connect(size).unwrap();
         let out = graph.add_node(flat).sole().unwrap();
@@ -1180,7 +1179,7 @@ mod tests {
         };
 
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
-        let mut produced = DtnFlatColor::new();
+        let mut produced = DtnFlatColorImage::new();
         produced.color.connect(color);
         produced.size.connect(graph.add_node(DtnRenderSize));
         let produced = graph.add_node(produced);
@@ -1220,7 +1219,7 @@ mod tests {
                 .fallback
                 .operations
                 .iter()
-                .any(|op| matches!(op, OperationDesc::FlatColor(_)))
+                .any(|op| matches!(op, OperationDesc::FlatColorImage(_)))
         );
     }
 
@@ -1430,10 +1429,10 @@ mod tests {
         }))
     }
 
-    /// A `FlatColor` producer to feed a bind group's texture entry pin.
+    /// A `FlatColorImage` producer to feed a bind group's texture entry pin.
     fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
-        let mut flat = DtnFlatColor::new();
+        let mut flat = DtnFlatColorImage::new();
         flat.color.connect(color);
         flat.size.connect(graph.add_node(DtnRenderSize));
         graph.add_node(flat)

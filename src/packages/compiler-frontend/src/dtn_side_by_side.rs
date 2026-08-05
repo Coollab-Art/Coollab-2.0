@@ -1,28 +1,22 @@
 use crate::isf::DtnIsf;
 use compiler_backend::ir::{
-    ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec, TypedDataNode,
+    ConnectInto, DataNode, InputPin, IrGraph, OutputPin, OutputPinSpec, TypedDataNode,
 };
-use ir_derive::InputPins;
 use runtime::operations::prelude::{DataType, DtyImage};
 use std::path::Path;
 use utils::Result;
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, Default, DataNode)]
 pub struct DtnSideBySide {
     pub label: Option<String>,
     images: Vec<InputPin<DtyImage>>,
 }
 
 impl DtnSideBySide {
-    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self {
-            label: None,
-            images: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Append an image strip (ordered left to right), connected to `producer`.
@@ -36,17 +30,9 @@ impl DtnSideBySide {
     }
 }
 
-impl DataNode for DtnSideBySide {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl DtnSideBySide {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
 }

@@ -1,11 +1,10 @@
-use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::InputPins;
+use crate::ir::{DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
 /// output is fit to the requested render size - the runtime does that at the
 /// output boundary. See `81-Render Size at the Output Boundary.md`.
-#[derive(Debug, Clone, InputPins)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
@@ -20,18 +19,4 @@ impl DtnResizeImage {
     }
 }
 
-impl DataNode for DtnResizeImage {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(boxed DtnResizeImage => Image, ResizeImage);

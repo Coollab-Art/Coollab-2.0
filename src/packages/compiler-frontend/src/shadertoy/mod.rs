@@ -1,9 +1,8 @@
 use compiler_backend::ir::{
     DataNode, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
-    DtnShaderModule, DtnUniformBuffer, DtnVariable, InputPinView, IntoOutputPin, IrGraph,
-    OutputPin, OutputPinSpec, TypedDataNode,
+    DtnShaderModule, DtnUniformBuffer, DtnVariable, IntoOutputPin, IrGraph, OutputPin,
+    OutputPinSpec, TypedDataNode,
 };
-use ir_derive::InputPins;
 use runtime::operations::{
     prelude::{
         DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
@@ -33,31 +32,22 @@ const BIND_GROUP_INDEX: u32 = 0;
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnShadertoy {
+    label: String,
     shader_code: String,
 }
 
 impl DtnShadertoy {
     pub fn new(shader_code: impl Into<String>) -> Self {
         Self {
+            label: "Shadertoy".to_owned(),
             shader_code: shader_code.into(),
         }
     }
-}
 
-impl DataNode for DtnShadertoy {
-    fn label(&self) -> Option<&str> {
-        Some("Shadertoy")
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
 }

@@ -27,7 +27,7 @@ Whatever the kind, a test can sit next to a `.json5` sidecar listing cases - eac
 
 ## The loop
 
-1. Create the smallest test that exercises the feature (the README's "Adding an IrGraph Test" walks through it).
+1. Create the smallest test that exercises the feature (the README's "Adding a Graph Test" walks through it).
 2. Iterate and look at the output. To see it bigger without editing any committed file:
    - `cargo run -p tests -- --file <name> --preview 1920x1080` renders at an exact size - the usual one.
    - `cargo run -p tests -- --file <name> --preview *2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ration matters

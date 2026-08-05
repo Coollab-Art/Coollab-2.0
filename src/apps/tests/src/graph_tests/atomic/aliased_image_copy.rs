@@ -1,5 +1,5 @@
 //! End-to-end exercise of the render pass's copy-on-consume: it draws a yellow
-//! triangle *into* a blue `FlatColor` image (via a color attachment with
+//! triangle *into* a blue `FlatColorImage` image (via a color attachment with
 //! `LoadOp::Load`). That image aliases the shared `ImageLibrary` cache and
 //! also feeds another reader, so the pass must render into a private deep copy
 //! (`ImageData::deep_copy`), never into the producer's image. The output shows
@@ -21,7 +21,7 @@ pub fn test() -> Result<Ir> {
 
     // The shared producer: a blue flat color (aliases the ImageLibrary cache).
     let blue = {
-        let mut flat_color = DtnFlatColor::new();
+        let mut flat_color = DtnFlatColorImage::new();
         flat_color
             .color
             .connect(graph.add_node_constant(ColorValue::new(0., 0., 1., 1.)));

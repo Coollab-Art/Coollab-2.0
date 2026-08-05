@@ -1,11 +1,11 @@
-use crate::ir::{DataNode, InputPinView, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, impl_ir_node};
 use runtime::operations::prelude::{DataType, DtyVertexBufferLayout};
 use runtime::operations::wgpu;
 
 /// A declarative node describing a `VertexBufferLayout`.
 /// Since this evaluates entirely at compile-time during the codegen pass,
 /// it does not emit an operation but uses `impl_ir_node!` to register into `IrGraph`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnVertexBufferLayout {
     pub label: Option<String>,
     pub array_stride: wgpu::BufferAddress,
@@ -28,18 +28,4 @@ impl DtnVertexBufferLayout {
     }
 }
 
-impl DataNode for DtnVertexBufferLayout {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(DtnVertexBufferLayout => VertexBufferLayout, VertexBufferLayout);

@@ -15,7 +15,7 @@ pub use crate::operations::gpu::{
     VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
-pub use crate::operations::image::{OpFlatColorDesc, OpImageSizeDesc, OpLoadImageDesc};
+pub use crate::operations::image::{OpFlatColorImageDesc, OpImageSizeDesc, OpLoadImageDesc};
 pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;

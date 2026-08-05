@@ -18,7 +18,6 @@ use crate::glsl::{
 };
 use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
-use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
@@ -52,8 +51,7 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// `plug_unwired_value_inputs_with_variables`). Composition roles (Modifier's
 /// `inputImage`, Transition's `startImage`/`endImage`) are a convention the
 /// linker derives from the image pin names.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnIsf {
     folder: std::path::PathBuf,
     content: String,
@@ -90,17 +88,9 @@ impl DtnIsf {
     }
 }
 
-impl DataNode for DtnIsf {
-    fn label(&self) -> Option<&str> {
-        Some(&self.label)
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl DtnIsf {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
 }

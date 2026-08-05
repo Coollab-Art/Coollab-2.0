@@ -1,52 +1,65 @@
-//! Derive macro for a node's input-pin surface. Split into its own crate because
-//! proc-macro code must live in a `proc-macro = true` crate; the
+//! Derive macros generating a node's `DataNode` impl and pin constructors. Split into its own
+//! crate because proc-macro code must live in a `proc-macro = true` crate; the
 //! `ir::InputPin`/`InputPinView` types it references live in `compiler-backend::ir`
 //! (reached through `::compiler_backend`, which works inside that crate too via
 //! its `extern crate self as compiler_backend`).
 
 use proc_macro::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input};
 
-/// Derives a node's input-pin enumeration by scanning the node struct's own
-/// fields for pin types - `InputPin<T>`, `Option<InputPin<T>>` and
-/// `Vec<InputPin<T>>`; every other field is skipped. It applies to any node,
-/// atomic or composite. Generates the inherent `input_pins_impl()` /
-/// `input_pins_mut_impl()` pair a node's `DataNode` impl delegates to, plus a
-/// `Default` that names each plain pin from its field identifier
-/// (`color: InputPin::new("color")`) so those names can't drift from the fields.
+/// Generates everything a node needs beyond its own `expand_into`: the whole
+/// `DataNode` impl, plus the pin constructors that keep a pin's name equal to its
+/// field identifier.
 ///
-/// `label()` and `output_pins()` stay hand-written: they genuinely vary per node
-/// (some nodes have no label, a composite's label is not an `Option<String>`
-/// field, and a dynamic-output node computes its outputs), so generating them
-/// would cost more attributes than the delegation lines it saves.
+/// The `DataNode` impl comes from scanning the struct's own fields. Pin fields -
+/// `InputPin<T>`, `Option<InputPin<T>>` and `Vec<InputPin<T>>` - become the pin
+/// enumeration; a `label` field becomes `label()` (`Option<String>` derefs, a
+/// plain `String` is always `Some`, no field means no label); `output_pins()`
+/// delegates to an inherent `output_pins_impl(&self)`, which `impl_ir_node!`
+/// supplies for a single-output atomic and a multi-output or composite node
+/// writes itself.
 ///
-/// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.
+/// So that no pin name is ever written by hand, it also generates:
+/// - a `Default` naming each plain pin from its field identifier
+///   (`color: InputPin::new("color")`), for any node that has such a pin - opt
+///   out with `#[data_node(no_default)]` when another field has no `Default` of its
+///   own or wants a non-default value;
+/// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
+///   a struct literal, for exactly those hand-written constructors:
+///   `dtn_fft_with_pins!({ label: None, output_sample_count })`.
+///
 /// See `135-Dtn Nodes and Compiler Phases.md` and `108-Pin-Model Overhaul.md`.
-#[proc_macro_derive(InputPins, attributes(pins))]
-pub fn derive_input_pins(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(DataNode, attributes(data_node))]
+pub fn derive_data_node(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
 
     let Data::Struct(data) = &input.data else {
-        return syn::Error::new_spanned(name, "InputPins can only be derived for structs")
+        return syn::Error::new_spanned(name, "this derive only applies to structs")
             .to_compile_error()
             .into();
     };
-    let Fields::Named(fields) = &data.fields else {
-        return syn::Error::new_spanned(name, "InputPins requires named fields")
-            .to_compile_error()
-            .into();
+    // A unit struct (a source with neither pins nor a label) is the degenerate
+    // case: no fields to scan, so every generated body is the empty one.
+    let no_fields = syn::punctuated::Punctuated::new();
+    let fields = match &data.fields {
+        Fields::Named(fields) => &fields.named,
+        Fields::Unit => &no_fields,
+        Fields::Unnamed(_) => {
+            return syn::Error::new_spanned(name, "this derive requires named fields")
+                .to_compile_error()
+                .into();
+        }
     };
 
     let pin_fields: Vec<(&syn::Ident, PinShape)> = fields
-        .named
         .iter()
         .filter_map(|field| Some((field.ident.as_ref()?, pin_shape(&field.ty)?)))
         .collect();
 
     // One push/extend per pin field, in declaration order. The shared/mutable
-    // pair differs only in the reference, the cast, and the `Vec` iterator.
+    // pair differs only in the reference, the cast, and the iterator/method.
     let collect = |reference: proc_macro2::TokenStream,
                    cast: proc_macro2::TokenStream,
                    vec_iter: proc_macro2::TokenStream|
@@ -77,21 +90,35 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
         quote!(iter_mut),
     );
 
-    let default_impl = if has_pins_flag(&input.attrs, "manual_default") {
+    // Each plain pin named from its field ident, so the two can't drift. Shared
+    // by the generated `Default` and the `_with_pins!` macro.
+    let named_pins: Vec<proc_macro2::TokenStream> = pin_fields
+        .iter()
+        .filter(|(_, shape)| matches!(shape, PinShape::One))
+        .map(|(field, _)| {
+            quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) }
+        })
+        .collect();
+
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+
+    let has_fixed_pin = pin_fields
+        .iter()
+        .any(|(_, shape)| matches!(shape, PinShape::One));
+    let default_impl = if !has_fixed_pin || has_data_node_flag(&input.attrs, "no_default") {
         quote! {}
     } else {
-        let field_defaults = fields.named.iter().map(|field| {
+        let field_defaults = fields.iter().map(|field| {
             let ident = &field.ident;
             match pin_shape(&field.ty) {
-                // The pin is named after its field, so the two can't drift.
-                Some(PinShape::One) => quote! {
-                    #ident: ::compiler_backend::ir::InputPin::new(stringify!(#ident))
-                },
+                Some(PinShape::One) => {
+                    quote! { #ident: ::compiler_backend::ir::InputPin::new(stringify!(#ident)) }
+                }
                 _ => quote! { #ident: ::core::default::Default::default() },
             }
         });
         quote! {
-            impl ::core::default::Default for #name {
+            impl #impl_generics ::core::default::Default for #name #ty_generics #where_clause {
                 fn default() -> Self {
                     Self { #( #field_defaults, )* }
                 }
@@ -99,8 +126,47 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
         }
     };
 
+    // Injects the named pins into a struct literal whose other fields the caller
+    // writes. The given tokens are splatted verbatim - so field-init shorthand
+    // and arbitrary expressions both work - and the injected fields go first, so
+    // a trailing comma in the caller's list is optional either way.
+    let with_pins_macro = {
+        let macro_name = format_ident!("{}_with_pins", to_snake_case(&name.to_string()));
+        quote! {
+            #[allow(unused_macros)]
+            macro_rules! #macro_name {
+                ({ $($given:tt)* }) => {
+                    #name {
+                        #( #named_pins, )*
+                        $($given)*
+                    }
+                };
+            }
+        }
+    };
+
+    let data_node_impl = {
+        let label = label_body(fields);
+        quote! {
+            impl #impl_generics ::compiler_backend::ir::DataNode for #name #ty_generics #where_clause {
+                fn label(&self) -> ::core::option::Option<&str> {
+                    #label
+                }
+                fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
+                    self.input_pins_impl()
+                }
+                fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
+                    self.input_pins_mut_impl()
+                }
+                fn output_pins(&self) -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+                    self.output_pins_impl()
+                }
+            }
+        }
+    };
+
     quote! {
-        impl #name {
+        impl #impl_generics #name #ty_generics #where_clause {
             /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
             pub fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
                 let mut pins: ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
@@ -115,8 +181,26 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
             }
         }
         #default_impl
+        #with_pins_macro
+        #data_node_impl
     }
     .into()
+}
+
+/// `DataNode::label`'s body, from the `label` field's type: an `Option<String>`
+/// derefs, a plain `String` is always `Some`, and a node without the field has
+/// no label.
+fn label_body(
+    fields: &syn::punctuated::Punctuated<syn::Field, syn::token::Comma>,
+) -> proc_macro2::TokenStream {
+    let label = fields
+        .iter()
+        .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "label"));
+    match label.map(|field| last_segment_ident(&field.ty).as_deref() == Some("Option")) {
+        Some(true) => quote! { self.label.as_deref() },
+        Some(false) => quote! { ::core::option::Option::Some(&self.label) },
+        None => quote! { ::core::option::Option::None },
+    }
 }
 
 /// How many pins a field holds, or `None` when the field isn't a pin at all.
@@ -155,9 +239,9 @@ fn inner_type_is_pin(ty: &Type) -> bool {
     })
 }
 
-fn has_pins_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
+fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
     attrs.iter().any(|attr| {
-        if !attr.path().is_ident("pins") {
+        if !attr.path().is_ident("data_node") {
             return false;
         }
         let mut found = false;
@@ -169,4 +253,20 @@ fn has_pins_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
         });
         found
     })
+}
+
+/// `DtnFlatColorImage` -> `dtn_flat_color_image`, for the generated macro's name.
+fn to_snake_case(name: &str) -> String {
+    let mut out = String::new();
+    for (index, character) in name.char_indices() {
+        if character.is_uppercase() {
+            if index != 0 {
+                out.push('_');
+            }
+            out.extend(character.to_lowercase());
+        } else {
+            out.push(character);
+        }
+    }
+    out
 }

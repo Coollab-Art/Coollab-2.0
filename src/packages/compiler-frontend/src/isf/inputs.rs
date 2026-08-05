@@ -5,7 +5,6 @@ use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
 use crate::glsl::{glsl_type, ubo_type_override};
 use crate::uniforms::{UniformProducers, producer_for_field};
-use compiler_backend::ir::InputPin;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use std::collections::HashMap;

@@ -1,22 +1,8 @@
-use crate::ir::{DataNode, InputPinView, OutputPinSpec, impl_ir_node};
+use crate::ir::{DataNode, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// The ambient wall-clock date.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnCurrentDate;
 
-impl DataNode for DtnCurrentDate {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        vec![]
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        vec![]
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        Self::output_pins_impl()
-    }
-}
 impl_ir_node!(DtnCurrentDate => Date, CurrentDate);

@@ -1,6 +1,5 @@
 use crate::DtnFullscreenPass;
 use compiler_backend::ir::*;
-use ir_derive::InputPins;
 use runtime::operations::prelude::{DataType, DtyDepth, DtyImage};
 use runtime::operations::wgpu;
 use utils::Result;
@@ -10,34 +9,21 @@ use utils::Result;
 /// can't be one directly - it is not filterable-float and can't go through the
 /// ISF sampling path `DtnSideBySide` uses). The output image takes the depth
 /// texture's own size.
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnDepthToImage {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
 }
 
 impl DtnDepthToImage {
-    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self {
-            label: None,
-            depth: InputPin::new("depth"),
-        }
+        Self::default()
     }
 }
 
-impl DataNode for DtnDepthToImage {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl DtnDepthToImage {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
 }

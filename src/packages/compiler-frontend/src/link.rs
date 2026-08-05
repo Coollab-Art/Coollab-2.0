@@ -171,11 +171,11 @@ fn label(layer: &IrNode) -> &str {
     layer.label().unwrap_or("<unnamed>")
 }
 
-/// The magenta debug fallback image: a `FlatColor` op the linker wires into a pin
+/// The magenta debug fallback image: a `FlatColorImage` op the linker wires into a pin
 /// that has no real producer. Returns its output.
 fn add_magenta_fallback(parent: &mut IrGraph) -> OutputPin<DtyImage> {
     let color = parent.add_node_constant(ColorValue::new(1., 0., 1., 1.));
-    let mut flat_color = DtnFlatColor::new();
+    let mut flat_color = DtnFlatColorImage::new();
     flat_color.color.connect(color);
     flat_color
         .size
@@ -353,7 +353,7 @@ mod tests {
         );
 
         // The modifier node (whichever index; magenta nodes precede it) has its
-        // `aux` pin fed by a FlatColor (the magenta fallback).
+        // `aux` pin fed by a FlatColorImage (the magenta fallback).
         let aux_from = scene
             .nodes
             .iter()
@@ -361,7 +361,7 @@ mod tests {
             .find(|pin| pin.name() == "aux")
             .and_then(|pin| pin.from())
             .expect("aux pin should be plugged with magenta");
-        assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColor(_)));
+        assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColorImage(_)));
 
         // The whole scene codegens (every pin is plugged).
         assert!(codegen(&scene).is_ok());

@@ -1,12 +1,10 @@
 use crate::ir::{
-    ConnectInto, DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, NodeOutputs,
-    OutputPinSpec, TypedDataNode, connected_pin,
+    ConnectInto, DataNode, InputPin, IntoIrNode, IrGraph, IrNode, NodeOutputs, OutputPinSpec,
+    TypedDataNode, connected_pin,
 };
-use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone, InputPins)]
-#[pins(manual_default)]
+#[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
@@ -27,25 +25,6 @@ pub struct DtnRenderPass {
     pub vertex_end: InputPin<DtyUint>,
     pub(crate) instance_start: Option<InputPin<DtyUint>>,
     pub(crate) instance_end: Option<InputPin<DtyUint>>,
-}
-
-impl Default for DtnRenderPass {
-    fn default() -> Self {
-        Self {
-            label: None,
-            pipeline: InputPin::new("pipeline"),
-            render_size: InputPin::new("render_size"),
-            bind_groups: Vec::new(),
-            depth_stencil_attachment: None,
-            color_attachments: Vec::new(),
-            vertex_buffers: Vec::new(),
-            index_buffer: None,
-            vertex_end: InputPin::new("vertex_end"),
-            vertex_start: None,
-            instance_start: None,
-            instance_end: None,
-        }
-    }
 }
 
 impl DtnRenderPass {
@@ -130,19 +109,9 @@ impl DtnRenderPass {
     }
 }
 
-impl DataNode for DtnRenderPass {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.input_pins_impl()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.input_pins_mut_impl()
-    }
-    /// One image output per color attachment (named after the attachment pin),
-    /// plus `"depth"` when a depth texture is attached.
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl DtnRenderPass {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         let mut pins: Vec<OutputPinSpec> = self
             .color_attachments
             .iter()

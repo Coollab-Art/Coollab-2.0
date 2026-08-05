@@ -1,6 +1,6 @@
 use crate::ir::{
-    AnyDataNode, DataNode, DtnGraphInput, InputPin, InputPinView, IrGraph, NodeIndex, NodeOutputs,
-    OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
+    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, NodeOutputs, OutputPin,
+    OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use runtime::operations::prelude::WithDataType;
 use utils::Result;
@@ -14,7 +14,7 @@ use utils::Result;
 /// Its children live in their own address space (`NodeIndex` into `nodes`), so a
 /// child's producers are only addresses until expansion translates them into the
 /// target `IrGraph`'s real producers. See `135-Dtn Nodes and Compiler Phases.md`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, DataNode)]
 pub struct DataGraph {
     nodes: Vec<Box<dyn AnyDataNode>>,
     /// Named boundary inputs the parent feeds. `DtnGraphInput` nodes inside the
@@ -124,23 +124,9 @@ fn translate(
         .at(address.output)
 }
 
-impl DataNode for DataGraph {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.inputs
-            .iter()
-            .map(|pin| pin as &dyn InputPinView)
-            .collect()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.inputs
-            .iter_mut()
-            .map(|pin| pin as &mut dyn InputPinView)
-            .collect()
-    }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+impl DataGraph {
+    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
             .map(|(name, output)| OutputPinSpec::new(name.clone(), output.data_type()))
@@ -160,7 +146,7 @@ impl TypedDataNode for DataGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnFlatColor, DtnRenderSize, codegen};
+    use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, codegen};
     use values::prelude::ColorValue;
 
     /// Two children wired to each other flatten into one `IrGraph`, and the
@@ -174,7 +160,7 @@ mod tests {
             .unwrap();
         let size = data_graph.add_node(DtnRenderSize).sole().unwrap();
         let flat_color = {
-            let mut flat_color = DtnFlatColor::new();
+            let mut flat_color = DtnFlatColorImage::new();
             flat_color.color.connect(color).unwrap();
             flat_color.size.connect(size).unwrap();
             data_graph.add_node(flat_color)
@@ -204,7 +190,7 @@ mod tests {
         let mut outer = DataGraph::new();
         let inner_size = outer.add_node(inner).sole().unwrap();
         let flat_color = {
-            let mut flat_color = DtnFlatColor::new();
+            let mut flat_color = DtnFlatColorImage::new();
             flat_color
                 .color
                 .connect(
