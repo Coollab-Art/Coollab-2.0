@@ -16,24 +16,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// `Default` that names each plain pin from its field identifier
 /// (`color: InputPin::new("color")`) so those names can't drift from the fields.
 ///
-/// **An `Option` pin field defaults to `None` because `None` means the pin does
-/// not *exist*** - not that it exists unconnected (that is an `InputPin` whose
-/// `from` is `None`). An absent pin is skipped in the enumeration and lets
-/// codegen fall back to the input's identity, whereas a present-but-unplugged
-/// one is a codegen *error* - so defaulting to `Some(InputPin::new(field))`
-/// would turn every optional pin into a required one. Such a pin is created by
-/// the node's own `set_*` method, which names it; that name is usually the field
-/// ident but deliberately isn't always (`DtnRenderPass`'s
-/// `depth_stencil_attachment` field is the pin `"depth"`, matching its output
-/// pin). `Vec` pin fields default to empty for the same reason, and their names
-/// can't come from the field at all - there are N of them, named per element
-/// (positionally, or after the shader binding / layout field each one fills).
-///
 /// `label()` and `output_pins()` stay hand-written: they genuinely vary per node
 /// (some nodes have no label, a composite's label is not an `Option<String>`
 /// field, and a dynamic-output node computes its outputs), so generating them
-/// would cost more attributes than the delegation lines it saves. Hence the name:
-/// this derive covers the *input* pins only.
+/// would cost more attributes than the delegation lines it saves.
 ///
 /// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.
 /// See `135-Dtn Nodes and Compiler Phases.md` and `108-Pin-Model Overhaul.md`.
