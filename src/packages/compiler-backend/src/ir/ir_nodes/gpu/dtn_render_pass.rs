@@ -2,10 +2,10 @@ use crate::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, NodeOutputs,
     OutputPinSpec, TypedDataNode, connected_pin,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnRenderPass {
     pub label: Option<String>,

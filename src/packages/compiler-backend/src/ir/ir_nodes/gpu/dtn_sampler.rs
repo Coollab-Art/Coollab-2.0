@@ -1,11 +1,11 @@
 use crate::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// See `134-Sampler as IR Node.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnSampler {
     pub label: Option<String>,

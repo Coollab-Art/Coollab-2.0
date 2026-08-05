@@ -7,7 +7,7 @@
 //! `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`, and
 //! `93-Compiler Frontend Backend Split.md`.
 
-// So the absolute `::compiler_backend::ir::*` paths the `NodePins` derive emits
+// So the absolute `::compiler_backend::ir::*` paths the `InputPins` derive emits
 // resolve here too, not only in the crates that depend on us.
 extern crate self as compiler_backend;
 

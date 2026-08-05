@@ -1,10 +1,10 @@
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
 /// Produces a depth texture initialized to a specific size.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnUninitializedDepth {
     pub label: Option<String>,

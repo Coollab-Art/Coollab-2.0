@@ -1,10 +1,10 @@
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// The dedicated `Time -> Float` conversion node: extracts a `component` of its
 /// `Time` input in a `unit`. See `120-Convert Redesign.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnConvertTimeToFloat {
     pub label: Option<String>,

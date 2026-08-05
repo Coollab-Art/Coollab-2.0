@@ -3,7 +3,7 @@ use compiler_backend::ir::{
     DtnShaderModule, DtnUniformBuffer, DtnVariable, InputPinView, IntoOutputPin, IrGraph,
     OutputPin, OutputPinSpec, TypedDataNode,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::{
     prelude::{
         DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
@@ -33,7 +33,7 @@ const BIND_GROUP_INDEX: u32 = 0;
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnShadertoy {
     shader_code: String,

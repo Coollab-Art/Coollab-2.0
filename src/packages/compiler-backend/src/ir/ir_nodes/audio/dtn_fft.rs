@@ -1,9 +1,9 @@
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Computes FFT on each channel of its audio buffer input. See `56-ISF Audio.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnFft {
     pub label: Option<String>,

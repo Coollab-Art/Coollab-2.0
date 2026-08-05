@@ -1,7 +1,7 @@
 use crate::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
@@ -10,7 +10,7 @@ use runtime::operations::wgpu;
 /// nodes the bind groups are built from, so the layout is shared by identity.
 /// Outputs a `RenderPipeline`.
 /// See `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnRenderPipeline {
     pub label: Option<String>,

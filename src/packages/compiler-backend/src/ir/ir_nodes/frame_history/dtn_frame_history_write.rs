@@ -1,7 +1,7 @@
 use crate::ir::{
     DataNode, InputPin, InputPinView, IntoIrNode, IrGraph, IrNode, OutputPinSpec, TypedDataNode,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// An output-less side-effecting sink: captures its input image into the
@@ -10,7 +10,7 @@ use runtime::operations::prelude::*;
 /// is allowed to look (1 for ISF ping-pong feedback); the ring keeps just enough
 /// to answer that. Consumers wanting the current frame read its producer directly.
 /// See `104-Zero-Output IrNodes.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnFrameHistoryWrite {
     pub history_id: FrameHistoryId,

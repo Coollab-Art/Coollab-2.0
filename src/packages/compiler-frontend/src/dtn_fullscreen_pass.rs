@@ -1,7 +1,7 @@
 use crate::BindGroupLayouts;
 use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
 use compiler_backend::ir::{self, *};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, ShaderStage,
 };
@@ -50,7 +50,7 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
 /// let color = graph.add_node(pass)?;
 /// ```
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnFullscreenPass {
     pub label: Option<String>,

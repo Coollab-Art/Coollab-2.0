@@ -22,7 +22,7 @@
 //! itself a lowering).
 //!
 //! Each node is a concrete type implementing `DataNode` (its pin surface, from
-//! `#[derive(NodePins)]`) plus `TypedDataNode` (the one `expand_into` it
+//! `#[derive(InputPins)]`) plus `TypedDataNode` (the one `expand_into` it
 //! writes); `add_node` hands back that node's own `Outputs` - `OutputPin<T>` for
 //! a single statically-typed output, `NodeOutputs` (explicit selection) when the
 //! output set is build-time-variable, `()` for a sink, `Result<..>` for a

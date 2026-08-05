@@ -10,32 +10,45 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 
 /// Derives a node's input-pin enumeration by scanning the node struct's own
 /// fields for pin types - `InputPin<T>`, `Option<InputPin<T>>` and
-/// `Vec<InputPin<T>>`; every other field is skipped, so it applies to any node,
+/// `Vec<InputPin<T>>`; every other field is skipped. It applies to any node,
 /// atomic or composite. Generates the inherent `input_pins_impl()` /
 /// `input_pins_mut_impl()` pair a node's `DataNode` impl delegates to, plus a
-/// `Default` that names each pin from its field identifier
-/// (`color: InputPin::new("color")`) so pin names can't drift from the fields.
-/// Optional and `Vec` pin fields default to `None` / empty.
+/// `Default` that names each plain pin from its field identifier
+/// (`color: InputPin::new("color")`) so those names can't drift from the fields.
+///
+/// **An `Option` pin field defaults to `None` because `None` means the pin does
+/// not *exist*** - not that it exists unconnected (that is an `InputPin` whose
+/// `from` is `None`). An absent pin is skipped in the enumeration and lets
+/// codegen fall back to the input's identity, whereas a present-but-unplugged
+/// one is a codegen *error* - so defaulting to `Some(InputPin::new(field))`
+/// would turn every optional pin into a required one. Such a pin is created by
+/// the node's own `set_*` method, which names it; that name is usually the field
+/// ident but deliberately isn't always (`DtnRenderPass`'s
+/// `depth_stencil_attachment` field is the pin `"depth"`, matching its output
+/// pin). `Vec` pin fields default to empty for the same reason, and their names
+/// can't come from the field at all - there are N of them, named per element
+/// (positionally, or after the shader binding / layout field each one fills).
 ///
 /// `label()` and `output_pins()` stay hand-written: they genuinely vary per node
 /// (some nodes have no label, a composite's label is not an `Option<String>`
 /// field, and a dynamic-output node computes its outputs), so generating them
-/// would cost more attributes than the delegation lines it saves.
+/// would cost more attributes than the delegation lines it saves. Hence the name:
+/// this derive covers the *input* pins only.
 ///
 /// Opt out of the generated `Default` with a struct-level `#[pins(manual_default)]`.
 /// See `135-Dtn Nodes and Compiler Phases.md` and `108-Pin-Model Overhaul.md`.
-#[proc_macro_derive(NodePins, attributes(pins))]
-pub fn derive_node_pins(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(InputPins, attributes(pins))]
+pub fn derive_input_pins(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
 
     let Data::Struct(data) = &input.data else {
-        return syn::Error::new_spanned(name, "NodePins can only be derived for structs")
+        return syn::Error::new_spanned(name, "InputPins can only be derived for structs")
             .to_compile_error()
             .into();
     };
     let Fields::Named(fields) = &data.fields else {
-        return syn::Error::new_spanned(name, "NodePins requires named fields")
+        return syn::Error::new_spanned(name, "InputPins requires named fields")
             .to_compile_error()
             .into();
     };

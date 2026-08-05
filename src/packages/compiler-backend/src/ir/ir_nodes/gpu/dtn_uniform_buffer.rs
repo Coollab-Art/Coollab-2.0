@@ -1,7 +1,7 @@
 use crate::ir::{
     DataNode, InputPin, InputPinView, OutputPinSpec, TypedAtConstruction, UboLayout, impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// A single uniform buffer, which may be shared between several render passes.
@@ -13,7 +13,7 @@ use runtime::operations::prelude::*;
 /// `95-Uniform Buffer Pins and Backend Layout.md`,
 /// `110-Bind Groups from Shader Reflection.md`, `118-UBO Field Type Checking.md`,
 /// and `120-Convert Redesign.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnUniformBuffer {
     pub label: Option<String>,

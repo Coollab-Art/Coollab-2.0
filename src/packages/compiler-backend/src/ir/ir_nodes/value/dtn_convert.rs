@@ -3,14 +3,14 @@ use crate::ir::{
     OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use derivative::Derivative;
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
 /// `to`. Built via the typed `DtnConvertTo<To>`. The conversion itself lives
 /// in `convert_value` (runtime); `codegen` rejects an unsupported `from -> to`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,

@@ -18,7 +18,7 @@ use crate::glsl::{
 };
 use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
@@ -52,7 +52,7 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// `plug_unwired_value_inputs_with_variables`). Composition roles (Modifier's
 /// `inputImage`, Transition's `startImage`/`endImage`) are a convention the
 /// linker derives from the image pin names.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnIsf {
     folder: std::path::PathBuf,

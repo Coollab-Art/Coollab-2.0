@@ -2,14 +2,14 @@ use crate::isf::DtnIsf;
 use compiler_backend::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, IrGraph, OutputPin, OutputPinSpec, TypedDataNode,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::{DataType, DtyImage};
 use std::path::Path;
 use utils::Result;
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnSideBySide {
     pub label: Option<String>,

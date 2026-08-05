@@ -1,6 +1,6 @@
 use crate::DtnFullscreenPass;
 use compiler_backend::ir::*;
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::{DataType, DtyDepth, DtyImage};
 use runtime::operations::wgpu;
 use utils::Result;
@@ -10,7 +10,7 @@ use utils::Result;
 /// can't be one directly - it is not filterable-float and can't go through the
 /// ISF sampling path `DtnSideBySide` uses). The output image takes the depth
 /// texture's own size.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnDepthToImage {
     pub label: Option<String>,

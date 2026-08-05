@@ -1,5 +1,5 @@
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 /// node; see `88-DtnFlatColor Color Pin.md`. The `size` pin (normally fed by
 /// `DtnRenderSize`) sizes the image so it fills its target rather than being
 /// letterboxed at the output boundary; see `103-FlatColor Output Size Pin.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 pub struct DtnFlatColor {
     pub label: Option<String>,
     pub color: InputPin<DtyColor>,

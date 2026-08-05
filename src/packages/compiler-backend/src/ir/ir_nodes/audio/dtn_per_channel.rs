@@ -1,10 +1,10 @@
 use crate::ir::{AnyDataNode, DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Runs `inner` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding
 /// the decorator's `audio` pin.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnPerChannel {
     pub label: Option<String>,

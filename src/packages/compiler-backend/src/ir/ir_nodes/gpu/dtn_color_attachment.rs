@@ -1,12 +1,12 @@
 use crate::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// A color attachment that binds an image and an optional clear color (no clear
 /// color -> the pass loads/preserves the incoming image).
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 pub struct DtnColorAttachment {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,

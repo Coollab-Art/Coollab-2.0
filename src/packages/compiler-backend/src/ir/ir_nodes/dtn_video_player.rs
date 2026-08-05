@@ -1,13 +1,13 @@
 // See `66-Video Playback Node.md`
 
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Plays back a video file, decoding frames sequentially with looping. The
 /// playback time (seconds) flows in through the `time` pin - wire a `Time`
 /// variable through an `DtnConvertTimeToFloat`. See `66-Video Playback Node.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnVideoPlayer {
     pub label: Option<String>,

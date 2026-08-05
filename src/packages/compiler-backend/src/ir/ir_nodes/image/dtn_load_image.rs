@@ -1,12 +1,12 @@
 // See `90-DtnLoadImage Path Pin and Preload Context.md` and `60-Lock Contention and Image Preloading.md`
 
 use crate::ir::{DataNode, InputPin, InputPinView, OutputPinSpec, impl_ir_node};
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Loads an image from disk into a GPU texture. Hot-reloads on disk changes
 /// when `is_hot_reloaded` is set.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnLoadImage {
     pub label: Option<String>,

@@ -1,13 +1,13 @@
 use crate::ir::{
     ConnectInto, DataNode, InputPin, InputPinView, OutputPinSpec, connected_pin, impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// A depth attachment: binds a depth texture and an optional clear value. With a
 /// clear value the pass clears the depth at its start; without one it loads
 /// (preserves) the incoming depth. See `128-Depth-Stencil Attachment.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 pub struct DtnDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,

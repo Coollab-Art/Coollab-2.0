@@ -2,14 +2,14 @@ use crate::ir::{
     DataNode, InputPin, InputPinView, IntoOutputPin, OutputPinSpec, TypedAtConstruction,
     impl_ir_node,
 };
-use ir_derive::NodePins;
+use ir_derive::InputPins;
 use runtime::operations::prelude::*;
 
 /// Entries are name-only: each pin is named after the shader binding it fills,
 /// and codegen resolves name -> binding number against the connected
 /// DtnBindGroupLayout`'s named entries. See `115-Bind Groups and Layouts as IR Nodes.md`
 /// and `110-Bind Groups from Shader Reflection.md`.
-#[derive(Debug, Clone, NodePins)]
+#[derive(Debug, Clone, InputPins)]
 #[pins(manual_default)]
 pub struct DtnBindGroup {
     pub label: Option<String>,
