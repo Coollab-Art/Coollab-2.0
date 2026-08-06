@@ -174,12 +174,10 @@ fn label(layer: &IrNode) -> &str {
 /// The magenta debug fallback image: a `FlatColorImage` op the linker wires into a pin
 /// that has no real producer. Returns its output.
 fn add_magenta_fallback(parent: &mut IrGraph) -> OutputPin<DtyImage> {
-    let color = parent.add_node_constant(ColorValue::new(1., 0., 1., 1.));
+    let color = parent.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
     let mut flat_color = DtnFlatColorImage::new();
     flat_color.color.connect(color);
-    flat_color
-        .size
-        .connect(parent.add_node(DtnRenderSize));
+    flat_color.size.connect(parent.add_node(DtnRenderSize));
     parent.add_node(flat_color)
 }
 
@@ -191,7 +189,7 @@ mod tests {
     /// A generator leaf (a LoadImage graph, no image inputs), returned as a node.
     fn generator(label: &str) -> IrNode {
         let mut graph = IrGraph::new();
-        let path = graph.add_node_constant(PathValue::new("dummy.png"));
+        let path = graph.add_node(DtnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some(label.to_owned());
         load_image.path.connect(path);
@@ -219,7 +217,7 @@ mod tests {
     /// The generator body shared by the leaf builders (a LoadImage with an output).
     fn generator_graph(label: &str) -> IrGraph {
         let mut graph = IrGraph::new();
-        let path = graph.add_node_constant(PathValue::new("dummy.png"));
+        let path = graph.add_node(DtnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = DtnLoadImage::new();
         load_image.path.connect(path);
         let idx = graph.add_node(load_image);
@@ -322,7 +320,7 @@ mod tests {
     #[test]
     fn link_modifier_chain_onto_rejects_generator() {
         let mut parent = IrGraph::new();
-        let path = parent.add_node_constant(PathValue::new("dummy.png"));
+        let path = parent.add_node(DtnConstant::new(PathValue::new("dummy.png")));
         let mut load_image = DtnLoadImage::new();
         load_image.path.connect(path);
         let upstream = parent.add_node(load_image);
@@ -361,7 +359,10 @@ mod tests {
             .find(|pin| pin.name() == "aux")
             .and_then(|pin| pin.from())
             .expect("aux pin should be plugged with magenta");
-        assert!(matches!(scene.nodes[aux_from.node.0], IrNode::FlatColorImage(_)));
+        assert!(matches!(
+            scene.nodes[aux_from.node.0],
+            IrNode::FlatColorImage(_)
+        ));
 
         // The whole scene codegens (every pin is plugged).
         assert!(codegen(&scene).is_ok());

@@ -297,7 +297,7 @@ impl TypedDataNode for DtnFullscreenPass {
         // Bufferless: three vertices, no vertex or index buffer.
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         for (group_index, entries) in entries_per_group.into_iter().enumerate() {
             if entries.is_empty() {
                 continue; // An empty group has no layout node and needs no bind group.
@@ -313,7 +313,9 @@ impl TypedDataNode for DtnFullscreenPass {
         layouts.verify_all_bind_groups_created()?;
 
         let render_pass = graph.add_node(render_pass);
-        render_pass.output_pin_named("color")?.try_typed::<DtyImage>()
+        render_pass
+            .output_pin_named("color")?
+            .try_typed::<DtyImage>()
     }
 }
 
@@ -413,17 +415,17 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let image = {
             let mut load = DtnLoadImage::new();
             load.path
-                .connect(graph.add_node_constant(PathValue::new("dummy.png")));
+                .connect(graph.add_node(DtnConstant::new(PathValue::new("dummy.png"))));
             graph.add_node(load)
         };
         let sampler = {
             let mut sampler = DtnSampler::new();
-            let linear = graph.add_node_constant(SamplerFilter::Linear);
+            let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
             sampler.magnification.connect(linear);
             sampler.minification.connect(linear);
             sampler
                 .mipmap_mode
-                .connect(graph.add_node_constant(MipmapMode::Off));
+                .connect(graph.add_node(DtnConstant::new(MipmapMode::Off)));
             graph.add_node(sampler)
         };
 
@@ -432,12 +434,11 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
             pass.render_size.connect(render_size);
-            let mut attachment =
-                DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
             pass.color_attachment
                 .connect(graph.add_node(attachment).unwrap());
             pass.input_pin("t_diffuse").unwrap().connect(image).unwrap();
@@ -447,11 +448,11 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 .unwrap();
             pass.input_pin("brightness")
                 .unwrap()
-                .connect(graph.add_node_constant(FloatValue(0.5)))
+                .connect(graph.add_node(DtnConstant::new(FloatValue(0.5))))
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node_constant(Vec4Value(glam::Vec4::ONE)))
+                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::ONE))))
                 .unwrap();
             graph.add_node(pass).unwrap()
         };
@@ -473,7 +474,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
         pass.color_attachment
             .connect(graph.add_node(attachment).unwrap());
         assert!(graph.add_node(pass).is_err());

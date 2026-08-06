@@ -43,7 +43,7 @@ impl_ir_node!(DtnUniformBuffer => UniformBuffer, UniformBuffer);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{IrGraph, UboField};
+    use crate::ir::{DtnConstant, IrGraph, UboField};
     use values::prelude::FloatValue;
 
     fn layout(fields: Vec<(&str, DataType)>) -> UboLayout {
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0));
+        let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.data_type(), DataType::Float);
@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0));
+        let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }

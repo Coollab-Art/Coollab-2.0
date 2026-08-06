@@ -72,8 +72,9 @@ fn main() -> @location(0) vec4f {
     let color_attachment = {
         let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         color_attachment.size.connect(render_size);
-        color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(color_attachment)?
     };
 
@@ -85,7 +86,7 @@ fn main() -> @location(0) vec4f {
         render_pass.add_vertex_buffer(vertex_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(4)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(4))));
         graph.add_node(render_pass).output_pin_named("color")?
     };
 

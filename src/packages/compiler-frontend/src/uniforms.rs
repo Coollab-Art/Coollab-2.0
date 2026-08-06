@@ -115,7 +115,7 @@ values::for_each_value_variant!(define_convert_to);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::{UboField, UboLayout};
+    use compiler_backend::ir::{DtnConstant, UboField, UboLayout};
     use utils::ImageSize;
     use values::prelude::{FloatValue, ImageSizeValue};
 
@@ -137,7 +137,9 @@ mod tests {
     #[test]
     fn matching_type_connects_directly() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
+        let producer = graph
+            .add_node(DtnConstant::new(FloatValue(0.0)))
+            .into_output_pin();
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
         connect_uniforms(&mut ubo, vec![("a".to_owned(), producer)]).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
@@ -149,10 +151,10 @@ mod tests {
     fn mismatched_type_errors() {
         let mut graph = IrGraph::new();
         let producer = graph
-            .add_node_constant(ImageSizeValue(ImageSize {
+            .add_node(DtnConstant::new(ImageSizeValue(ImageSize {
                 width: 1,
                 height: 1,
-            }))
+            })))
             .into_output_pin();
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Vec2)]));
         assert!(connect_uniforms(&mut ubo, vec![("a".to_owned(), producer)]).is_err());
@@ -164,16 +166,18 @@ mod tests {
     fn producer_for_field_converts_only_when_needed() {
         let mut graph = IrGraph::new();
         let size = graph
-            .add_node_constant(ImageSizeValue(ImageSize {
+            .add_node(DtnConstant::new(ImageSizeValue(ImageSize {
                 width: 1,
                 height: 1,
-            }))
+            })))
             .into_output_pin();
         let converted = producer_for_field(&mut graph, size, "vec2").unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);
         assert_ne!(converted.address, size.address);
 
-        let float = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
+        let float = graph
+            .add_node(DtnConstant::new(FloatValue(0.0)))
+            .into_output_pin();
         let untouched = producer_for_field(&mut graph, float, "float").unwrap();
         assert_eq!(untouched.address, float.address);
     }
@@ -185,10 +189,10 @@ mod tests {
     fn convert_to_reifies_the_runtime_data_type() {
         let mut graph = IrGraph::new();
         let producer = graph
-            .add_node_constant(ImageSizeValue(ImageSize {
+            .add_node(DtnConstant::new(ImageSizeValue(ImageSize {
                 width: 1,
                 height: 1,
-            }))
+            })))
             .into_output_pin();
         let converted = convert_to(&mut graph, producer, DataType::Vec2).unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);
@@ -198,7 +202,9 @@ mod tests {
     #[test]
     fn convert_to_a_non_value_type_errors() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node_constant(FloatValue(0.0)).into_output_pin();
+        let producer = graph
+            .add_node(DtnConstant::new(FloatValue(0.0)))
+            .into_output_pin();
         assert!(convert_to(&mut graph, producer, DataType::Image).is_err());
     }
 }

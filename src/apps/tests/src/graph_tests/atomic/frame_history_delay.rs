@@ -32,9 +32,8 @@ pub fn test() -> Result<Ir> {
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
     let read = {
         let mut read = DtnFrameHistoryRead::new(history_id, magenta_fallback()?);
-        read
-            .frames_ago
-            .connect(main.add_node_constant(IntValue(FRAMES_AGO)));
+        read.frames_ago
+            .connect(main.add_node(DtnConstant::new(IntValue(FRAMES_AGO))));
         main.add_node(read)
     };
     main.set_output(read);
@@ -44,7 +43,9 @@ pub fn test() -> Result<Ir> {
 
 fn magenta_fallback() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()?;
+    let color = graph
+        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
+        .output_pin()?;
     let size = graph.add_node(DtnRenderSize).output_pin()?;
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();

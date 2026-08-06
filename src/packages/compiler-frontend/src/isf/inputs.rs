@@ -258,7 +258,7 @@ fn add_image_node(
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
 ) {
-    let path_source = graph.add_node_constant(PathValue::new(path));
+    let path_source = graph.add_node(DtnConstant::new(PathValue::new(path)));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);

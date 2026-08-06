@@ -53,10 +53,10 @@ pub fn test() -> Result<Ir> {
 
     let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id));
     let filter = graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(filter_id));
-    let target_size = graph.add_node_constant(ImageSizeValue(ImageSize {
+    let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,
-    }));
+    })));
     let resize = {
         let mut resize = DtnResizeImage::new();
         resize.image.connect(load_image);

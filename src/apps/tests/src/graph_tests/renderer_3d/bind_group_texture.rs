@@ -79,21 +79,20 @@ pub fn test() -> Result<Ir> {
     // Image loading
     let image = {
         let mut load = DtnLoadImage::new();
-        load
-            .path
-            .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
+        load.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
         graph.add_node(load)
     };
 
     // Sampler: textured geometry can minify, so it wants the mip chain.
     let sampler = {
         let mut sampler = DtnSampler::new();
-        let linear = graph.add_node_constant(SamplerFilter::Linear);
+        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
         sampler.magnification.connect(linear);
         sampler.minification.connect(linear);
         sampler
             .mipmap_mode
-            .connect(graph.add_node_constant(MipmapMode::Linear));
+            .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
         graph.add_node(sampler)
     };
 
@@ -138,8 +137,9 @@ pub fn test() -> Result<Ir> {
     let color_attachment = {
         let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         color_attachment.size.connect(render_size);
-        color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(color_attachment)?
     };
 
@@ -153,7 +153,7 @@ pub fn test() -> Result<Ir> {
         render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(index_count)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(index_count))));
         graph.add_node(render_pass)
     };
 

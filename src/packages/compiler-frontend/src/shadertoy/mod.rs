@@ -1,5 +1,5 @@
 use compiler_backend::ir::{
-    DataNode, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
+    DataNode, DtnConstant, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
     DtnShaderModule, DtnUniformBuffer, DtnVariable, IntoOutputPin, IrGraph, OutputPin,
     OutputPinSpec, TypedDataNode,
 };
@@ -16,12 +16,12 @@ use values::prelude::{
 };
 use variables::prelude::{NamedVariable, VariableId};
 
+use crate::DtnInitialColorAttachment;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
-use crate::DtnInitialColorAttachment;
 use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
@@ -214,7 +214,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         )?;
     }
     if contains_keyword(shader_code, "iMouse") {
-        let producer = graph_desc.add_node_constant(Vec4Value::new(0., 0., 0., 0.));
+        let producer = graph_desc.add_node(DtnConstant::new(Vec4Value::new(0., 0., 0., 0.)));
         add_builtin_uniform(
             code_builder,
             uniforms,
@@ -374,8 +374,9 @@ pub(super) fn create_render_pass_node(
     let color_attachment = {
         let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         color_attachment.size.connect(render_size);
-        color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
         graph.add_node(color_attachment)?
     };
 
@@ -387,12 +388,14 @@ pub(super) fn create_render_pass_node(
         // Bufferless fullscreen triangle.
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         render_pass.add_bind_group(bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };
-    render_pass.output_pin_named("color")?.try_typed::<DtyImage>()
+    render_pass
+        .output_pin_named("color")?
+        .try_typed::<DtyImage>()
 }
 
 impl TypedDataNode for DtnShadertoy {

@@ -2,7 +2,7 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{DtnDepthToImage, DtnInitialDepthStencilAttachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
-use values::prelude::{UintValue};
+use values::prelude::UintValue;
 
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
@@ -79,7 +79,8 @@ pub fn test() -> Result<Ir> {
     let render_size = graph.add_node(DtnRenderSize);
 
     let depth_stencil_attachment = {
-        let mut depth_stencil_attachment = DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+        let mut depth_stencil_attachment =
+            DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         depth_stencil_attachment.size.connect(render_size);
         graph.add_node(depth_stencil_attachment)?
     };
@@ -95,7 +96,7 @@ pub fn test() -> Result<Ir> {
         render_pass.set_index_buffer(index_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(index_count)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(index_count))));
         graph.add_node(render_pass)
     };
 

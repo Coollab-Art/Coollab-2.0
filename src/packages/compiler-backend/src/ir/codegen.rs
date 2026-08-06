@@ -968,7 +968,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
             color_attachment.image.connect(image).unwrap();
@@ -1040,7 +1040,7 @@ mod tests {
         let image_a = add_uninitialized_image(&mut graph);
         let image_b = add_uninitialized_image(&mut graph);
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
-        graph.set_output(pass.get("attachment_1").unwrap());
+        graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
         let seq = codegen(&graph).unwrap();
 
@@ -1066,7 +1066,7 @@ mod tests {
         let pass = add_render_pass(&mut graph, vec![image]);
         // Another reader of the same image.
         graph.add_node(DtnImageSize::new(image));
-        graph.set_output(pass.get("attachment_0").unwrap());
+        graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
         let seq = codegen(&graph).unwrap();
 
@@ -1118,7 +1118,8 @@ mod tests {
         let mut graph = IrGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
         let node = {
-            let mut node = DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
+            let mut node =
+                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
             node.time.connect(time).unwrap();
             graph.add_node(node)
         };
@@ -1153,7 +1154,8 @@ mod tests {
     fn transparent_generator() -> DataGraph {
         let mut graph = DataGraph::new();
         let color = graph
-            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).output_pin()
+            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
+            .output_pin()
             .unwrap();
         let size = graph.add_node(DtnRenderSize).output_pin().unwrap();
         let mut flat = DtnFlatColorImage::new();
@@ -1175,11 +1177,11 @@ mod tests {
         let read = {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
             read.frames_ago
-                .connect(graph.add_node_constant(IntValue(1)));
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             graph.add_node(read)
         };
 
-        let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
         let produced = {
             let mut produced = DtnFlatColorImage::new();
             produced.color.connect(color);
@@ -1243,7 +1245,8 @@ mod tests {
                 .frames_ago
                 .connect(
                     inner
-                        .add_node(DtnConstant::new(IntValue(1))).output_pin()
+                        .add_node(DtnConstant::new(IntValue(1)))
+                        .output_pin()
                         .unwrap(),
                 )
                 .unwrap();
@@ -1262,7 +1265,7 @@ mod tests {
             let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
             parent_read
                 .frames_ago
-                .connect(parent.add_node_constant(IntValue(1)));
+                .connect(parent.add_node(DtnConstant::new(IntValue(1))));
             parent.add_node(parent_read)
         };
         let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
@@ -1293,7 +1296,7 @@ mod tests {
     #[test]
     fn codegens_a_constant_fed_load_image() {
         let mut graph = IrGraph::new();
-        let path = graph.add_node_constant(PathValue::new("a.png"));
+        let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
         let load = {
             let mut load_image = DtnLoadImage::new();
             load_image.label = Some("load".to_owned());
@@ -1353,7 +1356,7 @@ mod tests {
         render_pass.render_size.connect(render_size);
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1437,7 +1440,7 @@ mod tests {
 
     /// A `FlatColorImage` producer to feed a bind group's texture entry pin.
     fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
-        let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
         let mut flat = DtnFlatColorImage::new();
         flat.color.connect(color);
         flat.size.connect(graph.add_node(DtnRenderSize));
@@ -1493,7 +1496,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1627,7 +1630,7 @@ mod tests {
                 .connect(graph.add_node(DtnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node_constant(UintValue(3)));
+                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -1716,7 +1719,7 @@ mod tests {
                 .connect(graph.add_node(DtnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node_constant(UintValue(3)));
+                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());

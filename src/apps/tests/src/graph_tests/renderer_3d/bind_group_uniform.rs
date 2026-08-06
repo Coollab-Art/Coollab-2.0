@@ -63,7 +63,7 @@ pub fn test() -> Result<Ir> {
     let fragment_module = naga::front::wgsl::parse_str(FRAGMENT_WGSL).unwrap();
 
     // Uniform buffer, its field layout reflected from the shader's `ColorBlock` block.
-    let color_val = graph.add_node_constant(Vec4Value([1.0, 0.0, 1.0, 1.0].into()));
+    let color_val = graph.add_node(DtnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into())));
     let uniform_buffer = {
         let mut uniform_buffer =
             DtnUniformBuffer::new(reflect_ubo_layout(&fragment_module, "ColorBlock")?);
@@ -111,8 +111,9 @@ pub fn test() -> Result<Ir> {
     let color_attachment = {
         let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         color_attachment.size.connect(render_size);
-        color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(color_attachment)?
     };
 
@@ -125,7 +126,7 @@ pub fn test() -> Result<Ir> {
         render_pass.add_vertex_buffer(vertex_buffer);
         render_pass
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(vertex_count)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(vertex_count))));
         graph.add_node(render_pass)
     };
 

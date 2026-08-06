@@ -1,6 +1,6 @@
 use crate::ir::{
-    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPins, OutputPin,
-    OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
+    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPin,
+    OutputPinAddress, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use runtime::operations::prelude::WithDataType;
 use utils::Result;
@@ -155,7 +155,8 @@ mod tests {
     fn expands_its_children_into_the_target_graph() {
         let mut data_graph = DataGraph::new();
         let color = data_graph
-            .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()
+            .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
+            .output_pin()
             .unwrap();
         let size = data_graph.add_node(DtnRenderSize).output_pin().unwrap();
         let flat_color = {
@@ -194,7 +195,8 @@ mod tests {
                 .color
                 .connect(
                     outer
-                        .add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.))).output_pin()
+                        .add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.)))
+                        .output_pin()
                         .unwrap(),
                 )
                 .unwrap();

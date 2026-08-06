@@ -73,15 +73,18 @@ pub fn test() -> Result<Ir> {
     };
 
     let depth_stencil_attachment_1 = {
-        let mut depth_stencil_attachment_1 = DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+        let mut depth_stencil_attachment_1 =
+            DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         depth_stencil_attachment_1.size.connect(render_size);
         graph.add_node(depth_stencil_attachment_1)?
     };
     let color_attachment_1 = {
-        let mut color_attachment_1 = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut color_attachment_1 =
+            DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         color_attachment_1.size.connect(render_size);
-        color_attachment_1.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 1.0)));
+        color_attachment_1
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
         graph.add_node(color_attachment_1)?
     };
 
@@ -96,7 +99,7 @@ pub fn test() -> Result<Ir> {
         pass_1.set_index_buffer(index_buffer_yellow);
         pass_1
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(triangle_index_count)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(triangle_index_count))));
         graph.add_node(pass_1)
     };
 
@@ -141,7 +144,7 @@ pub fn test() -> Result<Ir> {
         pass_2.set_index_buffer(index_buffer_blue);
         pass_2
             .vertex_end
-            .connect(graph.add_node_constant(UintValue(quad_index_count)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(quad_index_count))));
         graph.add_node(pass_2)
     };
 

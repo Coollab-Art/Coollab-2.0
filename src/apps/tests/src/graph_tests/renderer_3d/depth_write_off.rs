@@ -1,8 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnSideBySide, DtnSquareRenderSize, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment,
+    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnSideBySide, DtnSquareRenderSize,
 };
 use runtime::operations::{
     prelude::{DtyImageSize, ShaderStage},
@@ -182,9 +181,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
 
     let depth_attachment = if let Some(prev) = current_pass {
         let mut attachment = DtnDepthStencilAttachment::new();
-        attachment
-            .depth
-            .connect(prev.output_pin_named("depth")?)?;
+        attachment.depth.connect(prev.output_pin_named("depth")?)?;
         graph.add_node(attachment)
     } else {
         let mut attachment =
@@ -195,16 +192,14 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
 
     let color_attachment = if let Some(prev) = current_pass {
         let mut attachment = DtnColorAttachment::new();
-        attachment
-            .image
-            .connect(prev.output_pin_named("color")?)?;
+        attachment.image.connect(prev.output_pin_named("color")?)?;
         graph.add_node(attachment)
     } else {
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)?
     };
 
@@ -222,7 +217,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         pass.add_vertex_buffer(vertex_buffer);
         pass.set_index_buffer(index_buffer);
         pass.vertex_end
-            .connect(graph.add_node_constant(UintValue(3)));
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
         graph.add_node(pass)
     };
 

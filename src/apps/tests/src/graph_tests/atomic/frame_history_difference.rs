@@ -39,9 +39,8 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous = {
         let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback()?);
-        read
-            .frames_ago
-            .connect(main.add_node_constant(IntValue(1)));
+        read.frames_ago
+            .connect(main.add_node(DtnConstant::new(IntValue(1))));
         main.add_node(read)
     };
 
@@ -74,7 +73,9 @@ void main() {
 
 fn transparent_fallback() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).output_pin()?;
+    let color = graph
+        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
+        .output_pin()?;
     let size = graph.add_node(DtnRenderSize).output_pin()?;
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();

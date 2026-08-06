@@ -35,21 +35,20 @@ pub fn test() -> Result<Ir> {
 
     let image = {
         let mut load = DtnLoadImage::new();
-        load
-            .path
-            .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
+        load.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
         graph.add_node(load)
     };
 
     let sampler = {
         let mut sampler = DtnSampler::new();
-        let linear = graph.add_node_constant(SamplerFilter::Linear);
+        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
         sampler.magnification.connect(linear);
         sampler.minification.connect(linear);
         // The pass minifies the pattern ~2x, so read the mip chain.
         sampler
             .mipmap_mode
-            .connect(graph.add_node_constant(MipmapMode::Linear));
+            .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
         sampler.set_address_mode(
             graph.add_node(DtnVariable::<DtySamplerAddressMode>::new(address_mode_id)),
         );
@@ -65,7 +64,7 @@ pub fn test() -> Result<Ir> {
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         pass.color_attachment.connect(graph.add_node(attachment)?);
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;

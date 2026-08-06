@@ -9,7 +9,7 @@ pub fn test() -> Result<Ir> {
         let mut load_image = DtnLoadImage::new();
         load_image
             .path
-            .connect(graph.add_node_constant(PathValue::new(horizontal_pattern())));
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
         graph.add_node(load_image)
     };
     graph.set_output(load_image);

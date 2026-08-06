@@ -550,9 +550,9 @@ impl IrGraph {
     /// composite - returning that node's own `Outputs`: an `OutputPin<T>` for a
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
-    /// whose data type is value-dependent are built with `DtnVariable::<T>::new`
-    /// / `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
-    /// than spelling out `DtnConstant`. See `94-Typed Node Creation.md` and
+    /// whose data type is value-dependent are built with `DtnVariable::<T>::new`,
+    /// `DtnGraphInput::<T>::new` or `DtnConstant::new` - never by hand-rolling the
+    /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
         node.expand_into(self)
@@ -564,18 +564,6 @@ impl IrGraph {
         let index = NodeIndex(self.nodes.len());
         self.nodes.push(node);
         index
-    }
-
-    /// Add a constant-value source, returning its typed node handle. Sugar for
-    /// `add_node(DtnConstant::new(value))` so `DtnConstant` is rarely spelled out.
-    pub fn add_node_constant<V: TypedValue + std::fmt::Debug + Clone>(
-        &mut self,
-        value: V,
-    ) -> OutputPin<V::DataType>
-    where
-        V::DataType: StaticPinKind,
-    {
-        self.add_node(DtnConstant::new(value))
     }
 
     /// Add a `Variable` source node reading `id`, typed dynamically. For callers
@@ -805,7 +793,8 @@ mod tests {
                 .color
                 .connect(
                     generator
-                        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()
+                        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
+                        .output_pin()
                         .unwrap(),
                 )
                 .unwrap();
@@ -847,7 +836,8 @@ mod tests {
     fn graph_outputs_report_their_producers_data_type() {
         let mut graph = DataGraph::new();
         let constant = graph
-            .add_node(DtnConstant::new(FloatValue(1.0))).output_pin()
+            .add_node(DtnConstant::new(FloatValue(1.0)))
+            .output_pin()
             .unwrap();
         graph.set_output(constant);
 

@@ -5,9 +5,9 @@ use super::compile::{
     sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::parse as isf;
+use crate::DtnInitialColorAttachment;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
-use crate::DtnInitialColorAttachment;
 use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -251,7 +251,7 @@ pub(super) fn create_pass_nodes(
         if let Some(history_id) = buffer.persistent_history_id {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph()?);
             read.frames_ago
-                .connect(graph.add_node_constant(IntValue(1)));
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             let source = graph.add_node(read);
             named_buffer_sources.insert(buffer.name.clone(), source);
         }
@@ -327,7 +327,7 @@ pub(super) fn create_pass_nodes(
     let is_multi_pass = passes.len() > 1;
     // Bufferless fullscreen passes: every pass draws the same vertex count
     // (a triangle, or the custom-vertex quad), shared as one constant node.
-    let vertex_end = graph.add_node_constant(UintValue(vertex_count));
+    let vertex_end = graph.add_node(DtnConstant::new(UintValue(vertex_count)));
     let mut output: Option<OutputPin<DtyImage>> = None;
     for (pass_index, ((pass, fragment_module), vertex_module)) in passes
         .iter()
@@ -374,7 +374,8 @@ pub(super) fn create_pass_nodes(
                 let producer = match named_buffer_sources.get(&buffer.name) {
                     Some(node) => *node,
                     None => *magenta.get_or_insert_with(|| {
-                        let color = graph.add_node_constant(ColorValue::new(1., 0., 1., 1.));
+                        let color =
+                            graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
                         let mut flat_color = DtnFlatColorImage::new();
                         flat_color.color.connect(color);
                         flat_color.size.connect(graph.add_node(DtnRenderSize));
@@ -422,8 +423,9 @@ pub(super) fn create_pass_nodes(
         let color_attachment = {
             let mut color_attachment = DtnInitialColorAttachment::new(output_format);
             color_attachment.size.connect(render_size_producer);
-            color_attachment.clear_color
-                .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+            color_attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
             graph.add_node(color_attachment)?
         };
 
@@ -441,7 +443,8 @@ pub(super) fn create_pass_nodes(
                 render_pass.add_bind_group(bind_group);
             }
             graph
-                .add_node(render_pass).output_pin_named("color")?
+                .add_node(render_pass)
+                .output_pin_named("color")?
                 .try_typed::<DtyImage>()?
         };
 
@@ -485,12 +488,12 @@ pub(super) fn create_pass_nodes(
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
 fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampler> {
     let mut sampler = DtnSampler::new();
-    let filter = graph.add_node_constant(filter);
+    let filter = graph.add_node(DtnConstant::new(filter));
     sampler.magnification.connect(filter);
     sampler.minification.connect(filter);
     sampler
         .mipmap_mode
-        .connect(graph.add_node_constant(MipmapMode::Off));
+        .connect(graph.add_node(DtnConstant::new(MipmapMode::Off)));
     graph.add_node(sampler)
 }
 
@@ -501,7 +504,8 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
 fn transparent_fallback_graph() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let color = graph
-        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).output_pin()?;
+        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
+        .output_pin()?;
     let size = graph.add_node(DtnRenderSize).output_pin()?;
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();

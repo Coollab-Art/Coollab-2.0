@@ -53,7 +53,7 @@ impl TypedDataNode for DtnInitialDepthStencilAttachment {
             Some(pin) => pin
                 .producer()
                 .ok_or("the 'clear_depth' pin is unplugged - connect it before expand_into")?,
-            None => graph.add_node_constant(FloatValue(FAR_PLANE)),
+            None => graph.add_node(DtnConstant::new(FloatValue(FAR_PLANE))),
         };
 
         let depth = {

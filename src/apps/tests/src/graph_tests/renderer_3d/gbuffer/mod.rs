@@ -2,7 +2,7 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
     DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnSideBySide, DtnSquareRenderSize, DtnInitialDepthStencilAttachment,
+    DtnInitialDepthStencilAttachment, DtnSideBySide, DtnSquareRenderSize,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::{
@@ -169,18 +169,22 @@ fn gbuffer_pass(
     let depth_stencil_attachment = graph.add_node(depth_stencil_attachment)?;
 
     let albedo_color_attachment = {
-        let mut albedo_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut albedo_color_attachment =
+            DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         albedo_color_attachment.size.connect(render_size);
-        albedo_color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        albedo_color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
         graph.add_node(albedo_color_attachment)?
     };
 
     let normal_color_attachment = {
-        let mut normal_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut normal_color_attachment =
+            DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         normal_color_attachment.size.connect(render_size);
-        normal_color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        normal_color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
         graph.add_node(normal_color_attachment)?
     };
 
@@ -195,7 +199,7 @@ fn gbuffer_pass(
     render_pass.set_index_buffer(cube_mesh.index_buffer);
     render_pass
         .vertex_end
-        .connect(graph.add_node_constant(UintValue(cube_mesh.index_count)));
+        .connect(graph.add_node(DtnConstant::new(UintValue(cube_mesh.index_count))));
 
     Ok(graph.add_node(render_pass))
 }
@@ -208,12 +212,12 @@ fn lighting_pass(
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = {
         let mut sampler = DtnSampler::new();
-        let linear = graph.add_node_constant(SamplerFilter::Linear);
+        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
         sampler.magnification.connect(linear);
         sampler.minification.connect(linear);
         sampler
             .mipmap_mode
-            .connect(graph.add_node_constant(MipmapMode::Off));
+            .connect(graph.add_node(DtnConstant::new(MipmapMode::Off)));
         graph.add_node(sampler)
     };
 
@@ -227,7 +231,7 @@ fn lighting_pass(
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
     pass.color_attachment.connect(graph.add_node(attachment)?);
     pass.input_pin("albedo_texture")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
