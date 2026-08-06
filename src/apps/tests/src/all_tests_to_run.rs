@@ -170,7 +170,7 @@ pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
     Ok(all_tests)
 }
 
-/// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()`
+/// Every kind's tests, converged to `TestDef`. Each kind owns a `tests()`
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.

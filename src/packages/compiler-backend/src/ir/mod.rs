@@ -403,7 +403,8 @@ impl DataNode for IrGraph {
 /// It deliberately does NOT coerce to a producer: pick one explicitly - `output_pin()`
 /// for a single-output node, `output_pin_named(name)` when there are several - so a
 /// multi-output node can never silently connect through its first port.
-/// See `122-NodeHandle No Implicit Coercion.md`.
+/// See `122-NodeHandle No Implicit Coercion.md` and, for the accessor names,
+/// `137-Graph Builders as Nodes.md`.
 #[derive(Debug, Clone, Default)]
 pub struct OutputPins(Vec<(String, OutputPin<TypedAtConstruction>)>);
 

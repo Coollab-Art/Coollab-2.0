@@ -48,7 +48,7 @@ macro_rules! impl_static_pin_kind {
 }
 
 /// One `DataType::default_metadata` match arm. Split out so the `Enum` variant
-/// (matched by its literal ident) can opt out: a dropdown's options are its
+/// (matched by its literal identifier) can opt out: a dropdown's options are its
 /// domain and there is no meaningful `EnumMetadata::default()`.
 macro_rules! value_kind_default_metadata {
     (Enum, $meta:ty) => {

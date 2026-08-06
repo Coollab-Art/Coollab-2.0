@@ -19,8 +19,8 @@ pub struct DtnInitialDepthStencilAttachment {
     format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
     /// Absent (the default) clears to the far plane - what a fresh depth buffer
-    /// wants almost every time. Add the pin via `set_clear_depth` to clear to
-    /// something else; an *unplugged* pin is an error, as everywhere.
+    /// wants almost every time. Add the pin with `set_clear_depth` to clear to
+    /// something else.
     pub(crate) clear_depth: Option<InputPin<DtyFloat>>,
 }
 

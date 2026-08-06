@@ -20,6 +20,10 @@ pub struct DataGraph {
     /// Named boundary inputs the parent feeds. `DtnGraphInput` nodes inside the
     /// body read them by index; a port's `from` (set by the parent) is the
     /// external producer.
+    // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but a
+    // boundary port is a caller-authored *parameter signature* (the composer owns
+    // the names and metadata), and a `plug_inputs.rs` test extends this directly to
+    // build metadata-carrying ports. Needs a method that covers that first.
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).

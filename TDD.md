@@ -15,7 +15,7 @@ Some features aren't one graph, though - they're a whole pile of input files you
 
 Adding a new kind (Lua, 3D models, ...) is a few small, local steps:
 
-1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestDefinition>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), hand-register Rust builders (like `graph_tests`), or anything else.
+1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Vec<TestDef>`. It builds the specs however the kind likes - walk a folder of input files (like `isf_tests`), hand-register Rust builders (like `graph_tests`), or anything else.
 2. Add `mod <kind>_tests;` in `main.rs`.
 3. Add a `Kind` variant in `test_kind.rs`
 
