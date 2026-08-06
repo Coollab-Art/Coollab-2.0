@@ -29,7 +29,8 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
-- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
+- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice).
+- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs the `scripts/` checks + clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
 
 ## Apps and packages
