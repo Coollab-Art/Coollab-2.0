@@ -56,9 +56,11 @@ impl TypedDataNode for DtnInitialDepthStencilAttachment {
             None => graph.add_node_constant(FloatValue(FAR_PLANE)),
         };
 
-        let mut depth = DtnUninitializedDepth::new(self.format);
-        depth.size.connect(size);
-        let depth = graph.add_node(depth);
+        let depth = {
+            let mut depth = DtnUninitializedDepth::new(self.format);
+            depth.size.connect(size);
+            graph.add_node(depth)
+        };
 
         let mut attachment = DtnDepthStencilAttachment::new();
         attachment.label = self.label;

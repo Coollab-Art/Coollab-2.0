@@ -78,9 +78,11 @@ pub fn test() -> Result<Ir> {
 
     let render_size = graph.add_node(DtnRenderSize);
 
-    let mut depth_stencil_attachment = DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
-    depth_stencil_attachment.size.connect(render_size);
-    let depth_stencil_attachment = graph.add_node(depth_stencil_attachment)?;
+    let depth_stencil_attachment = {
+        let mut depth_stencil_attachment = DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+        depth_stencil_attachment.size.connect(render_size);
+        graph.add_node(depth_stencil_attachment)?
+    };
 
     // The pass under test: a depth attachment and no color attachments.
     let depth_pass = {

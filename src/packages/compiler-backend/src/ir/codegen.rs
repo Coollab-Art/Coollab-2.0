@@ -1117,9 +1117,11 @@ mod tests {
     fn convert_time_to_float_codegens_with_its_config() {
         let mut graph = IrGraph::new();
         let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
-        let mut node = DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
-        node.time.connect(time).unwrap();
-        let node = graph.add_node(node);
+        let node = {
+            let mut node = DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
+            node.time.connect(time).unwrap();
+            graph.add_node(node)
+        };
         graph.set_output(node);
         let seq = codegen(&graph).unwrap();
         let desc = seq
@@ -1179,10 +1181,12 @@ mod tests {
         };
 
         let color = graph.add_node_constant(ColorValue::new(1., 0., 0., 1.));
-        let mut produced = DtnFlatColorImage::new();
-        produced.color.connect(color);
-        produced.size.connect(graph.add_node(DtnRenderSize));
-        let produced = graph.add_node(produced);
+        let produced = {
+            let mut produced = DtnFlatColorImage::new();
+            produced.color.connect(color);
+            produced.size.connect(graph.add_node(DtnRenderSize));
+            graph.add_node(produced)
+        };
 
         let mut write = DtnFrameHistoryWrite::new(history_id, 2);
         write.image.connect(produced);
@@ -1234,17 +1238,19 @@ mod tests {
         // Inner generator: allocates a buffer id and writes to it.
         let inner_id = ctx.allocate_frame_history_id();
         let mut inner = DataGraph::new();
-        let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
-        inner_read
-            .frames_ago
-            .connect(
-                inner
-                    .add_node(DtnConstant::new(IntValue(1)))
-                    .sole()
-                    .unwrap(),
-            )
-            .unwrap();
-        let inner_read = inner.add_node(inner_read).sole().unwrap();
+        let inner_read = {
+            let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
+            inner_read
+                .frames_ago
+                .connect(
+                    inner
+                        .add_node(DtnConstant::new(IntValue(1)))
+                        .sole()
+                        .unwrap(),
+                )
+                .unwrap();
+            inner.add_node(inner_read).sole().unwrap()
+        };
         let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
         inner_write.image.connect(inner_read).unwrap();
         inner.add_node(inner_write);
@@ -1254,11 +1260,13 @@ mod tests {
         let parent_id = ctx.allocate_frame_history_id();
         assert_ne!(inner_id, parent_id);
         let mut parent = IrGraph::new();
-        let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
-        parent_read
-            .frames_ago
-            .connect(parent.add_node_constant(IntValue(1)));
-        let parent_read = parent.add_node(parent_read);
+        let parent_read = {
+            let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
+            parent_read
+                .frames_ago
+                .connect(parent.add_node_constant(IntValue(1)));
+            parent.add_node(parent_read)
+        };
         let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
         parent_write.image.connect(parent_read);
         parent.add_node(parent_write);

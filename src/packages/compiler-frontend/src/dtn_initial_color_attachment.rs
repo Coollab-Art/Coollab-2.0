@@ -42,9 +42,11 @@ impl TypedDataNode for DtnInitialColorAttachment {
             .producer()
             .ok_or("the 'clear_color' pin is unplugged - connect it before expand_into")?;
 
-        let mut image = DtnUninitializedImage::new(self.format);
-        image.size.connect(size);
-        let image = graph.add_node(image);
+        let image = {
+            let mut image = DtnUninitializedImage::new(self.format);
+            image.size.connect(size);
+            graph.add_node(image)
+        };
 
         let mut attachment = DtnColorAttachment::new();
         attachment.label = self.label;

@@ -168,17 +168,21 @@ fn gbuffer_pass(
     depth_stencil_attachment.size.connect(render_size);
     let depth_stencil_attachment = graph.add_node(depth_stencil_attachment)?;
 
-    let mut albedo_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-    albedo_color_attachment.size.connect(render_size);
-    albedo_color_attachment.clear_color
-        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
-    let albedo_color_attachment = graph.add_node(albedo_color_attachment)?;
+    let albedo_color_attachment = {
+        let mut albedo_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        albedo_color_attachment.size.connect(render_size);
+        albedo_color_attachment.clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        graph.add_node(albedo_color_attachment)?
+    };
 
-    let mut normal_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-    normal_color_attachment.size.connect(render_size);
-    normal_color_attachment.clear_color
-        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
-    let normal_color_attachment = graph.add_node(normal_color_attachment)?;
+    let normal_color_attachment = {
+        let mut normal_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        normal_color_attachment.size.connect(render_size);
+        normal_color_attachment.clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        graph.add_node(normal_color_attachment)?
+    };
 
     let mut render_pass = DtnRenderPass::new();
     render_pass.label = Some("G-Buffer Pass".into());

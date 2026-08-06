@@ -799,19 +799,21 @@ mod tests {
         // frame-history fallback.
         let mut generator = DataGraph::new();
         let size = generator.add_node(DtnRenderSize).sole().unwrap();
-        let mut flat_color = DtnFlatColorImage::new();
-        flat_color
-            .color
-            .connect(
-                generator
-                    .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
-                    .sole()
-                    .unwrap(),
-            )
-            .unwrap();
-        flat_color.size.connect(size).unwrap();
-        let output = generator.add_node(flat_color).sole().unwrap();
-        generator.set_output(output);
+        let flat_color = {
+            let mut flat_color = DtnFlatColorImage::new();
+            flat_color
+                .color
+                .connect(
+                    generator
+                        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
+                        .sole()
+                        .unwrap(),
+                )
+                .unwrap();
+            flat_color.size.connect(size).unwrap();
+            generator.add_node(flat_color).sole().unwrap()
+        };
+        generator.set_output(flat_color);
 
         assert!(verify_signature(&generator, &[], &[DataType::Image]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.

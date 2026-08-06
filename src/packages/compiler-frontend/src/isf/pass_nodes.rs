@@ -419,11 +419,13 @@ pub(super) fn create_pass_nodes(
             graph.add_node(pipeline)
         };
 
-        let mut color_attachment = DtnInitialColorAttachment::new(output_format);
-        color_attachment.size.connect(render_size_producer);
-        color_attachment.clear_color
-            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
-        let color_attachment = graph.add_node(color_attachment)?;
+        let color_attachment = {
+            let mut color_attachment = DtnInitialColorAttachment::new(output_format);
+            color_attachment.size.connect(render_size_producer);
+            color_attachment.clear_color
+                .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+            graph.add_node(color_attachment)?
+        };
 
         // The pass's sole output (one color attachment, no depth).
         let node = {
@@ -503,11 +505,13 @@ fn transparent_fallback_graph() -> Result<DataGraph> {
         .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
         .sole()?;
     let size = graph.add_node(DtnRenderSize).sole()?;
-    let mut flat_color = DtnFlatColorImage::new();
-    flat_color.color.connect(color)?;
-    flat_color.size.connect(size)?;
-    let output = graph.add_node(flat_color).sole()?;
-    graph.set_output(output);
+    let flat_color = {
+        let mut flat_color = DtnFlatColorImage::new();
+        flat_color.color.connect(color)?;
+        flat_color.size.connect(size)?;
+        graph.add_node(flat_color).sole()?
+    };
+    graph.set_output(flat_color);
     Ok(graph)
 }
 
