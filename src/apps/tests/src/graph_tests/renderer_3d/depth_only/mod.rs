@@ -104,7 +104,7 @@ pub fn test() -> Result<Ir> {
         let mut depth_vis = DtnDepthToImage::new();
         depth_vis
             .depth
-            .connect(depth_pass.get("depth")?)?;
+            .connect(depth_pass.output_pin_named("depth")?)?;
         graph.add_node(depth_vis)?
     };
     graph.set_output(depth_vis);

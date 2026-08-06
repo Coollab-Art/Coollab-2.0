@@ -149,8 +149,8 @@ impl DtnFullscreenPass {
         }))
     }
 
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", DataType::Image)]
     }
 }
@@ -313,7 +313,7 @@ impl TypedDataNode for DtnFullscreenPass {
         layouts.verify_all_bind_groups_created()?;
 
         let render_pass = graph.add_node(render_pass);
-        render_pass.get("color")?.try_typed::<DtyImage>()
+        render_pass.output_pin_named("color")?.try_typed::<DtyImage>()
     }
 }
 

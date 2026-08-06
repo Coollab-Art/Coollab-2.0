@@ -44,13 +44,13 @@ pub fn test() -> Result<Ir> {
 
 fn magenta_fallback() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).sole()?;
-    let size = graph.add_node(DtnRenderSize).sole()?;
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()?;
+    let size = graph.add_node(DtnRenderSize).output_pin()?;
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();
         flat_color.color.connect(color)?;
         flat_color.size.connect(size)?;
-        graph.add_node(flat_color).sole()?
+        graph.add_node(flat_color).output_pin()?
     };
     graph.set_output(flat_color);
     Ok(graph)

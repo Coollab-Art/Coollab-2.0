@@ -78,7 +78,7 @@ pub struct VersionedData {
     pub version: u64,
 }
 
-/// An operation's cached outputs (one `Data` per output pin, in `output_pins()`
+/// An operation's cached outputs (one `Data` per output pin, in `output_pin_specs()`
 /// order) plus the version they were produced at. All outputs of an op are
 /// produced together and cache-gated by the one version.
 #[derive(Clone, Debug)]

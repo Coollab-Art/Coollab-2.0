@@ -24,7 +24,7 @@
 //! Each node is a concrete type implementing `DataNode` (its pin surface, from
 //! `#[derive(DataNode)]`) plus `TypedDataNode` (the one `expand_into` it
 //! writes); `add_node` hands back that node's own `Outputs` - `OutputPin<T>` for
-//! a single statically-typed output, `NodeOutputs` (explicit selection) when the
+//! a single statically-typed output, `OutputPins` (explicit selection) when the
 //! output set is build-time-variable, `()` for a sink, `Result<..>` for a
 //! composite. A producer is always a typed `OutputPin` handle (the bare
 //! `OutputPinAddress` is only the stored edge address). An `IrGraph`'s boundary
@@ -91,7 +91,7 @@ pub trait DataNode: std::fmt::Debug {
     fn label(&self) -> Option<&str>;
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
-    fn output_pins(&self) -> Vec<OutputPinSpec>;
+    fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
 
     fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
         let pin = self
@@ -208,8 +208,8 @@ impl DataNode for IrNode {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         with_node!(self, node => node.input_pins_mut())
     }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        with_node!(self, node => node.output_pins())
+    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
+        with_node!(self, node => node.output_pin_specs())
     }
 }
 
@@ -217,7 +217,7 @@ impl DataNode for IrNode {
 /// putting it into a graph: an atomic pushes its single `IrNode`, a composite
 /// appends the many nodes it stands for. `Outputs` is what the caller gets back,
 /// per node: `OutputPin<T>` for a single statically-typed output, `()` for a
-/// sink (`DtnFrameHistoryWrite`), `NodeOutputs` when the output *set* is only
+/// sink (`DtnFrameHistoryWrite`), `OutputPins` when the output *set* is only
 /// known at build time (a render pass, a graph), and `Result<..>` for a
 /// composite, whose expansion can fail. Keeping it an associated type is what
 /// makes `pin.connect(graph.add_node(node))` a *compile*-time type check.
@@ -236,7 +236,7 @@ pub trait TypedDataNode: DataNode {
 /// have to be specified to name a `dyn` of it - see
 /// `135-Dtn Nodes and Compiler Phases.md`.
 pub trait AnyDataNode: DataNode {
-    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs>;
+    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins>;
     /// `IrNode`/`IrGraph` and `DataGraph` all want `Clone`, and a
     /// `Box<dyn AnyDataNode>` field breaks the derive - hence this (and the
     /// `Debug` supertrait on `DataNode`). The alternative, `Arc`, would give up
@@ -249,7 +249,7 @@ where
     N: TypedDataNode + Clone + 'static,
     N::Outputs: ErasedOutputs,
 {
-    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<NodeOutputs> {
+    fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins> {
         (*self).expand_into(graph).erase()
     }
     fn clone_box(&self) -> Box<dyn AnyDataNode> {
@@ -260,12 +260,12 @@ where
 /// Erases any `TypedDataNode::Outputs` shape into the universal named producer
 /// set. Implemented once per *shape*, never per node.
 pub trait ErasedOutputs {
-    fn erase(self) -> Result<NodeOutputs>;
+    fn erase(self) -> Result<OutputPins>;
 }
 
 impl<K: PinKind> ErasedOutputs for OutputPin<K> {
-    fn erase(self) -> Result<NodeOutputs> {
-        Ok(NodeOutputs::new(vec![(
+    fn erase(self) -> Result<OutputPins> {
+        Ok(OutputPins::new(vec![(
             "output".to_owned(),
             self.into_output_pin(),
         )]))
@@ -274,20 +274,20 @@ impl<K: PinKind> ErasedOutputs for OutputPin<K> {
 
 /// A sink node produces nothing.
 impl ErasedOutputs for () {
-    fn erase(self) -> Result<NodeOutputs> {
-        Ok(NodeOutputs::default())
+    fn erase(self) -> Result<OutputPins> {
+        Ok(OutputPins::default())
     }
 }
 
-impl ErasedOutputs for NodeOutputs {
-    fn erase(self) -> Result<NodeOutputs> {
+impl ErasedOutputs for OutputPins {
+    fn erase(self) -> Result<OutputPins> {
         Ok(self)
     }
 }
 
 /// A composite's fallible expansion.
 impl<T: ErasedOutputs> ErasedOutputs for Result<T> {
-    fn erase(self) -> Result<NodeOutputs> {
+    fn erase(self) -> Result<OutputPins> {
         self?.erase()
     }
 }
@@ -301,7 +301,7 @@ pub trait IntoIrNode {
 
 /// For a single-output atomic node: implements `IntoIrNode` (its `IrNode` enum
 /// variant), `TypedDataNode` (the typed `add_node` handle) *and* the node's
-/// `output_pins` descriptor, all from one output-type token - so the data type is
+/// `output_pin_specs` descriptor, all from one output-type token - so the data type is
 /// declared once, in the node's own file. `boxed` wraps the enum payload in a
 /// `Box`. Invoke it next to the struct, iff the type is an atomic node: that
 /// invocation *is* the atomic/composite distinction. A node whose output shape
@@ -329,8 +329,8 @@ macro_rules! impl_ir_node {
                 }
             }
             impl $ty {
-                /// The node's single output pin descriptor (feeds `DataNode::output_pins`).
-                pub(crate) fn output_pins_impl(&self) -> Vec<$crate::ir::OutputPinSpec> {
+                /// The node's single output pin descriptor (feeds `DataNode::output_pin_specs`).
+                pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::ir::OutputPinSpec> {
                     vec![$crate::ir::OutputPinSpec::new("output", DataType::$data_type)]
                 }
             }
@@ -340,7 +340,7 @@ macro_rules! impl_ir_node {
 pub(crate) use impl_ir_node;
 
 /// A named graph output: which inner producer it reads, and that producer's
-/// data type (captured by `set_output`/`add_output`, reported by `output_pins()`).
+/// data type (captured by `set_output`/`add_output`, reported by `output_pin_specs()`).
 #[derive(Debug, Clone)]
 pub struct GraphOutput {
     pub name: String,
@@ -385,7 +385,7 @@ impl DataNode for IrGraph {
             .map(|p| p as &mut dyn InputPinView)
             .collect()
     }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
+    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
             .map(|output| OutputPinSpec::new(output.name.clone(), output.data_type))
@@ -400,19 +400,19 @@ impl DataNode for IrGraph {
 /// so it serves a multi-output *composite* - whose outputs sit at unrelated
 /// addresses after expansion - as well as a multi-output atomic.
 ///
-/// It deliberately does NOT coerce to a producer: pick one explicitly - `sole()`
-/// for a single-output node, `get(name)` when there are several - so a
+/// It deliberately does NOT coerce to a producer: pick one explicitly - `output_pin()`
+/// for a single-output node, `output_pin_named(name)` when there are several - so a
 /// multi-output node can never silently connect through its first port.
-/// See `122-NodeOutputs No Implicit Coercion.md`.
+/// See `122-NodeHandle No Implicit Coercion.md`.
 #[derive(Debug, Clone, Default)]
-pub struct NodeOutputs(Vec<(String, OutputPin<TypedAtConstruction>)>);
+pub struct OutputPins(Vec<(String, OutputPin<TypedAtConstruction>)>);
 
-impl NodeOutputs {
+impl OutputPins {
     /// The outputs of a just-inserted node, in declaration order.
     pub fn of_node(node: NodeIndex, added: &dyn DataNode) -> Self {
         Self(
             added
-                .output_pins()
+                .output_pin_specs()
                 .into_iter()
                 .enumerate()
                 .map(|(output, spec)| {
@@ -429,21 +429,21 @@ impl NodeOutputs {
         Self(outputs)
     }
 
-    /// The sole output. A node exposing several must select one by name
-    /// (`get`); this errs unless there is exactly one.
-    pub fn sole(&self) -> Result<OutputPin<TypedAtConstruction>> {
+    /// The node's one output pin. A node exposing several must select one by
+    /// name (`output_pin_named`); this errs unless there is exactly one.
+    pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.0.as_slice() {
             [(_, producer)] => Ok(*producer),
             outputs => Err(format!(
-                "sole() needs exactly one output but the node has {}; select one with get(name)",
+                "output_pin() needs exactly one output but the node has {}; select one with output_pin_named(name)",
                 outputs.len()
             )
             .into()),
         }
     }
 
-    /// The output named `name`. Errs if there is none.
-    pub fn get(&self, name: &str) -> Result<OutputPin<TypedAtConstruction>> {
+    /// The output pin named `name`. Errs if there is none.
+    pub fn output_pin_named(&self, name: &str) -> Result<OutputPin<TypedAtConstruction>> {
         self.0
             .iter()
             .find(|(output_name, _)| output_name == name)
@@ -451,7 +451,7 @@ impl NodeOutputs {
             .ok_or_else(|| format!("no output named '{name}'").into())
     }
 
-    /// The output at slot `index` (the order `output_pins()` declares).
+    /// The output at slot `index` (the order `output_pin_specs()` declares).
     pub fn at(&self, index: usize) -> Result<OutputPin<TypedAtConstruction>> {
         self.0
             .get(index)
@@ -465,7 +465,7 @@ impl NodeOutputs {
             })
     }
 
-    /// Names and data types, for checking against a node's declared `output_pins()`.
+    /// Names and data types, for checking against a node's declared `output_pin_specs()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0
             .iter()
@@ -475,7 +475,7 @@ impl NodeOutputs {
 }
 
 /// A pre-erased node nests via `add_node` like any other; its output set is not
-/// statically known, so the handle is the runtime-typed `NodeOutputs`.
+/// statically known, so the handle is the runtime-typed `OutputPins`.
 impl IntoIrNode for IrNode {
     fn into_node(self) -> IrNode {
         self
@@ -483,10 +483,10 @@ impl IntoIrNode for IrNode {
 }
 
 impl TypedDataNode for IrNode {
-    type Outputs = NodeOutputs;
+    type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let index = graph.push(self.clone());
-        NodeOutputs::of_node(index, &self)
+        OutputPins::of_node(index, &self)
     }
 }
 
@@ -506,8 +506,8 @@ impl DataNode for Box<dyn AnyDataNode> {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         (**self).input_pins_mut()
     }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        (**self).output_pins()
+    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
+        (**self).output_pin_specs()
     }
 }
 
@@ -548,7 +548,7 @@ impl IrGraph {
 
     /// Expand `node` into this graph - **one syntax for every node**, atomic or
     /// composite - returning that node's own `Outputs`: an `OutputPin<T>` for a
-    /// single statically-typed output, `()` for a sink, `NodeOutputs` when the
+    /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
     /// whose data type is value-dependent are built with `DtnVariable::<T>::new`
     /// / `DtnGraphInput::<T>::new`; for a constant use `add_node_constant` rather
@@ -622,7 +622,7 @@ impl IrGraph {
 
     /// Push a single-output source whose data type is only known at runtime,
     /// building its producer directly rather than through the multi-output-aware
-    /// `NodeOutputs`.
+    /// `OutputPins`.
     fn add_erased_source_node(
         &mut self,
         node: IrNode,
@@ -665,7 +665,7 @@ impl IrGraph {
 pub fn compile(node: Box<dyn AnyDataNode>) -> Result<RtFunctionDesc> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
-    graph.set_output(outputs.sole()?);
+    graph.set_output(outputs.output_pin()?);
     // A gated unit's own blackboard variables would have nowhere to go: the
     // parent's `Ir` collects only its own graph's. Nothing registers any today
     // (the fallbacks are flat colors), so fail loud rather than drop them.
@@ -699,7 +699,7 @@ pub fn verify_signature(
         .into());
     }
     let actual_outputs: Vec<DataType> = node
-        .output_pins()
+        .output_pin_specs()
         .iter()
         .map(|spec| spec.data_type)
         .collect();
@@ -798,20 +798,19 @@ mod tests {
         // A generator: no parameters, one Image out - a switcher scene or a
         // frame-history fallback.
         let mut generator = DataGraph::new();
-        let size = generator.add_node(DtnRenderSize).sole().unwrap();
+        let size = generator.add_node(DtnRenderSize).output_pin().unwrap();
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color
                 .color
                 .connect(
                     generator
-                        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
-                        .sole()
+                        .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()
                         .unwrap(),
                 )
                 .unwrap();
             flat_color.size.connect(size).unwrap();
-            generator.add_node(flat_color).sole().unwrap()
+            generator.add_node(flat_color).output_pin().unwrap()
         };
         generator.set_output(flat_color);
 
@@ -848,16 +847,15 @@ mod tests {
     fn graph_outputs_report_their_producers_data_type() {
         let mut graph = DataGraph::new();
         let constant = graph
-            .add_node(DtnConstant::new(FloatValue(1.0)))
-            .sole()
+            .add_node(DtnConstant::new(FloatValue(1.0))).output_pin()
             .unwrap();
         graph.set_output(constant);
 
-        assert_eq!(graph.output_pins()[0].data_type, DataType::Float);
+        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::Float);
 
         let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph).unwrap();
-        let output = subgraph.sole().unwrap();
+        let output = subgraph.output_pin().unwrap();
         assert_eq!(output.data_type(), DataType::Float);
         assert!(output.try_typed::<DtyImage>().is_err());
         assert!(output.try_typed::<DtyFloat>().is_ok());

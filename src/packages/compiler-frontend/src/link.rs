@@ -129,7 +129,7 @@ fn nest_layer(
     }
     plug_unwired_image_inputs_with(parent, &mut layer, add_magenta_fallback)?;
     plug_unwired_value_inputs_with_variables(parent, &mut layer, ctx)?;
-    parent.add_node(layer).sole()
+    parent.add_node(layer).output_pin()
 }
 
 /// Classify a layer by its image-input pin names (ISF conventions): `inputImage`

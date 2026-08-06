@@ -26,15 +26,15 @@ pub fn test() -> Result<Ir> {
         let mut depth_vis = DtnDepthToImage::new();
         depth_vis
             .depth
-            .connect(gbuffer_pass.get("depth")?)?;
+            .connect(gbuffer_pass.output_pin_named("depth")?)?;
         graph.add_node(depth_vis)?
     };
 
     let side_by_side = {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(lighting_pass);
-        side_by_side.add_image(gbuffer_pass.get("albedo")?)?;
-        side_by_side.add_image(gbuffer_pass.get("normal")?)?;
+        side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
+        side_by_side.add_image(gbuffer_pass.output_pin_named("normal")?)?;
         side_by_side.add_image(depth_vis);
         graph.add_node(side_by_side)?
     };
@@ -162,7 +162,7 @@ fn gbuffer_pass(
     render_size: OutputPin<DtyImageSize>,
     cube_mesh: &Mesh,
     gbuffer_pipeline: OutputPin<DtyRenderPipeline>,
-) -> Result<NodeOutputs> {
+) -> Result<OutputPins> {
     let mut depth_stencil_attachment =
         DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
     depth_stencil_attachment.size.connect(render_size);
@@ -203,7 +203,7 @@ fn gbuffer_pass(
 fn lighting_pass(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
-    gbuffer_pass: &NodeOutputs,
+    gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = {
@@ -230,9 +230,9 @@ fn lighting_pass(
         .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
     pass.color_attachment.connect(graph.add_node(attachment)?);
     pass.input_pin("albedo_texture")?
-        .connect(gbuffer_pass.get("albedo")?)?;
+        .connect(gbuffer_pass.output_pin_named("albedo")?)?;
     pass.input_pin("normal_texture")?
-        .connect(gbuffer_pass.get("normal")?)?;
+        .connect(gbuffer_pass.output_pin_named("normal")?)?;
     pass.input_pin("samp")?.connect(sampler)?;
     Ok(graph.add_node(pass)?)
 }

@@ -5,7 +5,7 @@ use values::prelude::*;
 use wgpu::util::DeviceExt;
 
 /// One field of a uniform buffer: where its value comes from (`from`) and the
-/// byte offset the backend computed for it. See `6-Uniform Buffer as Operation.md`.
+/// byte offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone)]
 pub struct UniformDesc {
     /// Byte offset inside the buffer.
@@ -29,7 +29,7 @@ impl OpUniformBufferDesc {
 /// Runtime materialization of `OpUniformBufferDesc`. Owns one `wgpu::Buffer`
 /// and only re-uploads the byte ranges of uniforms whose input value changed
 /// (to avoid uploading the whole buffer every frame). See
-/// `6-Uniform Buffer as Operation.md`.
+/// `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug)]
 pub struct OpUniformBuffer {
     label: String,

@@ -1,5 +1,5 @@
 use crate::ir::{
-    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, NodeOutputs, OutputPin,
+    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPins, OutputPin,
     OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use runtime::operations::prelude::WithDataType;
@@ -35,10 +35,10 @@ impl DataGraph {
     /// Add a node, returning its outputs *in this graph's address space*. Unlike
     /// `IrGraph::add_node` this is type-erased - a heterogeneous child list
     /// cannot keep each child's `Outputs` type - so a single-output child's
-    /// producer is recovered with `.sole()`.
-    pub fn add_node(&mut self, node: impl AnyDataNode + 'static) -> NodeOutputs {
+    /// producer is recovered with `.output_pin()`.
+    pub fn add_node(&mut self, node: impl AnyDataNode + 'static) -> OutputPins {
         let index = NodeIndex(self.nodes.len());
-        let outputs = NodeOutputs::of_node(index, &node);
+        let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(Box::new(node));
         outputs
     }
@@ -51,7 +51,7 @@ impl DataGraph {
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
-        self.add_node(DtnGraphInput::<T>::new(slot)).sole()
+        self.add_node(DtnGraphInput::<T>::new(slot)).output_pin()
     }
 
     /// Set the single (primary) output, named `"output"`.
@@ -71,8 +71,8 @@ impl DataGraph {
     fn expand_children(
         nodes: Vec<Box<dyn AnyDataNode>>,
         graph: &mut IrGraph,
-    ) -> Result<Vec<NodeOutputs>> {
-        let mut expanded: Vec<NodeOutputs> = Vec::with_capacity(nodes.len());
+    ) -> Result<Vec<OutputPins>> {
+        let mut expanded: Vec<OutputPins> = Vec::with_capacity(nodes.len());
         for (index, mut node) in nodes.into_iter().enumerate() {
             for pin in node.input_pins_mut() {
                 let Some(from) = pin.from() else { continue };
@@ -91,8 +91,8 @@ impl DataGraph {
     /// Translate this graph's own named outputs into the target's producers.
     fn resolve_outputs(
         outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
-        expanded: &[NodeOutputs],
-    ) -> Result<NodeOutputs> {
+        expanded: &[OutputPins],
+    ) -> Result<OutputPins> {
         outputs
             .into_iter()
             .map(|(name, output)| {
@@ -101,7 +101,7 @@ impl DataGraph {
                 Ok((name, producer))
             })
             .collect::<Result<Vec<_>>>()
-            .map(NodeOutputs::new)
+            .map(OutputPins::new)
     }
 }
 
@@ -109,7 +109,7 @@ impl DataGraph {
 /// reading, for the error. A node addressed past what has been expanded is a
 /// forward reference: a child may only read one added before it.
 fn translate(
-    expanded: &[NodeOutputs],
+    expanded: &[OutputPins],
     address: OutputPinAddress,
     reader: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -125,8 +125,8 @@ fn translate(
 }
 
 impl DataGraph {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
             .map(|(name, output)| OutputPinSpec::new(name.clone(), output.data_type()))
@@ -135,7 +135,7 @@ impl DataGraph {
 }
 
 impl TypedDataNode for DataGraph {
-    type Outputs = Result<NodeOutputs>;
+    type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let Self { nodes, outputs, .. } = self;
         let expanded = Self::expand_children(nodes, graph)?;
@@ -155,21 +155,20 @@ mod tests {
     fn expands_its_children_into_the_target_graph() {
         let mut data_graph = DataGraph::new();
         let color = data_graph
-            .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
-            .sole()
+            .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))).output_pin()
             .unwrap();
-        let size = data_graph.add_node(DtnRenderSize).sole().unwrap();
+        let size = data_graph.add_node(DtnRenderSize).output_pin().unwrap();
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color.color.connect(color).unwrap();
             flat_color.size.connect(size).unwrap();
             data_graph.add_node(flat_color)
         };
-        data_graph.set_output(flat_color.sole().unwrap());
+        data_graph.set_output(flat_color.output_pin().unwrap());
 
         let mut graph = IrGraph::new();
         let outputs = graph.add_node(data_graph).unwrap();
-        graph.set_output(outputs.sole().unwrap());
+        graph.set_output(outputs.output_pin().unwrap());
 
         assert_eq!(
             graph.nodes.len(),
@@ -184,30 +183,29 @@ mod tests {
     #[test]
     fn a_nested_data_graph_is_flattened() {
         let mut inner = DataGraph::new();
-        let size = inner.add_node(DtnRenderSize).sole().unwrap();
+        let size = inner.add_node(DtnRenderSize).output_pin().unwrap();
         inner.set_output(size);
 
         let mut outer = DataGraph::new();
-        let inner_size = outer.add_node(inner).sole().unwrap();
+        let inner_size = outer.add_node(inner).output_pin().unwrap();
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color
                 .color
                 .connect(
                     outer
-                        .add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.)))
-                        .sole()
+                        .add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.))).output_pin()
                         .unwrap(),
                 )
                 .unwrap();
             flat_color.size.connect(inner_size).unwrap();
             outer.add_node(flat_color)
         };
-        outer.set_output(flat_color.sole().unwrap());
+        outer.set_output(flat_color.output_pin().unwrap());
 
         let mut graph = IrGraph::new();
         let outputs = graph.add_node(outer).unwrap();
-        graph.set_output(outputs.sole().unwrap());
+        graph.set_output(outputs.output_pin().unwrap());
         assert_eq!(graph.nodes.len(), 3, "no nesting survives expansion");
         assert!(codegen(&graph).is_ok());
     }

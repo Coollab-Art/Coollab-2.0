@@ -33,8 +33,8 @@ impl<V: TypedValue + std::fmt::Debug> DtnConstant<V>
 where
     V::DataType: WithDataType,
 {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", V::DataType::DATA_TYPE)]
     }
 }
@@ -58,8 +58,8 @@ pub struct ConstantSource {
 }
 
 impl ConstantSource {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new(
             "output",
             DataType::of_value(&self.value),

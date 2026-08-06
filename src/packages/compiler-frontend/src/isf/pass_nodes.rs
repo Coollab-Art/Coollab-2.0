@@ -441,8 +441,7 @@ pub(super) fn create_pass_nodes(
                 render_pass.add_bind_group(bind_group);
             }
             graph
-                .add_node(render_pass)
-                .get("color")?
+                .add_node(render_pass).output_pin_named("color")?
                 .try_typed::<DtyImage>()?
         };
 
@@ -502,14 +501,13 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
 fn transparent_fallback_graph() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let color = graph
-        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
-        .sole()?;
-    let size = graph.add_node(DtnRenderSize).sole()?;
+        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).output_pin()?;
+    let size = graph.add_node(DtnRenderSize).output_pin()?;
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();
         flat_color.color.connect(color)?;
         flat_color.size.connect(size)?;
-        graph.add_node(flat_color).sole()?
+        graph.add_node(flat_color).output_pin()?
     };
     graph.set_output(flat_color);
     Ok(graph)

@@ -15,8 +15,8 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// The `DataNode` impl comes from scanning the struct's own fields. Pin fields -
 /// `InputPin<T>`, `Option<InputPin<T>>` and `Vec<InputPin<T>>` - become the pin
 /// enumeration; a `label` field becomes `label()` (`Option<String>` derefs, a
-/// plain `String` is always `Some`, no field means no label); `output_pins()`
-/// delegates to an inherent `output_pins_impl(&self)`, which `impl_ir_node!`
+/// plain `String` is always `Some`, no field means no label); `output_pin_specs()`
+/// delegates to an inherent `output_pin_specs_impl(&self)`, which `impl_ir_node!`
 /// supplies for a single-output atomic and a multi-output or composite node
 /// writes itself.
 ///
@@ -188,8 +188,8 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
                 fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
                     self.input_pins_mut_impl()
                 }
-                fn output_pins(&self) -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
-                    self.output_pins_impl()
+                fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+                    self.output_pin_specs_impl()
                 }
             }
         }

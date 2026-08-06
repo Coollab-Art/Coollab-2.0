@@ -69,8 +69,8 @@ impl DataNode for DtnRenderSizeExpression {
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         self.render_size.input_pins_mut()
     }
-    fn output_pins(&self) -> Vec<OutputPinSpec> {
-        self.output_pins_impl()
+    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
+        self.output_pin_specs_impl()
     }
 }
 

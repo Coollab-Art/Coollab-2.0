@@ -374,7 +374,7 @@ fn add_per_channel<N: AnyDataNode + Clone + 'static>(
     let mut body = DataGraph::new();
     let channel = body.add_boundary_input::<DtyBuffer>("channel")?;
     audio_pin_of(&mut inner).connect(channel)?;
-    let output = body.add_node(inner).sole()?;
+    let output = body.add_node(inner).output_pin()?;
     body.set_output(output);
 
     let mut per_channel = DtnPerChannel::new(body);

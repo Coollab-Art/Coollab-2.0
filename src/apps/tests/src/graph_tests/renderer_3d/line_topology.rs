@@ -86,7 +86,7 @@ fn main() -> @location(0) vec4f {
         render_pass
             .vertex_end
             .connect(graph.add_node_constant(UintValue(4)));
-        graph.add_node(render_pass).get("color")?
+        graph.add_node(render_pass).output_pin_named("color")?
     };
 
     graph.set_output(render_pass);

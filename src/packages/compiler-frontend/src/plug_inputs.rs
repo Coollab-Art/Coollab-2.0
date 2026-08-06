@@ -145,8 +145,7 @@ mod tests {
             let mut graph = DataGraph::new();
             graph.add_boundary_input::<DtyImage>("inputImage").unwrap();
             let constant = graph
-                .add_node(compiler_backend::ir::DtnConstant::new(FloatValue(1.0)))
-                .sole()
+                .add_node(compiler_backend::ir::DtnConstant::new(FloatValue(1.0))).output_pin()
                 .unwrap();
             graph
                 .inputs

@@ -1,5 +1,5 @@
 use crate::ir::{
-    ConnectInto, DataNode, InputPin, IntoIrNode, IrGraph, IrNode, NodeOutputs, OutputPinSpec,
+    ConnectInto, DataNode, InputPin, IntoIrNode, IrGraph, IrNode, OutputPins, OutputPinSpec,
     TypedDataNode, connected_pin,
 };
 use runtime::operations::prelude::*;
@@ -43,9 +43,9 @@ impl DtnRenderPass {
     }
 
     /// Add a color attachment the pass renders into. `name` also names the
-    /// matching output pin (select it later with `get(name)`).
+    /// matching output pin (select it later with `output_pin_named(name)`).
     /// Returns `()` for a statically-typed producer, `Result` for a
-    /// runtime-typed one (e.g. another pass's `get(name)`).
+    /// runtime-typed one (e.g. another pass's `output_pin_named(name)`).
     pub fn add_color_attachment<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
@@ -68,8 +68,8 @@ impl DtnRenderPass {
 }
 
 impl DtnRenderPass {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         let mut pins: Vec<OutputPinSpec> = self
             .color_attachments
             .iter()
@@ -82,8 +82,8 @@ impl DtnRenderPass {
     }
 }
 
-/// Multi-output: `add_node` hands back a `NodeOutputs`; select an output with
-/// `get(name)` (or `sole()` when there is exactly one).
+/// Multi-output: `add_node` hands back a `OutputPins`; select an output with
+/// `output_pin_named(name)` (or `output_pin()` when there is exactly one).
 /// See `125-Multi-Output Operations.md`.
 impl IntoIrNode for DtnRenderPass {
     fn into_node(self) -> IrNode {
@@ -92,10 +92,10 @@ impl IntoIrNode for DtnRenderPass {
 }
 
 impl TypedDataNode for DtnRenderPass {
-    type Outputs = NodeOutputs;
+    type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let node = self.into_node();
         let index = graph.push(node.clone());
-        NodeOutputs::of_node(index, &node)
+        OutputPins::of_node(index, &node)
     }
 }

@@ -12,8 +12,8 @@ impl DtnSquareRenderSize {
         Self::default()
     }
 
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("size", DataType::ImageSize)]
     }
 }

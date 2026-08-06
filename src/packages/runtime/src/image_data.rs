@@ -27,7 +27,7 @@ impl ColorSpace {
 /// Image data with optional CPU and GPU representations.
 /// GPU textures are cached per format via interior mutability - clones share the same cache,
 /// so converting to GPU in one clone makes it available to all others.
-/// See `23-ImageData.md` and `3-ImageLibrary.md`.
+/// See `23-ImageData and ImageLibrary.md` and `3-ImageLibrary.md`.
 #[derive(Clone)]
 pub struct ImageData {
     cpu: Option<CpuImage>,

@@ -157,7 +157,7 @@ pub fn test() -> Result<Ir> {
         graph.add_node(render_pass)
     };
 
-    graph.set_output(render_pass.get("color")?);
+    graph.set_output(render_pass.output_pin_named("color")?);
 
     Ok(Ir::from_graph(graph))
 }

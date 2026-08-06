@@ -942,12 +942,12 @@ mod tests {
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
-    /// attachment per producer, in order), returning its `NodeOutputs`. Shader
+    /// attachment per producer, in order), returning its `OutputPins`. Shader
     /// source is never compiled by `codegen`, so a placeholder suffices.
     fn add_render_pass(
         graph: &mut IrGraph,
         attachment_images: Vec<OutputPin<TypedAtConstruction>>,
-    ) -> NodeOutputs {
+    ) -> OutputPins {
         let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
         let pipeline = {
@@ -1016,7 +1016,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.sole().unwrap());
+        graph.set_output(pass.output_pin().unwrap());
         assert!(codegen(&graph).is_err());
     }
 
@@ -1033,7 +1033,7 @@ mod tests {
     }
 
     /// Consuming a multi-output node's second output resolves to the generated
-    /// op's output index 1 (guards `NodeOutputs::producer` + `resolve_pin_ref`).
+    /// op's output index 1 (guards `OutputPins::producer` + `resolve_pin_ref`).
     #[test]
     fn consuming_a_second_output_addresses_output_index_1() {
         let mut graph = IrGraph::new();
@@ -1153,14 +1153,13 @@ mod tests {
     fn transparent_generator() -> DataGraph {
         let mut graph = DataGraph::new();
         let color = graph
-            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
-            .sole()
+            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))).output_pin()
             .unwrap();
-        let size = graph.add_node(DtnRenderSize).sole().unwrap();
+        let size = graph.add_node(DtnRenderSize).output_pin().unwrap();
         let mut flat = DtnFlatColorImage::new();
         flat.color.connect(color).unwrap();
         flat.size.connect(size).unwrap();
-        let out = graph.add_node(flat).sole().unwrap();
+        let out = graph.add_node(flat).output_pin().unwrap();
         graph.set_output(out);
         graph
     }
@@ -1244,12 +1243,11 @@ mod tests {
                 .frames_ago
                 .connect(
                     inner
-                        .add_node(DtnConstant::new(IntValue(1)))
-                        .sole()
+                        .add_node(DtnConstant::new(IntValue(1))).output_pin()
                         .unwrap(),
                 )
                 .unwrap();
-            inner.add_node(inner_read).sole().unwrap()
+            inner.add_node(inner_read).output_pin().unwrap()
         };
         let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
         inner_write.image.connect(inner_read).unwrap();
@@ -1271,7 +1269,7 @@ mod tests {
         parent_write.image.connect(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner).unwrap();
-        parent.set_output(subgraph.sole().unwrap());
+        parent.set_output(subgraph.output_pin().unwrap());
 
         let seq = codegen(&parent).unwrap();
 
@@ -1358,7 +1356,7 @@ mod tests {
             .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.sole().unwrap());
+        graph.set_output(pass.output_pin().unwrap());
 
         let seq = codegen(&graph).unwrap();
 
@@ -1498,7 +1496,7 @@ mod tests {
             .connect(graph.add_node_constant(UintValue(3)));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
-        graph.set_output(pass.sole().unwrap());
+        graph.set_output(pass.output_pin().unwrap());
 
         let seq = codegen(&graph).unwrap();
 
@@ -1632,7 +1630,7 @@ mod tests {
                 .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
-            graph.set_output(pass.sole().unwrap());
+            graph.set_output(pass.output_pin().unwrap());
             codegen(&graph)
         };
 
@@ -1721,7 +1719,7 @@ mod tests {
                 .connect(graph.add_node_constant(UintValue(3)));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
-            graph.set_output(pass.sole().unwrap());
+            graph.set_output(pass.output_pin().unwrap());
             codegen(&graph)
         };
 

@@ -17,8 +17,8 @@ pub struct ConvertNode {
 }
 
 impl ConvertNode {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.to)]
     }
 }
@@ -54,8 +54,8 @@ impl<To: WithDataType> DtnConvertTo<To> {
 /// One producer pin in, one `To`-typed output - the same `To::DATA_TYPE`
 /// `into_node` bakes into the erased `ConvertNode`.
 impl<To: WithDataType> DtnConvertTo<To> {
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", To::DATA_TYPE)]
     }
 }

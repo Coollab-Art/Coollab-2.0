@@ -46,8 +46,8 @@ impl DtnShadertoy {
         }
     }
 
-    /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
-    pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
 }
@@ -392,7 +392,7 @@ pub(super) fn create_render_pass_node(
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };
-    render_pass.get("color")?.try_typed::<DtyImage>()
+    render_pass.output_pin_named("color")?.try_typed::<DtyImage>()
 }
 
 impl TypedDataNode for DtnShadertoy {
