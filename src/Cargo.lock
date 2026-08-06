@@ -284,9 +284,9 @@ dependencies = [
 
 [[package]]
 name = "asset-importer"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e7f57bb57971c6853520bcc78dbcda29f97f5a2dbdbc81487afcacdcfec2728"
+checksum = "3b8cbfc637bb470a2f620a5deb8e391cfd52486aedac4ad5d66fa2111206550f"
 dependencies = [
  "asset-importer-sys",
  "bitflags 2.11.0",
@@ -295,9 +295,9 @@ dependencies = [
 
 [[package]]
 name = "asset-importer-sys"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac8c01bd77c4a7a5f9382536ddbbfa76d418516fa67f569439eb92482a765fba"
+checksum = "421a17dbb9a24613ba557086e42bd28197e313de8692758ee6337082c61a5c9b"
 dependencies = [
  "bindgen",
  "cc",
