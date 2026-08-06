@@ -44,7 +44,7 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// ```ignore
 /// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
 /// pass.render_size.connect(render_size);
-/// pass.color_attachment.connect(initial_color_attachment(...));
+/// pass.color_attachment.connect(graph.add_node(color_attachment)?);
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
 /// let color = graph.add_node(pass)?;
@@ -58,7 +58,7 @@ pub struct DtnFullscreenPass {
     /// decides both together, and this node can't validate the match itself.
     color_format: wgpu::TextureFormat,
     pub render_size: InputPin<DtyImageSize>,
-    /// The target. `initial_color_attachment` covers "fresh image, cleared";
+    /// The target. `DtnInitialColorAttachment` covers "fresh image, cleared";
     /// wire an `DtnColorAttachment` by hand to load or reuse an image.
     pub color_attachment: InputPin<DtyColorAttachment>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
@@ -320,7 +320,7 @@ impl TypedDataNode for DtnFullscreenPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::initial_color_attachment;
+    use crate::DtnInitialColorAttachment;
     use runtime::operations::prelude::{MipmapMode, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
@@ -432,12 +432,14 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
             pass.render_size.connect(render_size);
-            pass.color_attachment.connect(initial_color_attachment(
-                &mut graph,
-                render_size,
-                wgpu::TextureFormat::Rgba8Unorm,
-                ColorValue::new(0., 0., 0., 0.),
-            ));
+            let mut attachment =
+                DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            attachment.size.connect(render_size);
+            attachment
+                .clear_color
+                .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
+            pass.color_attachment
+                .connect(graph.add_node(attachment).unwrap());
             pass.input_pin("t_diffuse").unwrap().connect(image).unwrap();
             pass.input_pin("s_diffuse")
                 .unwrap()
@@ -467,12 +469,13 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         pass.render_size.connect(render_size);
-        pass.color_attachment.connect(initial_color_attachment(
-            &mut graph,
-            render_size,
-            wgpu::TextureFormat::Rgba8Unorm,
-            ColorValue::new(0., 0., 0., 0.),
-        ));
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0., 0., 0., 0.)));
+        pass.color_attachment
+            .connect(graph.add_node(attachment).unwrap());
         assert!(graph.add_node(pass).is_err());
     }
 }

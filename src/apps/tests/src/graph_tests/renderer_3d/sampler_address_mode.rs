@@ -1,7 +1,7 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
-use compiler_frontend::{DtnFullscreenPass, initial_color_attachment};
+use compiler_frontend::{DtnFullscreenPass, DtnInitialColorAttachment};
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,
@@ -61,12 +61,12 @@ pub fn test() -> Result<Ir> {
         let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some("Address Mode".into());
         pass.render_size.connect(render_size);
-        pass.color_attachment.connect(initial_color_attachment(
-            &mut graph,
-            render_size,
-            wgpu::TextureFormat::Rgba8Unorm,
-            ColorValue::new(0.1, 0.1, 0.1, 1.0),
-        ));
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+        pass.color_attachment.connect(graph.add_node(attachment)?);
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;
         graph.add_node(pass)?

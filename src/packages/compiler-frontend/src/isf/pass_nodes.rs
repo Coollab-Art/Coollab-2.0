@@ -7,7 +7,7 @@ use super::compile::{
 use super::parse as isf;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout};
-use crate::initial_color_attachment;
+use crate::DtnInitialColorAttachment;
 use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -419,12 +419,11 @@ pub(super) fn create_pass_nodes(
             graph.add_node(pipeline)
         };
 
-        let color_attachment = initial_color_attachment(
-            graph,
-            render_size_producer,
-            output_format,
-            ColorValue::new(0.0, 0.0, 0.0, 0.0),
-        );
+        let mut color_attachment = DtnInitialColorAttachment::new(output_format);
+        color_attachment.size.connect(render_size_producer);
+        color_attachment.clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+        let color_attachment = graph.add_node(color_attachment)?;
 
         // The pass's sole output (one color attachment, no depth).
         let node = {

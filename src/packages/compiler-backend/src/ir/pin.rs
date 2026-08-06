@@ -300,7 +300,7 @@ impl InputPin<TypedAtConstruction> {
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
 /// connect result (`()` for a static producer, `Result<()>` for a
 /// runtime-typed one - see `ConnectInto`).
-pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
+pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     name: impl Into<String>,
     producer: P,
 ) -> (InputPin<K>, P::Output) {

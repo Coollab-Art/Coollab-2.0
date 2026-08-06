@@ -1,7 +1,8 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnSideBySide, initial_color_attachment, initial_depth_stencil_attachment, square_render_size,
+    DtnSideBySide, DtnSquareRenderSize, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment,
 };
 use runtime::operations::{
     prelude::{DtyImageSize, ShaderStage},
@@ -16,7 +17,7 @@ use values::prelude::*;
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
 
-    let render_size = square_render_size(&mut graph); // Square size so the two situations fit side-by-side undistorted
+    let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so the two situations fit side-by-side undistorted
 
     // First situation: depth_write_off (Magenta depth write OFF, Cyan depth write ON)
     let mut current_pass_1: Option<NodeOutputs> = None;
@@ -186,7 +187,10 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
             .connect(prev.get("depth")?)?;
         graph.add_node(attachment)
     } else {
-        initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float)
+        let mut attachment =
+            DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+        attachment.size.connect(render_size);
+        graph.add_node(attachment)?
     };
 
     let color_attachment = if let Some(prev) = current_pass {
@@ -196,12 +200,12 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
             .connect(prev.get("color")?)?;
         graph.add_node(attachment)
     } else {
-        initial_color_attachment(
-            graph,
-            render_size,
-            wgpu::TextureFormat::Rgba8Unorm,
-            ColorValue::new(0.1, 0.1, 0.1, 1.0),
-        )
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+        graph.add_node(attachment)?
     };
 
     let pass_node = {

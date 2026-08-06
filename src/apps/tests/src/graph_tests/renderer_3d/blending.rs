@@ -1,6 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::initial_color_attachment;
+use compiler_frontend::DtnInitialColorAttachment;
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
@@ -96,12 +96,11 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
 
     let render_size = graph.add_node(DtnRenderSize);
 
-    let color_attachment = initial_color_attachment(
-        &mut graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.1, 0.1, 0.1, 1.0),
-    );
+    let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    color_attachment.size.connect(render_size);
+    color_attachment.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+    let color_attachment = graph.add_node(color_attachment)?;
 
     let render_pass = {
         let mut render_pass = DtnRenderPass::new();

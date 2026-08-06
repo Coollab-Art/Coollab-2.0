@@ -21,7 +21,7 @@ use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
-use crate::initial_color_attachment;
+use crate::DtnInitialColorAttachment;
 use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
@@ -371,12 +371,11 @@ pub(super) fn create_render_pass_node(
 
     let render_size = graph.add_node(DtnRenderSize);
 
-    let color_attachment = initial_color_attachment(
-        graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 0.0),
-    );
+    let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    color_attachment.size.connect(render_size);
+    color_attachment.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+    let color_attachment = graph.add_node(color_attachment)?;
 
     let render_pass = {
         let mut render_pass = DtnRenderPass::new();

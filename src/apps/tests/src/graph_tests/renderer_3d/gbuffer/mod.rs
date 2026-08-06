@@ -1,8 +1,8 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnDepthToImage, DtnFullscreenPass, initial_color_attachment,
-    DtnSideBySide, initial_depth_stencil_attachment, square_render_size,
+    DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnSideBySide, DtnSquareRenderSize, DtnInitialDepthStencilAttachment,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::{
@@ -16,10 +16,10 @@ use values::prelude::*;
 pub fn test() -> Result<Ir> {
     let mut graph = IrGraph::new();
 
-    let render_size = square_render_size(&mut graph); // Square size so we can easily fit the four images side-by-side
+    let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so we can easily fit the four images side-by-side
     let cube_mesh = cube_mesh(&mut graph);
     let gbuffer_pipeline = gbuffer_pipeline(&mut graph, cube_mesh.vertex_buffer_layout);
-    let gbuffer_pass = gbuffer_pass(&mut graph, render_size, &cube_mesh, gbuffer_pipeline);
+    let gbuffer_pass = gbuffer_pass(&mut graph, render_size, &cube_mesh, gbuffer_pipeline)?;
     let lighting_pass = lighting_pass(&mut graph, render_size, &gbuffer_pass)?;
 
     let depth_vis = {
@@ -162,23 +162,23 @@ fn gbuffer_pass(
     render_size: OutputPin<DtyImageSize>,
     cube_mesh: &Mesh,
     gbuffer_pipeline: OutputPin<DtyRenderPipeline>,
-) -> NodeOutputs {
-    let depth_stencil_attachment =
-        initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float);
+) -> Result<NodeOutputs> {
+    let mut depth_stencil_attachment =
+        DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+    depth_stencil_attachment.size.connect(render_size);
+    let depth_stencil_attachment = graph.add_node(depth_stencil_attachment)?;
 
-    let albedo_color_attachment = initial_color_attachment(
-        graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 0.0),
-    );
+    let mut albedo_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    albedo_color_attachment.size.connect(render_size);
+    albedo_color_attachment.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+    let albedo_color_attachment = graph.add_node(albedo_color_attachment)?;
 
-    let normal_color_attachment = initial_color_attachment(
-        graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 0.0),
-    );
+    let mut normal_color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    normal_color_attachment.size.connect(render_size);
+    normal_color_attachment.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+    let normal_color_attachment = graph.add_node(normal_color_attachment)?;
 
     let mut render_pass = DtnRenderPass::new();
     render_pass.label = Some("G-Buffer Pass".into());
@@ -193,7 +193,7 @@ fn gbuffer_pass(
         .vertex_end
         .connect(graph.add_node_constant(UintValue(cube_mesh.index_count)));
 
-    graph.add_node(render_pass)
+    Ok(graph.add_node(render_pass))
 }
 
 fn lighting_pass(
@@ -219,12 +219,12 @@ fn lighting_pass(
     )?;
     pass.label = Some("Lighting Pass".into());
     pass.render_size.connect(render_size);
-    pass.color_attachment.connect(initial_color_attachment(
-        graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 0.0),
-    ));
+    let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    attachment.size.connect(render_size);
+    attachment
+        .clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 0.0)));
+    pass.color_attachment.connect(graph.add_node(attachment)?);
     pass.input_pin("albedo_texture")?
         .connect(gbuffer_pass.get("albedo")?)?;
     pass.input_pin("normal_texture")?

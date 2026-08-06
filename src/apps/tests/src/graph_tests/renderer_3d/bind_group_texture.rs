@@ -1,7 +1,7 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
-use compiler_frontend::{BindGroupLayouts, initial_color_attachment, reflect_bind_group_layouts};
+use compiler_frontend::{BindGroupLayouts, DtnInitialColorAttachment, reflect_bind_group_layouts};
 use runtime::operations::{
     prelude::{MipmapMode, SamplerFilter, ShaderStage},
     wgpu,
@@ -135,12 +135,11 @@ pub fn test() -> Result<Ir> {
 
     let render_size = graph.add_node(DtnRenderSize);
 
-    let color_attachment = initial_color_attachment(
-        &mut graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.1, 0.1, 0.1, 1.0),
-    );
+    let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    color_attachment.size.connect(render_size);
+    color_attachment.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.1, 0.1, 0.1, 1.0)));
+    let color_attachment = graph.add_node(color_attachment)?;
 
     let render_pass = {
         let mut render_pass = DtnRenderPass::new();

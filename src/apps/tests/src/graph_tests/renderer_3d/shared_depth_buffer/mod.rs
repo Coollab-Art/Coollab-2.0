@@ -1,6 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{initial_color_attachment, initial_depth_stencil_attachment};
+use compiler_frontend::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachment};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
@@ -72,17 +72,14 @@ pub fn test() -> Result<Ir> {
         graph.add_node(index_buffer_yellow)
     };
 
-    let depth_stencil_attachment_1 = initial_depth_stencil_attachment(
-        &mut graph,
-        render_size,
-        wgpu::TextureFormat::Depth32Float,
-    );
-    let color_attachment_1 = initial_color_attachment(
-        &mut graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue::new(0.0, 0.0, 0.0, 1.0),
-    );
+    let mut depth_stencil_attachment_1 = DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+    depth_stencil_attachment_1.size.connect(render_size);
+    let depth_stencil_attachment_1 = graph.add_node(depth_stencil_attachment_1)?;
+    let mut color_attachment_1 = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    color_attachment_1.size.connect(render_size);
+    color_attachment_1.clear_color
+        .connect(graph.add_node_constant(ColorValue::new(0.0, 0.0, 0.0, 1.0)));
+    let color_attachment_1 = graph.add_node(color_attachment_1)?;
 
     let pass_1 = {
         let mut pass_1 = DtnRenderPass::new();

@@ -46,7 +46,7 @@ pub use bind_group_layout::*;
 pub use codegen::codegen;
 pub use data_graph::DataGraph;
 pub use ir_nodes::*;
-pub(crate) use pin::connected_pin;
+pub use pin::connected_pin;
 pub use pin::{
     ConnectInto, InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     StaticPinKind, TypedAtConstruction,
