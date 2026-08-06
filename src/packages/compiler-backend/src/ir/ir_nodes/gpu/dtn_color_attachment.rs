@@ -8,7 +8,7 @@ pub struct DtnColorAttachment {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     /// Absent, the pass loads/preserves the incoming image instead of clearing.
-    pub clear_color: Option<InputPin<DtyColor>>,
+    pub(crate) clear_color: Option<InputPin<DtyColor>>,
 }
 
 impl DtnColorAttachment {

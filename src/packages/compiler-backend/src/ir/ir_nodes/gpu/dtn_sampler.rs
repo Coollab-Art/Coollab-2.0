@@ -13,9 +13,9 @@ pub struct DtnSampler {
     pub mipmap_mode: InputPin<DtyMipmapMode>,
     /// Per-axis wrapping, each set independently (or all at once via
     /// `set_address_mode`); unset clamps to the edge.
-    pub address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
-    pub address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
-    pub address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
+    pub(crate) address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
+    pub(crate) address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
+    pub(crate) address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
     /// Max anisotropy. `1` = off; a higher value takes effect only when every
     /// filter resolves to linear (wgpu's rule) and is only worth raising for a
     /// perspective surface sampled at a grazing angle.

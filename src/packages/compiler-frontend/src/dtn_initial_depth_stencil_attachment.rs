@@ -21,7 +21,7 @@ pub struct DtnInitialDepthStencilAttachment {
     /// Absent (the default) clears to the far plane - what a fresh depth buffer
     /// wants almost every time. Add the pin via `set_clear_depth` to clear to
     /// something else; an *unplugged* pin is an error, as everywhere.
-    pub clear_depth: Option<InputPin<DtyFloat>>,
+    pub(crate) clear_depth: Option<InputPin<DtyFloat>>,
 }
 
 impl DtnInitialDepthStencilAttachment {
