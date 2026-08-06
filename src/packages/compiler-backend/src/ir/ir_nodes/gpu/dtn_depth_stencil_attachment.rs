@@ -1,4 +1,4 @@
-use crate::ir::{ConnectInto, DataNode, InputPin, connected_pin, impl_ir_node};
+use crate::ir::{DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// A depth attachment: binds a depth texture and an optional clear value. With a
@@ -8,20 +8,13 @@ use runtime::operations::prelude::*;
 pub struct DtnDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
+    /// Absent, the pass loads/preserves the incoming depth instead of clearing.
     pub clear_depth: Option<InputPin<DtyFloat>>,
 }
 
 impl DtnDepthStencilAttachment {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Clear the depth to `producer`'s value at the pass's start (otherwise the
-    /// pass loads/preserves the incoming depth).
-    pub fn set_clear_depth<P: ConnectInto<DtyFloat>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("clear_depth", producer);
-        self.clear_depth = Some(pin);
-        result
     }
 }
 

@@ -27,7 +27,9 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   own or wants a non-default value;
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, for exactly those hand-written constructors:
-///   `dtn_fft_with_pins!({ label: None, output_sample_count })`.
+///   `dtn_fft_with_pins!({ label: None, output_sample_count })`;
+/// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
+///   pin comes into being - so those names are field idents too.
 ///
 /// See `135-Dtn Nodes and Compiler Phases.md` and `108-Pin-Model Overhaul.md`.
 #[proc_macro_derive(DataNode, attributes(data_node))]
@@ -97,6 +99,34 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         .filter(|(_, shape)| matches!(shape, PinShape::One))
         .map(|(field, _)| {
             quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) }
+        })
+        .collect();
+
+    // One `set_<field>` per optional pin, which is how such a pin comes into
+    // existence at all - so its name is the field ident here too, and no optional
+    // pin's setter is hand-written.
+    let optional_pin_setters: Vec<proc_macro2::TokenStream> = fields
+        .iter()
+        .filter_map(|field| {
+            let ident = field.ident.as_ref()?;
+            let inner = optional_pin_inner_type(&field.ty)?;
+            let setter = format_ident!("set_{}", ident);
+            let doc = format!(
+                "Adds the `{ident}` pin, wired to `producer`. While it is absent the \
+                 pin does not exist and the fallback applies."
+            );
+            Some(quote! {
+                #[doc = #doc]
+                pub fn #setter<P: ::compiler_backend::ir::ConnectInto<#inner>>(
+                    &mut self,
+                    producer: P,
+                ) -> P::Output {
+                    let (pin, result) =
+                        ::compiler_backend::ir::connected_pin(stringify!(#ident), producer);
+                    self.#ident = ::core::option::Option::Some(pin);
+                    result
+                }
+            })
         })
         .collect();
 
@@ -179,6 +209,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
                 #( #pushes_mut )*
                 pins
             }
+            #( #optional_pin_setters )*
         }
         #default_impl
         #with_pins_macro
@@ -222,6 +253,26 @@ fn pin_shape(ty: &Type) -> Option<PinShape> {
 fn last_segment_ident(ty: &Type) -> Option<String> {
     let Type::Path(path) = ty else { return None };
     Some(path.path.segments.last()?.ident.to_string())
+}
+
+/// The `T` of an `Option<InputPin<T>>` field, for its generated setter's bound.
+fn optional_pin_inner_type(ty: &Type) -> Option<&Type> {
+    if !matches!(pin_shape(ty), Some(PinShape::Optional)) {
+        return None;
+    }
+    inner_generic_argument(inner_generic_argument(ty)?)
+}
+
+/// The single type argument of a `Wrapper<T>`.
+fn inner_generic_argument(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else { return None };
+    let PathArguments::AngleBracketed(args) = &path.path.segments.last()?.arguments else {
+        return None;
+    };
+    args.args.iter().find_map(|arg| match arg {
+        GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    })
 }
 
 /// Whether a `Vec<_>` / `Option<_>` wraps an `InputPin`.

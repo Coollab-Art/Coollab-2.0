@@ -33,13 +33,6 @@ impl DtnInitialDepthStencilAttachment {
         })
     }
 
-    /// Clear to `producer`'s depth instead of the far plane.
-    pub fn set_clear_depth<P: ConnectInto<DtyFloat>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("clear_depth", producer);
-        self.clear_depth = Some(pin);
-        result
-    }
-
     /// Feeds `DataNode::output_pins`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pins_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new(

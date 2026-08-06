@@ -56,18 +56,6 @@ impl DtnRenderPass {
         result
     }
 
-    /// Set the depth attachment the pass renders into.
-    /// Returns `()` for a statically-typed producer, `Result` for a
-    /// runtime-typed one (e.g. another pass's `get(name)`).
-    pub fn set_depth_stencil_attachment<P: ConnectInto<DtyDepthStencilAttachment>>(
-        &mut self,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin("depth", producer);
-        self.depth_stencil_attachment = Some(pin);
-        result
-    }
-
     /// Add a vertex buffer (auto-named `vertex_buffer_N`).
     pub fn add_vertex_buffer<P: ConnectInto<DtyVertexBuffer>>(&mut self, producer: P) -> P::Output {
         let (pin, result) = connected_pin(
@@ -75,36 +63,6 @@ impl DtnRenderPass {
             producer,
         );
         self.vertex_buffers.push(pin);
-        result
-    }
-
-    /// Set the index buffer, switching the pass to an indexed draw. Without it
-    /// the pass draws non-indexed.
-    pub fn set_index_buffer<P: ConnectInto<DtyIndexBuffer>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("index_buffer", producer);
-        self.index_buffer = Some(pin);
-        result
-    }
-
-    /// Set the (inclusive) lower bound of the drawn range (vertices for a
-    /// non-indexed draw, indices for an indexed one). Unset = 0.
-    pub fn set_vertex_start<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("vertex_start", producer);
-        self.vertex_start = Some(pin);
-        result
-    }
-
-    /// Set the (inclusive) lower bound of the instance range drawn.
-    pub fn set_instance_start<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("instance_start", producer);
-        self.instance_start = Some(pin);
-        result
-    }
-
-    /// Set the (exclusive) upper bound of the instance range drawn.
-    pub fn set_instance_end<P: ConnectInto<DtyUint>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) = connected_pin("instance_end", producer);
-        self.instance_end = Some(pin);
         result
     }
 }

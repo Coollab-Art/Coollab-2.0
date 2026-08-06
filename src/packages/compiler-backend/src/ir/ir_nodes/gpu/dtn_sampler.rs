@@ -1,4 +1,4 @@
-use crate::ir::{ConnectInto, DataNode, InputPin, connected_pin, impl_ir_node};
+use crate::ir::{ConnectInto, DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// See `134-Sampler as IR Node.md`.
@@ -51,33 +51,6 @@ impl DtnSampler {
         self.set_address_mode_u(producer);
         self.set_address_mode_v(producer);
         self.set_address_mode_w(producer);
-    }
-
-    pub fn set_address_mode_u<P: ConnectInto<DtySamplerAddressMode>>(
-        &mut self,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin("address_mode_u", producer);
-        self.address_mode_u = Some(pin);
-        result
-    }
-
-    pub fn set_address_mode_v<P: ConnectInto<DtySamplerAddressMode>>(
-        &mut self,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin("address_mode_v", producer);
-        self.address_mode_v = Some(pin);
-        result
-    }
-
-    pub fn set_address_mode_w<P: ConnectInto<DtySamplerAddressMode>>(
-        &mut self,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin("address_mode_w", producer);
-        self.address_mode_w = Some(pin);
-        result
     }
 }
 
