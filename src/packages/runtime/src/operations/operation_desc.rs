@@ -87,6 +87,42 @@ impl OperationDesc {
         }
     }
 
+    /// The compilation units nested in this op - a *gated* container's body,
+    /// which `compile` produced separately. Every other op has none.
+    pub fn nested_functions(&self) -> Vec<&RtFunctionDesc> {
+        match self {
+            OperationDesc::Switcher(desc) => desc.scenes.iter().collect(),
+            OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
+            OperationDesc::PerChannel(desc) => vec![&desc.inner],
+            OperationDesc::RenderPass(_)
+            | OperationDesc::FrameHistoryWrite(_)
+            | OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadImage(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::RenderSize(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::AudioInput(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::VideoPlayer(_) => vec![],
+        }
+    }
+
     /// Every input pin's producer, in pin order. The single source of truth for
     /// an op's inputs - drives both the version hash (`ResolveContext`) and the
     /// executor's toposort edges (via `input_operations`). `Source` references

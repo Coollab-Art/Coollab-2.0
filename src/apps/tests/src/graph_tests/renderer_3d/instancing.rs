@@ -8,25 +8,19 @@ use runtime::operations::{
 use values::prelude::*;
 use variables::prelude::*;
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
-    let start_id = VariableId("instance_start".to_owned());
-    graph.ctx_mut().register_variable(
-        start_id.clone(),
-        NamedVariable {
-            name: "instance_start".to_owned(),
-            value: ValueWithMetadata::Uint(UintValue(0), UintMetadata::default()),
-        },
-    );
-    let end_id = VariableId("instance_end".to_owned());
-    graph.ctx_mut().register_variable(
-        end_id.clone(),
-        NamedVariable {
-            name: "instance_end".to_owned(),
-            value: ValueWithMetadata::Uint(UintValue(3), UintMetadata::default()),
-        },
-    );
+    // The json5 sidecar overrides these per case to render a sub-range.
+    let instance_range_variable = |name: &str, default: u32| {
+        DtnVariable::<DtyUint>::new(
+            VariableId(name.to_owned()),
+            NamedVariable {
+                name: name.to_owned(),
+                value: ValueWithMetadata::Uint(UintValue(default), UintMetadata::default()),
+            },
+        )
+    };
 
     let vertices = vec![
         0.0f32, 0.2, // top
@@ -117,7 +111,7 @@ fn main() -> @location(0) vec4f {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -130,12 +124,13 @@ fn main() -> @location(0) vec4f {
         render_pass
             .vertex_end
             .connect(graph.add_node(DtnConstant::new(UintValue(vertex_count))));
-        render_pass.set_instance_start(graph.add_node(DtnVariable::<DtyUint>::new(start_id)));
-        render_pass.set_instance_end(graph.add_node(DtnVariable::<DtyUint>::new(end_id)));
+        render_pass
+            .set_instance_start(graph.add_node(instance_range_variable("instance_start", 0)));
+        render_pass.set_instance_end(graph.add_node(instance_range_variable("instance_end", 3)));
         graph.add_node(render_pass)
     };
 
     graph.set_output(render_pass.output_pin_named("color")?);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

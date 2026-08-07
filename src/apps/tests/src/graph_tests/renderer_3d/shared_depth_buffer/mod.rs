@@ -8,8 +8,8 @@ use values::prelude::*;
 /// depth buffer. Pass 1 draws a near yellow triangle in the middle (clearing
 /// depth to 1.0); pass 2 draws a farther blue quad over the whole screen,
 /// *loading* pass 1's depth+color instead of clearing. See `128-Depth-Stencil Attachment.md`.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     // A near triangle in the middle (z = 0.3) and a farther full-screen quad
     // (z = 0.6); positions are already in clip space.
@@ -42,7 +42,7 @@ pub fn test() -> Result<Ir> {
         ShaderStage::Vertex,
     ));
 
-    let make_pipeline = |graph: &mut IrGraph, fragment_src: &str| {
+    let make_pipeline = |graph: &mut DataGraph, fragment_src: &str| {
         let fragment = graph.add_node(DtnShaderModule::wgsl(fragment_src, ShaderStage::Fragment));
         let mut pipeline = DtnRenderPipeline::new();
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
@@ -76,7 +76,7 @@ pub fn test() -> Result<Ir> {
         let mut attachment =
             DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         attachment.size.connect(render_size);
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
     let color_attachment_1 = {
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
@@ -84,7 +84,7 @@ pub fn test() -> Result<Ir> {
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
 
     let pass_1 = {
@@ -148,5 +148,5 @@ pub fn test() -> Result<Ir> {
     };
 
     graph.set_output(pass_2.output_pin_named("color")?);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

@@ -13,8 +13,8 @@ use runtime::operations::{
 };
 use values::prelude::*;
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so we can easily fit the four images side-by-side
     let cube_mesh = cube_mesh(&mut graph);
@@ -27,7 +27,7 @@ pub fn test() -> Result<Ir> {
         depth_vis
             .depth
             .connect(gbuffer_pass.output_pin_named("depth")?)?;
-        graph.add_node(depth_vis)?
+        graph.add_node(depth_vis)
     };
 
     let side_by_side = {
@@ -36,10 +36,10 @@ pub fn test() -> Result<Ir> {
         side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
         side_by_side.add_image(gbuffer_pass.output_pin_named("normal")?)?;
         side_by_side.add_image(depth_vis);
-        graph.add_node(side_by_side)?
+        graph.add_node(side_by_side)
     };
     graph.set_output(side_by_side);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }
 
 struct Mesh {
@@ -49,7 +49,7 @@ struct Mesh {
     index_count: u32,
 }
 
-fn cube_mesh(graph: &mut IrGraph) -> Mesh {
+fn cube_mesh(graph: &mut DataGraph) -> Mesh {
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
     let vertices = vec![
         // Front face (+Z)
@@ -131,7 +131,7 @@ fn cube_mesh(graph: &mut IrGraph) -> Mesh {
 }
 
 fn gbuffer_pipeline(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     vertex_buffer_layout: OutputPin<DtyVertexBufferLayout>,
 ) -> OutputPin<DtyRenderPipeline> {
     let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
@@ -158,7 +158,7 @@ fn gbuffer_pipeline(
 }
 
 fn gbuffer_pass(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     cube_mesh: &Mesh,
     gbuffer_pipeline: OutputPin<DtyRenderPipeline>,
@@ -166,7 +166,7 @@ fn gbuffer_pass(
     let mut depth_stencil_attachment =
         DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
     depth_stencil_attachment.size.connect(render_size);
-    let depth_stencil_attachment = graph.add_node(depth_stencil_attachment)?;
+    let depth_stencil_attachment = graph.add_node(depth_stencil_attachment);
 
     let albedo_color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
@@ -174,7 +174,7 @@ fn gbuffer_pass(
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
 
     let normal_color_attachment = {
@@ -183,7 +183,7 @@ fn gbuffer_pass(
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
 
     let mut render_pass = DtnRenderPass::new();
@@ -203,7 +203,7 @@ fn gbuffer_pass(
 }
 
 fn lighting_pass(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyImage>> {
@@ -230,13 +230,13 @@ fn lighting_pass(
     attachment
         .clear_color
         .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-    pass.color_attachment.connect(graph.add_node(attachment)?);
+    pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("albedo_texture")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
     pass.input_pin("normal_texture")?
         .connect(gbuffer_pass.output_pin_named("normal")?)?;
     pass.input_pin("samp")?.connect(sampler)?;
-    Ok(graph.add_node(pass)?)
+    Ok(graph.add_node(pass))
 }
 
 // TODO apply the cleanups to all tests : same naming (vertex_shader, etc), same splitting. And maybe learn some guidelines from that ?

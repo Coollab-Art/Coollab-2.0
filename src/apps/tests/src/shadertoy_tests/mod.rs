@@ -2,7 +2,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrGraph};
+use compiler_backend::ir::{DataGraph, ErasedDataNode};
 use compiler_frontend::shadertoy::DtnShadertoy;
 use std::path::{Path, PathBuf};
 
@@ -61,18 +61,16 @@ fn test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Shadertoy,
         test_cases,
-        build_graph: Box::new(move || build_ir_graph(&path)),
+        build_node: Box::new(move || build_shadertoy_node(&path)),
     }
 }
 
-fn build_ir_graph(path: &Path) -> Result<Ir> {
+fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut graph = IrGraph::new();
-    let image = graph
-        .add_node(DtnShadertoy::new(isf_content))
-        .map_err(|e| format!("Compilation failed: {e}"))?;
+    let mut graph = DataGraph::new();
+    let image = graph.add_node(DtnShadertoy::new(isf_content));
     graph.set_output(image);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

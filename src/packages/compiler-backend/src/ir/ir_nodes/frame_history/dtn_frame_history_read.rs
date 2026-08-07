@@ -1,4 +1,4 @@
-use crate::ir::{ErasedDataNode, DataNode, InputPin, impl_ir_node};
+use crate::ir::{DataNode, ErasedDataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` frames back

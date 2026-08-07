@@ -221,13 +221,13 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass], ctx: &mut IrConstructionCtx) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass], isf_name: &str) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
             let persistent_history_id =
-                (pass.PERSISTENT == Some(true)).then(|| ctx.allocate_frame_history_id());
+                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(isf_name, target));
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
@@ -757,7 +757,7 @@ impl TypedDataNode for DtnIsf {
         };
 
         let passes = determine_passes(&isf);
-        let named_buffers = collect_named_buffers(&passes, graph.ctx_mut());
+        let named_buffers = collect_named_buffers(&passes, isf_name);
         // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
         // plus the new output-size fields to add to the shared UBO.
         let render_size_fields = compute_render_size_fields(&passes);

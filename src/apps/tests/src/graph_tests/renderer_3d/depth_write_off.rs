@@ -13,8 +13,8 @@ use values::prelude::*;
 /// Pass 1 (Read-only depth): Draws Magenta triangle at Z=0.0 (depth write OFF). Depth stays 1.0 (cleared value).
 /// Pass 2 (Opaque): Draws Cyan triangle at Z=0.5 (depth write ON). Tested against depth buffer (0.5 < 1.0 -> PASSES).
 /// If Pass 1 had written depth 0.0, Pass 2 would fail (0.5 is not < 0.0) and be hidden.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so the two situations fit side-by-side undistorted
 
@@ -60,15 +60,15 @@ pub fn test() -> Result<Ir> {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(final_pass_1.output_pin_named("color")?)?;
         side_by_side.add_image(final_pass_2.output_pin_named("color")?)?;
-        graph.add_node(side_by_side)?
+        graph.add_node(side_by_side)
     };
     graph.set_output(side_by_side);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }
 
 fn add_triangle_to_graph(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     current_pass: &mut Option<OutputPins>,
     color: [f32; 3],
@@ -187,7 +187,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         let mut attachment =
             DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         attachment.size.connect(render_size);
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
 
     let color_attachment = if let Some(prev) = current_pass {
@@ -200,7 +200,7 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
 
     let pass_node = {

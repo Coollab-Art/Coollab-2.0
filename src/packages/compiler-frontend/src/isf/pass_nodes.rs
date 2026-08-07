@@ -249,7 +249,7 @@ pub(super) fn create_pass_nodes(
     let mut named_buffer_sources: HashMap<String, OutputPin<DtyImage>> = HashMap::new();
     for buffer in named_buffers {
         if let Some(history_id) = buffer.persistent_history_id {
-            let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph()?);
+            let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback_graph());
             read.frames_ago
                 .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             let source = graph.add_node(read);
@@ -497,20 +497,18 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
     graph.add_node(sampler)
 }
 
-fn transparent_fallback_graph() -> Result<DataGraph> {
+fn transparent_fallback_graph() -> DataGraph {
     let mut graph = DataGraph::new();
-    let color = graph
-        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
-        .output_pin()?;
-    let size = graph.add_node(DtnRenderSize).output_pin()?;
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
+    let size = graph.add_node(DtnRenderSize);
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();
-        flat_color.color.connect(color)?;
-        flat_color.size.connect(size)?;
-        graph.add_node(flat_color).output_pin()?
+        flat_color.color.connect(color);
+        flat_color.size.connect(size);
+        graph.add_node(flat_color)
     };
     graph.set_output(flat_color);
-    Ok(graph)
+    graph
 }
 
 #[cfg(test)]

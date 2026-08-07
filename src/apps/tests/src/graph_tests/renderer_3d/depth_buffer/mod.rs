@@ -4,8 +4,8 @@ use compiler_frontend::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachm
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     // Cube mesh generator
     // Each vertex is structured as: [X, Y, Z,  Nx, Ny, Nz]
@@ -121,7 +121,7 @@ pub fn test() -> Result<Ir> {
         let mut depth_stencil_attachment =
             DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         depth_stencil_attachment.size.connect(render_size);
-        graph.add_node(depth_stencil_attachment)?
+        graph.add_node(depth_stencil_attachment)
     };
 
     let color_attachment = {
@@ -130,7 +130,7 @@ pub fn test() -> Result<Ir> {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -148,5 +148,5 @@ pub fn test() -> Result<Ir> {
     };
 
     graph.set_output(render_pass.output_pin_named("color")?);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

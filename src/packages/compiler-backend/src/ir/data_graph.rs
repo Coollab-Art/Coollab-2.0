@@ -1,9 +1,11 @@
 use crate::ir::{
-    ErasedDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPin,
-    OutputPinAddress, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction, TypedDataNode,
+    AddressedOutputs, DataNode, DtnGraphInput, ErasedDataNode, ErasedOutputs, InputPin,
+    IntoOutputPin, IrGraph, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
+    StaticPinKind, TypedAtConstruction, TypedDataNode, VariableSource,
 };
-use runtime::operations::prelude::WithDataType;
+use runtime::operations::prelude::{DataType, WithDataType};
 use utils::Result;
+use variables::prelude::{NamedVariable, VariableId};
 
 /// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
 /// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a node
@@ -36,15 +38,36 @@ impl DataGraph {
         Self::default()
     }
 
-    /// Add a node, returning its outputs *in this graph's address space*. Unlike
-    /// `IrGraph::add_node` this is type-erased - a heterogeneous child list
-    /// cannot keep each child's `Outputs` type - so a single-output child's
-    /// producer is recovered with `.output_pin()`.
-    pub fn add_node(&mut self, node: impl ErasedDataNode + 'static) -> OutputPins {
+    /// Add a node, returning its outputs *in this graph's address space* - the
+    /// same typed handle `IrGraph::add_node` gives, rebuilt from the address the
+    /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.
+    /// A composite's handle is unwrapped: its expansion hasn't run yet, so there
+    /// is nothing to `?` on until `expand_into`.
+    pub fn add_node<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs>::Handle
+    where
+        N: TypedDataNode + Clone + 'static,
+        N::Outputs: ErasedOutputs + AddressedOutputs,
+    {
         let index = NodeIndex(self.nodes.len());
-        let outputs = OutputPins::of_node(index, &node);
+        let outputs = N::Outputs::at_address(index, &node.output_pin_specs());
         self.nodes.push(Box::new(node));
         outputs
+    }
+
+    /// Add a `Variable` source node that also *declares* the variable it reads,
+    /// typed dynamically. For callers that only know the data type at runtime
+    /// (e.g. ISF inputs); prefer `add_node(DtnVariable::<T>::new(..))` where `T`
+    /// is statically known.
+    pub fn add_variable_node(
+        &mut self,
+        id: VariableId,
+        data_type: DataType,
+        variable: NamedVariable,
+    ) -> OutputPin<TypedAtConstruction> {
+        let index = NodeIndex(self.nodes.len());
+        self.nodes
+            .push(Box::new(VariableSource::declared(id, data_type, variable)));
+        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 
     /// Register a named, typed boundary input and add the `DtnGraphInput` source
@@ -52,20 +75,20 @@ impl DataGraph {
     pub fn add_boundary_input<T: WithDataType + StaticPinKind + 'static>(
         &mut self,
         name: impl Into<String>,
-    ) -> Result<OutputPin<TypedAtConstruction>> {
+    ) -> OutputPin<T> {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
-        self.add_node(DtnGraphInput::<T>::new(slot)).output_pin()
+        self.add_node(DtnGraphInput::<T>::new(slot))
     }
 
     /// Set the single (primary) output, named `"output"`.
-    pub fn set_output(&mut self, output: OutputPin<TypedAtConstruction>) {
+    pub fn set_output(&mut self, output: impl IntoOutputPin) {
         self.outputs.clear();
         self.add_output("output", output);
     }
 
-    pub fn add_output(&mut self, name: impl Into<String>, output: OutputPin<TypedAtConstruction>) {
-        self.outputs.push((name.into(), output));
+    pub fn add_output(&mut self, name: impl Into<String>, output: impl IntoOutputPin) {
+        self.outputs.push((name.into(), output.into_output_pin()));
     }
 
     /// Expand every child into `graph`, in order, rewriting each child's input
@@ -158,18 +181,15 @@ mod tests {
     #[test]
     fn expands_its_children_into_the_target_graph() {
         let mut data_graph = DataGraph::new();
-        let color = data_graph
-            .add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)))
-            .output_pin()
-            .unwrap();
-        let size = data_graph.add_node(DtnRenderSize).output_pin().unwrap();
+        let color = data_graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
+        let size = data_graph.add_node(DtnRenderSize);
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
-            flat_color.color.connect(color).unwrap();
-            flat_color.size.connect(size).unwrap();
+            flat_color.color.connect(color);
+            flat_color.size.connect(size);
             data_graph.add_node(flat_color)
         };
-        data_graph.set_output(flat_color.output_pin().unwrap());
+        data_graph.set_output(flat_color);
 
         let mut graph = IrGraph::new();
         let outputs = graph.add_node(data_graph).unwrap();
@@ -188,26 +208,22 @@ mod tests {
     #[test]
     fn a_nested_data_graph_is_flattened() {
         let mut inner = DataGraph::new();
-        let size = inner.add_node(DtnRenderSize).output_pin().unwrap();
+        let size = inner.add_node(DtnRenderSize);
         inner.set_output(size);
 
         let mut outer = DataGraph::new();
+        // A nested graph's output set is only known at build time, so its handle
+        // is an `OutputPins` - unlike an atomic's single typed pin.
         let inner_size = outer.add_node(inner).output_pin().unwrap();
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color
                 .color
-                .connect(
-                    outer
-                        .add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.)))
-                        .output_pin()
-                        .unwrap(),
-                )
-                .unwrap();
+                .connect(outer.add_node(DtnConstant::new(ColorValue::new(0., 1., 0., 1.))));
             flat_color.size.connect(inner_size).unwrap();
             outer.add_node(flat_color)
         };
-        outer.set_output(flat_color.output_pin().unwrap());
+        outer.set_output(flat_color);
 
         let mut graph = IrGraph::new();
         let outputs = graph.add_node(outer).unwrap();

@@ -21,17 +21,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 }
 ";
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
-
-    let address_mode_id = VariableId("address_mode".to_owned());
-    graph.ctx_mut().register_variable(
-        address_mode_id.clone(),
-        NamedVariable {
-            name: "address_mode".to_owned(),
-            value: SamplerAddressMode::Clamp.into(),
-        },
-    );
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let image = {
         let mut load = DtnLoadImage::new();
@@ -49,9 +40,13 @@ pub fn test() -> Result<Ir> {
         sampler
             .mipmap_mode
             .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
-        sampler.set_address_mode(
-            graph.add_node(DtnVariable::<DtySamplerAddressMode>::new(address_mode_id)),
-        );
+        sampler.set_address_mode(graph.add_node(DtnVariable::<DtySamplerAddressMode>::new(
+            VariableId("address_mode".to_owned()),
+            NamedVariable {
+                name: "address_mode".to_owned(),
+                value: SamplerAddressMode::Clamp.into(),
+            },
+        )));
         graph.add_node(sampler)
     };
 
@@ -65,12 +60,12 @@ pub fn test() -> Result<Ir> {
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        pass.color_attachment.connect(graph.add_node(attachment)?);
+        pass.color_attachment.connect(graph.add_node(attachment));
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;
-        graph.add_node(pass)?
+        graph.add_node(pass)
     };
     graph.set_output(render_pass);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

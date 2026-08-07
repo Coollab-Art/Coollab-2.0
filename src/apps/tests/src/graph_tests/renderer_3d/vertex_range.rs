@@ -11,25 +11,19 @@ use variables::prelude::*;
 /// Draws a sub-range of a vertex buffer holding three triangles, via the
 /// `vertex_start`/`vertex_end` pins (partial-mesh draws; see
 /// `130-Node Construction API.md`).
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
-    let start_id = VariableId("vertex_start".to_owned());
-    graph.ctx_mut().register_variable(
-        start_id.clone(),
-        NamedVariable {
-            name: "vertex_start".to_owned(),
-            value: ValueWithMetadata::Uint(UintValue(0), UintMetadata::default()),
-        },
-    );
-    let end_id = VariableId("vertex_end".to_owned());
-    graph.ctx_mut().register_variable(
-        end_id.clone(),
-        NamedVariable {
-            name: "vertex_end".to_owned(),
-            value: ValueWithMetadata::Uint(UintValue(9), UintMetadata::default()),
-        },
-    );
+    // The json5 sidecar overrides these per case to render a sub-range.
+    let vertex_range_variable = |name: &str, default: u32| {
+        DtnVariable::<DtyUint>::new(
+            VariableId(name.to_owned()),
+            NamedVariable {
+                name: name.to_owned(),
+                value: ValueWithMetadata::Uint(UintValue(default), UintMetadata::default()),
+            },
+        )
+    };
 
     // Three triangles: left, center, right.
     let mut vertices = Vec::new();
@@ -98,7 +92,7 @@ fn main() -> @location(0) vec4f {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -107,14 +101,14 @@ fn main() -> @location(0) vec4f {
         render_pass.render_size.connect(render_size);
         render_pass.add_color_attachment("color", color_attachment);
         render_pass.add_vertex_buffer(vertex_buffer);
-        render_pass.set_vertex_start(graph.add_node(DtnVariable::<DtyUint>::new(start_id)));
+        render_pass.set_vertex_start(graph.add_node(vertex_range_variable("vertex_start", 0)));
         render_pass
             .vertex_end
-            .connect(graph.add_node(DtnVariable::<DtyUint>::new(end_id)));
+            .connect(graph.add_node(vertex_range_variable("vertex_end", 9)));
         graph.add_node(render_pass)
     };
 
     graph.set_output(render_pass.output_pin_named("color")?);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

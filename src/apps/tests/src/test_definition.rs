@@ -2,7 +2,7 @@
 
 use crate::Result;
 use crate::test_kind::Kind;
-use compiler_backend::ir::Ir;
+use compiler_backend::ir::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use utils::number_of_digits;
@@ -18,9 +18,12 @@ pub struct TestDef {
     pub kind: Kind,
     /// Cases to render (resolution + frames + variable overrides). Per-case
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so `build_graph` is called once and reused for every case.
+    /// the graph - so `build_node` is called (and compiled) once and the
+    /// resulting desc is reused for every case.
     pub test_cases: Vec<TestCase>,
-    pub build_graph: Box<dyn Fn() -> Result<Ir>>,
+    /// The test's root node. Its signature is the test's signature: the runner
+    /// compiles it as one compilation unit, exactly like a gated container body.
+    pub build_node: Box<dyn Fn() -> Result<Box<dyn ErasedDataNode>>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -118,7 +121,7 @@ mod tests {
             folder: folder.to_owned(),
             kind,
             test_cases: Vec::new(),
-            build_graph: Box::new(|| unreachable!("not used by is_ref_file")),
+            build_node: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 

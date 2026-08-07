@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::ir::{ErasedDataNode, DataNode, impl_ir_node};
+use crate::ir::{DataNode, ErasedDataNode, impl_ir_node};
 use runtime::operations::prelude::*;
 use variables::prelude::VariableId;
 
@@ -13,7 +13,6 @@ pub struct DtnSwitcher {
     /// **unexpanded** (see `compile`). Signature: no parameters, one Image out.
     pub subgraphs: Vec<Box<dyn ErasedDataNode>>,
     pub active_subgraph_variable_id: VariableId,
-    pub variables_per_subgraph: Vec<Vec<VariableId>>,
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
 

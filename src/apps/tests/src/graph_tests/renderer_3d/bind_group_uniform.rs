@@ -34,8 +34,8 @@ fn main() -> @location(0) vec4f {
 
 /// Tests passing data from the CPU to the GPU via an `DtnUniformBuffer` + `DtnBindGroup`,
 /// with the UBO and bind-group layouts reflected from the shaders rather than hand-written.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, // top
@@ -114,7 +114,7 @@ pub fn test() -> Result<Ir> {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -132,5 +132,5 @@ pub fn test() -> Result<Ir> {
 
     graph.set_output(render_pass.output_pin_named("color")?);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

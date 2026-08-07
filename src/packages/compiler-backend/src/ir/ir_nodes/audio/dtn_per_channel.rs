@@ -1,4 +1,4 @@
-use crate::ir::{ErasedDataNode, DataNode, InputPin, impl_ir_node};
+use crate::ir::{DataNode, ErasedDataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Runs `inner` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding

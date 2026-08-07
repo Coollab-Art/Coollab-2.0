@@ -20,12 +20,12 @@ mod gpu;
 mod image;
 pub mod input_pin; // Public module rather than a `prelude` re-export, so `InputPin` only enters a scope that asks for it by path - see the type's doc comment
 mod interpolation_filter;
-mod rt_function_desc;
 mod op_switcher;
 mod op_video_player;
 mod operation_desc;
 mod pin;
 pub mod prelude;
+mod rt_function_desc;
 mod source;
 mod typed_value;
 mod value;

@@ -558,7 +558,6 @@ impl Codegen {
                             active_subgraph_variable_id: switcher
                                 .active_subgraph_variable_id
                                 .clone(),
-                            variables_per_subgraph: switcher.variables_per_subgraph.clone(),
                             reset_time_on_scene_change_variable_id: switcher
                                 .reset_time_on_scene_change_variable_id
                                 .clone(),
@@ -631,9 +630,27 @@ impl Codegen {
             IrNode::Constant(source) => GeneratedNode::Single(OutputPinRef::Source(
                 self.out.add_source(Source::Constant(source.value.clone())),
             )),
-            IrNode::Variable(source) => GeneratedNode::Single(OutputPinRef::Source(
-                self.out.add_source(Source::Variable(source.id.clone())),
-            )),
+            IrNode::Variable(source) => {
+                if let VariableOrigin::Declared(variable) = &source.origin {
+                    // Two nodes declaring one variable is a compiler bug: a
+                    // producer fans out to many consumers, so a second read node
+                    // is never needed. (Across units it is legitimate - each has
+                    // its own desc - so this only checks within one.)
+                    if self.out.variables.iter().any(|(id, _)| *id == source.id) {
+                        return Err(format!(
+                            "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
+                            source.id
+                        )
+                        .into());
+                    }
+                    self.out
+                        .variables
+                        .push((source.id.clone(), variable.clone()));
+                }
+                GeneratedNode::Single(OutputPinRef::Source(
+                    self.out.add_source(Source::Variable(source.id.clone())),
+                ))
+            }
             IrNode::RenderSize(_) => GeneratedNode::Single(OutputPinRef::Source(
                 self.out.add_source(Source::RenderSize),
             )),
@@ -1094,7 +1111,7 @@ mod tests {
     #[test]
     fn convert_node_codegens_with_its_target_type() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_variable_node(VariableId("s".to_owned()), DataType::ImageSize);
+        let producer = test_variable(&mut graph, "s", DataType::ImageSize);
         let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
         let converted: OutputPin<DtyVec2> = graph.add_node(convert);
@@ -1116,7 +1133,7 @@ mod tests {
     #[test]
     fn convert_time_to_float_codegens_with_its_config() {
         let mut graph = IrGraph::new();
-        let time = graph.add_variable_node(VariableId("t".to_owned()), DataType::Time);
+        let time = test_variable(&mut graph, "t", DataType::Time);
         let node = {
             let mut node =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
@@ -1141,7 +1158,7 @@ mod tests {
     #[test]
     fn unsupported_conversion_fails_to_codegen() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_variable_node(VariableId("x".to_owned()), DataType::Float);
+        let producer = test_variable(&mut graph, "x", DataType::Float);
         let mut convert = DtnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
         let converted = graph.add_node(convert);
@@ -1149,19 +1166,108 @@ mod tests {
         assert!(codegen(&graph).is_err());
     }
 
+    /// A declared variable of `data_type`, at its type's default value - for
+    /// tests that just need a value producer.
+    fn test_variable(
+        graph: &mut IrGraph,
+        id: &str,
+        data_type: DataType,
+    ) -> OutputPin<TypedAtConstruction> {
+        let value = data_type
+            .default_metadata()
+            .expect("a value data type")
+            .with_default_value();
+        graph.add_variable_node(
+            VariableId(id.to_owned()),
+            data_type,
+            NamedVariable {
+                name: id.to_owned(),
+                value,
+            },
+        )
+    }
+
+    /// The regression the declaration-on-the-node design exists to prevent: a
+    /// *gated* unit's body may declare variables, and they land on that unit's
+    /// own desc - reachable from the root, but not hoisted into it.
+    #[test]
+    fn a_gated_units_variables_land_on_its_own_desc() {
+        let mut scene = DataGraph::new();
+        let mut flat_color = DtnFlatColorImage::new();
+        flat_color.size.connect(scene.add_node(DtnRenderSize));
+        flat_color.color.connect(
+            scene
+                .add_variable_node(
+                    VariableId("scene color".to_owned()),
+                    DataType::Color,
+                    NamedVariable {
+                        name: "Color".to_owned(),
+                        value: DataType::Color
+                            .default_metadata()
+                            .expect("a value data type")
+                            .with_default_value(),
+                    },
+                )
+                .try_typed::<DtyColor>()
+                .unwrap(),
+        );
+        let image = scene.add_node(flat_color);
+        scene.set_output(image);
+
+        let desc = compile(Box::new(DtnSwitcher {
+            label: None,
+            subgraphs: vec![Box::new(scene)],
+            active_subgraph_variable_id: VariableId("active".to_owned()),
+            reset_time_on_scene_change_variable_id: VariableId("reset".to_owned()),
+        }))
+        .unwrap();
+
+        assert!(
+            desc.variables.is_empty(),
+            "the scene's variable belongs to the scene's unit, not the parent's"
+        );
+        assert_eq!(
+            desc.all_variables()
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            ["scene color"],
+            "and it is reachable from the root, for seeding the blackboard"
+        );
+    }
+
+    /// Two nodes declaring one variable in the same unit is a compiler bug - one
+    /// producer fans out to both consumers instead.
+    #[test]
+    fn declaring_one_variable_twice_in_a_unit_errors() {
+        let mut graph = IrGraph::new();
+        let first = flat_color_of_variable(&mut graph, "dup");
+        flat_color_of_variable(&mut graph, "dup");
+        graph.set_output(first);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// A flat-color image driven by a colour variable named `id` - an operation
+    /// (so codegen always visits it) that reads exactly one variable.
+    fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
+        let color = test_variable(graph, id, DataType::Color);
+        let size = graph.add_node(DtnRenderSize);
+        let mut flat = DtnFlatColorImage::new();
+        flat.color.connect(color).unwrap();
+        flat.size.connect(size);
+        graph.add_node(flat)
+    }
+
     /// A generator unit (no parameters, one Image out) - what a frame-history
     /// fallback needs.
     fn transparent_generator() -> DataGraph {
         let mut graph = DataGraph::new();
-        let color = graph
-            .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
-            .output_pin()
-            .unwrap();
-        let size = graph.add_node(DtnRenderSize).output_pin().unwrap();
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
+        let size = graph.add_node(DtnRenderSize);
         let mut flat = DtnFlatColorImage::new();
-        flat.color.connect(color).unwrap();
-        flat.size.connect(size).unwrap();
-        let out = graph.add_node(flat).output_pin().unwrap();
+        flat.color.connect(color);
+        flat.size.connect(size);
+        let out = graph.add_node(flat);
         graph.set_output(out);
         graph
     }
@@ -1172,7 +1278,7 @@ mod tests {
     #[test]
     fn codegens_frame_history_read_and_write() {
         let mut graph = IrGraph::new();
-        let history_id = IrConstructionCtx::default().allocate_frame_history_id();
+        let history_id = FrameHistoryId(0);
 
         let read = {
             let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
@@ -1228,37 +1334,29 @@ mod tests {
         );
     }
 
-    /// Frame-history ids allocated from one construction ctx stay distinct after a
-    /// subgraph is inlined into its parent (both share one `RtFunction` / ring
-    /// store); program-global allocation makes them unique by construction, with no
-    /// per-inline offset.
+    /// Two rings named distinctly stay distinct after a subgraph is inlined into
+    /// its parent (both share one `RtFunction` / ring store). Ids are derived
+    /// from what the ring *is*, so nesting can't collide them and nothing has to
+    /// offset them per inline.
     #[test]
     fn frame_history_ids_stay_distinct_across_a_nested_data_graph() {
-        let mut ctx = IrConstructionCtx::default();
-
-        // Inner generator: allocates a buffer id and writes to it.
-        let inner_id = ctx.allocate_frame_history_id();
+        // Inner generator: owns a ring and writes to it.
+        let inner_id = FrameHistoryId::stable("test", "inner");
         let mut inner = DataGraph::new();
         let inner_read = {
             let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
             inner_read
                 .frames_ago
-                .connect(
-                    inner
-                        .add_node(DtnConstant::new(IntValue(1)))
-                        .output_pin()
-                        .unwrap(),
-                )
-                .unwrap();
-            inner.add_node(inner_read).output_pin().unwrap()
+                .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+            inner.add_node(inner_read)
         };
         let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.image.connect(inner_read).unwrap();
+        inner_write.image.connect(inner_read);
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
-        // Parent: allocates a distinct id from the same ctx, writes to it, and inlines `inner`.
-        let parent_id = ctx.allocate_frame_history_id();
+        // Parent: its own ring, and it inlines `inner`.
+        let parent_id = FrameHistoryId::stable("test", "parent");
         assert_ne!(inner_id, parent_id);
         let mut parent = IrGraph::new();
         let parent_read = {
@@ -1811,11 +1909,9 @@ mod tests {
     /// doesn't matter (here the pins are wired in the reverse of the fields).
     #[test]
     fn codegens_uniform_buffer_matching_fields_by_name() {
-        use variables::prelude::VariableId;
-
         let mut graph = IrGraph::new();
-        let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
-        let vec4_var = graph.add_variable_node(VariableId("b".to_owned()), DataType::Vec4);
+        let float_var = test_variable(&mut graph, "a", DataType::Float);
+        let vec4_var = test_variable(&mut graph, "b", DataType::Vec4);
 
         let mut float_pin = ir::InputPin::new_typed("a", DataType::Float);
         float_pin.connect(float_var).unwrap();
@@ -1868,10 +1964,8 @@ mod tests {
     /// A pin whose name matches no layout field is a compiler bug, caught at codegen.
     #[test]
     fn uniform_buffer_pin_with_no_matching_field_errors() {
-        use variables::prelude::VariableId;
-
         let mut graph = IrGraph::new();
-        let float_var = graph.add_variable_node(VariableId("a".to_owned()), DataType::Float);
+        let float_var = test_variable(&mut graph, "a", DataType::Float);
         let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
         pin.connect(float_var).unwrap();
 
@@ -1896,16 +1990,13 @@ mod tests {
     /// each `$name` resolve to source-fed pins (resolved on reference).
     #[test]
     fn codegens_render_size_expression_to_source_fed_pins() {
-        use variables::prelude::VariableId;
-
         let mut graph = IrGraph::new();
 
         let render_size_source = graph.add_node(DtnRenderSize);
         let mut render_size_pin = ir::InputPin::new("render_size");
         render_size_pin.connect(render_size_source);
 
-        let variable_source =
-            graph.add_variable_node(VariableId("scale".to_owned()), DataType::Float);
+        let variable_source = test_variable(&mut graph, "scale", DataType::Float);
         let mut variable_pin = ir::InputPin::new_typed("scale", DataType::Float);
         variable_pin.connect(variable_source).unwrap();
 

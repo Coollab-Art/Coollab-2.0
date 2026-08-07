@@ -17,10 +17,10 @@ pub use crate::operations::gpu::{
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpFlatColorImageDesc, OpImageSizeDesc, OpLoadImageDesc};
 pub use crate::operations::interpolation_filter::*;
-pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;
 pub use crate::operations::pin::*;
+pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::source::Source;
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{

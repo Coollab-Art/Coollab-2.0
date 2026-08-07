@@ -14,8 +14,8 @@ use compiler_frontend::{DtnSideBySide, DtnSquareRenderSize};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so the two images fit side-by-side undistorted
 
@@ -85,9 +85,9 @@ fn main() -> @location(0) vec4f {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(blue.into_output_pin())?;
         side_by_side.add_image(render_pass.output_pin_named("color")?)?;
-        graph.add_node(side_by_side)?
+        graph.add_node(side_by_side)
     };
     graph.set_output(side_by_side);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

@@ -1,4 +1,4 @@
-﻿use super::super::horizontal_pattern;
+use super::super::horizontal_pattern;
 use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
@@ -7,12 +7,11 @@ use variables::prelude::*;
 
 // Drives the LoadImage path pin from a variable (rather than a constant), so the
 // path is resolved through the blackboard at preload + execute time.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
-    let path_id = VariableId("image_path".to_owned());
-    graph.ctx_mut().register_variable(
-        path_id.clone(),
+    let path = graph.add_node(DtnVariable::<DtyPath>::new(
+        VariableId("image_path".to_owned()),
         NamedVariable {
             name: "image path".to_owned(),
             value: ValueWithMetadata::Path(
@@ -20,14 +19,12 @@ pub fn test() -> Result<Ir> {
                 PathMetadata::default(),
             ),
         },
-    );
-
-    let path = graph.add_node(DtnVariable::<DtyPath>::new(path_id));
+    ));
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.path.connect(path);
         graph.add_node(load_image)
     };
     graph.set_output(load_image);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

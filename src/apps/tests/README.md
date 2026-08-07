@@ -62,12 +62,16 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    use crate::Result;
    use compiler_backend::ir::*;
 
-   pub fn test() -> Result<Ir> {
-       let mut graph = IrGraph::new();
+   pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+       let mut graph = DataGraph::new();
        // …add nodes (graph.add_node(...)), set output…
-       Ok(Ir::from_graph(graph))
+       Ok(Box::new(graph))
    }
    ```
+
+   A test returns its root *node*, which the runner puts through `ir::compile`
+   as one compilation unit - so the node's pins and outputs are the test's
+   signature, exactly like a gated container's body.
 
 3. Add `<test_name>` to the `graph_tests!(...)` list in the folder's
    `mod.rs`. The macro emits the `mod` declaration AND the spec for you.
@@ -82,20 +86,23 @@ resize variants), declare the parameters as graph variables in the build
 function and let a JSON5 sidecar override them per case. The graph is built
 **once** and reused for every case; each case differs only by the variable
 overrides applied to the blackboard at render time (so the build function
-takes no arguments - see `atomic/resize_image.rs`). Variables are registered
-on the graph's construction ctx, which `Ir::from_graph` collects.
+takes no arguments - see `atomic/resize_image.rs`). A `DtnVariable` node carries
+the declaration of the variable it reads, so declaring and reading is one call;
+`codegen` collects the declarations onto the unit's `RtFunctionDesc`, and the
+runner seeds the blackboard from `desc.all_variables()`.
 
 ```rust
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
-    let placement_id = VariableId("placement".to_owned());
-    graph.ctx_mut().register_variable(placement_id.clone(), NamedVariable {
-        name: "placement".to_owned(),
-        value: ResizePlacement::Fit.into(),
-    });
-    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id));
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(
+        VariableId("placement".to_owned()),
+        NamedVariable {
+            name: "placement".to_owned(),
+            value: ResizePlacement::Fit.into(),
+        },
+    ));
     // …wire `placement` into the node under test…
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }
 ```
 

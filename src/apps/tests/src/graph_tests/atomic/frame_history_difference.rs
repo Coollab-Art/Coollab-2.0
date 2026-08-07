@@ -11,25 +11,26 @@ use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::isf::DtnIsf;
 use compiler_frontend::shadertoy::DtnShadertoy;
+use runtime::operations::prelude::FrameHistoryId;
 use std::path::Path;
 use values::prelude::*;
 
-pub fn test() -> Result<Ir> {
-    let mut main = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut main = DataGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
     let moving_disk = main.add_node(DtnShadertoy::new(
         r"
-void mainImage(out vec4 color, in vec2 fragCoord) {
+    void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
     float center_x = fract(float(iFrame) * 0.1);
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
-}",
-    ))?;
+    }",
+    ));
 
     // Capture each frame; we only ever read 1 frame ago.
-    let history_id = main.ctx_mut().allocate_frame_history_id();
+    let history_id = FrameHistoryId(0);
     {
         let mut write_frame = DtnFrameHistoryWrite::new(history_id, 1);
         write_frame.image.connect(moving_disk);
@@ -38,7 +39,7 @@ void mainImage(out vec4 color, in vec2 fragCoord) {
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous = {
-        let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback()?);
+        let mut read = DtnFrameHistoryRead::new(history_id, transparent_fallback());
         read.frames_ago
             .connect(main.add_node(DtnConstant::new(IntValue(1))));
         main.add_node(read)
@@ -64,25 +65,23 @@ void main() {
         )?;
         node.input_pin("current")?.connect(moving_disk)?;
         node.input_pin("previous")?.connect(previous)?;
-        main.add_node(node)?
+        main.add_node(node)
     };
 
     main.set_output(difference);
-    Ok(Ir::from_graph(main))
+    Ok(Box::new(main))
 }
 
-fn transparent_fallback() -> Result<DataGraph> {
+fn transparent_fallback() -> DataGraph {
     let mut graph = DataGraph::new();
-    let color = graph
-        .add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)))
-        .output_pin()?;
-    let size = graph.add_node(DtnRenderSize).output_pin()?;
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
+    let size = graph.add_node(DtnRenderSize);
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();
-        flat_color.color.connect(color)?;
-        flat_color.size.connect(size)?;
-        graph.add_node(flat_color).output_pin()?
+        flat_color.color.connect(color);
+        flat_color.size.connect(size);
+        graph.add_node(flat_color)
     };
     graph.set_output(flat_color);
-    Ok(graph)
+    graph
 }

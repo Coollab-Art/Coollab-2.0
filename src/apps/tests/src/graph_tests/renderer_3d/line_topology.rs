@@ -5,8 +5,8 @@ use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 
 /// Tests rendering a basic wireframe 2D triangle using LineStrip topology.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, 0.0, // top
@@ -75,7 +75,7 @@ fn main() -> @location(0) vec4f {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -91,5 +91,5 @@ fn main() -> @location(0) vec4f {
     };
 
     graph.set_output(render_pass);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

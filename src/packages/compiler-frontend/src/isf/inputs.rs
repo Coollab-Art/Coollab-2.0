@@ -37,14 +37,13 @@ pub(super) fn add_builtin_isf_uniforms(
     let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {
         let time_var_id = VariableId::stable("Time", isf_name, "TIME");
-        graph_desc.ctx_mut().register_variable(
-            time_var_id.clone(),
+        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(
+            time_var_id,
             NamedVariable {
                 name: "Time".to_owned(),
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
-        );
-        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(time_var_id));
+        ));
         if uses_timedelta {
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
@@ -76,8 +75,9 @@ pub(super) fn add_builtin_isf_uniforms(
 
     if contains_keyword(combined_code, "FRAMEINDEX") {
         let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
-        graph_desc.ctx_mut().register_variable(
-            frame_index_var_id.clone(),
+        let producer = graph_desc.add_variable_node(
+            frame_index_var_id,
+            DataType::FrameIndex,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(
@@ -86,7 +86,6 @@ pub(super) fn add_builtin_isf_uniforms(
                 ),
             },
         );
-        let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
         add_builtin_uniform(
             code_builder,
             uniforms,
@@ -98,8 +97,8 @@ pub(super) fn add_builtin_isf_uniforms(
     }
 
     if contains_keyword(combined_code, "DATE") {
-        let producer =
-            graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
+        let producer = graph_desc
+            .add_ambient_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
         add_builtin_uniform(code_builder, uniforms, "vec4", "DATE", producer, graph_desc)?;
     }
     Ok(())
@@ -301,7 +300,7 @@ fn add_audio_node(
                 capture,
                 DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
                 |node| &mut node.audio,
-            )?
+            )
         }
         AudioNodeKind::Volume => {
             // Use PerChannel(AudioVolume) to compute RMS on each channel, producing a
@@ -312,7 +311,7 @@ fn add_audio_node(
                 capture,
                 DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
                 |node| &mut node.audio,
-            )?
+            )
         }
         AudioNodeKind::Waveform => add_audio_input(
             graph,
@@ -364,23 +363,26 @@ fn add_audio_input(
 /// Buffer parameter (the channel, fed per iteration) and one Buffer out - so
 /// `inner` goes into a `DataGraph` whose boundary port feeds the pin
 /// `audio_pin_of` picks out. See `85-IrGraph and OpList.md`.
-fn add_per_channel<N: ErasedDataNode + Clone + 'static>(
+fn add_per_channel<N>(
     graph: &mut IrGraph,
     capture: OutputPin<DtyMultiChannelBuffer>,
     mut inner: N,
     audio_pin_of: impl FnOnce(&mut N) -> &mut InputPin<DtyBuffer>,
-) -> Result<OutputPin<DtyMultiChannelBuffer>> {
+) -> OutputPin<DtyMultiChannelBuffer>
+where
+    N: TypedDataNode<Outputs = OutputPin<DtyBuffer>> + Clone + 'static,
+{
     let label = inner.label().map(str::to_owned);
     let mut body = DataGraph::new();
-    let channel = body.add_boundary_input::<DtyBuffer>("channel")?;
-    audio_pin_of(&mut inner).connect(channel)?;
-    let output = body.add_node(inner).output_pin()?;
+    let channel = body.add_boundary_input::<DtyBuffer>("channel");
+    audio_pin_of(&mut inner).connect(channel);
+    let output = body.add_node(inner);
     body.set_output(output);
 
     let mut per_channel = DtnPerChannel::new(body);
     per_channel.label = label;
     per_channel.audio.connect(capture);
-    Ok(graph.add_node(per_channel))
+    graph.add_node(per_channel)
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input and records

@@ -1,4 +1,4 @@
-﻿use crate::Result;
+use crate::Result;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use utils::ImageSize;
@@ -10,12 +10,11 @@ use variables::prelude::*;
 // a visibly distinct result from `resize_image` (which targets the render size).
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
-    let source_id = VariableId("source".to_owned());
-    graph.ctx_mut().register_variable(
-        source_id.clone(),
+    let source = graph.add_node(DtnVariable::<DtyPath>::new(
+        VariableId("source".to_owned()),
         NamedVariable {
             name: "source".to_owned(),
             value: ValueWithMetadata::Path(
@@ -23,27 +22,7 @@ pub fn test() -> Result<Ir> {
                 PathMetadata::default(),
             ),
         },
-    );
-
-    let placement_id = VariableId("placement".to_owned());
-    graph.ctx_mut().register_variable(
-        placement_id.clone(),
-        NamedVariable {
-            name: "placement".to_owned(),
-            value: ResizePlacement::Fit.into(),
-        },
-    );
-
-    let filter_id = VariableId("filter".to_owned());
-    graph.ctx_mut().register_variable(
-        filter_id.clone(),
-        NamedVariable {
-            name: "filter".to_owned(),
-            value: InterpolationFilter::Nearest.into(),
-        },
-    );
-
-    let source = graph.add_node(DtnVariable::<DtyPath>::new(source_id));
+    ));
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".to_owned());
@@ -51,8 +30,20 @@ pub fn test() -> Result<Ir> {
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id));
-    let filter = graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(filter_id));
+    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(
+        VariableId("placement".to_owned()),
+        NamedVariable {
+            name: "placement".to_owned(),
+            value: ResizePlacement::Fit.into(),
+        },
+    ));
+    let filter = graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(
+        VariableId("filter".to_owned()),
+        NamedVariable {
+            name: "filter".to_owned(),
+            value: InterpolationFilter::Nearest.into(),
+        },
+    ));
     let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize {
         width: 32,
         height: 24,
@@ -66,5 +57,5 @@ pub fn test() -> Result<Ir> {
         graph.add_node(resize)
     };
     graph.set_output(resize);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

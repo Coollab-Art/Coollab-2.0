@@ -4,6 +4,9 @@
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 
+- test Transitions (will make good images for the ISF article)
+- test the Switcher 
+
 - setup tests for all the new features
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 - Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
@@ -16,39 +19,18 @@
 
 - should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
 
-- Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
-
 - only pass texture size if the ISF shader actually needs it?
 
-- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (`guidelines/ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
-	- Three confusingly-similar "output" concepts need distinct names: `OutputPin<T>` (typed output handle, likely keep), `IrPinRef` (untyped producer address `{node, output}` — it's an address, not a pin; `IrOutputRef` is the honest direction, NOT `IrOutputPin`), and `IrOutputPin` (the output descriptor: name + DataType)
-	- Resolve the `IrInputPin<T>` (prefixed) vs bare `OutputPin<T>` asymmetry
-	- Mind the lowered `OutputPinRef` (enum Operation/Source) so new names don't collide
-	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
-	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
-
 - rename input_pins as inpin ? and outpin ?
-- rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
-- maybe IrTests actually return the Function rather than the IR ? (but how about the declaration of variables that need to be added to the blackboard? Maybe a type that holds the function + list of variables ?)
 
-- rename OpSequence to Function (or RtFunction? to make the distinction with Ir stuff which are pure description / source code) (or what is the compiled-side name for a function ? Because a function is usually the source code thing, but i think it's also the name of the actual thing in the assembly) (or ExecutableFunction, but too verbose ? more confusing than clarifying ? but that's what it is : an actual concrete object you can execute, with inputs and outputs) : this is what a IrNode compiles down to : an executable function, that has inputs and outputs. Each snapshot test produces an IrNode (either RenderSize->Image or ()->String), which then gets compiled to a function, then we execute that function with the right parameters
 - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
 - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
 
 - ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
 
-- on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
-
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
-- would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
-pub placement: IrInputPin<dtype::Enum>,
-pub filter: IrInputPin<dtype::Enum>,
-  - Also the resolve_enum function currently takes a describe_pin function, which seems overkill / ugly. Maybe having the enum properly typed fixes this ?
 - Crate rename runtime_desc → operation_desc
-- rename OpLoadImageDesc -> OpDesc_LoadImage
-- rename OpSequence -> Executable / ByteCode ?
-- Code review the resize_image test
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
@@ -140,6 +122,7 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 ## Runtime
 
 - The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
 
 ## Profiling / Benchmark
 

@@ -3,8 +3,8 @@ use crate::Result;
 use compiler_backend::ir::*;
 use values::prelude::PathValue;
 
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image
@@ -13,5 +13,5 @@ pub fn test() -> Result<Ir> {
         graph.add_node(load_image)
     };
     graph.set_output(load_image);
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

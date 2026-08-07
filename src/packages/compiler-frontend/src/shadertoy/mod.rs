@@ -125,14 +125,13 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
         let time_var_id = VariableId::stable("Time", isf_name, "TIME");
-        graph_desc.ctx_mut().register_variable(
-            time_var_id.clone(),
+        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(
+            time_var_id,
             NamedVariable {
                 name: "Time".to_owned(),
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
-        );
-        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(time_var_id));
+        ));
         if uses_time {
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.time.connect(time);
@@ -180,8 +179,9 @@ pub(super) fn add_builtin_shadertoy_uniforms(
 
     if contains_keyword(shader_code, "iFrame") {
         let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
-        graph_desc.ctx_mut().register_variable(
-            frame_index_var_id.clone(),
+        let producer = graph_desc.add_variable_node(
+            frame_index_var_id,
+            DataType::FrameIndex,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(
@@ -190,7 +190,6 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                 ),
             },
         );
-        let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
         add_builtin_uniform(
             code_builder,
             uniforms,
@@ -202,8 +201,8 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     }
 
     if contains_keyword(shader_code, "iDate") {
-        let producer =
-            graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
+        let producer = graph_desc
+            .add_ambient_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
         add_builtin_uniform(
             code_builder,
             uniforms,

@@ -7,8 +7,8 @@ use values::prelude::UintValue;
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
 /// grayscale via `DtnDepthToImage` so it can be snapshot-tested.
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     // Single cube. Each vertex is [X, Y, Z] (depth-only, no normals needed).
     let vertices = vec![
@@ -82,7 +82,7 @@ pub fn test() -> Result<Ir> {
         let mut depth_stencil_attachment =
             DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
         depth_stencil_attachment.size.connect(render_size);
-        graph.add_node(depth_stencil_attachment)?
+        graph.add_node(depth_stencil_attachment)
     };
 
     // The pass under test: a depth attachment and no color attachments.
@@ -106,9 +106,9 @@ pub fn test() -> Result<Ir> {
         depth_vis
             .depth
             .connect(depth_pass.output_pin_named("depth")?)?;
-        graph.add_node(depth_vis)?
+        graph.add_node(depth_vis)
     };
     graph.set_output(depth_vis);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

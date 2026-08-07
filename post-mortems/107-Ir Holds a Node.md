@@ -2,6 +2,8 @@
 
 *2026 July 1*
 
+*Superseded by [138-Variable Declarations on Nodes.md](138-Variable%20Declarations%20on%20Nodes.md) - `Ir` and `IrConstructionCtx` are both deleted, so the question of what `Ir` holds no longer exists. `135-Dtn Nodes and Compiler Phases.md` had already replaced `lower` with `codegen` and reverted the root to a graph.*
+
 A follow-through on `105-Graph as Node and Ir Wrapper.md` and `106-Compile Functions Return IrNode.md`: now that the frontend `compile` functions return a blackbox `IrNode` (106) but `Ir`, `IrConstructionCtx::finish`, and `lower` were still typed on `IrnGraph`, callers had to re-wrap the returned node into a fresh single-node `IrnGraph` just to satisfy the boundary (the shadertoy test built a graph, `add_node`'d the node, `set_output`'d it, then called `finish`). The chain is now node-centric end to end: `Ir { node: IrNode }`, `finish(impl IntoIrNode)`, `lower(&IrNode)`.
 
 ## Alternatives considered

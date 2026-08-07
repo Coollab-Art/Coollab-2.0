@@ -12,8 +12,6 @@ pub struct OpSwitcherDesc {
     pub label: Option<String>,
     pub scenes: Vec<RtFunctionDesc>,
     pub active_subgraph_variable_id: VariableId,
-    /// Variable IDs per scene, used to reset Time/FrameIndex on scene change.
-    pub variables_per_subgraph: Vec<Vec<VariableId>>,
     /// Bool variable controlling whether Time/FrameIndex reset on scene change.
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
@@ -35,6 +33,9 @@ pub struct OpSwitcher {
     label: String,
     subgraphs: Vec<RtFunction>,
     active_subgraph_variable_id: VariableId,
+    /// Each scene's own variables, so a scene change can reset its
+    /// Time/FrameIndex. Derived from the scene descs - a compilation unit
+    /// declares its variables, so nobody has to keep a parallel list in sync.
     variables_per_subgraph: Vec<Vec<VariableId>>,
     reset_time_on_scene_change_variable_id: VariableId,
     previous_active_index: Option<usize>,
@@ -50,7 +51,17 @@ impl OpSwitcher {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
             subgraphs,
             active_subgraph_variable_id: desc.active_subgraph_variable_id.clone(),
-            variables_per_subgraph: desc.variables_per_subgraph.clone(),
+            variables_per_subgraph: desc
+                .scenes
+                .iter()
+                .map(|scene| {
+                    scene
+                        .all_variables()
+                        .into_iter()
+                        .map(|(id, _)| id.clone())
+                        .collect()
+                })
+                .collect(),
             reset_time_on_scene_change_variable_id: desc
                 .reset_time_on_scene_change_variable_id
                 .clone(),

@@ -6,8 +6,8 @@ use values::prelude::*;
 
 /// Tests rendering a 2D triangle from two separate vertex buffers (layout 0 for
 /// position, layout 1 for color).
-pub fn test() -> Result<Ir> {
-    let mut graph = IrGraph::new();
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
 
     // Buffer 0: Positions
     let positions = vec![
@@ -102,7 +102,7 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
 
     let render_pass = {
@@ -120,5 +120,5 @@ fn main(@location(0) color: vec3f) -> @location(0) vec4f {
 
     graph.set_output(render_pass.output_pin_named("color")?);
 
-    Ok(Ir::from_graph(graph))
+    Ok(Box::new(graph))
 }

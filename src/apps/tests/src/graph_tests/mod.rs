@@ -1,6 +1,8 @@
-//! Each test is a Rust function that builds an `IrGraph` directly
-//! via the `compiler_backend::ir` builder API. Design rationale and rejected
-//! alternatives in `80-Runtime Graph Snapshot Tests.md`.
+//! Each test is a Rust function that builds a node - usually a `DataGraph` -
+//! via the `compiler_backend::ir` builder API. The runner puts it through
+//! `ir::compile` as one compilation unit, so a test's pins and outputs are its
+//! signature. Design rationale and rejected alternatives in
+//! `80-Runtime Graph Snapshot Tests.md`.
 
 mod atomic;
 mod complex;
@@ -11,10 +13,10 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::Ir;
+use compiler_backend::ir::ErasedDataNode;
 use std::path::{Path, PathBuf};
 
-/// The IrGraph kind's whole public surface: concatenates each submodule's
+/// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
 /// verifies every `.rs` file on disk is actually registered.
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -50,7 +52,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// Declare every graph test under a folder in one go. Each listed
 /// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
 /// builder with the fixed signature
-/// `pub fn test() -> Result<Ir>`. Each spec's `file`/`folder` is
+/// `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each spec's `file`/`folder` is
 /// derived from the file's compile-time module path. If a `<test_name>.json5`
 /// sits next to the source file, it's loaded as the test cases (same convention
 /// as ISF); cases vary purely by the variable overrides they apply, so the
@@ -61,7 +63,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// graph_tests!(load_image, resize_image);
 ///
 /// // atomic/load_image.rs
-/// pub fn test() -> Result<Ir> {
+/// pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 ///     // build the graph
 /// }
 /// ```
@@ -91,7 +93,10 @@ macro_rules! graph_tests {
 /// test identity, no per-test duplication. The crate name and the kind module
 /// (`graph_tests`) are dropped, leaving an in-kind folder symmetric with
 /// ISF's so `--folder failing` matches both kinds uniformly.
-pub fn graph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -> TestDef {
+pub fn graph_test_spec(
+    module_path: &'static str,
+    build: fn() -> Result<Box<dyn ErasedDataNode>>,
+) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let file = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
@@ -120,7 +125,7 @@ pub fn graph_test_spec(module_path: &'static str, build: fn() -> Result<Ir>) -> 
         folder,
         kind: Kind::Graph,
         test_cases,
-        build_graph: Box::new(build),
+        build_node: Box::new(build),
     }
 }
 
