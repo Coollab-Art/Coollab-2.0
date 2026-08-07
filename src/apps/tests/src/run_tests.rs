@@ -10,8 +10,9 @@ use crate::fs::remove_files_if;
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
-use compiler_backend::ir::Ir;
+use compiler_backend::ir::{codegen, expand};
 use indicatif::{ProgressBar, ProgressStyle};
+use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -165,26 +166,37 @@ fn run_test(
 
     let test_cases = &test.test_cases;
 
-    // The graph is built once and reused for every case; cases differ only by
-    // the variable overrides applied to the blackboard at render time.
-    let prebuilt_graph = match (test.build_irgraph)() {
+    // The test's node is built and compiled once, and the desc reused for every
+    // case; cases differ only by the variable overrides applied to the
+    // blackboard at render time. The phases are run separately so `--graph` can
+    // dump the expanded graph on the way to the desc.
+    let graph = match (test.build_node)().and_then(|node| expand(node).map_err(Into::into)) {
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
 
     if let Some(format) = &config.graph_dump {
-        let dump_str = crate::graph_dump::dump_graph(&prebuilt_graph, format);
+        let dump_str = crate::graph_dump::dump_graph(&graph, format);
         let ext = match format {
             crate::graph_dump::GraphDumpFormat::Mermaid => "mermaid",
         };
         let file_name = format!("{}.{}", test.ref_file_name(0, None), ext);
         let file_path = config.tmp_dir.join(&file_name);
         if let Err(e) = std::fs::write(&file_path, dump_str) {
-            eprintln!("Failed to write graph dump to {}: {}", file_path.display(), e);
+            eprintln!(
+                "Failed to write graph dump to {}: {}",
+                file_path.display(),
+                e
+            );
         } else {
             tmp_files_created.insert(file_name.into());
         }
     }
+
+    let desc = match codegen(&graph) {
+        Ok(desc) => desc,
+        Err(message) => return fail_early(message.to_string()),
+    };
 
     // In write modes, wipe stale refs (ones whose test case/frame no longer
     // exists) so removed cases don't linger. Valid refs are kept: UpdateRefs
@@ -215,10 +227,9 @@ fn run_test(
     let mut results = Vec::new();
     for (case_index, test_case) in test_cases.iter().enumerate() {
         let calc_ref_file_name = |frame: Option<u32>| test.ref_file_name(case_index, frame);
-        let graph_desc = prebuilt_graph.clone();
         results.extend(run_single_test_case(
             runtime,
-            &graph_desc,
+            &desc,
             test_case,
             calc_ref_file_name,
             config,
@@ -231,7 +242,7 @@ fn run_test(
 
 fn run_single_test_case(
     runtime: &mut Runtime,
-    ir: &Ir,
+    desc: &RtFunctionDesc,
     test_case: &TestCase,
     calc_ref_file_name: impl Fn(Option<u32>) -> String,
     config: &TestRunConfig,
@@ -250,18 +261,9 @@ fn run_single_test_case(
     // In benchmark mode, reset GPU caches so each test starts fair.
     runtime.reset(config.benchmark /* reset_gpu_caches */);
 
-    // Lower the IR graph to the executable desc, then set it (after reset, to
-    // regenerate resources).
-    let desc = match compiler_backend::ir::lower(&ir.node) {
-        Ok(desc) => desc,
-        Err(e) => {
-            results.push(failed(None, format!("Failed to lower graph: {e}")));
-            return results;
-        }
-    };
     // Build the blackboard before setting the graph so preload can resolve
     // variable-driven inputs (e.g. a LoadImage path from a variable).
-    let mut blackboard = match build_test_blackboard(ir, test_case) {
+    let mut blackboard = match build_test_blackboard(desc, test_case) {
         Ok(b) => b,
         Err(e) => {
             results.push(failed(None, e.to_string()));
@@ -269,7 +271,7 @@ fn run_single_test_case(
         }
     };
 
-    if let Err(e) = runtime.set_op_sequence(&desc, &blackboard) {
+    if let Err(e) = runtime.set_rt_function(desc, &blackboard) {
         results.push(failed(None, format!("Failed to set op sequence: {e}")));
         return results;
     }
@@ -405,12 +407,13 @@ fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<Stri
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the test case's variable overrides.
-fn build_test_blackboard(ir: &Ir, test_case: &TestCase) -> Result<Blackboard> {
+fn build_test_blackboard(desc: &RtFunctionDesc, test_case: &TestCase) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
     register_system_variables(&mut blackboard);
-    for (id, desc) in ir.variables() {
-        blackboard.register(id.clone(), desc.clone());
+    // Every unit's declarations, the root's and each gated body's.
+    for (id, variable) in desc.all_variables() {
+        blackboard.register(id.clone(), variable.clone());
     }
     blackboard.for_each_mut(&mut |_, named_variable| {
         match &mut named_variable.value {

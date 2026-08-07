@@ -1,0 +1,188 @@
+//! Gives the user control over the value inputs a graph doesn't drive itself.
+//!
+//! Compiled nodes expose their value inputs (ISF INPUTS, ...) as boundary ports
+//! and never decide who feeds them - that's the caller's call: an upstream node,
+//! a constant, or (via this helper) a blackboard variable the user can edit /
+//! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
+
+use compiler_backend::ir::{DataGraph, DataNode, DtnVariableDyn, InputPinView, OutputPin};
+use runtime::operations::prelude::{DataType, DtyImage};
+use utils::Result;
+use variables::prelude::*;
+
+/// Plug every still-unwired value input of `node` with a blackboard variable
+/// node added to `graph` - the node carries the variable's declaration, so it
+/// reaches the desc of whatever unit it lands in. Call before appending `node`
+/// to the graph. Pins without metadata are left alone: non-value pins (Image,
+/// Buffer, ...) never carry any, and value pins carry their kind's defaults
+/// from construction unless explicitly cleared.
+// TODO(Variables) two nodes with the same label (e.g. two layers using the same
+// ISF file) produce colliding variable IDs. Within one compilation unit codegen
+// now catches it; across units it still reaches `Blackboard::register`'s
+// debug_assert. Needs a real per-node identity - see `FrameHistoryId::stable`,
+// which has the same weakness.
+pub fn plug_unwired_value_inputs_with_variables(
+    graph: &mut DataGraph,
+    node: &mut dyn DataNode,
+) -> Result<()> {
+    let scope = node.label().unwrap_or("<unnamed>").to_owned();
+    for pin in node.input_pins_mut() {
+        if pin.from().is_some() {
+            continue;
+        }
+        let Some(metadata) = pin.metadata() else {
+            continue;
+        };
+        let value = metadata.with_default_value();
+        let label = pin.label().to_owned();
+        let variable_id = VariableId::stable(&label, &scope, pin.name());
+        let producer = graph.add_node(DtnVariableDyn::declared(
+            variable_id,
+            pin.data_type(),
+            NamedVariable { name: label, value },
+        ));
+        pin.connect(producer)?;
+    }
+    Ok(())
+}
+
+/// Plug every still-unwired image input of `node` with one shared producer that
+/// `make_producer` adds to `graph` - called lazily, only when at least one such
+/// pin exists (e.g. the linker's magenta debug fallback, the test harness's
+/// shared test image).
+pub fn plug_unwired_image_inputs_with(
+    graph: &mut DataGraph,
+    node: &mut dyn DataNode,
+    make_producer: impl FnOnce(&mut DataGraph) -> OutputPin<DtyImage>,
+) -> Result<()> {
+    let is_unwired_image =
+        |pin: &&dyn InputPinView| pin.data_type() == DataType::Image && pin.from().is_none();
+    if !node.input_pins().iter().any(is_unwired_image) {
+        return Ok(());
+    }
+    let producer = make_producer(graph);
+    for pin in node.input_pins_mut() {
+        if pin.data_type() == DataType::Image && pin.from().is_none() {
+            pin.connect(producer)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use compiler_backend::ir::{InputPin, IrGraph, IrNode, TypedAtConstruction, VariableOrigin};
+    use values::prelude::*;
+
+    /// A node exposing the given boundary input pins, labeled "test node".
+    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
+        let mut graph = DataGraph::new();
+        graph.label = Some("test node".to_owned());
+        graph.inputs.extend(pins);
+        graph
+    }
+
+    /// The variables a graph declares, read off the `DtnVariable` nodes the
+    /// plugger added (which is where a declaration lives).
+    fn declared_variables(graph: DataGraph) -> Vec<(VariableId, NamedVariable)> {
+        let mut target = IrGraph::new();
+        target.add_node(graph).unwrap();
+        target
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                IrNode::Variable(source) => match &source.origin {
+                    VariableOrigin::Declared(variable) => {
+                        Some((source.id.clone(), variable.clone()))
+                    }
+                    VariableOrigin::Ambient => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn value_port_with_metadata_gets_a_variable_with_that_metadata() {
+        let metadata = ValueMetadata::Float(FloatMetadata {
+            default: 0.25,
+            min: Some(-1.0),
+            max: Some(2.0),
+            ..Default::default()
+        });
+        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Float)
+            .with_label("Amount")
+            .with_metadata(metadata)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(
+            node.input_pins()[0].from().is_some(),
+            "pin should be plugged"
+        );
+        let (id, variable) = &declared_variables(parent)[0];
+        assert_eq!(variable.name, "Amount");
+        assert!(id.as_str().starts_with("Amount@"));
+        let ValueWithMetadata::Float(value, metadata) = &variable.value else {
+            panic!("expected a Float variable");
+        };
+        assert_eq!(value.0, 0.25);
+        assert_eq!(metadata.min, Some(-1.0));
+        assert_eq!(metadata.max, Some(2.0));
+    }
+
+    #[test]
+    fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
+        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(
+            node.input_pins()[0].from().is_some(),
+            "pin should be plugged"
+        );
+        let (_, variable) = &declared_variables(parent)[0];
+        assert_eq!(variable.name, "threshold"); // label falls back to the name
+        assert!(matches!(variable.value, ValueWithMetadata::Float(..)));
+    }
+
+    /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
+    /// the data type alone), so it must NOT become a variable - codegen will
+    /// error on the unplugged pin instead of the user getting an empty dropdown.
+    #[test]
+    fn enum_port_without_metadata_is_not_exposed() {
+        let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(declared_variables(parent).is_empty());
+        assert!(node.input_pins()[0].from().is_none());
+    }
+
+    #[test]
+    fn wired_and_image_pins_are_left_alone() {
+        // An unwired image port and an already-wired value port.
+        let mut node = {
+            let mut graph = DataGraph::new();
+            graph.add_boundary_input::<DtyImage>("inputImage");
+            let constant = graph.add_node(compiler_backend::ir::DtnConstant::new(FloatValue(1.0)));
+            graph
+                .inputs
+                .push(InputPin::new_connected("wired", constant));
+            graph
+        };
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(declared_variables(parent).is_empty());
+        assert!(
+            node.input_pins()[0].from().is_none(),
+            "image pin stays unwired"
+        );
+    }
+}

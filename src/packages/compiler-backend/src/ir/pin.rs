@@ -1,14 +1,14 @@
 //! The editable IR input pin and the object-safe `InputPinView` trait the editor
-//! iterates over. Unlike the lowered, thin `InputPin<T>` (just a concrete
+//! iterates over. Unlike the generated, thin `InputPin<T>` (just a concrete
 //! `from`), the IR pin is "fat": it also carries the display name, description,
-//! and the value-editing metadata the editor needs. `lower` validates that the
+//! and the value-editing metadata the editor needs. `codegen` validates that the
 //! pin is plugged and erases this to the thin pin. One generic pin covers both
 //! typings via `PinKind`: `InputPin<DtyFloat>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
 //! error), `Result<()>` when a runtime-typed end forces a connect-time check.
-//! No unchecked connect exists. Referenced as `ir::InputPin` where the lowered
+//! No unchecked connect exists. Referenced as `ir::InputPin` where the generated
 //! `InputPin<T>` is also in scope. See `87-Typed Operation Pins.md`,
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
@@ -17,15 +17,15 @@ use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::Result;
 use values::prelude::ValueMetadata;
 
-/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
-/// are not distinguished here - that is `lower`'s job).
+/// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
+/// are not distinguished here - that is `codegen`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);
 
 /// Where an IR input pin gets its value: node `node`, output `output`. The
 /// internal edge address stored in a connected pin's `from` - never a producer
 /// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
-/// lowered counterpart is `runtime`'s `OutputPinRef`.
+/// generated counterpart is `runtime`'s `OutputPinRef`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputPinAddress {
     pub node: NodeIndex,
@@ -51,6 +51,9 @@ impl PinKind for TypedAtConstruction {
     type Stored = DataType;
     fn data_type_of(stored: &DataType) -> DataType {
         *stored
+    }
+    fn default_metadata(stored: &DataType) -> Option<ValueMetadata> {
+        stored.default_metadata()
     }
 }
 
@@ -118,7 +121,7 @@ impl OutputPin<TypedAtConstruction> {
 /// feed the object-safe connect path. A dedicated trait rather than
 /// `Into<OutputPin<TypedAtConstruction>>` because the erasing blanket `From`
 /// impls would overlap (coherence) with the same-type ones. Implemented by both
-/// `OutputPin` flavors, `NodeRef`, and `NodeHandle`. See `117-Typed Producers.md`.
+/// `OutputPin` flavors, `OutputPin`, and `OutputPins`. See `117-Typed Producers.md`.
 pub trait IntoOutputPin {
     fn into_output_pin(self) -> OutputPin<TypedAtConstruction>;
 }
@@ -186,14 +189,17 @@ fn connect_checked<K: PinKind>(
     Ok(())
 }
 
-/// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
-/// turns a plugged pin into a thin lowered `InputPin<T>` and errors on an
+/// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
+/// turns a plugged pin into a thin generated `InputPin<T>` and errors on an
 /// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
 /// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
 #[derive(Debug, Clone)]
 pub struct InputPin<K: PinKind> {
     pub from: Option<OutputPinAddress>,
+    /// Wiring identity: unique within the node, what `input_pin(name)` looks up.
     pub name: String,
+    /// Human-readable display text (e.g. an ISF `LABEL`); not necessarily unique.
+    pub label: Option<String>,
     pub description: Option<String>,
     pub metadata: Option<ValueMetadata>,
     stored: K::Stored,
@@ -208,13 +214,18 @@ impl<K: PinKind> InputPin<K> {
     /// happens: `()` for a statically-typed producer into a pin of the same
     /// static kind (a mismatch is a compile error), `Result<()>` when a
     /// runtime-typed end forces a connect-time `DataType` check. Accepts an
-    /// `OutputPin<K>` or a single-output `NodeRef<K>`, so
-    /// `pin.connect(graph.add_node(node))` needs no `.output_pin()`. A
-    /// multi-output-capable `NodeHandle` (nested graph / erased node) does not
-    /// coerce - select its output with `.output_pin()`/`.output_pin_named()`
+    /// `OutputPin<K>` or a single-output `OutputPin<K>`, so
+    /// `pin.connect(graph.add_node(node))` needs no ``. A
+    /// multi-output-capable `OutputPins` (nested graph / erased node) does not
+    /// coerce - select its output with ``/`.get()`
     /// first. See `ConnectInto` and `119-Unified Pin Connect.md`.
     pub fn connect<P: ConnectInto<K>>(&mut self, producer: P) -> P::Output {
         producer.connect_into(self)
+    }
+
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
@@ -229,30 +240,48 @@ impl<K: PinKind> InputPin<K> {
 }
 
 impl<K: StaticPinKind> InputPin<K> {
-    /// A fresh unplugged statically-typed pin (no description/metadata); call
-    /// `.connect()` to wire it. Lowering errors if it is left unplugged.
-    /// Operations build their pins (and own their names) in a `new()`
-    /// constructor; see `89-Operation Pin Constructors.md`.
+    /// A fresh unplugged statically-typed pin, carrying its kind's default
+    /// metadata (`PinKind::default_metadata`); call `.connect()` to wire it.
+    /// Codegen errors if it is left unplugged. Operations build their pins (and
+    /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             from: None,
             name: name.into(),
+            label: None,
             description: None,
-            metadata: None,
+            metadata: K::default_metadata(&()),
             stored: (),
         }
+    }
+
+    /// The producer wired into this pin, if any - the inverse of `connect`. Lets
+    /// a holder of a pin forward its connection into an API that takes a
+    /// producer (e.g. a composite node handing its `color_attachment` pin's producer
+    /// to `DtnRenderPass::add_color_attachment`).
+    pub fn producer(&self) -> Option<OutputPin<K>> {
+        self.from.map(OutputPin::new)
     }
 }
 
 impl InputPin<TypedAtConstruction> {
-    /// A fresh unplugged pin whose data type is fixed here, at creation; wire it
-    /// with `connect` (checked at connect time).
+    /// The producer wired into this pin, if any - the runtime-typed counterpart
+    /// of the statically-typed `producer()` above.
+    pub fn producer(&self) -> Option<OutputPin<TypedAtConstruction>> {
+        self.from
+            .map(|address| OutputPin::new_typed(address, self.data_type()))
+    }
+
+    /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
+    /// that type's default metadata; wire it with `connect` (checked at connect
+    /// time).
     pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
         Self {
             from: None,
             name: name.into(),
+            label: None,
             description: None,
-            metadata: None,
+            metadata: data_type.default_metadata(),
             stored: data_type,
         }
     }
@@ -271,7 +300,7 @@ impl InputPin<TypedAtConstruction> {
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
 /// connect result (`()` for a static producer, `Result<()>` for a
 /// runtime-typed one - see `ConnectInto`).
-pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
+pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     name: impl Into<String>,
     producer: P,
 ) -> (InputPin<K>, P::Output) {
@@ -286,6 +315,8 @@ pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
 /// InputPinView` below), checked like everywhere else - there is no unchecked setter.
 pub trait InputPinView {
     fn name(&self) -> &str;
+    /// Display text - falls back to `name` when no explicit label was set.
+    fn label(&self) -> &str;
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
@@ -311,6 +342,9 @@ impl dyn InputPinView + '_ {
 impl<K: PinKind> InputPinView for InputPin<K> {
     fn name(&self) -> &str {
         &self.name
+    }
+    fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
     }
     fn description(&self) -> Option<&str> {
         self.description.as_deref()
@@ -356,5 +390,28 @@ mod tests {
         let mut pin = InputPin::new_typed("a", DataType::Float);
         assert!(pin.connect(producer).is_ok());
         assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));
+    }
+
+    /// A registered Rust enum's pin carries its full dropdown from construction
+    /// (options from `EnumValueBridge::variants()`, first variant as default) -
+    /// unlike a bare `DataType::Enum` pin, which carries no metadata (the
+    /// options are unknowable from the data type alone).
+    #[test]
+    fn registered_enum_pin_carries_its_dropdown_metadata() {
+        use runtime::operations::prelude::{DtyResizePlacement, ResizePlacement};
+        use values::prelude::EnumValueBridge;
+
+        let pin = InputPin::<DtyResizePlacement>::new("placement");
+        let Some(ValueMetadata::Enum(metadata)) = &pin.metadata else {
+            panic!("expected dropdown metadata on a registered enum pin");
+        };
+        assert_eq!(metadata.options.len(), ResizePlacement::variants().len());
+        assert_eq!(metadata.default.as_str(), Some("Fit"));
+
+        assert!(
+            InputPin::new_typed("mode", DataType::Enum)
+                .metadata
+                .is_none()
+        );
     }
 }

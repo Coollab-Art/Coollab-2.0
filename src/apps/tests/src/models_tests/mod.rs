@@ -2,7 +2,6 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx};
 use std::path::{Path, PathBuf};
 
 pub fn tests() -> Vec<TestDef> {
@@ -104,14 +103,8 @@ fn model_test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Models,
         test_cases,
-        build_irgraph: Box::new(move || build_model_graph(&path)),
-    }
-}
-
-fn build_model_graph(path: &Path) -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
-    match compiler_frontend::renderer_3d::compile_scene(path, &mut ctx) {
-        Ok(ir) => Ok(ir),
-        Err(e) => Err(format!("Compile error: {}", e).into()),
+        build_node: Box::new(move || {
+            compiler_frontend::renderer_3d::compile_scene(&path).map_err(Into::into)
+        }),
     }
 }

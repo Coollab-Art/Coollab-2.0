@@ -1,49 +1,70 @@
-use crate::initial_color_attachment::initial_color_attachment;
+use crate::DtnInitialColorAttachment;
+use crate::bind_group_layouts::BindGroupLayouts;
+use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::renderer_3d::model_parsing::MeshData;
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrNode, IrNodeView, IrnConstant, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnShaderModule,
-    IrnVertexBufferLayout, NodeHandle, NodeRef,
+    DataGraph, DataNode, DtnColorAttachment, DtnConstant, DtnIndexBuffer, DtnRenderPass,
+    DtnRenderPipeline, DtnShaderModule, DtnUniformBuffer, DtnVertexBuffer, DtnVertexBufferLayout,
+    IntoOutputPin, OutputPin, OutputPins,
 };
-use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
-use runtime::operations::prelude::{DtyImageSize, ShaderStage};
+use runtime::operations::prelude::{
+    DtyColorAttachment, DtyImage, DtyImageSize, DtyMat4, DtyVec3, ShaderStage,
+};
 use runtime::operations::wgpu;
+use utils::Result;
 use values::prelude::{ColorValue, UintValue};
 
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+const DARK_GREY: ColorValue = ColorValue {
+    r: 0.1,
+    g: 0.1,
+    b: 0.1,
+    a: 1.0,
+};
+
+/// One line-mode pass per mesh, each loading the previous pass's color,
+/// returning the final image. No depth buffer - every edge shows through.
 pub fn compile_renderer(
     meshes: &[MeshData],
-    graph: &mut IrnGraph,
-    render_size: NodeRef<DtyImageSize>,
-    camera_view_proj: compiler_backend::ir::OutputPin<runtime::operations::prelude::DtyMat4>,
-    camera_eye_pos: compiler_backend::ir::OutputPin<runtime::operations::prelude::DtyVec3>,
-) -> Result<IrNode, String> {
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+    view_proj: OutputPin<DtyMat4>,
+    eye_pos: OutputPin<DtyVec3>,
+) -> Result<OutputPin<DtyImage>> {
+    if meshes.is_empty() {
+        return Err("the model has no mesh to render".into());
+    }
+
     let vertex_shader_source = include_str!("./vertex.wgsl");
     let fragment_shader_source = include_str!("./fragment.wgsl");
-    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source).map_err(|e| format!("{:?}", e))?;
-    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source).map_err(|e| format!("{:?}", e))?;
+    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source)
+        .map_err(|error| format!("the wireframe vertex shader does not compile: {error}"))?;
+    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source)
+        .map_err(|error| format!("the wireframe fragment shader does not compile: {error}"))?;
 
-    let mut bgls = crate::bind_group_layouts::BindGroupLayouts::add_to_graph(
+    let mut layouts = BindGroupLayouts::add_to_graph(
         graph,
         reflect_bind_group_layouts(&[
             (&parsed_vertex, wgpu::ShaderStages::VERTEX),
             (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
-        ])
-        .unwrap(),
+        ])?,
         "Wireframe",
     );
 
     let vertex_shader = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(vertex_shader_source, ShaderStage::Vertex);
-        n.label = Some("Wireframe".into());
-        n
+        let mut shader = DtnShaderModule::wgsl(vertex_shader_source, ShaderStage::Vertex);
+        shader.label = Some("Wireframe".into());
+        shader
     });
     let fragment_shader = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(fragment_shader_source, ShaderStage::Fragment);
-        n.label = Some("Wireframe".into());
-        n
+        let mut shader = DtnShaderModule::wgsl(fragment_shader_source, ShaderStage::Fragment);
+        shader.label = Some("Wireframe".into());
+        shader
     });
 
-    let vertex_buffer_layout = graph.add_node({
-        let mut l = IrnVertexBufferLayout::new(
+    let position_layout = graph.add_node({
+        let mut layout = DtnVertexBufferLayout::new(
             (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
             wgpu::VertexStepMode::Vertex,
             vec![wgpu::VertexAttribute {
@@ -52,111 +73,93 @@ pub fn compile_renderer(
                 format: wgpu::VertexFormat::Float32x3,
             }],
         );
-        l.label = Some("Position".into());
-        l
+        layout.label = Some("Position".into());
+        layout
     });
 
-    let camera_ubo_layout = reflect_ubo_layout(&parsed_vertex, "Camera").map_err(|e| format!("{:?}", e))?;
+    let camera_uniform_buffer = {
+        let mut uniform_buffer =
+            DtnUniformBuffer::new(reflect_ubo_layout(&parsed_vertex, "Camera")?);
+        uniform_buffer.label = Some("Camera UBO".into());
+        uniform_buffer.input_pin("view_proj")?.connect(view_proj)?;
+        uniform_buffer.input_pin("eye_pos")?.connect(eye_pos)?;
+        graph.add_node(uniform_buffer)
+    };
 
-    let camera_ubo_node = graph.add_node({
-        let mut ubo = compiler_backend::ir::IrnUniformBuffer::new(camera_ubo_layout);
-        ubo.label = Some("Camera UBO".into());
-        ubo.input_pin("view_proj").map_err(|e| format!("{:?}", e))?.connect(camera_view_proj).map_err(|e| format!("{:?}", e))?;
-        ubo.input_pin("eye_pos").map_err(|e| format!("{:?}", e))?.connect(camera_eye_pos).map_err(|e| format!("{:?}", e))?;
-        ubo
-    });
+    let camera_bind_group = layouts.build_bind_group(
+        graph,
+        0,
+        Some("Camera".into()),
+        vec![("camera".to_owned(), camera_uniform_buffer.into_output_pin())],
+    )?;
 
-    let bind_group_node = bgls
-        .build_bind_group(
-            graph,
-            0,
-            Some("Camera BG".into()),
-            vec![("camera".to_owned(), camera_ubo_node.output_pin().into_output_pin())],
-        )
-        .unwrap();
-
-    let pipeline_node = {
-        let mut pipeline = IrnRenderPipeline::new();
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.label = Some("Wireframe".into());
-        pipeline.vertex_shader.connect(vertex_shader.output_pin());
-        pipeline.fragment_shader.connect(fragment_shader.output_pin());
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
         pipeline.primitive = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             polygon_mode: wgpu::PolygonMode::Line,
             ..Default::default()
         };
-        pipeline.color_targets.push(wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        pipeline.add_vertex_buffer_layout(vertex_buffer_layout.output_pin());
-        bgls.connect_to_pipeline(&mut pipeline);
+        pipeline.color_targets.push(COLOR_FORMAT.into());
+        pipeline.add_vertex_buffer_layout(position_layout);
+        layouts.connect_to_pipeline(&mut pipeline);
         graph.add_node(pipeline)
     };
 
-    if meshes.is_empty() {
-        return Err("Model has no meshes".into());
-    }
-
-    let mut current_pass: Option<NodeHandle> = None;
-    let mut last_pass = None;
-
+    let mut previous_pass: Option<OutputPins> = None;
     for (i, mesh) in meshes.iter().enumerate() {
-        let is_last = i == meshes.len() - 1;
-
-        let mut pass = IrnRenderPass::new();
+        let mut pass = DtnRenderPass::new();
         pass.label = Some(format!("Wireframe {i}"));
-        pass.pipeline.connect(pipeline_node);
+        pass.pipeline.connect(pipeline);
         pass.render_size.connect(render_size);
-        pass.add_bind_group(0, bind_group_node);
+        pass.add_bind_group(camera_bind_group);
 
-        let color_attachment = if let Some(prev) = &current_pass {
-            let mut attachment = compiler_backend::ir::IrnColorAttachment::new();
-            attachment
-                .input_pins
-                .image
-                .connect(prev.output_pin_named("out").map_err(|e| format!("{:?}", e))?)
-                .unwrap();
-            graph.add_node(attachment)
-        } else {
-            initial_color_attachment(
-                graph,
-                render_size,
-                wgpu::TextureFormat::Rgba8Unorm,
-                ColorValue { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-            )
+        let color_attachment = match &previous_pass {
+            Some(previous) => {
+                let mut color = DtnColorAttachment::new();
+                color.image.connect(previous.output_pin_named("out")?)?;
+                graph.add_node(color)
+            }
+            None => initial_color_attachment(graph, render_size),
         };
         pass.add_color_attachment("out", color_attachment);
 
-        let positions_node = graph.add_node({
-            let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
-            vbo.label = Some("Position".into());
-            vbo.data = mesh.positions.clone();
-            vbo
-        });
-        pass.add_vertex_buffer(positions_node.output_pin());
-        
-        if let Some(ibo_data) = &mesh.indices {
-            let ibo_node = graph.add_node({
-                let mut ibo = compiler_backend::ir::IrnIndexBuffer::new();
-                ibo.data = ibo_data.clone();
-                ibo
-            });
-            pass.set_index_buffer(ibo_node.output_pin());
+        pass.add_vertex_buffer(graph.add_node({
+            let mut positions = DtnVertexBuffer::new();
+            positions.label = Some("Position".into());
+            positions.data = mesh.positions.clone();
+            positions
+        }));
+        if let Some(indices) = &mesh.indices {
+            let mut index_buffer = DtnIndexBuffer::new();
+            index_buffer.data = indices.clone();
+            pass.set_index_buffer(graph.add_node(index_buffer));
         }
+        pass.vertex_end
+            .connect(graph.add_node(DtnConstant::new(UintValue(mesh.element_count))));
 
-        let count_node = graph.add_node(IrnConstant::new(UintValue(mesh.element_count)));
-        pass.vertex_end.connect(count_node.output_pin());
-
-        if is_last {
-            last_pass = Some(pass);
-        } else {
-            current_pass = Some(graph.add_node(pass));
-        }
+        previous_pass = Some(graph.add_node(pass));
     }
 
-    bgls.verify_all_bind_groups_created().map_err(|e| format!("{:?}", e))?;
+    layouts.verify_all_bind_groups_created()?;
+    // The loop ran at least once: `meshes` was checked non-empty above.
+    previous_pass
+        .ok_or("no render pass was built")?
+        .output_pin_named("out")?
+        .try_typed::<DtyImage>()
+}
 
-    Ok(last_pass.ok_or_else(|| "No passes".to_string())?.into_node())
+fn initial_color_attachment(
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+) -> OutputPin<DtyColorAttachment> {
+    let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+    attachment.size.connect(render_size);
+    attachment
+        .clear_color
+        .connect(graph.add_node(DtnConstant::new(DARK_GREY)));
+    graph.add_node(attachment)
 }

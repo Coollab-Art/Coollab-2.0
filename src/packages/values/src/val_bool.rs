@@ -9,6 +9,12 @@ pub struct BoolMetadata {
     pub identity: Option<bool>,
 }
 
+impl BoolMetadata {
+    pub fn default_value(&self) -> BoolValue {
+        BoolValue(self.default)
+    }
+}
+
 #[allow(clippy::derivable_impls)]
 impl Default for BoolMetadata {
     fn default() -> Self {

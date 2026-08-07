@@ -5,6 +5,19 @@ use std::borrow::Borrow;
 #[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub struct VariableId(pub String);
 
+impl VariableId {
+    /// The standard human-readable ID with a deterministic suffix
+    /// (`{display_name}@{hash(scope, name)}`), so IDs are stable across
+    /// recompilations - saved projects restore values by ID. See
+    /// `64-Project Save-Load.md`.
+    pub fn stable(display_name: &str, scope: &str, name: &str) -> Self {
+        Self(format!(
+            "{display_name}@{}",
+            utils::format_base36(utils::stable_hash_two_strings(scope, name))
+        ))
+    }
+}
+
 /// Borrowed variable identifier (like Path for paths). Zero-cost to create from `&str`.
 #[derive(Debug, Hash, Eq, PartialEq)]
 #[repr(transparent)]

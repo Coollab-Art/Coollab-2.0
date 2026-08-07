@@ -18,13 +18,12 @@ use variables::prelude::*;
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct Runtime {
-    sequence: OpSequence,
+    sequence: RtFunction,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     texture_pool: TexturePool,
     image_library: ImageLibrary,
     mipmap_generator: MipmapGenerator,
-    sampler_cache: SamplerCache,
     blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
     /// Max input_duration across all audio nodes in the current graph.
@@ -65,13 +64,12 @@ impl Runtime {
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
-            sequence: OpSequence::empty(),
+            sequence: RtFunction::empty(),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
             image_library: ImageLibrary::default(),
             mipmap_generator: MipmapGenerator::default(),
-            sampler_cache: SamplerCache::default(),
             blitter_cache: BlitterCache::default(),
             audio_capture: None,
             audio_duration: None,
@@ -83,7 +81,7 @@ impl Runtime {
     /// pool and image library, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        self.sequence = OpSequence::empty(); // TODO(Runtime) should be set to None
+        self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.clear_gpu_caches();
@@ -105,7 +103,6 @@ impl Runtime {
         self.texture_pool.clear();
         self.image_library = ImageLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
-        self.sampler_cache = SamplerCache::default();
         self.blitter_cache = BlitterCache::default();
     }
 
@@ -186,15 +183,15 @@ impl Runtime {
     }
 
     #[instrument(skip(variables))]
-    pub fn set_op_sequence(
+    pub fn set_rt_function(
         &mut self,
-        desc: &OpSequenceDesc,
+        desc: &RtFunctionDesc,
         variables: &dyn VariableStore,
     ) -> Result<()> {
-        // The runtime consumes the lowered `OpSequenceDesc`; a frontend builds
-        // the `IrnGraph` that `compiler_backend::ir::lower` turns into this desc.
+        // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
+        // the `IrGraph` that `compiler_backend::ir::codegen` turns into this desc.
         // See `85-IrGraph and OpList.md`.
-        let mut graph = OpSequence::new(&self.wgpu, desc)?;
+        let mut graph = RtFunction::new(&self.wgpu, desc)?;
         // Preload resources before the first frame. Each op resolves its own
         // input pins against the source pool + variables; a pin it can't resolve
         // yet (e.g. a not-yet-set variable) is simply skipped and loads lazily.
@@ -240,7 +237,7 @@ impl Runtime {
             self.window_output = Some(WindowOutput::new(&self.wgpu));
         }
         self.clear_gpu_caches();
-        self.sequence = OpSequence::empty();
+        self.sequence = RtFunction::empty();
         Ok(())
     }
 
@@ -318,7 +315,6 @@ impl Runtime {
             texture_pool: &mut self.texture_pool,
             image_library: &mut self.image_library,
             mipmap_generator: &mut self.mipmap_generator,
-            sampler_cache: &mut self.sampler_cache,
             blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
         };
@@ -441,7 +437,7 @@ impl Runtime {
     }
 }
 
-fn max_audio_input_duration(desc: &OpSequenceDesc) -> Option<Duration> {
+fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
     desc.operations
         .iter()
         .filter_map(operation_audio_input_duration)
@@ -464,8 +460,9 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::ShaderModule(_)
         | OperationDesc::BindGroupLayout(_)
         | OperationDesc::BindGroup(_)
+        | OperationDesc::Sampler(_)
         | OperationDesc::RenderPipeline(_)
-        | OperationDesc::FlatColor(_)
+        | OperationDesc::FlatColorImage(_)
         | OperationDesc::UninitializedDepth(_)
         | OperationDesc::UninitializedImage(_)
         | OperationDesc::ColorAttachment(_)
@@ -475,12 +472,15 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::VertexBuffer(_)
         | OperationDesc::IndexBuffer(_)
         | OperationDesc::UniformBuffer(_)
-        | OperationDesc::RenderSize(_)
+        | OperationDesc::MathExpression(_)
         | OperationDesc::ResizeImage(_)
         | OperationDesc::ImageSize(_)
+        | OperationDesc::ImageSizeComponent(_)
+        | OperationDesc::ImageSizeFromComponents(_)
         | OperationDesc::MultiChannelBufferToImage(_)
         | OperationDesc::Convert(_)
         | OperationDesc::ConvertTimeToFloat(_)
+        | OperationDesc::ConvertFloatToUint(_)
         | OperationDesc::OrbitCamera(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)

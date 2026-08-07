@@ -17,6 +17,10 @@ pub struct IntMetadata {
 }
 
 impl IntMetadata {
+    pub fn default_value(&self) -> IntValue {
+        IntValue(self.default)
+    }
+
     pub fn min_or_fallback(&self) -> i32 {
         self.min.unwrap_or(0)
     }

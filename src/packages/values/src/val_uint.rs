@@ -11,6 +11,10 @@ pub struct UintMetadata {
 }
 
 impl UintMetadata {
+    pub fn default_value(&self) -> UintValue {
+        UintValue(self.default)
+    }
+
     pub fn min_or_fallback(&self) -> u32 {
         self.min.unwrap_or(0)
     }

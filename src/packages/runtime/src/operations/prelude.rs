@@ -8,25 +8,28 @@ pub use crate::operations::frame_history::{
 };
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyTextureSampling,
-    OpBindGroupDesc, OpBindGroupLayoutDesc, OpRenderPipelineDesc, OpShaderModuleDesc,
-    OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, TextureSampling,
-    UniformDesc, VertexBufferLayoutDesc,
+    BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
+    DtySamplerAddressMode, DtySamplerFilter, MipmapMode, OpBindGroupDesc, OpBindGroupLayoutDesc,
+    OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc, OpUniformBufferDesc,
+    OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode, SamplerFilter, UniformDesc,
+    VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
-    OpFlatColorDesc, OpImageSizeDesc, OpLoadImageDesc, OpLoadImageFromMemoryDesc,
+    OpFlatColorImageDesc, OpImageSizeDesc, OpLoadImageDesc, OpLoadImageFromMemoryDesc,
 };
 pub use crate::operations::interpolation_filter::*;
-pub use crate::operations::op_sequence_desc::OpSequenceDesc;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;
 pub use crate::operations::pin::*;
+pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::source::Source;
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    OpConvertDesc, OpConvertTimeToFloatDesc, OpOrbitCameraDesc, RenderSizeDesc, RenderSizeVariable, TimeComponent,
-    TimeUnit, convert_value, is_convertible,
+    ImageSizeComponent, MathExpressionInput, OpConvertDesc, OpConvertFloatToUintDesc,
+    OpConvertTimeToFloatDesc, OpImageSizeComponentDesc, OpImageSizeFromComponentsDesc,
+    OpMathExpressionDesc, OpOrbitCameraDesc, RoundingMode, TimeComponent, TimeUnit, convert_value,
+    is_convertible,
 };
 pub use runtime_derive::EnumDataType;
 pub use std::path::PathBuf;

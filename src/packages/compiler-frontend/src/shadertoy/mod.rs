@@ -1,73 +1,56 @@
 use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrConstructionCtx, IrNode, IrnConstant, IrnConvertTimeToFloat,
-    IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnRenderSize, IrnShaderModule, IrnUniformBuffer,
-    IrnVariable, OutputPin,
+    DataNode, DtnConstant, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
+    DtnShaderModule, DtnUniformBuffer, DtnVariable, IntoOutputPin, IrGraph, OutputPin,
+    OutputPinSpec, TypedDataNode,
 };
 use runtime::operations::{
     prelude::{
-        DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
+        DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage,
+        TimeComponent, TimeUnit,
     },
     wgpu,
 };
-use utils::{Error, Result, contains_keyword, format_base36, stable_hash_two_strings};
+use utils::{Error, Result, contains_keyword};
 use values::prelude::{
     ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
     ValueWithMetadata, Vec4Value,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
+use crate::DtnInitialColorAttachment;
 use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
 };
-use crate::initial_color_attachment;
-use crate::uniforms::{UniformProducers, connect_uniforms};
+use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 
-pub fn compile(shader_code: &str, ctx: &mut IrConstructionCtx) -> Result<IrNode> {
-    let mut graph = IrnGraph::new();
+/// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
+/// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
+/// uniforms become blackboard variables); one image output.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnShadertoy {
+    label: String,
+    shader_code: String,
+}
 
-    // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-    // image-dependent passes (image-call expansion, sampler aliasing) run later in
-    // `ShaderCodeBuilder::build`, once the image names are known.
-    let fragment_tu = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
+impl DtnShadertoy {
+    pub fn new(shader_code: impl Into<String>) -> Self {
+        Self {
+            label: "Shadertoy".to_owned(),
+            shader_code: shader_code.into(),
+        }
+    }
 
-    let isf_name = "some_shadertoy"; // TODO
-
-    let fragment_code = ast::emit(&fragment_tu);
-
-    let ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-    } = build_shader_code(
-        &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
-        &mut graph,
-        ctx,
-        isf_name,
-    )?;
-
-    let shader_code = code_builder.build(&fragment_code)?;
-
-    let fragment_module = glsl_to_naga_module(
-        &shader_code,
-        naga::ShaderStage::Fragment,
-        Default::default(),
-    )?;
-    let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, &mut graph)?;
-
-    let output = create_render_pass_node(isf_name, &fragment_module, ubo, &mut graph)?;
-
-    graph.set_output(output);
-    graph.label = Some("Shadertoy".to_owned());
-
-    // TODO(ISF) debug option to print the graph and surface the output
-
-    Ok(graph.into_node())
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
 }
 
 fn parse_and_adapt_shadertoy_glsl(
@@ -98,8 +81,7 @@ struct ShaderCodeBuildOutput {
 
 fn build_shader_code(
     combined_code: &str,
-    graph_desc: &mut IrnGraph,
-    ctx: &mut IrConstructionCtx,
+    graph_desc: &mut IrGraph,
     isf_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
@@ -111,8 +93,7 @@ fn build_shader_code(
         &mut code_builder,
         &mut uniforms,
         graph_desc,
-        ctx,
-    );
+    )?;
 
     Ok(ShaderCodeBuildOutput {
         code_builder,
@@ -125,9 +106,8 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     isf_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrnGraph,
-    ctx: &mut IrConstructionCtx,
-) {
+    graph_desc: &mut IrGraph,
+) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
     // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
@@ -145,49 +125,63 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     let uses_timedelta = contains_keyword(shader_code, "iTimeDelta");
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
-        let time_var_id = VariableId(format!(
-            "Time@{}",
-            format_base36(stable_hash_two_strings(isf_name, "TIME"))
-        ));
-        ctx.register_variable(
-            time_var_id.clone(),
+        let time_var_id = VariableId::stable("Time", isf_name, "TIME");
+        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(
+            time_var_id,
             NamedVariable {
                 name: "Time".to_owned(),
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
             },
-        );
-        let time = graph_desc.add_node(IrnVariable::<DtyTime>::new(time_var_id));
+        ));
         if uses_time {
-            let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+            let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTime", producer);
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iTime",
+                producer,
+                graph_desc,
+            )?;
         }
         if uses_timedelta {
             let mut convert =
-                IrnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iTimeDelta", producer);
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iTimeDelta",
+                producer,
+                graph_desc,
+            )?;
         }
         if uses_framerate {
             // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
             // focused Time pass should give it its own derived-value node.
             let mut convert =
-                IrnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
-            convert.input_pins.time.connect(time);
+                DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
+            convert.time.connect(time);
             let producer = graph_desc.add_node(convert);
-            add_builtin_uniform(code_builder, uniforms, "float", "iFrameRate", producer);
+            add_builtin_uniform(
+                code_builder,
+                uniforms,
+                "float",
+                "iFrameRate",
+                producer,
+                graph_desc,
+            )?;
         }
     }
 
     if contains_keyword(shader_code, "iFrame") {
-        let frame_index_var_id = VariableId(format!(
-            "FrameIndex@{}",
-            format_base36(stable_hash_two_strings(isf_name, "FRAMEINDEX"))
-        ));
-        ctx.register_variable(
-            frame_index_var_id.clone(),
+        let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
+        let producer = graph_desc.add_node(DtnVariable::<DtyFrameIndex>::new(
+            frame_index_var_id,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(
@@ -195,51 +189,75 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                     FrameIndexMetadata::default(),
                 ),
             },
-        );
-        let producer = graph_desc.add_variable_node(frame_index_var_id, DataType::FrameIndex);
-        add_builtin_uniform(code_builder, uniforms, "int", "iFrame", producer);
+        ));
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "int",
+            "iFrame",
+            producer,
+            graph_desc,
+        )?;
     }
 
     if contains_keyword(shader_code, "iDate") {
-        let producer =
-            graph_desc.add_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iDate", producer);
+        let producer = graph_desc.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
+            "/Exposed/date".to_owned(),
+        )));
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "iDate",
+            producer,
+            graph_desc,
+        )?;
     }
     if contains_keyword(shader_code, "iMouse") {
-        let producer = graph_desc.add_node(IrnConstant {
-            value: Vec4Value::new(0., 0., 0., 0.),
-        });
-        add_builtin_uniform(code_builder, uniforms, "vec4", "iMouse", producer);
+        let producer = graph_desc.add_node(DtnConstant::new(Vec4Value::new(0., 0., 0., 0.)));
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            "vec4",
+            "iMouse",
+            producer,
+            graph_desc,
+        )?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
     {
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
         // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
-        let render_size = graph_desc.add_node(IrnRenderSize);
+        let render_size = graph_desc.add_node(DtnRenderSize);
         add_builtin_uniform(
             code_builder,
             uniforms,
             "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
-        );
+            graph_desc,
+        )?;
     }
+    Ok(())
 }
 
 /// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. `glsl_type` is the field's declared representation type; the pin's
-/// type is derived from the reflected block later, and `connect_uniforms` inserts
-/// a `Convert` if the producer's type differs (e.g. a `FrameIndex` feeding an `int`).
+/// feeds it. `glsl_type` is the field's declared representation type; a producer
+/// of a different type gets an explicit `DtnConvertTo` inserted here (e.g. a
+/// `FrameIndex` feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     glsl_type: &str,
     isf_name: &str,
     producer: impl IntoOutputPin,
-) {
+    graph: &mut IrGraph,
+) -> Result<()> {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    uniforms.push((isf_name.to_owned(), producer.into_output_pin()));
+    let producer = producer_for_field(graph, producer, glsl_type)?;
+    uniforms.push((isf_name.to_owned(), producer));
+    Ok(())
 }
 
 #[derive(Default)]
@@ -300,20 +318,20 @@ fn create_ubo_node(
     isf_name: &str,
     uniforms: UniformProducers,
     fragment_module: &naga::Module,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyUniformBuffer>> {
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
-    let mut ubo = IrnUniformBuffer::new(layout);
+    let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Uniforms ({isf_name})"));
-    connect_uniforms(graph, &mut ubo, uniforms)?;
-    Ok(graph.add_node(ubo).output_pin())
+    connect_uniforms(&mut ubo, uniforms)?;
+    Ok(graph.add_node(ubo))
 }
 
 pub(super) fn create_render_pass_node(
     isf_name: &str,
     fragment_module: &naga::Module,
     ubo: OutputPin<DtyUniformBuffer>,
-    graph: &mut IrnGraph,
+    graph: &mut IrGraph,
 ) -> Result<OutputPin<DtyImage>> {
     // Create the shader node
     let label = format!("'{isf_name}'");
@@ -322,8 +340,8 @@ pub(super) fn create_render_pass_node(
     // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
     // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
     const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
-    let vertex_shader = graph.add_node(IrnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
-    let fragment_shader = graph.add_node(IrnShaderModule::wgsl(
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
+    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,
     ));
@@ -342,7 +360,7 @@ pub(super) fn create_render_pass_node(
     )?;
     layouts.verify_all_bind_groups_created()?;
     let pipeline = {
-        let mut pipeline = IrnRenderPipeline::new();
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.label = Some(format!("{label} pipeline"));
         pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
         pipeline.vertex_shader.connect(vertex_shader);
@@ -351,34 +369,70 @@ pub(super) fn create_render_pass_node(
         graph.add_node(pipeline)
     };
 
-    let render_size = graph.add_node(IrnRenderSize);
+    let render_size = graph.add_node(DtnRenderSize);
 
-    let color_attachment = initial_color_attachment(
-        graph,
-        render_size,
-        wgpu::TextureFormat::Rgba8Unorm,
-        ColorValue {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.0,
-        },
-    );
+    let color_attachment = {
+        let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        color_attachment.size.connect(render_size);
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
+        graph.add_node(color_attachment)?
+    };
 
     let render_pass = {
-        let mut render_pass = IrnRenderPass::new();
+        let mut render_pass = DtnRenderPass::new();
         render_pass.label = Some(label);
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
         // Bufferless fullscreen triangle.
         render_pass
             .vertex_end
-            .connect(graph.add_node(IrnConstant::new(UintValue(3))));
-        render_pass.add_bind_group(BIND_GROUP_INDEX, bind_group);
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        render_pass.add_bind_group(bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };
     render_pass
         .output_pin_named("color")?
         .try_typed::<DtyImage>()
+}
+
+impl TypedDataNode for DtnShadertoy {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    /// Appends the shader's whole pass (UBO, pipeline, render pass) into
+    /// `graph`, returning the rendered image.
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
+        // image-dependent passes (image-call expansion, sampler aliasing) run later in
+        // `ShaderCodeBuilder::build`, once the image names are known.
+        let fragment_tu =
+            parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
+
+        let isf_name = "some_shadertoy"; // TODO
+
+        let fragment_code = ast::emit(&fragment_tu);
+
+        let ShaderCodeBuildOutput {
+            code_builder,
+            uniforms,
+        } = build_shader_code(
+            &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
+            graph,
+            isf_name,
+        )?;
+
+        let shader_code = code_builder.build(&fragment_code)?;
+
+        let fragment_module = glsl_to_naga_module(
+            &shader_code,
+            naga::ShaderStage::Fragment,
+            Default::default(),
+        )?;
+        let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, graph)?;
+
+        // TODO(ISF) debug option to print the graph and surface the output
+
+        create_render_pass_node(isf_name, &fragment_module, ubo, graph)
+    }
 }

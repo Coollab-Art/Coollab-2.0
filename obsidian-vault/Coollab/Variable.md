@@ -72,3 +72,16 @@
 ## Followups from [86-Enum Value Model](../../post-mortems/86-Enum%20Value%20Model.md)
 
 - Enum values are now permissive (an off-list int/label is kept, not rejected - matches the ISF spec where the shader's `else` handles it). When OSC/save-load can actually feed an off-list value to a *Coollab-native* enum (label-canonical, e.g. [[Resize]]'s `ResizePlacement`), the Rust-enum consumers (`EnumValueBridge::from_value`, called by rtn_resize) should fall back to a default + log, not error the whole render. Can't happen yet (no OSC, MIDI clamps, no save-load), so it's not built.
+
+## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
+
+- ISF value inputs are now boundary ports; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by the linker and the test harness). Open idea: the test harness could skip variables entirely by forwarding the ports up to the root graph and passing values as arguments to the executed OpSequence (the RtFunction idea, see [[Roadmap Dev]]) - needs cross-layer port-name collision handling and an args parameter on `Runtime::render`/`preload`.
+- The frontend still registers `Time` / `FrameIndex` / `VideoTime` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become ports fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
+- Variable ID collision: see [[Node Identity]].
+
+## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
+
+- A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `RtFunctionDesc`. So a gated unit ([[Switcher]] scene, [[Feedback]] fallback, PerChannel inner) declares variables like any other, and `variables_per_subgraph` is gone - `OpSwitcher` derives each scene's variable list from the scene's own desc.
+- Consequence worth knowing: a variable is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnVariable` node nobody consumes contributes nothing.
+- Id collisions are the remaining hole, now shared by variables and frame-history rings alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
+- Still open, and now the *only* motivation left for it: should `Time` / `FrameIndex` / `VideoTime` become caller-fed ports rather than frontend-declared variables, so a [[Switcher]] can drive each scene's clock? The bookkeeping half of the argument died with `variables_per_subgraph`; what remains is genuine per-scene clock control. Agreed to be the proper end state, deliberately deferred - it needs an args channel through `Runtime::render`/`preload` and a rework of every ISF/Shadertoy time source. See the pin-semantics note in [[Roadmap Dev]].

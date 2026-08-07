@@ -10,6 +10,12 @@ pub struct IVec2Metadata {
     pub max: Option<glam::IVec2>,
 }
 
+impl IVec2Metadata {
+    pub fn default_value(&self) -> IVec2Value {
+        IVec2Value(self.default)
+    }
+}
+
 impl Default for IVec2Metadata {
     fn default() -> Self {
         Self {

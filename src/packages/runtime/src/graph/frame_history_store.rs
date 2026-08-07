@@ -63,7 +63,7 @@ impl FrameHistory {
     }
 }
 
-/// All frame-history rings owned by an `OpSequence`, keyed by `FrameHistoryId`.
+/// All frame-history rings owned by an `RtFunction`, keyed by `FrameHistoryId`.
 /// `FrameHistoryWrite` ops populate them; `FrameHistoryRead` ops query them.
 /// See `102-Frame History Feedback.md`.
 #[derive(Debug, Default)]

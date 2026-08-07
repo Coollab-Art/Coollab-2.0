@@ -11,3 +11,9 @@ pub struct StringValue(pub String);
 pub struct StringMetadata {
     pub default: String,
 }
+
+impl StringMetadata {
+    pub fn default_value(&self) -> StringValue {
+        StringValue(self.default.clone())
+    }
+}

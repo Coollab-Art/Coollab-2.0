@@ -19,6 +19,12 @@ pub struct DateMetadata {
     pub auto_update: bool,
 }
 
+impl DateMetadata {
+    pub fn default_value(&self) -> DateValue {
+        DateValue::ZERO
+    }
+}
+
 impl Default for DateMetadata {
     fn default() -> Self {
         Self { auto_update: true }

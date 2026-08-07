@@ -4,4 +4,5 @@ name = "variables"
 
 [dependencies]
 serde = {workspace = true, features = ["derive"]}
+utils = {path = "../utils"}
 values = {path = "../values"}

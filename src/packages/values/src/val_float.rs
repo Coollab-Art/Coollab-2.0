@@ -19,6 +19,10 @@ pub struct FloatMetadata {
 }
 
 impl FloatMetadata {
+    pub fn default_value(&self) -> FloatValue {
+        FloatValue(self.default)
+    }
+
     pub fn min_or_fallback(&self) -> f32 {
         self.min.unwrap_or(0.0)
     }

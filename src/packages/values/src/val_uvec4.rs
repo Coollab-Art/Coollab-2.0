@@ -10,6 +10,12 @@ pub struct UVec4Metadata {
     pub max: Option<glam::UVec4>,
 }
 
+impl UVec4Metadata {
+    pub fn default_value(&self) -> UVec4Value {
+        UVec4Value(self.default)
+    }
+}
+
 impl Default for UVec4Metadata {
     fn default() -> Self {
         Self {

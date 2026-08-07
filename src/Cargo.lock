@@ -299,11 +299,8 @@ version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "421a17dbb9a24613ba557086e42bd28197e313de8692758ee6337082c61a5c9b"
 dependencies = [
- "bindgen",
  "cc",
  "cmake",
- "pkg-config",
- "vcpkg",
 ]
 
 [[package]]
@@ -383,8 +380,6 @@ dependencies = [
  "cexpr",
  "clang-sys",
  "itertools 0.13.0",
- "log",
- "prettyplease",
  "proc-macro2",
  "quote",
  "regex",
@@ -800,6 +795,7 @@ dependencies = [
 name = "compiler-backend"
 version = "0.0.0"
 dependencies = [
+ "derivative",
  "ir_derive",
  "pastey 0.2.3",
  "runtime",
@@ -2201,6 +2197,7 @@ dependencies = [
 name = "ir_derive"
 version = "0.0.0"
 dependencies = [
+ "proc-macro2",
  "quote",
  "syn 2.0.117",
 ]
@@ -3678,16 +3675,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
-name = "prettyplease"
-version = "0.2.37"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
-dependencies = [
- "proc-macro2",
- "syn 2.0.117",
-]
-
-[[package]]
 name = "primal-check"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5033,6 +5020,7 @@ name = "variables"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "utils",
  "values",
 ]
 

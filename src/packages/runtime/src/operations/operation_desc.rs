@@ -1,4 +1,4 @@
-//! The lowered, executable operation descriptors. `OperationDesc` is the closed
+//! The generated, executable operation descriptors. `OperationDesc` is the closed
 //! opcode set the runtime materializes into live `Op*` operations. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
@@ -13,10 +13,10 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
-pub use super::value::OpRenderSizeDesc;
+pub use super::value::OpMathExpressionDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `lower` (no variant). Each variant
+/// here); subgraphs are inlined away by `codegen` (no variant). Each variant
 /// materializes into a concrete `Op*` runtime operation.
 #[derive(Debug, Clone)]
 pub enum OperationDesc {
@@ -27,8 +27,9 @@ pub enum OperationDesc {
     ShaderModule(OpShaderModuleDesc),
     BindGroupLayout(OpBindGroupLayoutDesc),
     BindGroup(OpBindGroupDesc),
+    Sampler(OpSamplerDesc),
     RenderPipeline(OpRenderPipelineDesc),
-    FlatColor(OpFlatColorDesc),
+    FlatColorImage(OpFlatColorImageDesc),
     UninitializedDepth(OpUninitializedDepthDesc),
     UninitializedImage(OpUninitializedImageDesc),
     LoadImage(OpLoadImageDesc),
@@ -38,12 +39,15 @@ pub enum OperationDesc {
     UniformBuffer(OpUniformBufferDesc),
     ColorAttachment(OpColorAttachmentDesc),
     DepthStencilAttachment(OpDepthStencilAttachmentDesc),
-    RenderSize(OpRenderSizeDesc),
+    MathExpression(OpMathExpressionDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
+    ImageSizeComponent(OpImageSizeComponentDesc),
+    ImageSizeFromComponents(OpImageSizeFromComponentsDesc),
     MultiChannelBufferToImage(OpMultiChannelBufferToImageDesc),
     Convert(OpConvertDesc),
     ConvertTimeToFloat(OpConvertTimeToFloatDesc),
+    ConvertFloatToUint(OpConvertFloatToUintDesc),
     Switcher(OpSwitcherDesc),
     OrbitCamera(OpOrbitCameraDesc),
     AudioInput(OpAudioInputDesc),
@@ -62,8 +66,9 @@ impl OperationDesc {
             OperationDesc::ShaderModule(desc) => desc.label.as_deref(),
             OperationDesc::BindGroupLayout(desc) => desc.label.as_deref(),
             OperationDesc::BindGroup(desc) => desc.label.as_deref(),
+            OperationDesc::Sampler(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
-            OperationDesc::FlatColor(desc) => desc.label.as_deref(),
+            OperationDesc::FlatColorImage(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
@@ -73,12 +78,15 @@ impl OperationDesc {
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
             OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
             OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
-            OperationDesc::RenderSize(desc) => desc.label.as_deref(),
+            OperationDesc::MathExpression(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.label.as_deref(),
             OperationDesc::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
             OperationDesc::Convert(desc) => desc.label.as_deref(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertFloatToUint(desc) => desc.label.as_deref(),
             OperationDesc::Switcher(desc) => desc.label.as_deref(),
             OperationDesc::OrbitCamera(desc) => desc.label.as_deref(),
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
@@ -86,6 +94,47 @@ impl OperationDesc {
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
             OperationDesc::PerChannel(desc) => desc.inner.output_label(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+        }
+    }
+
+    /// The compilation units nested in this op - a *gated* container's body,
+    /// which `compile` produced separately. Every other op has none.
+    pub fn nested_functions(&self) -> Vec<&RtFunctionDesc> {
+        match self {
+            OperationDesc::Switcher(desc) => desc.scenes.iter().collect(),
+            OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
+            OperationDesc::PerChannel(desc) => vec![&desc.inner],
+            OperationDesc::RenderPass(_)
+            | OperationDesc::FrameHistoryWrite(_)
+            | OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadImage(_)
+            | OperationDesc::LoadImageFromMemory(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::MathExpression(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToUint(_)
+            | OperationDesc::OrbitCamera(_)
+            | OperationDesc::AudioInput(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::VideoPlayer(_) => vec![],
         }
     }
 
@@ -102,8 +151,9 @@ impl OperationDesc {
             OperationDesc::ShaderModule(desc) => desc.inputs(),
             OperationDesc::BindGroupLayout(desc) => desc.inputs(),
             OperationDesc::BindGroup(desc) => desc.inputs(),
+            OperationDesc::Sampler(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
-            OperationDesc::FlatColor(op) => op.inputs(),
+            OperationDesc::FlatColorImage(op) => op.inputs(),
             OperationDesc::UninitializedDepth(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),
@@ -113,12 +163,15 @@ impl OperationDesc {
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
             OperationDesc::ColorAttachment(desc) => desc.inputs(),
             OperationDesc::DepthStencilAttachment(desc) => desc.inputs(),
-            OperationDesc::RenderSize(desc) => desc.inputs(),
+            OperationDesc::MathExpression(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),
+            OperationDesc::ImageSizeComponent(desc) => desc.inputs(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.inputs(),
             OperationDesc::MultiChannelBufferToImage(desc) => desc.inputs(),
             OperationDesc::Convert(desc) => desc.inputs(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
+            OperationDesc::ConvertFloatToUint(desc) => desc.inputs(),
             OperationDesc::Switcher(desc) => desc.inputs(),
             OperationDesc::OrbitCamera(desc) => desc.inputs(),
             OperationDesc::AudioInput(desc) => desc.inputs(),

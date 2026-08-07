@@ -1,100 +1,88 @@
-use crate::initial_color_attachment::initial_color_attachment;
-use crate::initial_depth_stencil_attachment::initial_depth_stencil_attachment;
-use crate::renderer_3d::model_parsing::MeshData;
-use compiler_backend::ir::{
-    IntoIrNode, IntoOutputPin, IrNode, IrNodeView, IrnConstant, IrnGraph, IrnRenderPass, IrnRenderPipeline, IrnShaderModule,
-    IrnVertexBufferLayout, NodeHandle, NodeRef, default_depth_stencil_state,
-};
+use crate::bind_group_layouts::BindGroupLayouts;
 use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
-use runtime::operations::prelude::{DtyImageSize, DtyMat4, DtyVec3, ShaderStage};
+use crate::renderer_3d::model_parsing::MeshData;
+use crate::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachment};
+use compiler_backend::ir::{
+    DataGraph, DataNode, DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment,
+    DtnIndexBuffer, DtnRenderPass, DtnRenderPipeline, DtnShaderModule, DtnUniformBuffer,
+    DtnVertexBuffer, DtnVertexBufferLayout, IntoOutputPin, OutputPin, OutputPins,
+    default_depth_stencil_state,
+};
+use runtime::operations::prelude::{
+    DtyColorAttachment, DtyDepthStencilAttachment, DtyImage, DtyImageSize, DtyMat4, DtyVec3,
+    ShaderStage,
+};
 use runtime::operations::wgpu;
+use utils::Result;
 use values::prelude::{ColorValue, UintValue};
 
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// One forward-shaded pass per mesh, each loading the previous pass's color and
+/// depth, returning the final image.
 pub fn compile_renderer(
     meshes: &[MeshData],
-    graph: &mut IrnGraph,
-    render_size: NodeRef<DtyImageSize>,
-    view_proj: compiler_backend::ir::OutputPin<DtyMat4>,
-    eye_pos: compiler_backend::ir::OutputPin<DtyVec3>,
-) -> Result<IrNode, String> {
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+    view_proj: OutputPin<DtyMat4>,
+    eye_pos: OutputPin<DtyVec3>,
+) -> Result<OutputPin<DtyImage>> {
+    if meshes.is_empty() {
+        return Err("the model has no mesh to render".into());
+    }
+
     let vertex_shader_source = include_str!("./vertex.wgsl");
     let fragment_shader_source = include_str!("./fragment.wgsl");
-    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source).map_err(|e| format!("{:?}", e))?;
-    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source).map_err(|e| format!("{:?}", e))?;
+    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source)
+        .map_err(|error| format!("the Blinn-Phong vertex shader does not compile: {error}"))?;
+    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source)
+        .map_err(|error| format!("the Blinn-Phong fragment shader does not compile: {error}"))?;
 
-    let mut bgls = crate::bind_group_layouts::BindGroupLayouts::add_to_graph(
+    let mut layouts = BindGroupLayouts::add_to_graph(
         graph,
         reflect_bind_group_layouts(&[
             (&parsed_vertex, wgpu::ShaderStages::VERTEX),
             (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
-        ])
-        .unwrap(),
+        ])?,
         "BlinnPhong",
     );
 
     let vertex_shader = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(vertex_shader_source, ShaderStage::Vertex);
-        n.label = Some("BlinnPhong".into());
-        n
+        let mut shader = DtnShaderModule::wgsl(vertex_shader_source, ShaderStage::Vertex);
+        shader.label = Some("BlinnPhong".into());
+        shader
     });
     let fragment_shader = graph.add_node({
-        let mut n = IrnShaderModule::wgsl(fragment_shader_source, ShaderStage::Fragment);
-        n.label = Some("BlinnPhong".into());
-        n
+        let mut shader = DtnShaderModule::wgsl(fragment_shader_source, ShaderStage::Fragment);
+        shader.label = Some("BlinnPhong".into());
+        shader
     });
 
-    let vertex_buffer_layout = graph.add_node({
-        let mut l = IrnVertexBufferLayout::new(
-            (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
-            wgpu::VertexStepMode::Vertex,
-            vec![wgpu::VertexAttribute {
-                offset: 0,
-                shader_location: 0,
-                format: wgpu::VertexFormat::Float32x3,
-            }],
-        );
-        l.label = Some("Position".into());
-        l
-    });
+    let position_layout = graph.add_node(vec3_vertex_buffer_layout("Position", 0));
+    let normal_layout = graph.add_node(vec3_vertex_buffer_layout("Normal", 1));
 
-    let normal_buffer_layout = graph.add_node({
-        let mut l = IrnVertexBufferLayout::new(
-            (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
-            wgpu::VertexStepMode::Vertex,
-            vec![wgpu::VertexAttribute {
-                offset: 0,
-                shader_location: 1,
-                format: wgpu::VertexFormat::Float32x3,
-            }],
-        );
-        l.label = Some("Normal".into());
-        l
-    });
+    let camera_uniform_buffer = {
+        let mut uniform_buffer =
+            DtnUniformBuffer::new(reflect_ubo_layout(&parsed_vertex, "Camera")?);
+        uniform_buffer.label = Some("Camera UBO".into());
+        uniform_buffer.input_pin("view_proj")?.connect(view_proj)?;
+        uniform_buffer.input_pin("eye_pos")?.connect(eye_pos)?;
+        graph.add_node(uniform_buffer)
+    };
 
-    let camera_ubo_layout = reflect_ubo_layout(&parsed_vertex, "Camera").map_err(|e| format!("{:?}", e))?;
+    let camera_bind_group = layouts.build_bind_group(
+        graph,
+        0,
+        Some("Camera".into()),
+        vec![("camera".to_owned(), camera_uniform_buffer.into_output_pin())],
+    )?;
 
-    let camera_ubo_node = graph.add_node({
-        let mut ubo = compiler_backend::ir::IrnUniformBuffer::new(camera_ubo_layout);
-        ubo.label = Some("Camera UBO".into());
-        ubo.input_pin("view_proj").map_err(|e| format!("{:?}", e))?.connect(view_proj).map_err(|e| format!("{:?}", e))?;
-        ubo.input_pin("eye_pos").map_err(|e| format!("{:?}", e))?.connect(eye_pos).map_err(|e| format!("{:?}", e))?;
-        ubo
-    });
-
-    let camera_bg = bgls
-        .build_bind_group(
-            graph,
-            0,
-            Some("Camera BG".into()),
-            vec![("camera".to_owned(), camera_ubo_node.output_pin().into_output_pin())],
-        )
-        .unwrap();
-
-    let pipeline_node = {
-        let mut pipeline = IrnRenderPipeline::new();
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
         pipeline.label = Some("BlinnPhong".into());
-        pipeline.vertex_shader.connect(vertex_shader.output_pin());
-        pipeline.fragment_shader.connect(fragment_shader.output_pin());
+        pipeline.vertex_shader.connect(vertex_shader);
+        pipeline.fragment_shader.connect(fragment_shader);
         pipeline.primitive = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             polygon_mode: wgpu::PolygonMode::Fill,
@@ -103,102 +91,108 @@ pub fn compile_renderer(
         };
         pipeline.depth_stencil_state = Some(wgpu::DepthStencilState {
             depth_write_enabled: Some(true),
-            ..default_depth_stencil_state(wgpu::TextureFormat::Depth32Float)
+            ..default_depth_stencil_state(DEPTH_FORMAT)
         });
-        pipeline.color_targets.push(wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        pipeline.add_vertex_buffer_layout(vertex_buffer_layout.output_pin());
-        pipeline.add_vertex_buffer_layout(normal_buffer_layout.output_pin());
-        bgls.connect_to_pipeline(&mut pipeline);
+        pipeline.color_targets.push(COLOR_FORMAT.into());
+        pipeline.add_vertex_buffer_layout(position_layout);
+        pipeline.add_vertex_buffer_layout(normal_layout);
+        layouts.connect_to_pipeline(&mut pipeline);
         graph.add_node(pipeline)
     };
 
-    if meshes.is_empty() {
-        return Err("Model has no meshes".into());
-    }
-
-    let mut current_pass: Option<NodeHandle> = None;
-    let mut last_pass = None;
-
+    let mut previous_pass: Option<OutputPins> = None;
     for (i, mesh) in meshes.iter().enumerate() {
-        let is_last = i == meshes.len() - 1;
-
-        let mut pass = IrnRenderPass::new();
+        let mut pass = DtnRenderPass::new();
         pass.label = Some(format!("BlinnPhong {i}"));
-        pass.pipeline.connect(pipeline_node);
+        pass.pipeline.connect(pipeline);
         pass.render_size.connect(render_size);
+        pass.add_bind_group(camera_bind_group);
 
-        let color_attachment = if let Some(prev) = &current_pass {
-            let mut attachment = compiler_backend::ir::IrnColorAttachment::new();
-            attachment
-                .input_pins
-                .image
-                .connect(prev.output_pin_named("out").map_err(|e| format!("{:?}", e))?)
-                .unwrap();
-            graph.add_node(attachment)
-        } else {
-            initial_color_attachment(
-                graph,
-                render_size,
-                wgpu::TextureFormat::Rgba8Unorm,
-                ColorValue { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
-            )
-        };
-        pass.add_color_attachment("out", color_attachment);
-
-        let depth_attachment = if let Some(prev) = &current_pass {
-            let mut attachment = compiler_backend::ir::IrnDepthStencilAttachment::new();
-            attachment
-                .input_pins
-                .depth
-                .connect(prev.output_pin_named("depth").map_err(|e| format!("{:?}", e))?)
-                .unwrap();
-            graph.add_node(attachment)
-        } else {
-            initial_depth_stencil_attachment(graph, render_size, wgpu::TextureFormat::Depth32Float)
-        };
-        pass.set_depth_stencil_attachment(depth_attachment);
-
-        let positions_node = graph.add_node({
-            let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
-            vbo.label = Some("Position".into());
-            vbo.data = mesh.positions.clone();
-            vbo
-        });
-        pass.add_vertex_buffer(positions_node.output_pin());
-        let normals_node = graph.add_node({
-            let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
-            vbo.label = Some("Normal".into());
-            vbo.data = mesh.normals.clone();
-            vbo
-        });
-        pass.add_vertex_buffer(normals_node.output_pin());
-        
-        if let Some(ibo_data) = &mesh.indices {
-            let ibo_node = graph.add_node({
-                let mut ibo = compiler_backend::ir::IrnIndexBuffer::new();
-                ibo.data = ibo_data.clone();
-                ibo
-            });
-            pass.set_index_buffer(ibo_node.output_pin());
+        match &previous_pass {
+            Some(previous) => {
+                let mut color = DtnColorAttachment::new();
+                color.image.connect(previous.output_pin_named("out")?)?;
+                pass.add_color_attachment("out", graph.add_node(color));
+                let mut depth = DtnDepthStencilAttachment::new();
+                depth.depth.connect(previous.output_pin_named("depth")?)?;
+                pass.set_depth_stencil_attachment(graph.add_node(depth));
+            }
+            None => {
+                pass.add_color_attachment(
+                    "out",
+                    initial_color_attachment(graph, render_size, DARK_GREY),
+                );
+                pass.set_depth_stencil_attachment(initial_depth_attachment(graph, render_size));
+            }
         }
 
-        pass.add_bind_group(0, camera_bg);
-
-        let count_node = graph.add_node(IrnConstant::new(UintValue(mesh.element_count)));
-        pass.vertex_end.connect(count_node.output_pin());
-
-        if is_last {
-            last_pass = Some(pass);
-        } else {
-            current_pass = Some(graph.add_node(pass));
+        pass.add_vertex_buffer(graph.add_node(vertex_buffer("Position", &mesh.positions)));
+        pass.add_vertex_buffer(graph.add_node(vertex_buffer("Normal", &mesh.normals)));
+        if let Some(indices) = &mesh.indices {
+            let mut index_buffer = DtnIndexBuffer::new();
+            index_buffer.data = indices.clone();
+            pass.set_index_buffer(graph.add_node(index_buffer));
         }
+        pass.vertex_end
+            .connect(graph.add_node(DtnConstant::new(UintValue(mesh.element_count))));
+
+        previous_pass = Some(graph.add_node(pass));
     }
 
-    bgls.verify_all_bind_groups_created().map_err(|e| format!("{:?}", e))?;
+    layouts.verify_all_bind_groups_created()?;
+    // The loop ran at least once: `meshes` was checked non-empty above.
+    previous_pass
+        .ok_or("no render pass was built")?
+        .output_pin_named("out")?
+        .try_typed::<DtyImage>()
+}
 
-    Ok(last_pass.ok_or_else(|| "No passes".to_string())?.into_node())
+const DARK_GREY: ColorValue = ColorValue {
+    r: 0.1,
+    g: 0.1,
+    b: 0.1,
+    a: 1.0,
+};
+
+fn vec3_vertex_buffer_layout(name: &str, shader_location: u32) -> DtnVertexBufferLayout {
+    let mut layout = DtnVertexBufferLayout::new(
+        (3 * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
+        wgpu::VertexStepMode::Vertex,
+        vec![wgpu::VertexAttribute {
+            offset: 0,
+            shader_location,
+            format: wgpu::VertexFormat::Float32x3,
+        }],
+    );
+    layout.label = Some(name.to_owned());
+    layout
+}
+
+fn vertex_buffer(name: &str, data: &[f32]) -> DtnVertexBuffer {
+    let mut buffer = DtnVertexBuffer::new();
+    buffer.label = Some(name.to_owned());
+    buffer.data = data.to_vec();
+    buffer
+}
+
+fn initial_color_attachment(
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+    clear_color: ColorValue,
+) -> OutputPin<DtyColorAttachment> {
+    let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+    attachment.size.connect(render_size);
+    attachment
+        .clear_color
+        .connect(graph.add_node(DtnConstant::new(clear_color)));
+    graph.add_node(attachment)
+}
+
+fn initial_depth_attachment(
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+) -> OutputPin<DtyDepthStencilAttachment> {
+    let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+    attachment.size.connect(render_size);
+    graph.add_node(attachment)
 }

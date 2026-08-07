@@ -1,10 +1,10 @@
 pub use crate::gpu::blitter_cache::BlitterCache;
-pub use crate::gpu::sampler_cache::SamplerCache;
 pub use crate::gpu::texture_blitter::{BlitSettings, TextureBlitter};
 pub use crate::gpu::wgpu_context::WgpuContext;
 pub use crate::graph::*;
 pub use crate::image_data::*;
 pub use crate::image_library::ImageLibrary;
+pub use crate::operations::input_pin::InputPin;
 pub use crate::operations::prelude::*;
 pub use std::collections::HashMap;
 pub use std::path::{Path, PathBuf};

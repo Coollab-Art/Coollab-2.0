@@ -31,5 +31,4 @@
 
 ## Code-quality followups
 
-- **Sampler builder duplicated.** `SamplerCache::get_or_create` (`sampler_cache.rs`) and `texture_blitter/mod.rs` both build a ClampToEdge sampler with `mag/min/mipmap = filter`. Configs differ on anisotropy / label / `SamplerBindingType`, so unifying probably waits until "address mode configurable per texture binding" (`sampler_cache.rs:33` TODO) is resolved. Low priority.
 - **Split frame-execution state out of `SharedContext`** (`graph/gpu_context.rs`). `SharedContext` bundles ambient resources (wgpu, variables, image_library, texture_pool, caches) with per-frame state (`render_size`, `encoder`). Factoring the frame state out would let `preload` reuse the slimmed ambient context directly, likely removing the separate `PreloadContext` added in `90-LoadImage Path Pin and Preload Context.md`. Deferred there because it ripples through `execute_graph` and `OpSequence::execute`.

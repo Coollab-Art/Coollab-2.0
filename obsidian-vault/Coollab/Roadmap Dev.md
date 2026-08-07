@@ -1,6 +1,11 @@
 ## Tests
 
+- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
+
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
+
+- test Transitions (will make good images for the ISF article)
+- test the Switcher 
 
 - setup tests for all the new features
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
@@ -14,40 +19,13 @@
 
 - should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
 
-- Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
-
 - only pass texture size if the ISF shader actually needs it?
 
-- Dedicated pass to rename the [[IrGraph and OpList|IR]] pin types under the naming convention (`guidelines/ir-architecture.md` "IR type naming"; rationale in post-mortem `116-Ir Prefix and Pin Type Naming.md`). Only the safe bind-group renames landed with it; the pin churn was deferred because it's pervasive (spans runtime + compiler-backend and many call sites) and deserves its own reviewable pass.
-	- Three confusingly-similar "output" concepts need distinct names: `OutputPin<T>` (typed output handle, likely keep), `IrPinRef` (untyped producer address `{node, output}` — it's an address, not a pin; `IrOutputRef` is the honest direction, NOT `IrOutputPin`), and `IrOutputPin` (the output descriptor: name + DataType)
-	- Resolve the `IrInputPin<T>` (prefixed) vs bare `OutputPin<T>` asymmetry
-	- Mind the lowered `OutputPinRef` (enum Operation/Source) so new names don't collide
-	- Apply the convention: drop `Ir` from data/support types, bare when unique, `ir::`-qualified when overloaded
-	- Do NOT eliminate type erasure — `IrPinRef` (traversal-layer address) and `ErasedValuePin`/`BoundaryPort` (dynamically-typed) are load-bearing => NO, see PM 116
-
-- When creating eg the irgraph for ISF, should we really ever create Variables? Instead we should have many pins for each input (image or simple value), pins carry their metadata, and then depending on context we choose how to plug them : tests can use constants set at the default value of the metadata (or variables if overriden in the json, or just pass them as arguments to the RtFunction)
 - rename input_pins as inpin ? and outpin ?
-- rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
-- maybe IrTests actually return the Function rather than the IR ? (but how about the declaration of variables that need to be added to the blackboard? Maybe a type that holds the function + list of variables ?)
-
-- rename OpSequence to Function (or RtFunction? to make the distinction with Ir stuff which are pure description / source code) (or what is the compiled-side name for a function ? Because a function is usually the source code thing, but i think it's also the name of the actual thing in the assembly) (or ExecutableFunction, but too verbose ? more confusing than clarifying ? but that's what it is : an actual concrete object you can execute, with inputs and outputs) : this is what a IrNode compiles down to : an executable function, that has inputs and outputs. Each snapshot test produces an IrNode (either RenderSize->Image or ()->String), which then gets compiled to a function, then we execute that function with the right parameters
-- we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-- [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
-
-- ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
-
-- on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
-- would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
-pub placement: IrInputPin<dtype::Enum>,
-pub filter: IrInputPin<dtype::Enum>,
-  - Also the resolve_enum function currently takes a describe_pin function, which seems overkill / ugly. Maybe having the enum properly typed fixes this ?
 - Crate rename runtime_desc → operation_desc
-- rename OpLoadImageDesc -> OpDesc_LoadImage
-- rename OpSequence -> Executable / ByteCode ?
-- Code review the resize_image test
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
@@ -59,6 +37,7 @@ pub filter: IrInputPin<dtype::Enum>,
 
 ### 3D renderer
 
+- all TODOs in gbuffer/mod.rs
 - JULES: should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
 - JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
@@ -80,9 +59,13 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 ### Multipin
 
-- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins.
+- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins. => Actually i think i don't like this InputPin struct anymore, maybe remove it everywhere ? (but the autogeneration was nice, but maybe we can still do it by traversing the node struct and finding all its fields of type input pin / vec<pin> / option<pin> ?)
 
 ### Pin semantic
+
+- In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
+=> indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
+=> and what the fuck is VideoTime?
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 
@@ -93,7 +76,7 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 - should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike UVec2)
   - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
-  - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin**
+  - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin** (EDIT: now that we have DataGraph/Node, maybe the semantic only lives there and not on the IrGraph, which makes it more okay ?)
 
 - the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do the runtime-checked `try_connect(moving_disk)` if we knew moving_disk as a single output pin of Image (the check would move to compile time)
 
@@ -111,6 +94,8 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
 
 ### Test IrGraph features, introduce loops
+
+- i think a loop is gonna be an Ir node that takes a subgraph for the body, and a subgraph for the continuation condition (tricky the continuation condition might want state (the index of a for loop) or access to various external info (the size of a given image in JFA)). Or maybe we don't do imperative loops, just map, filter, reduce etc ? And how does it work when JFA wants to keep passing the same image into the loop and mutate it each iteration ?
 
 - Next step : build features that exercise the new compiler and runtime structure : not features that simply need a new Operation, but features that are purely on the compiler side and then get lowered to a LlGraph with a few ops:
   - JumpFloodingAlgorithm is a great use case. A few tricky things:
@@ -134,6 +119,9 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 ## Runtime
 
 - The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
 
 ## Profiling / Benchmark
 

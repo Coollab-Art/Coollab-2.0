@@ -2,7 +2,7 @@
 
 use crate::Result;
 use crate::test_kind::Kind;
-use compiler_backend::ir::Ir;
+use compiler_backend::ir::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use utils::number_of_digits;
@@ -18,9 +18,12 @@ pub struct TestDef {
     pub kind: Kind,
     /// Cases to render (resolution + frames + variable overrides). Per-case
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so `build_irgraph` is called once and reused for every case.
+    /// the graph - so `build_node` is called (and compiled) once and the
+    /// resulting desc is reused for every case.
     pub test_cases: Vec<TestCase>,
-    pub build_irgraph: Box<dyn Fn() -> Result<Ir>>,
+    /// The test's root node. Its signature is the test's signature: the runner
+    /// compiles it as one compilation unit, exactly like a gated container body.
+    pub build_node: Box<dyn Fn() -> Result<Box<dyn ErasedDataNode>>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -93,8 +96,8 @@ impl TestDef {
             let digits = number_of_digits(test_case.frames.iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
-        // Models tests are in folders that have the same name as the test itself
-        // To avoid repetition and overly long names, I chose to skip the folder in the refs names
+        // Models tests live in a folder named after the test itself, so the
+        // folder segment would just repeat the name.
         // TODO: find a better way to organize 3D tests, then remove this
         if self.kind == Kind::Models {
             res.push_str(&format!("-{}", self.kind));
@@ -130,34 +133,34 @@ mod tests {
             folder: folder.to_owned(),
             kind,
             test_cases: Vec::new(),
-            build_irgraph: Box::new(|| unreachable!("not used by is_ref_file")),
+            build_node: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 
     #[test]
     fn is_reference_for_test_recognises_every_filename_form() {
-        let load_image = test_def("load_image", Kind::IrnGraph, "atomic");
-        assert!(load_image.is_ref_file("load_image-irgraph-atomic.png"));
+        let load_image = test_def("load_image", Kind::Graph, "atomic");
+        assert!(load_image.is_ref_file("load_image-graph-atomic.png"));
 
-        let resize = test_def("resize", Kind::IrnGraph, "complex");
-        assert!(resize.is_ref_file("resize-fit_x-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-case1-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-case2-frame10-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-fit_x-frame3-irgraph-complex.png"));
+        let resize = test_def("resize", Kind::Graph, "complex");
+        assert!(resize.is_ref_file("resize-fit_x-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-case1-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-case2-frame10-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-fit_x-frame3-graph-complex.png"));
     }
 
     #[test]
     fn is_reference_for_test_does_not_claim_a_mismatched_test() {
-        let foo = test_def("foo", Kind::IrnGraph, "atomic");
+        let foo = test_def("foo", Kind::Graph, "atomic");
 
         // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
         // a sibling's name continues with snake_case chars, never our `-` separator.
-        assert!(!foo.is_ref_file("foo_bar-irgraph-atomic.png"));
-        assert!(!foo.is_ref_file("foobar-irgraph-atomic.png"));
+        assert!(!foo.is_ref_file("foo_bar-graph-atomic.png"));
+        assert!(!foo.is_ref_file("foobar-graph-atomic.png"));
 
         // Right file name, wrong kind or wrong folder.
         assert!(!foo.is_ref_file("foo-isf-atomic.png"));
-        assert!(!foo.is_ref_file("foo-irgraph-complex.png"));
+        assert!(!foo.is_ref_file("foo-graph-complex.png"));
 
         // Unrelated file with too few segments.
         assert!(!foo.is_ref_file("unrelated.png"));

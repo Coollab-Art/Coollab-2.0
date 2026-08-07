@@ -2,10 +2,9 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{
-    Ir, IrConstructionCtx, IrNodeView, IrnConstant, IrnGraph, IrnLoadImage,
-};
-use compiler_frontend::isf;
+use compiler_backend::ir::{DataGraph, DtnConstant, DtnLoadImage, ErasedDataNode};
+use compiler_frontend::isf::DtnIsf;
+use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
@@ -87,15 +86,17 @@ fn isf_test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Isf,
         test_cases,
-        build_irgraph: Box::new(move || build_isf_graph(&path)),
+        build_node: Box::new(move || build_isf_graph(&path)),
     }
 }
 
-/// Every ISF image input pin is wired to a single shared `IrnLoadImage`
+/// Every ISF image input pin is wired to a single shared `DtnLoadImage`
 /// node feeding the same default test image
 /// (matches the official ISF preview website).
-fn build_isf_graph(path: &Path) -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
+/// Every value input pin becomes a blackboard variable, so the sidecar
+/// json5's per-case overrides apply to it through the Blackboard.
+fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+    let mut parent = DataGraph::new();
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -105,32 +106,21 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut node = isf::compile(
-        isf_folder,
-        &isf_content,
-        &format!("{isf_stem}.fs"),
-        &mut ctx,
-    )
-    .map_err(|e| format!("Compilation failed: {e}"))?;
+    let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+        .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    let mut parent = IrnGraph::new();
-    if !node.input_pins().is_empty() {
+    plug_unwired_image_inputs_with(&mut parent, &mut node, |parent| {
         let test_image_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
-        let shared_load = {
-            let mut load = IrnLoadImage::new();
-            load.label = Some("ISF test image".to_owned());
-            load.input_pins
-                .path
-                .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
-            parent.add_node(load)
-        };
-        for pin in node.input_pins_mut() {
-            pin.connect(shared_load)?;
-        }
-    }
-    let output = parent.add_node(node).output_pin()?;
+        let mut load = DtnLoadImage::new();
+        load.label = Some("ISF test image".to_owned());
+        load.path
+            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_path))));
+        parent.add_node(load)
+    })?;
+    plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
+    let output = parent.add_node(node);
     parent.set_output(output);
 
-    Ok(ctx.finish(parent))
+    Ok(Box::new(parent))
 }

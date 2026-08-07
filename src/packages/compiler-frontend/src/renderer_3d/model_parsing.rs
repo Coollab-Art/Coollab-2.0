@@ -1,4 +1,4 @@
-use runtime::operations::prelude::TextureSampling;
+use runtime::operations::prelude::{MipmapMode, SamplerFilter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,12 +11,14 @@ pub enum TextureSource {
     InMemory(Arc<Vec<u8>>),
 }
 
-/// Information about a texture, including its source, UV channel, and sampling mode.
+/// Information about a texture, including its source, UV channel, and how it is
+/// sampled (the renderer turns the latter into a `DtnSampler`).
 #[derive(Clone, Debug)]
 pub struct TextureInfo {
     pub source: TextureSource,
     pub uv_index: u32,
-    pub sampling: TextureSampling,
+    pub magnification: SamplerFilter,
+    pub mipmap_mode: MipmapMode,
 }
 
 /// PBR material properties extracted from a model file.
@@ -93,14 +95,14 @@ fn extract_texture(
 
     let uv_index = tex_ref.uv_index;
 
-    // asset-importer doesn't expose minification/magnification filters on TextureInfoRef,
-    // so we default to Trilinear filtering which is appropriate for PBR models.
-    let sampling = TextureSampling::Trilinear;
-
+    // asset-importer doesn't expose minification/magnification filters on
+    // TextureInfoRef, so we default to trilinear filtering (linear within a
+    // mip level, linear between levels), appropriate for PBR models.
     Some(TextureInfo {
         source,
         uv_index,
-        sampling,
+        magnification: SamplerFilter::Linear,
+        mipmap_mode: MipmapMode::Linear,
     })
 }
 

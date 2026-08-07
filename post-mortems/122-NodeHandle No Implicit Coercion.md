@@ -2,6 +2,8 @@
 
 *2026 July 11*
 
+*`NodeHandle` was replaced by `NodeOutputs` in [135-Dtn Nodes and Compiler Phases.md](135-Dtn%20Nodes%20and%20Compiler%20Phases.md) - it addressed outputs as node index + slot, which is wrong for a multi-output composite. The no-implicit-coercion guarantee this file establishes is kept: `sole()` / `get(name)` replace `output_pin()` / `output_pin_named(name)`.*
+
 `NodeHandle` (the producer handle for a nested graph / pre-erased `IrNode`, whose output type isn't in the Rust type system) used to coerce implicitly to a producer: it implemented `IntoOutputPin` and `ConnectInto` by reading its **first** output, so `pin.connect(graph.add_node(some_graph))` just worked. This session removed that coercion. `NodeHandle` now stores *all* its outputs and exposes explicit selectors - `output_pin()` (errs unless there's exactly one) and `output_pin_named(name)` - and no longer implements the coercion traits. Supersedes the relevant part of `117-Typed Producers.md`.
 
 ## What prompted it

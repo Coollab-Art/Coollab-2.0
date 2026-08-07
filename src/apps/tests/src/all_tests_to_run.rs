@@ -72,7 +72,7 @@ impl Filters {
         // Skip the "failing" folder unless filters explicitly target something
         // inside it. `--folder` and `--file` unlock failing tests (the user
         // asked for a specific path or file); `--kind` does NOT unlock (you
-        // can ask for "all irgraph tests" without that meaning "include the
+        // can ask for "all graph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
         if test.is_in_failing_folder() && !has_failing_unlock {
@@ -170,7 +170,7 @@ pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
     Ok(all_tests)
 }
 
-/// Every kind's tests, converged to `TestDefinition`. Each kind owns a `tests()`
+/// Every kind's tests, converged to `TestDef`. Each kind owns a `tests()`
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
