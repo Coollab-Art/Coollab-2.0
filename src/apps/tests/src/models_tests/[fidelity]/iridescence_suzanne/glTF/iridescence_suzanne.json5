@@ -5,7 +5,8 @@
     "height": 800,
     "variables": {
       "orbit": [5, 0, 90], // [radius, theta_degrees, phi_degrees]
-      "renderSkybox": true
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true
     }
   }
 ]

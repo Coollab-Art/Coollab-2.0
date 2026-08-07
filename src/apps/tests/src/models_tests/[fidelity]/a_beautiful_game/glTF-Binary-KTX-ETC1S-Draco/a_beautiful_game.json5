@@ -6,7 +6,8 @@
     "variables": {
       "target": [0, -0.15, 0], // [x, y, z]
       "orbit": [1, -140, 50], // [radius, theta_degrees, phi_degrees]
-      "renderSkybox": true
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true
     }
   }
 ]

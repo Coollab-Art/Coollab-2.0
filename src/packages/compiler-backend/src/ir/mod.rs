@@ -22,8 +22,9 @@
 //! Each node is a concrete type implementing `DataNode` (its pin surface, from
 //! `#[derive(DataNode)]`) plus `TypedDataNode` (the one `expand_into` it
 //! writes); `add_node` hands back that node's own `Outputs` - `OutputPin<T>` for
-//! a single statically-typed output, `OutputPins` (explicit selection) when the
-//! output set is build-time-variable, `()` for a sink, `Result<..>` for a
+//! a single statically-typed output, a struct of named `OutputPin`s for a fixed
+//! set of several, `OutputPins` (explicit selection) when the output set is
+//! build-time-variable, `()` for a sink, `Result<..>` for a
 //! composite. A producer is always a typed `OutputPin` handle (the bare
 //! `OutputPinAddress` is only the stored edge address). An `IrGraph`'s boundary
 //! inputs are its `RtFunction`'s **parameters**, resolved at codegen: the
@@ -233,6 +234,13 @@ impl DataNode for IrNode {
 /// known at build time (a render pass, a graph), and `Result<..>` for a
 /// composite, whose expansion can fail. Keeping it an associated type is what
 /// makes `pin.connect(graph.add_node(node))` a *compile*-time type check.
+///
+/// A node with several outputs that are *all* statically typed and always
+/// present uses its own struct of named `OutputPin<T>` fields instead
+/// (`OrbitCameraOutputs`) - `OutputPins` is for a varying output *set*, not
+/// merely for more than one output. Such a struct has to implement
+/// `ErasedOutputs` and `AddressedOutputs<TheNode>` by hand; the four shapes
+/// above already do, and without them the node cannot enter a `DataGraph`.
 /// See `135-Dtn Nodes and Compiler Phases.md`, `94-Typed Node Creation.md`,
 /// `104-Zero-Output IrNodes.md`, `108-Pin-Model Overhaul.md`, and
 /// `117-Typed Producers.md`.

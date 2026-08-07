@@ -5,15 +5,17 @@
     "width": 1536,
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
-      "renderSkybox": true
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true
     }
   },
   {
     "name": "hdr",
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
-      "renderSkybox": true,
-      "lighting": "../../../[environments]/spruit_sunrise_1k_HDR.hdr"
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true,
+      // "lighting": "../../../[environments]/spruit_sunrise_1k_HDR.hdr"
     },
     "width": 1536,
     "height": 1536
@@ -22,8 +24,9 @@
     "name": "ldr",
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
-      "renderSkybox": true,
-      "lighting": "../../../[environments]/spruit_sunrise_1k_LDR.jpg"
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true,
+      // "lighting": "../../../[environments]/spruit_sunrise_1k_LDR.jpg"
     },
     "width": 1536,
     "height": 1536
