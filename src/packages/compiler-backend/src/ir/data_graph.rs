@@ -1,11 +1,10 @@
 use crate::ir::{
     AddressedOutputs, DataNode, DtnGraphInput, ErasedDataNode, ErasedOutputs, InputPin,
     IntoOutputPin, IrGraph, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
-    StaticPinKind, TypedAtConstruction, TypedDataNode, VariableSource,
+    StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
-use runtime::operations::prelude::{DataType, WithDataType};
+use runtime::operations::prelude::WithDataType;
 use utils::Result;
-use variables::prelude::{NamedVariable, VariableId};
 
 /// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
 /// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a node
@@ -43,31 +42,15 @@ impl DataGraph {
     /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.
     /// A composite's handle is unwrapped: its expansion hasn't run yet, so there
     /// is nothing to `?` on until `expand_into`.
-    pub fn add_node<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs>::Handle
+    pub fn add_node<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedDataNode + Clone + 'static,
-        N::Outputs: ErasedOutputs + AddressedOutputs,
+        N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
         let index = NodeIndex(self.nodes.len());
-        let outputs = N::Outputs::at_address(index, &node.output_pin_specs());
+        let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
         outputs
-    }
-
-    /// Add a `Variable` source node that also *declares* the variable it reads,
-    /// typed dynamically. For callers that only know the data type at runtime
-    /// (e.g. ISF inputs); prefer `add_node(DtnVariable::<T>::new(..))` where `T`
-    /// is statically known.
-    pub fn add_variable_node(
-        &mut self,
-        id: VariableId,
-        data_type: DataType,
-        variable: NamedVariable,
-    ) -> OutputPin<TypedAtConstruction> {
-        let index = NodeIndex(self.nodes.len());
-        self.nodes
-            .push(Box::new(VariableSource::declared(id, data_type, variable)));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 
     /// Register a named, typed boundary input and add the `DtnGraphInput` source

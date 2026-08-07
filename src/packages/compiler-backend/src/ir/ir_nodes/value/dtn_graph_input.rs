@@ -1,6 +1,6 @@
 use crate::ir::{
-    DataNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress, OutputPinSpec,
-    StaticPinKind, TypedDataNode,
+    DataNode, DynSourceNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
+    OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -10,15 +10,36 @@ use std::marker::PhantomData;
 /// `data_type` is what the parent wires (Image for a subgraph image input, Buffer
 /// for a PerChannel channel). Built via the typed `DtnGraphInput<T>`.
 #[derive(Debug, Clone, DataNode)]
-pub struct GraphInputSource {
+pub struct DtnGraphInputDyn {
     pub slot: usize,
     pub data_type: DataType,
 }
 
-impl GraphInputSource {
+impl DtnGraphInputDyn {
+    pub fn new(slot: usize, data_type: DataType) -> Self {
+        Self { slot, data_type }
+    }
+
     /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.data_type)]
+    }
+}
+
+/// Goes into either graph with a plain `add_node`, like every other node - the
+/// typed `DtnGraphInput<T>` is the statically-known form of the same thing.
+impl TypedDataNode for DtnGraphInputDyn {
+    type Outputs = OutputPin<TypedAtConstruction>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let data_type = self.data_type;
+        let index = graph.push(IrNode::GraphInput(self));
+        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+    }
+}
+
+impl DynSourceNode for DtnGraphInputDyn {
+    fn data_type(&self) -> DataType {
+        self.data_type
     }
 }
 
@@ -51,7 +72,7 @@ impl<T: WithDataType> DtnGraphInput<T> {
 
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnGraphInput<T> {
     fn into_node(self) -> IrNode {
-        IrNode::GraphInput(GraphInputSource {
+        IrNode::GraphInput(DtnGraphInputDyn {
             slot: self.slot,
             data_type: T::DATA_TYPE,
         })

@@ -1,6 +1,6 @@
 use crate::ir::{
-    DataNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress, OutputPinSpec,
-    StaticPinKind, TypedAtConstruction, TypedDataNode,
+    DataNode, DynSourceNode, IntoIrNode, IrGraph, IrNode, OutputPin, OutputPinAddress,
+    OutputPinSpec, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -29,13 +29,13 @@ pub enum VariableOrigin {
 /// consumer expects; a runtime type mismatch is reported at resolution, not here.
 /// Built via the typed `DtnVariable<T>`.
 #[derive(Debug, Clone, DataNode)]
-pub struct VariableSource {
+pub struct DtnVariableDyn {
     pub id: VariableId,
     pub data_type: DataType,
     pub origin: VariableOrigin,
 }
 
-impl VariableSource {
+impl DtnVariableDyn {
     /// A read that also declares the variable it reads.
     pub fn declared(id: VariableId, data_type: DataType, variable: NamedVariable) -> Self {
         Self {
@@ -60,15 +60,20 @@ impl VariableSource {
     }
 }
 
-/// The payload is directly insertable, so a `DataGraph` can hold a
-/// dynamically-typed variable read (`DataGraph::add_variable_node`) the same way
-/// an `IrGraph` can - the typed `DtnVariable<T>` is the statically-known form.
-impl TypedDataNode for VariableSource {
+/// Goes into either graph with a plain `add_node`, like every other node - the
+/// typed `DtnVariable<T>` is the statically-known form of the same thing.
+impl TypedDataNode for DtnVariableDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let data_type = self.data_type;
         let index = graph.push(IrNode::Variable(self));
         OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+    }
+}
+
+impl DynSourceNode for DtnVariableDyn {
+    fn data_type(&self) -> DataType {
+        self.data_type
     }
 }
 
@@ -114,7 +119,7 @@ impl<T: WithDataType> DtnVariable<T> {
 
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnVariable<T> {
     fn into_node(self) -> IrNode {
-        IrNode::Variable(VariableSource {
+        IrNode::Variable(DtnVariableDyn {
             id: self.id,
             data_type: T::DATA_TYPE,
             origin: self.origin,

@@ -5,7 +5,8 @@ use compiler_backend::ir::{
 };
 use runtime::operations::{
     prelude::{
-        DataType, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage, TimeComponent, TimeUnit,
+        DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage,
+        TimeComponent, TimeUnit,
     },
     wgpu,
 };
@@ -179,9 +180,8 @@ pub(super) fn add_builtin_shadertoy_uniforms(
 
     if contains_keyword(shader_code, "iFrame") {
         let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
-        let producer = graph_desc.add_variable_node(
+        let producer = graph_desc.add_node(DtnVariable::<DtyFrameIndex>::new(
             frame_index_var_id,
-            DataType::FrameIndex,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(
@@ -189,7 +189,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
                     FrameIndexMetadata::default(),
                 ),
             },
-        );
+        ));
         add_builtin_uniform(
             code_builder,
             uniforms,
@@ -201,8 +201,9 @@ pub(super) fn add_builtin_shadertoy_uniforms(
     }
 
     if contains_keyword(shader_code, "iDate") {
-        let producer = graph_desc
-            .add_ambient_variable_node(VariableId("/Exposed/date".to_owned()), DataType::Date);
+        let producer = graph_desc.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
+            "/Exposed/date".to_owned(),
+        )));
         add_builtin_uniform(
             code_builder,
             uniforms,

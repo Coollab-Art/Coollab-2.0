@@ -1111,7 +1111,7 @@ mod tests {
     #[test]
     fn convert_node_codegens_with_its_target_type() {
         let mut graph = IrGraph::new();
-        let producer = test_variable(&mut graph, "s", DataType::ImageSize);
+        let producer = graph.add_node(test_variable("s", DataType::ImageSize));
         let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
         convert.input.connect(producer).unwrap();
         let converted: OutputPin<DtyVec2> = graph.add_node(convert);
@@ -1133,7 +1133,7 @@ mod tests {
     #[test]
     fn convert_time_to_float_codegens_with_its_config() {
         let mut graph = IrGraph::new();
-        let time = test_variable(&mut graph, "t", DataType::Time);
+        let time = graph.add_node(test_variable("t", DataType::Time));
         let node = {
             let mut node =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
@@ -1158,7 +1158,7 @@ mod tests {
     #[test]
     fn unsupported_conversion_fails_to_codegen() {
         let mut graph = IrGraph::new();
-        let producer = test_variable(&mut graph, "x", DataType::Float);
+        let producer = graph.add_node(test_variable("x", DataType::Float));
         let mut convert = DtnConvertTo::<DtyMat4>::new_from(DataType::Float);
         convert.input.connect(producer).unwrap();
         let converted = graph.add_node(convert);
@@ -1167,24 +1167,68 @@ mod tests {
     }
 
     /// A declared variable of `data_type`, at its type's default value - for
-    /// tests that just need a value producer.
-    fn test_variable(
-        graph: &mut IrGraph,
-        id: &str,
-        data_type: DataType,
-    ) -> OutputPin<TypedAtConstruction> {
+    /// tests that just need a value producer. Returns the node rather than
+    /// inserting it, so either graph type can take it.
+    fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
         let value = data_type
             .default_metadata()
             .expect("a value data type")
             .with_default_value();
-        graph.add_variable_node(
+        DtnVariableDyn::declared(
             VariableId(id.to_owned()),
             data_type,
-            NamedVariable {
+            variables::prelude::NamedVariable {
                 name: id.to_owned(),
                 value,
             },
         )
+    }
+
+    /// The point of `AddressedOutputs` taking the node: a dynamically-typed
+    /// source hands back the *same* single typed producer whichever graph it
+    /// goes into - the `DataGraph` rebuilds it from the node, since the address
+    /// alone can't say what type it is.
+    #[test]
+    fn a_dyn_source_gets_the_same_handle_from_either_graph() {
+        let node = test_variable("v", DataType::Color);
+
+        let mut ir_graph = IrGraph::new();
+        let from_ir_graph = ir_graph.add_node(node.clone());
+
+        let mut data_graph = DataGraph::new();
+        let from_data_graph = data_graph.add_node(node);
+
+        assert_eq!(from_ir_graph.data_type(), DataType::Color);
+        assert_eq!(from_data_graph.data_type(), DataType::Color);
+        assert_eq!(from_ir_graph.address, from_data_graph.address);
+    }
+
+    /// A constant is the odd one out of the three dynamic sources: it stores no
+    /// `data_type`, deriving it from the `Value` instead - so it is the case
+    /// where `DynSourceNode` earns its keep, and it still codegens to the same
+    /// `Source::Constant` the typed `DtnConstant<V>` produces.
+    #[test]
+    fn a_dyn_constant_matches_its_typed_form() {
+        let value = ColorValue::new(1., 0., 1., 1.);
+
+        let typed = {
+            let mut graph = IrGraph::new();
+            let constant = graph.add_node(DtnConstant::new(value));
+            graph.set_output(constant);
+            graph
+        };
+        let dynamic = {
+            let mut graph = IrGraph::new();
+            let constant = graph.add_node(DtnConstantDyn::new(value.into_value()));
+            assert_eq!(constant.data_type(), DataType::Color);
+            graph.set_output(constant);
+            graph
+        };
+
+        assert_eq!(
+            format!("{:?}", codegen(&typed).unwrap().sources),
+            format!("{:?}", codegen(&dynamic).unwrap().sources),
+        );
     }
 
     /// The regression the declaration-on-the-node design exists to prevent: a
@@ -1197,17 +1241,7 @@ mod tests {
         flat_color.size.connect(scene.add_node(DtnRenderSize));
         flat_color.color.connect(
             scene
-                .add_variable_node(
-                    VariableId("scene color".to_owned()),
-                    DataType::Color,
-                    NamedVariable {
-                        name: "Color".to_owned(),
-                        value: DataType::Color
-                            .default_metadata()
-                            .expect("a value data type")
-                            .with_default_value(),
-                    },
-                )
+                .add_node(test_variable("scene color", DataType::Color))
                 .try_typed::<DtyColor>()
                 .unwrap(),
         );
@@ -1250,7 +1284,7 @@ mod tests {
     /// A flat-color image driven by a colour variable named `id` - an operation
     /// (so codegen always visits it) that reads exactly one variable.
     fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
-        let color = test_variable(graph, id, DataType::Color);
+        let color = graph.add_node(test_variable(id, DataType::Color));
         let size = graph.add_node(DtnRenderSize);
         let mut flat = DtnFlatColorImage::new();
         flat.color.connect(color).unwrap();
@@ -1910,8 +1944,8 @@ mod tests {
     #[test]
     fn codegens_uniform_buffer_matching_fields_by_name() {
         let mut graph = IrGraph::new();
-        let float_var = test_variable(&mut graph, "a", DataType::Float);
-        let vec4_var = test_variable(&mut graph, "b", DataType::Vec4);
+        let float_var = graph.add_node(test_variable("a", DataType::Float));
+        let vec4_var = graph.add_node(test_variable("b", DataType::Vec4));
 
         let mut float_pin = ir::InputPin::new_typed("a", DataType::Float);
         float_pin.connect(float_var).unwrap();
@@ -1965,7 +1999,7 @@ mod tests {
     #[test]
     fn uniform_buffer_pin_with_no_matching_field_errors() {
         let mut graph = IrGraph::new();
-        let float_var = test_variable(&mut graph, "a", DataType::Float);
+        let float_var = graph.add_node(test_variable("a", DataType::Float));
         let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
         pin.connect(float_var).unwrap();
 
@@ -1996,7 +2030,7 @@ mod tests {
         let mut render_size_pin = ir::InputPin::new("render_size");
         render_size_pin.connect(render_size_source);
 
-        let variable_source = test_variable(&mut graph, "scale", DataType::Float);
+        let variable_source = graph.add_node(test_variable("scale", DataType::Float));
         let mut variable_pin = ir::InputPin::new_typed("scale", DataType::Float);
         variable_pin.connect(variable_source).unwrap();
 

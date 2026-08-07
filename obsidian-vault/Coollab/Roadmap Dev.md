@@ -23,11 +23,6 @@
 
 - rename input_pins as inpin ? and outpin ?
 
-- we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-- [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
-
-- ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
-
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
 - Crate rename runtime_desc → operation_desc
@@ -100,6 +95,8 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 ### Test IrGraph features, introduce loops
 
+- i think a loop is gonna be an Ir node that takes a subgraph for the body, and a subgraph for the continuation condition (tricky the continuation condition might want state (the index of a for loop) or access to various external info (the size of a given image in JFA)). Or maybe we don't do imperative loops, just map, filter, reduce etc ? And how does it work when JFA wants to keep passing the same image into the loop and mutate it each iteration ?
+
 - Next step : build features that exercise the new compiler and runtime structure : not features that simply need a new Operation, but features that are purely on the compiler side and then get lowered to a LlGraph with a few ops:
   - JumpFloodingAlgorithm is a great use case. A few tricky things:
     - The number of render passes we need to do depends on the size of the texture: this will probably require introducing the notion of Loop into the OpList / IrGraph
@@ -123,6 +120,8 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 - The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
 - Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
 
 ## Profiling / Benchmark
 

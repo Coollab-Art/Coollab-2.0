@@ -55,7 +55,6 @@ pub use ubo_layout::*;
 
 use runtime::operations::prelude::*;
 use utils::Result;
-use variables::prelude::{NamedVariable, VariableId};
 
 /// A producer's output, for the editor to enumerate; the data type lets the UI
 /// color/validate the pin.
@@ -146,13 +145,15 @@ pub enum IrNode {
     AudioVolume(DtnAudioVolume),
     PerChannel(DtnPerChannel),
     VideoPlayer(DtnVideoPlayer),
-    // Sources. The varying-data-type ones (Constant/Variable/GraphInput) store an
-    // erased `*Source` payload; their typed `Dtn*<T>` builders feed `add_node`.
-    Constant(ConstantSource),
-    Variable(VariableSource),
+    // Sources. The varying-data-type ones pair a typed `Dtn*<T>` builder with a
+    // `Dtn*Dyn` form that is both the erased payload stored here *and* a node
+    // you can `add_node` when the data type is only known at runtime.
+    // See `139-Dynamically-Typed Source Nodes.md`.
+    Constant(DtnConstantDyn),
+    Variable(DtnVariableDyn),
     RenderSize(DtnRenderSize),
     CurrentDate(DtnCurrentDate),
-    GraphInput(GraphInputSource),
+    GraphInput(DtnGraphInputDyn),
 }
 
 /// Run `$body` against the inner concrete node of any `IrNode` variant.
@@ -328,41 +329,63 @@ impl GraphBuilder for DataGraph {
     }
 }
 
+/// A source with exactly one output whose data type is a runtime value rather
+/// than a `Dty*` marker, so its producer is `TypedAtConstruction` and the *node*
+/// is the only thing that knows the type. Implemented by the `Dtn*Dyn` sources.
+/// See `139-Dynamically-Typed Source Nodes.md`.
+pub trait DynSourceNode {
+    fn data_type(&self) -> DataType;
+}
+
 /// Rebuilds a node's `Outputs` shape from the address it was stored at, *before*
 /// it expands - what a `DataGraph` hands back, since it keeps its children
 /// unexpanded. Implemented once per shape, never per node, mirroring
 /// `ErasedOutputs`. `Result<..>` unwraps: nothing has expanded yet, so nothing
 /// can have failed, and the caller shouldn't write an always-`Ok` `?`.
-/// See `138-Variable Declarations on Nodes.md`.
-pub trait AddressedOutputs {
+///
+/// Parameterized by the node so an impl can *ask* it for what only it knows -
+/// which is what lets a dynamically-typed source hand back a single
+/// `OutputPin<TypedAtConstruction>` rather than a producer set, with no invented
+/// fallback data type. See `139-Dynamically-Typed Source Nodes.md`.
+pub trait AddressedOutputs<N> {
     type Handle;
-    fn at_address(node: NodeIndex, specs: &[OutputPinSpec]) -> Self::Handle;
+    fn at_address(index: NodeIndex, node: &N) -> Self::Handle;
 }
 
-impl<K: StaticPinKind> AddressedOutputs for OutputPin<K> {
+impl<N, K: StaticPinKind> AddressedOutputs<N> for OutputPin<K> {
     type Handle = OutputPin<K>;
-    fn at_address(node: NodeIndex, _specs: &[OutputPinSpec]) -> Self::Handle {
-        OutputPin::new(OutputPinAddress::new(node))
+    fn at_address(index: NodeIndex, _node: &N) -> Self::Handle {
+        OutputPin::new(OutputPinAddress::new(index))
+    }
+}
+
+/// No overlap with the `StaticPinKind` impl above: `TypedAtConstruction`
+/// deliberately isn't one (its `Stored` is a `DataType`, not `()`), so the two
+/// `Self` types are disjoint.
+impl<N: DynSourceNode> AddressedOutputs<N> for OutputPin<TypedAtConstruction> {
+    type Handle = OutputPin<TypedAtConstruction>;
+    fn at_address(index: NodeIndex, node: &N) -> Self::Handle {
+        OutputPin::new_typed(OutputPinAddress::new(index), node.data_type())
     }
 }
 
 /// A sink node produces nothing.
-impl AddressedOutputs for () {
+impl<N> AddressedOutputs<N> for () {
     type Handle = ();
-    fn at_address(_node: NodeIndex, _specs: &[OutputPinSpec]) -> Self::Handle {}
+    fn at_address(_index: NodeIndex, _node: &N) -> Self::Handle {}
 }
 
-impl AddressedOutputs for OutputPins {
+impl<N: DataNode> AddressedOutputs<N> for OutputPins {
     type Handle = OutputPins;
-    fn at_address(node: NodeIndex, specs: &[OutputPinSpec]) -> Self::Handle {
-        OutputPins::at_node(node, specs)
+    fn at_address(index: NodeIndex, node: &N) -> Self::Handle {
+        OutputPins::of_node(index, node)
     }
 }
 
-impl<T: AddressedOutputs> AddressedOutputs for Result<T> {
+impl<N, T: AddressedOutputs<N>> AddressedOutputs<N> for Result<T> {
     type Handle = T::Handle;
-    fn at_address(node: NodeIndex, specs: &[OutputPinSpec]) -> Self::Handle {
-        T::at_address(node, specs)
+    fn at_address(index: NodeIndex, node: &N) -> Self::Handle {
+        T::at_address(index, node)
     }
 }
 
@@ -627,35 +650,6 @@ impl IrGraph {
         index
     }
 
-    /// Add a `Variable` source node that also *declares* the variable it reads,
-    /// typed dynamically. For callers that only know the data type at runtime
-    /// (e.g. ISF inputs); prefer the typed `add_node(DtnVariable::<T>::new(..))`
-    /// where `T` is statically known.
-    pub fn add_variable_node(
-        &mut self,
-        id: VariableId,
-        data_type: DataType,
-        variable: NamedVariable,
-    ) -> OutputPin<TypedAtConstruction> {
-        self.add_erased_source_node(
-            IrNode::Variable(VariableSource::declared(id, data_type, variable)),
-            data_type,
-        )
-    }
-
-    /// The counterpart of `add_variable_node` for a variable the app already
-    /// provides (a system variable): this node reads it without declaring it.
-    pub fn add_ambient_variable_node(
-        &mut self,
-        id: VariableId,
-        data_type: DataType,
-    ) -> OutputPin<TypedAtConstruction> {
-        self.add_erased_source_node(
-            IrNode::Variable(VariableSource::ambient(id, data_type)),
-            data_type,
-        )
-    }
-
     /// Register a named, typed boundary input and add the `DtnGraphInput` source
     /// node that reads it, returning the producer handle for use inside the body.
     /// From outside, the parent wires this port (by name via `connect`).
@@ -678,23 +672,7 @@ impl IrGraph {
         let slot = self.inputs.len();
         let data_type = pin.data_type();
         self.inputs.push(pin);
-        self.add_erased_source_node(
-            IrNode::GraphInput(GraphInputSource { slot, data_type }),
-            data_type,
-        )
-    }
-
-    /// Push a single-output source whose data type is only known at runtime,
-    /// building its producer directly rather than through the multi-output-aware
-    /// `OutputPins`.
-    fn add_erased_source_node(
-        &mut self,
-        node: IrNode,
-        data_type: DataType,
-    ) -> OutputPin<TypedAtConstruction> {
-        let index = NodeIndex(self.nodes.len());
-        self.nodes.push(node);
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+        self.add_node(DtnGraphInputDyn::new(slot, data_type))
     }
 
     /// The graph's primary output producer address (first named output), if any.

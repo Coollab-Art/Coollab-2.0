@@ -5,7 +5,7 @@
 //! a constant, or (via this helper) a blackboard variable the user can edit /
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
 
-use compiler_backend::ir::{DataGraph, DataNode, InputPinView, OutputPin};
+use compiler_backend::ir::{DataGraph, DataNode, DtnVariableDyn, InputPinView, OutputPin};
 use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;
 use variables::prelude::*;
@@ -36,11 +36,11 @@ pub fn plug_unwired_value_inputs_with_variables(
         let value = metadata.with_default_value();
         let label = pin.label().to_owned();
         let variable_id = VariableId::stable(&label, &scope, pin.name());
-        let producer = graph.add_variable_node(
+        let producer = graph.add_node(DtnVariableDyn::declared(
             variable_id,
             pin.data_type(),
             NamedVariable { name: label, value },
-        );
+        ));
         pin.connect(producer)?;
     }
     Ok(())
