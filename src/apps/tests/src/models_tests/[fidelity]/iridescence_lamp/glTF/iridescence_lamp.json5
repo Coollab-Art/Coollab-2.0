@@ -1,16 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescenceLamp
 [
   {
     "width": 1240,
     "height": 1600,
     "variables": {
-      "target": {
-        "y": 0.25
-      },
-      "orbit": {
-        "radius": 0.85,
-        "theta": 0,
-        "phi": 100
-      },
+      "target": [0, 0.25, 0], // [x, y, z]
+      "orbit": [0.85, 0, 100], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

@@ -23,11 +23,11 @@ src/apps/tests/tmp
 **/README.body.md
 
 # Local test models (potentially copyrighted)
-src/apps/tests/src/models_tests/[fidelity]/duck/
-src/apps/tests/src/models_tests/[fidelity]/damaged_helmet/
-src/apps/tests/src/models_tests/[fidelity]/sponza/
-src/apps/tests/src/models_tests/[fidelity]/environment_test/
-src/apps/tests/src/models_tests/[fidelity]/brain_stem/
+src/apps/tests/src/models_tests/\[fidelity\]/duck/
+src/apps/tests/src/models_tests/\[fidelity\]/damaged_helmet/
+src/apps/tests/src/models_tests/\[fidelity\]/sponza/
+src/apps/tests/src/models_tests/\[fidelity\]/environment_test/
+src/apps/tests/src/models_tests/\[fidelity\]/brain_stem/
 
 # Reference images for the gitignored models
 src/apps/tests/refs/duck*.png

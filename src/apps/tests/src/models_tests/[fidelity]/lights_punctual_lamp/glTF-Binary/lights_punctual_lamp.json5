@@ -1,17 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/LightsPunctualLamp
 [
   {
     "width": 1100,
     "height": 1600,
     "variables": {
-      "target": {
-        "x": 0.25,
-        "y": 0.85
-      },
-      "orbit": {
-        "radius": 2.75,
-        "theta": -155,
-        "phi": 90
-      },
+      "target": [0.25, 0.85, 0], // [x, y, z]
+      "orbit": [2.75, -155, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

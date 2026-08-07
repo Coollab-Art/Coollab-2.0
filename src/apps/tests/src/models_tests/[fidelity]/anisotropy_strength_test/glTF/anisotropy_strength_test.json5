@@ -1,14 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/AnisotropyStrengthTest
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "target": {
-        "y": 2.5
-      },
-      "orbit": {
-        "radius": 12
-      }
+      "target": [0, 2.5, 0], // [x, y, z]
+      "orbit": [12, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

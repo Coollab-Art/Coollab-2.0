@@ -1,15 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern
 [
   {
     "width": 1536,
     "height": 2048,
     "variables": {
-      "target": {
-        "x": 4,
-        "y": 13
-      },
-      "orbit": {
-        "radius": 39
-      }
+      "target": [4, 13, 0], // [x, y, z]
+      "orbit": [39, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

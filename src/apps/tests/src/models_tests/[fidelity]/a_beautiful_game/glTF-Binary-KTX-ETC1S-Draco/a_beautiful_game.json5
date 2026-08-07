@@ -1,16 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ABeautifulGame
 [
   {
     "width": 2000,
     "height": 1200,
     "variables": {
-      "target": {
-        "y": -0.15
-      },
-      "orbit": {
-        "radius": 1,
-        "theta": -140,
-        "phi": 50
-      },
+      "target": [0, -0.15, 0], // [x, y, z]
+      "orbit": [1, -140, 50], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

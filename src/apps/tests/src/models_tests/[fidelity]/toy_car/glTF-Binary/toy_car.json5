@@ -1,16 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar
 [
   {
     "width": 2400,
     "height": 1000,
     "variables": {
-      "target": {
-        "y": 0.001
-      },
-      "orbit": {
-        "radius": 0.037,
-        "theta": -35,
-        "phi": 75
-      }
+      "target": [0, 0.001, 0], // [x, y, z]
+      "orbit": [0.037, -35, 75] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

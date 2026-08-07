@@ -231,6 +231,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::MultiChannelBufferToImage(desc) => Box::new(desc.clone()),
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
+        OperationDesc::OrbitCamera(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedDepth(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),

@@ -1,12 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MorphPrimitivesTest
 [
   {
     "width": 2048,
     "height": 1024,
     "variables": {
-      "orbit": {
-        "phi": 60,
-        "radius": 1.2
-      }
+      "orbit": [1.2, 0, 60] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

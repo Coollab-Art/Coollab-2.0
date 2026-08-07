@@ -1,11 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescenceSuzanne
 [
   {
     "width": 2000,
     "height": 800,
     "variables": {
-      "orbit": {
-        "radius": 5
-      },
+      "orbit": [5, 0, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

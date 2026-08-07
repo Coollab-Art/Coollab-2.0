@@ -1,15 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/TransmissionTest
 [
   {
     "width": 1536,
     "height": 1400,
     "variables": {
-      "target": {
-        "x": -0.15,
-        "y": -0.15
-      },
-      "orbit": {
-        "radius": 1.59
-      }
+      "target": [-0.15, -0.15, 0], // [x, y, z]
+      "orbit": [1.59, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

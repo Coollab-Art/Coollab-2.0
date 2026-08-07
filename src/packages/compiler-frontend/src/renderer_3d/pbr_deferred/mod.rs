@@ -1,17 +1,17 @@
 use crate::bind_group_layouts::BindGroupLayouts;
-use crate::glsl::reflect_bind_group_layouts;
+use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::initial_color_attachment::initial_color_attachment;
 use crate::initial_depth_stencil_attachment::initial_depth_stencil_attachment;
 use crate::renderer_3d::model_parsing::{MeshData, TextureSource};
 use crate::uniforms::connect_uniforms;
 use compiler_backend::ir::{
-    default_depth_stencil_state, IntoIrNode, IntoOutputPin, IrNode, IrnColorAttachment,
+    default_depth_stencil_state, IntoIrNode, IntoOutputPin, IrNode, IrNodeView, IrnColorAttachment,
     IrnConstant, IrnDepthStencilAttachment, IrnFlatColor, IrnGraph, IrnLoadImage,
     IrnLoadImageFromMemory, IrnRenderPass, IrnRenderPipeline, IrnShaderModule, IrnUniformBuffer,
     IrnVertexBufferLayout, NodeHandle, NodeRef, UboFieldDesc, UboLayoutDesc, OutputPin,
     TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, DtyImageSize, ShaderStage, TextureSampling};
+use runtime::operations::prelude::{DataType, DtyImageSize, ShaderStage, TextureSampling, DtyMat4, DtyVec3};
 use runtime::operations::wgpu;
 use values::prelude::{ColorValue, FloatValue, PathValue, UintValue};
 
@@ -19,6 +19,8 @@ pub fn compile_renderer(
     meshes: &[MeshData],
     graph: &mut IrnGraph,
     render_size: NodeRef<DtyImageSize>,
+    view_proj: compiler_backend::ir::OutputPin<DtyMat4>,
+    eye_pos: compiler_backend::ir::OutputPin<DtyVec3>,
 ) -> Result<IrNode, String> {
     if meshes.is_empty() {
         return Err("Model has no meshes".into());
@@ -28,8 +30,8 @@ pub fn compile_renderer(
     const GBUFFER_VERTEX_SHADER_SOURCE: &str = include_str!("./gbuffer_vertex.wgsl");
     const GBUFFER_FRAGMENT_SHADER_SOURCE: &str = include_str!("./gbuffer_fragment.wgsl");
 
-    let parsed_gbuffer_vertex_shader = naga::front::wgsl::parse_str(GBUFFER_VERTEX_SHADER_SOURCE).unwrap();
-    let parsed_gbuffer_fragment_shader = naga::front::wgsl::parse_str(GBUFFER_FRAGMENT_SHADER_SOURCE).unwrap();
+    let parsed_gbuffer_vertex_shader = naga::front::wgsl::parse_str(GBUFFER_VERTEX_SHADER_SOURCE).map_err(|e| format!("{:?}", e))?;
+    let parsed_gbuffer_fragment_shader = naga::front::wgsl::parse_str(GBUFFER_FRAGMENT_SHADER_SOURCE).map_err(|e| format!("{:?}", e))?;
 
     let mut gbuffer_bgls = BindGroupLayouts::add_to_graph(
         graph,
@@ -89,6 +91,25 @@ pub fn compile_renderer(
             shader_location: 4,
         }],
     ));
+
+    let camera_ubo_layout = reflect_ubo_layout(&parsed_gbuffer_vertex_shader, "Camera").map_err(|e| format!("{:?}", e))?;
+
+    let camera_ubo = graph.add_node({
+        let mut ubo = IrnUniformBuffer::new(camera_ubo_layout);
+        ubo.label = Some("CameraUniforms".into());
+        ubo.input_pin("view_proj").map_err(|e| format!("{:?}", e))?.connect(view_proj).map_err(|e| format!("{:?}", e))?;
+        ubo.input_pin("eye_pos").map_err(|e| format!("{:?}", e))?.connect(eye_pos).map_err(|e| format!("{:?}", e))?;
+        ubo
+    });
+
+    let camera_bg = gbuffer_bgls.build_bind_group(
+        graph,
+        1,
+        Some("Camera".into()),
+        vec![
+            ("camera".to_owned(), camera_ubo.output_pin().into_output_pin()),
+        ],
+    ).unwrap();
 
     let gbuffer_pipeline = {
         let mut p = IrnRenderPipeline::new();
@@ -171,7 +192,7 @@ pub fn compile_renderer(
             albedo
                 .input_pins
                 .image
-                .connect(prev.output_pin_named("albedo").unwrap())
+                .connect(prev.output_pin_named("albedo").map_err(|e| format!("{:?}", e))?)
                 .unwrap();
             pass.add_color_attachment("albedo", graph.add_node(albedo).output_pin());
 
@@ -179,7 +200,7 @@ pub fn compile_renderer(
             normal
                 .input_pins
                 .image
-                .connect(prev.output_pin_named("normal").unwrap())
+                .connect(prev.output_pin_named("normal").map_err(|e| format!("{:?}", e))?)
                 .unwrap();
             pass.add_color_attachment("normal", graph.add_node(normal).output_pin());
 
@@ -187,7 +208,7 @@ pub fn compile_renderer(
             composite
                 .input_pins
                 .image
-                .connect(prev.output_pin_named("composite").unwrap())
+                .connect(prev.output_pin_named("composite").map_err(|e| format!("{:?}", e))?)
                 .unwrap();
             pass.add_color_attachment("composite", graph.add_node(composite).output_pin());
 
@@ -195,7 +216,7 @@ pub fn compile_renderer(
             depth
                 .input_pins
                 .depth
-                .connect(prev.output_pin_named("depth").unwrap())
+                .connect(prev.output_pin_named("depth").map_err(|e| format!("{:?}", e))?)
                 .unwrap();
             pass.set_depth_stencil_attachment(graph.add_node(depth).output_pin());
         } else {
@@ -348,6 +369,7 @@ pub fn compile_renderer(
         let bg = gbuffer_bgls.build_bind_group(graph, 0, Some("GBuffer".into()), bg_entries).unwrap();
 
         pass.add_bind_group(0, bg);
+        pass.add_bind_group(1, camera_bg);
 
         let positions_node = graph.add_node({
             let mut vbo = compiler_backend::ir::IrnVertexBuffer::new();
@@ -404,16 +426,16 @@ pub fn compile_renderer(
         current_pass = Some(graph.add_node(pass));
     }
     
-    gbuffer_bgls.verify_all_bind_groups_created().unwrap();
+    gbuffer_bgls.verify_all_bind_groups_created().map_err(|e| format!("{:?}", e))?;
 
-    let final_gbuffer = current_pass.unwrap();
+    let final_gbuffer = current_pass.ok_or_else(|| "No current pass".to_string())?;
 
     // 2. Deferred Lighting Pass
     const LIGHTING_VERTEX_SHADER_SOURCE: &str = include_str!("./light_vertex.wgsl");
     const LIGHTING_FRAGMENT_SHADER_SOURCE: &str = include_str!("./light_fragment.wgsl");
 
-    let parsed_lighting_vertex_shader = naga::front::wgsl::parse_str(LIGHTING_VERTEX_SHADER_SOURCE).unwrap();
-    let parsed_lighting_fragment_shader = naga::front::wgsl::parse_str(LIGHTING_FRAGMENT_SHADER_SOURCE).unwrap();
+    let parsed_lighting_vertex_shader = naga::front::wgsl::parse_str(LIGHTING_VERTEX_SHADER_SOURCE).map_err(|e| format!("{:?}", e))?;
+    let parsed_lighting_fragment_shader = naga::front::wgsl::parse_str(LIGHTING_FRAGMENT_SHADER_SOURCE).map_err(|e| format!("{:?}", e))?;
 
     let mut light_bgls = BindGroupLayouts::add_to_graph(
         graph,
@@ -456,11 +478,11 @@ pub fn compile_renderer(
         0,
         Some("Lighting".into()),
         vec![
-            ("t_albedo".to_owned(), final_gbuffer.output_pin_named("albedo").unwrap().into_output_pin()),
-            ("t_normal".to_owned(), final_gbuffer.output_pin_named("normal").unwrap().into_output_pin()),
+            ("t_albedo".to_owned(), final_gbuffer.output_pin_named("albedo").map_err(|e| format!("{:?}", e))?.into_output_pin()),
+            ("t_normal".to_owned(), final_gbuffer.output_pin_named("normal").map_err(|e| format!("{:?}", e))?.into_output_pin()),
         ],
     ).unwrap();
-    light_bgls.verify_all_bind_groups_created().unwrap();
+    light_bgls.verify_all_bind_groups_created().map_err(|e| format!("{:?}", e))?;
 
     let mut light_pass = IrnRenderPass::new();
     light_pass.label = Some("Lighting".into());
@@ -472,7 +494,7 @@ pub fn compile_renderer(
     out_attachment
         .input_pins
         .image
-        .connect(final_gbuffer.output_pin_named("composite").unwrap())
+        .connect(final_gbuffer.output_pin_named("composite").map_err(|e| format!("{:?}", e))?)
         .unwrap();
     light_pass.add_color_attachment("out", graph.add_node(out_attachment).output_pin());
 

@@ -586,6 +586,20 @@ impl Lowering {
                     },
                 )))
             }
+            IrNode::OrbitCamera(op) => {
+                let orbit = self.resolve_pin(view, memo, &op.input_pins.orbit)?;
+                let target = self.resolve_pin(view, memo, &op.input_pins.target)?;
+                let render_size = self.resolve_pin(view, memo, &op.input_pins.render_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::OrbitCamera(OpOrbitCameraDesc {
+                            label: op.label.clone(),
+                            orbit: InputPin::new(orbit),
+                            target: InputPin::new(target),
+                            render_size: InputPin::new(render_size),
+                        })),
+                )
+            }
             IrNode::Fft(op) => {
                 let audio = self.resolve_pin(view, memo, &op.input_pins.audio)?;
                 op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
@@ -913,6 +927,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Convert(_)
         | IrNode::ConvertTimeToFloat(_)
         | IrNode::Switcher(_)
+        | IrNode::OrbitCamera(_)
         | IrNode::Graph(_)
         | IrNode::AudioInput(_)
         | IrNode::Fft(_)

@@ -1,13 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Cube
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "orbit": {
-        "theta": 30,
-        "phi": 60,
-        "radius": 5
-      }
+      "orbit": [5, 30, 60] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

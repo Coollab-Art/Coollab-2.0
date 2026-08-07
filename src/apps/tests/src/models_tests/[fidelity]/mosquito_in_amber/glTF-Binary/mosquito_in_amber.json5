@@ -1,13 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MosquitoInAmber
 [
   {
     "width": 1400,
     "height": 1400,
     "variables": {
-      "orbit": {
-        "radius": 0.2,
-        "theta": -25,
-        "phi": 75
-      },
+      "orbit": [0.2, -25, 75], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

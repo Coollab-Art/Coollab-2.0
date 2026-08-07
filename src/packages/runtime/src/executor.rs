@@ -481,6 +481,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::MultiChannelBufferToImage(_)
         | OperationDesc::Convert(_)
         | OperationDesc::ConvertTimeToFloat(_)
+        | OperationDesc::OrbitCamera(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
         | OperationDesc::VideoPlayer(_) => None,

@@ -1,13 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/EmissiveStrengthTest
 [
   {
     "width": 2000,
     "height": 1200,
     "variables": {
-      "orbit": {
-        "radius": 12,
-        "theta": 0,
-        "phi": 75
-      }
+      "orbit": [12, 0, 75] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

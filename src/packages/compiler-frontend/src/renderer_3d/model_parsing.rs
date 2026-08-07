@@ -163,11 +163,7 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
                 .into_iter()
                 .flat_map(|v| vec![v.x, v.y, v.z])
                 .collect::<Vec<f32>>();
-            if data.is_empty() {
-                None
-            } else {
-                Some(data)
-            }
+            if data.is_empty() { None } else { Some(data) }
         } else {
             None
         };
@@ -177,11 +173,7 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
                 .into_iter()
                 .flat_map(|v| vec![v.x, v.y, v.z])
                 .collect::<Vec<f32>>();
-            if data.is_empty() {
-                None
-            } else {
-                Some(data)
-            }
+            if data.is_empty() { None } else { Some(data) }
         } else {
             None
         };

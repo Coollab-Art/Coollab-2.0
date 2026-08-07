@@ -1,14 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassHurricaneCandleHolder
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "target": {
-        "y": 0.13
-      },
-      "orbit": {
-        "radius": 0.75
-      }
+      "target": [0, 0.13, 0], // [x, y, z]
+      "orbit": [0.75, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

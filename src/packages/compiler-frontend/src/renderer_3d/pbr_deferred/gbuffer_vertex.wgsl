@@ -14,14 +14,16 @@ struct VertexOutput {
     @location(3) bitangent: vec3<f32>,
 };
 
+struct Camera {
+    view_proj: mat4x4<f32>,
+    eye_pos: vec3<f32>,
+};
+@group(1) @binding(0) var<uniform> camera: Camera;
+
 @vertex
 fn main(model: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    // Simple hardcoded perspective/view logic (same as blinn_phong test)
-    let scaled = model.position * 0.5;
-    // wgpu clips z outside [0, 1], so shift the model into that range.
-    // Z must be inverted because +Z (closest to camera) maps to 0.0 (near) and -Z (furthest) maps to 1.0 (far)
-    out.clip_position = vec4<f32>(scaled.xy, 0.5 - scaled.z, 1.0);
+    out.clip_position = camera.view_proj * vec4<f32>(model.position, 1.0);
     out.normal = model.normal;
     out.uv = model.uv;
     out.tangent = model.tangent;

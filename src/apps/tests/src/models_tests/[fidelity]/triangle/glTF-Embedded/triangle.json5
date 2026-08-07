@@ -1,15 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Triangle
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "target": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "orbit": {
-        "radius": 1.5
-      }
+      "target": [0.5, 0.5, 0], // [x, y, z]
+      "orbit": [1.5, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

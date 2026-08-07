@@ -1,11 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MorphStressTest
 [
   {
     "width": 1536,
     "height": 600,
     "variables": {
-      "orbit": {
-        "radius": 2.5
-      }
+      "orbit": [2.5, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

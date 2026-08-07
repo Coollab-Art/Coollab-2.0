@@ -1,16 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MetalRoughSpheresNoTextures
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "target": {
-        "y": 0.003,
-        "x": 0.003,
-        "z": 0.01
-      },
-      "orbit": {
-        "radius": 0
-      },
+      "target": [0.003, 0.003, 0.01], // [x, y, z]
+      "orbit": [0, 0, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   }

@@ -1,14 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SpecularTest
 [
   {
     "width": 1536,
     "height": 1200,
     "variables": {
-      "target": {
-        "x": -0.18
-      },
-      "orbit": {
-        "radius": 1.1
-      }
+      "target": [-0.18, 0, 0], // [x, y, z]
+      "orbit": [1.1, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

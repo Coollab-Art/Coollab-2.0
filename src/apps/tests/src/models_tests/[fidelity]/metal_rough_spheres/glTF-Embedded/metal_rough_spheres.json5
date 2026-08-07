@@ -1,22 +1,19 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MetalRoughSpheres
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "orbit": {
-        "radius": 12
-      },
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true
     }
   },
   {
     "name": "hdr",
     "variables": {
-      "orbit": {
-        "radius": 12
-      },
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true,
-      "lighting": "../../../environments/spruit_sunrise_1k_HDR.hdr"
+      "lighting": "../../../[environments]/spruit_sunrise_1k_HDR.hdr"
     },
     "width": 1536,
     "height": 1536
@@ -24,11 +21,9 @@
   {
     "name": "ldr",
     "variables": {
-      "orbit": {
-        "radius": 12
-      },
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       "renderSkybox": true,
-      "lighting": "../../../environments/spruit_sunrise_1k_LDR.jpg"
+      "lighting": "../../../[environments]/spruit_sunrise_1k_LDR.jpg"
     },
     "width": 1536,
     "height": 1536

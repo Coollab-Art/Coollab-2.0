@@ -1,11 +1,10 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MultiUVTest
 [
   {
     "height": 1536,
     "width": 1536,
     "variables": {
-      "orbit": {
-        "radius": 4.25
-      }
+      "orbit": [4.25, 0, 90] // [radius, theta_degrees, phi_degrees]
     }
   }
 ]

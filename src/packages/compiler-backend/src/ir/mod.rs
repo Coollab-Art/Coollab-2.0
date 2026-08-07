@@ -109,6 +109,7 @@ pub enum IrNode {
     Convert(ConvertNode),
     ConvertTimeToFloat(IrnConvertTimeToFloat),
     Switcher(IrnSwitcher),
+    OrbitCamera(IrnOrbitCamera),
     // A nested graph used as a node (its pins are the inner graph's boundary
     // ports); inlined away by `lower`.
     Graph(Box<IrnGraph>),
@@ -155,6 +156,7 @@ macro_rules! with_node {
             IrNode::Convert($node) => $body,
             IrNode::ConvertTimeToFloat($node) => $body,
             IrNode::Switcher($node) => $body,
+            IrNode::OrbitCamera($node) => $body,
             IrNode::Graph($node) => $body,
             IrNode::AudioInput($node) => $body,
             IrNode::Fft($node) => $body,
