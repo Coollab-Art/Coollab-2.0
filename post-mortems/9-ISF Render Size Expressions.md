@@ -40,6 +40,8 @@ ISF expressions use `$` for variable references (`$WIDTH`, `$blurAmount`). meval
 
 ## Decision 4: Smart dependency tracking
 
+*Superseded by [140-Render Size Expression as Generic Nodes.md](140-Render%20Size%20Expression%20as%20Generic%20Nodes.md): `$WIDTH`/`$HEIGHT` are ordinary named inputs now, so there is no `depends_on_render_size` flag - an expression depends on the render size exactly when a pin says it does, and the version derives from the pins like any other pure op.*
+
 The compiler scans expressions for `$IDENTIFIER` patterns and records:
 - `depends_on_render_size: bool` - true if `$WIDTH` or `$HEIGHT` appears, or if a dimension expression is `None` (defaults to render_size)
 - `variables: Vec<VariableToInject>` - only the input variables actually referenced
@@ -53,6 +55,8 @@ Each distinct expression pair gets its own `RtnUniformBuffer` node containing a 
 **Why**: The shader needs to know its own render size (for coordinate normalization). The main UBO used to have the global `RENDERSIZE` but per-pass sizes may differ. Creating separate UBOs avoids conflicts and naturally deduplicates when multiple passes share the same expression.
 
 ## Decision 6: No `RenderSizeDesc` enum, just `RenderSizeDesc` struct
+
+*Superseded by [140-Render Size Expression as Generic Nodes.md](140-Render%20Size%20Expression%20as%20Generic%20Nodes.md): `RenderSizeDesc` is gone entirely - one `OpMathExpressionDesc` per dimension, each producing a float.*
 
 Initially had `RenderSizeDesc::Default | Custom(IsfRenderSizeDesc)`. Simplified to a single `RenderSizeDesc` struct with `Default::default()` for the common case (`width: None, height: None, depends_on_render_size: true`).
 

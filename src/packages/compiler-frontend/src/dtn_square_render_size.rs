@@ -1,5 +1,5 @@
 use compiler_backend::ir::*;
-use runtime::operations::prelude::{DataType, DtyImageSize};
+use runtime::operations::prelude::{DataType, DtyImageSize, ImageSizeComponent};
 
 /// A render size of height x height
 #[derive(Debug, Clone, Default, DataNode)]
@@ -21,19 +21,19 @@ impl DtnSquareRenderSize {
 impl TypedDataNode for DtnSquareRenderSize {
     type Outputs = OutputPin<DtyImageSize>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let mut render_size: InputPin<DtyImageSize> = InputPin::new("render_size"); // TODO should not create pins manually. Probably this whole DtnRenderSizeExpression needs a review
-        render_size.connect(graph.add_node(DtnRenderSize));
-        graph.add_node(DtnRenderSizeExpression {
-            label: Some(
-                self.label
-                    .unwrap_or_else(|| "Square (height x height)".into()),
-            ),
-            render_size: IrRenderSize {
-                width: Some("$HEIGHT".to_string()),
-                height: Some("$HEIGHT".to_string()),
-                render_size: Some(render_size),
-                named_inputs: vec![],
-            },
-        })
+        let render_size = graph.add_node(DtnRenderSize);
+        let height = {
+            let mut height = DtnImageSizeComponent::new(ImageSizeComponent::Height);
+            height.size.connect(render_size);
+            graph.add_node(height)
+        };
+        let mut size = DtnImageSizeFromComponents::new();
+        size.label = Some(
+            self.label
+                .unwrap_or_else(|| "Square (height x height)".into()),
+        );
+        size.width.connect(height);
+        size.height.connect(height);
+        graph.add_node(size)
     }
 }

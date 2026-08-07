@@ -13,7 +13,7 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
-pub use super::value::OpRenderSizeDesc;
+pub use super::value::OpMathExpressionDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `codegen` (no variant). Each variant
@@ -38,12 +38,15 @@ pub enum OperationDesc {
     UniformBuffer(OpUniformBufferDesc),
     ColorAttachment(OpColorAttachmentDesc),
     DepthStencilAttachment(OpDepthStencilAttachmentDesc),
-    RenderSize(OpRenderSizeDesc),
+    MathExpression(OpMathExpressionDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
+    ImageSizeComponent(OpImageSizeComponentDesc),
+    ImageSizeFromComponents(OpImageSizeFromComponentsDesc),
     MultiChannelBufferToImage(OpMultiChannelBufferToImageDesc),
     Convert(OpConvertDesc),
     ConvertTimeToFloat(OpConvertTimeToFloatDesc),
+    ConvertFloatToUint(OpConvertFloatToUintDesc),
     Switcher(OpSwitcherDesc),
     AudioInput(OpAudioInputDesc),
     Fft(OpFftDesc),
@@ -72,12 +75,15 @@ impl OperationDesc {
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
             OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
             OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
-            OperationDesc::RenderSize(desc) => desc.label.as_deref(),
+            OperationDesc::MathExpression(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.label.as_deref(),
             OperationDesc::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
             OperationDesc::Convert(desc) => desc.label.as_deref(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertFloatToUint(desc) => desc.label.as_deref(),
             OperationDesc::Switcher(desc) => desc.label.as_deref(),
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
             OperationDesc::Fft(desc) => desc.label.as_deref(),
@@ -110,12 +116,15 @@ impl OperationDesc {
             | OperationDesc::UniformBuffer(_)
             | OperationDesc::ColorAttachment(_)
             | OperationDesc::DepthStencilAttachment(_)
-            | OperationDesc::RenderSize(_)
+            | OperationDesc::MathExpression(_)
             | OperationDesc::ResizeImage(_)
             | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
             | OperationDesc::MultiChannelBufferToImage(_)
             | OperationDesc::Convert(_)
             | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToUint(_)
             | OperationDesc::AudioInput(_)
             | OperationDesc::Fft(_)
             | OperationDesc::AudioVolume(_)
@@ -147,12 +156,15 @@ impl OperationDesc {
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
             OperationDesc::ColorAttachment(desc) => desc.inputs(),
             OperationDesc::DepthStencilAttachment(desc) => desc.inputs(),
-            OperationDesc::RenderSize(desc) => desc.inputs(),
+            OperationDesc::MathExpression(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),
+            OperationDesc::ImageSizeComponent(desc) => desc.inputs(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.inputs(),
             OperationDesc::MultiChannelBufferToImage(desc) => desc.inputs(),
             OperationDesc::Convert(desc) => desc.inputs(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
+            OperationDesc::ConvertFloatToUint(desc) => desc.inputs(),
             OperationDesc::Switcher(desc) => desc.inputs(),
             OperationDesc::AudioInput(desc) => desc.inputs(),
             OperationDesc::Fft(desc) => desc.inputs(),

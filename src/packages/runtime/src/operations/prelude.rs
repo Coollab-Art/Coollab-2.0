@@ -24,8 +24,9 @@ pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::source::Source;
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    OpConvertDesc, OpConvertTimeToFloatDesc, RenderSizeDesc, RenderSizeInput, TimeComponent,
-    TimeUnit, convert_value, is_convertible,
+    ImageSizeComponent, MathExpressionInput, OpConvertDesc, OpConvertFloatToUintDesc,
+    OpConvertTimeToFloatDesc, OpImageSizeComponentDesc, OpImageSizeFromComponentsDesc,
+    OpMathExpressionDesc, RoundingMode, TimeComponent, TimeUnit, convert_value, is_convertible,
 };
 pub use runtime_derive::EnumDataType;
 pub use std::path::PathBuf;

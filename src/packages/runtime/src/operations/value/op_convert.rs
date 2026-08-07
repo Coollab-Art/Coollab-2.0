@@ -53,6 +53,11 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
         (Value::ImageSize(size), DataType::IVec2) => Ok(Value::IVec2(IVec2Value(
             glam::IVec2::new(size.0.width as i32, size.0.height as i32),
         ))),
+        (Value::Int(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f32))),
+        (Value::Uint(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f32))),
+        (Value::Bool(value), DataType::Float) => {
+            Ok(Value::Float(FloatValue(if value.0 { 1. } else { 0. })))
+        }
         (Value::Bool(value), DataType::Uint) => {
             Ok(Value::Uint(UintValue(if value.0 { 1 } else { 0 })))
         }
@@ -67,14 +72,9 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
         (Value::Event(value), DataType::Int) => {
             Ok(Value::Int(IntValue(if value.triggered() { 1 } else { 0 })))
         }
-        (Value::Enum(value), DataType::Int) => {
-            // Fallback sentinel chosen to miss common valid enum ints (0, -1)
-            // TODO(Convert) the guessed sentinel wants a representation rethink
-            // (an explicit off-list signal, not a magic int) - likely a dedicated
-            // `DtnConvert*` node when that lands. See `120-Convert Redesign.md`.
-            // Also in the case of ISF we want a fallback int to match the spec,
-            // but probably in other cases this should just be an Error
-            Ok(Value::Int(IntValue(value.as_int().unwrap_or(87435468))))
+        (Value::Enum(value), DataType::Int) => Ok(Value::Int(IntValue(enum_as_int(value)))),
+        (Value::Enum(value), DataType::Float) => {
+            Ok(Value::Float(FloatValue(enum_as_int(value) as f32)))
         }
         (Value::FrameIndex(value), DataType::Int) => Ok(Value::Int(IntValue(value.frame_index()))),
         (Value::FrameIndex(value), DataType::Uint) => {
@@ -96,6 +96,16 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
     }
 }
 
+/// The fallback sentinel is chosen to miss common valid enum ints (0, -1).
+/// TODO(Convert) the guessed sentinel wants a representation rethink (an explicit
+/// off-list signal, not a magic int) - likely a dedicated `DtnConvert*` node when
+/// that lands. See `120-Convert Redesign.md`. Also in the case of ISF we want a
+/// fallback int to match the spec, but probably in other cases this should just
+/// be an Error
+fn enum_as_int(value: &EnumValue) -> i32 {
+    value.as_int().unwrap_or(87435468)
+}
+
 /// Whether `convert_value` supports `from -> to`. Lets the compiler reject an
 /// impossible conversion at codegen time rather than at frame time. Keep in sync
 /// with `convert_value`.
@@ -104,11 +114,15 @@ pub fn is_convertible(from: DataType, to: DataType) -> bool {
         (from, to),
         (DataType::ImageSize, DataType::Vec2)
             | (DataType::ImageSize, DataType::IVec2)
+            | (DataType::Int, DataType::Float)
+            | (DataType::Uint, DataType::Float)
+            | (DataType::Bool, DataType::Float)
             | (DataType::Bool, DataType::Uint)
             | (DataType::Bool, DataType::Int)
             | (DataType::Event, DataType::Uint)
             | (DataType::Event, DataType::Int)
             | (DataType::Enum, DataType::Int)
+            | (DataType::Enum, DataType::Float)
             | (DataType::FrameIndex, DataType::Int)
             | (DataType::FrameIndex, DataType::Uint)
             | (DataType::Color, DataType::Vec4)

@@ -468,15 +468,24 @@ impl Codegen {
                         })),
                 )
             }
-            IrNode::RenderSizeExpression(op) => {
-                let render_size = self.codegen_render_size(view, memo, &op.render_size)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::RenderSize(OpRenderSizeDesc {
-                            label: op.label.clone(),
-                            render_size,
-                        })),
-                )
+            IrNode::MathExpression(op) => {
+                let named_inputs = op
+                    .named_inputs
+                    .iter()
+                    .map(|pin| {
+                        Ok(MathExpressionInput {
+                            name_in_expression: pin.name.clone(),
+                            from: self.resolve_pin(view, memo, pin)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                op_ref(self.out.add_operation(OperationDesc::MathExpression(
+                    OpMathExpressionDesc {
+                        label: op.label.clone(),
+                        expression: op.expression.clone(),
+                        named_inputs,
+                    },
+                )))
             }
             IrNode::ResizeImage(op) => {
                 let image = self.resolve_pin(view, memo, &op.image)?;
@@ -511,6 +520,30 @@ impl Codegen {
                             label: op.label.clone(),
                             image: InputPin::new(image),
                         })),
+                )
+            }
+            IrNode::ImageSizeComponent(op) => {
+                let size = self.resolve_pin(view, memo, &op.size)?;
+                op_ref(self.out.add_operation(OperationDesc::ImageSizeComponent(
+                    OpImageSizeComponentDesc {
+                        label: op.label.clone(),
+                        component: op.component,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::ImageSizeFromComponents(op) => {
+                let width = self.resolve_pin(view, memo, &op.width)?;
+                let height = self.resolve_pin(view, memo, &op.height)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ImageSizeFromComponents(
+                            OpImageSizeFromComponentsDesc {
+                                label: op.label.clone(),
+                                width: InputPin::new(width),
+                                height: InputPin::new(height),
+                            },
+                        )),
                 )
             }
             IrNode::MultiChannelBufferToImage(op) => {
@@ -579,6 +612,16 @@ impl Codegen {
                         input: InputPin::new(time),
                         component: op.component,
                         unit: op.unit,
+                    },
+                )))
+            }
+            IrNode::ConvertFloatToUint(op) => {
+                let float = self.resolve_pin(view, memo, &op.float)?;
+                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToUint(
+                    OpConvertFloatToUintDesc {
+                        label: op.label.clone(),
+                        rounding: op.rounding,
+                        float: InputPin::new(float),
                     },
                 )))
             }
@@ -707,36 +750,6 @@ impl Codegen {
         Ok(match pin {
             Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
             None => None,
-        })
-    }
-
-    /// Lower an `IrRenderSize` (raw expressions + pins) to a `RenderSizeDesc`
-    /// (expressions + resolved producer references).
-    fn codegen_render_size(
-        &mut self,
-        view: &GraphView,
-        memo: &mut Memo,
-        ir: &IrRenderSize,
-    ) -> Result<RenderSizeDesc> {
-        let render_size = match &ir.render_size {
-            Some(pin) => Some(self.resolve_pin(view, memo, pin)?),
-            None => None,
-        };
-        let named_inputs = ir
-            .named_inputs
-            .iter()
-            .map(|pin| {
-                Ok(RenderSizeInput {
-                    name_in_expression: pin.name.clone(),
-                    from: self.resolve_pin(view, memo, pin)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(RenderSizeDesc {
-            width: ir.width.clone(),
-            height: ir.height.clone(),
-            render_size,
-            named_inputs,
         })
     }
 
@@ -931,12 +944,15 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)
-        | IrNode::RenderSizeExpression(_)
+        | IrNode::MathExpression(_)
         | IrNode::ResizeImage(_)
         | IrNode::ImageSize(_)
+        | IrNode::ImageSizeComponent(_)
+        | IrNode::ImageSizeFromComponents(_)
         | IrNode::MultiChannelBufferToImage(_)
         | IrNode::Convert(_)
         | IrNode::ConvertTimeToFloat(_)
+        | IrNode::ConvertFloatToUint(_)
         | IrNode::Switcher(_)
         | IrNode::AudioInput(_)
         | IrNode::Fft(_)
@@ -2020,50 +2036,140 @@ mod tests {
         assert!(codegen(&graph).is_err());
     }
 
-    /// A render-size expression reads no ambient state: its `$WIDTH`/`$HEIGHT` and
-    /// each `$name` resolve to source-fed pins (resolved on reference).
+    /// A math expression reads no ambient state: each `$name` resolves to a
+    /// source-fed pin (resolved on reference), named after the pin feeding it.
     #[test]
-    fn codegens_render_size_expression_to_source_fed_pins() {
+    fn codegens_math_expression_to_source_fed_pins() {
         let mut graph = IrGraph::new();
 
-        let render_size_source = graph.add_node(DtnRenderSize);
-        let mut render_size_pin = ir::InputPin::new("render_size");
-        render_size_pin.connect(render_size_source);
+        let width = {
+            let mut width = DtnImageSizeComponent::new(ImageSizeComponent::Width);
+            width.size.connect(graph.add_node(DtnRenderSize));
+            let pixels = graph.add_node(width);
+            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+            as_float.input.connect(pixels).unwrap();
+            graph.add_node(as_float)
+        };
+        let scale = graph.add_node(test_variable("scale", DataType::Float));
 
-        let variable_source = graph.add_node(test_variable("scale", DataType::Float));
-        let mut variable_pin = ir::InputPin::new_typed("scale", DataType::Float);
-        variable_pin.connect(variable_source).unwrap();
-
-        let expr = graph.add_node(DtnRenderSizeExpression {
-            label: Some("size".to_owned()),
-            render_size: IrRenderSize {
-                width: Some("$WIDTH * $scale".to_owned()),
-                height: None,
-                render_size: Some(render_size_pin),
-                named_inputs: vec![variable_pin],
-            },
-        });
-        graph.set_output(expr);
+        let expression = {
+            let mut expression = DtnMathExpression::new("$WIDTH * $scale");
+            expression.label = Some("size".to_owned());
+            expression
+                .input_pin("WIDTH")
+                .unwrap()
+                .connect(width)
+                .unwrap();
+            expression
+                .input_pin("scale")
+                .unwrap()
+                .connect(scale)
+                .unwrap();
+            graph.add_node(expression)
+        };
+        graph.set_output(expression);
 
         let seq = codegen(&graph).unwrap();
         let desc = seq
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::RenderSize(desc) => Some(desc),
+                OperationDesc::MathExpression(desc) => Some(desc),
                 _ => None,
             })
-            .expect("expected a RenderSize operation");
+            .expect("expected a MathExpression operation");
 
+        assert_eq!(desc.expression, "$WIDTH * $scale");
+        assert_eq!(desc.named_inputs.len(), 2);
+        assert_eq!(desc.named_inputs[0].name_in_expression, "WIDTH");
         assert!(
-            matches!(desc.render_size.render_size, Some(OutputPinRef::Source(_))),
-            "render-size pin should be fed by a source, not read ambiently"
+            matches!(desc.named_inputs[0].from, OutputPinRef::Operation { .. }),
+            "$WIDTH is fed by the component extractor, not read ambiently"
         );
-        assert_eq!(desc.render_size.named_inputs.len(), 1);
-        assert_eq!(desc.render_size.named_inputs[0].name_in_expression, "scale");
+        assert_eq!(desc.named_inputs[1].name_in_expression, "scale");
+        assert!(matches!(desc.named_inputs[1].from, OutputPinRef::Source(_)));
+    }
+
+    /// The render size reaches an expression as two numbers and comes back as an
+    /// `ImageSize` - the chain an ISF pass size expands into.
+    #[test]
+    fn codegens_an_image_size_split_and_rebuilt() {
+        let mut graph = IrGraph::new();
+
+        let render_size = graph.add_node(DtnRenderSize);
+        let mut component = |component| {
+            let mut extract = DtnImageSizeComponent::new(component);
+            extract.size.connect(render_size);
+            graph.add_node(extract)
+        };
+        let width = component(ImageSizeComponent::Width);
+        let height = component(ImageSizeComponent::Height);
+
+        let size = {
+            let mut size = DtnImageSizeFromComponents::new();
+            size.width.connect(width);
+            size.height.connect(height);
+            graph.add_node(size)
+        };
+        graph.set_output(size);
+
+        let seq = codegen(&graph).unwrap();
+        let components: Vec<_> = seq
+            .operations
+            .iter()
+            .filter_map(|op| match op {
+                OperationDesc::ImageSizeComponent(desc) => Some(desc),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(components.len(), 2);
+        assert!(matches!(components[0].component, ImageSizeComponent::Width));
         assert!(matches!(
-            desc.render_size.named_inputs[0].from,
-            OutputPinRef::Source(_)
+            components[1].component,
+            ImageSizeComponent::Height
         ));
+
+        let from_components = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ImageSizeFromComponents(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected an ImageSizeFromComponents operation");
+        assert!(matches!(
+            from_components.width.from,
+            OutputPinRef::Operation { .. }
+        ));
+        assert!(matches!(
+            from_components.height.from,
+            OutputPinRef::Operation { .. }
+        ));
+    }
+
+    /// A `Float -> Uint` conversion carries its rounding policy into the desc,
+    /// rather than going through the generic parameterless convert.
+    #[test]
+    fn codegens_float_to_uint_with_its_rounding() {
+        let mut graph = IrGraph::new();
+
+        let float = graph.add_node(test_variable("scale", DataType::Float));
+        let rounded = {
+            let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Round);
+            rounded.float.connect(float).unwrap();
+            graph.add_node(rounded)
+        };
+        graph.set_output(rounded);
+
+        let seq = codegen(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ConvertFloatToUint(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a ConvertFloatToUint operation");
+        assert!(matches!(desc.rounding, RoundingMode::Round));
     }
 }

@@ -1,6 +1,6 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpPerChannel, OpRenderSize,
+    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpMathExpression, OpPerChannel,
     OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
@@ -225,12 +225,15 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::VertexBuffer(desc) => Box::new(OpVertexBuffer::new(desc)),
         OperationDesc::IndexBuffer(desc) => Box::new(OpIndexBuffer::new(desc)),
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),
-        OperationDesc::RenderSize(desc) => Box::new(OpRenderSize::new(desc)?),
+        OperationDesc::MathExpression(desc) => Box::new(OpMathExpression::new(desc)?),
         OperationDesc::ResizeImage(desc) => Box::new(OpResizeImage::new(desc)),
         OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
+        OperationDesc::ImageSizeComponent(desc) => Box::new(desc.clone()),
+        OperationDesc::ImageSizeFromComponents(desc) => Box::new(desc.clone()),
         OperationDesc::MultiChannelBufferToImage(desc) => Box::new(desc.clone()),
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
+        OperationDesc::ConvertFloatToUint(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedDepth(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),

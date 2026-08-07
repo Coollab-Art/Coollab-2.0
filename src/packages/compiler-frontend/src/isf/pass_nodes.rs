@@ -1,5 +1,6 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
+use super::DtnIsfRenderSizeExpression;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
     sampler_binding_name, size_field_name, texture_binding_name,
@@ -21,7 +22,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// A pass's raw `(WIDTH, HEIGHT)` expression pair - passes sharing one share a
 /// render-size expression.
 type RenderSizeKey = (Option<String>, Option<String>);
-/// The deduplicated `DtnRenderSizeExpression` producer per distinct size.
+/// The deduplicated `DtnIsfRenderSizeExpression` producer per distinct size.
 type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 /// The per-pass RENDERSIZE-to-shared-UBO-field mapping, derivable from `passes`
@@ -66,7 +67,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
     }
 }
 
-/// One `DtnRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
+/// One `DtnIsfRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
 /// sharing a size share the node, so it's evaluated once per frame). Feeds each
 /// pass's `render_size` pin and the shared UBO's size fields (named-buffer sizes
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
@@ -87,12 +88,29 @@ pub(super) fn create_render_size_expressions(
             (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
             _ => format!("RENDERSIZE ({isf_name})"),
         };
-        let render_size_expr = build_render_size(pass, value_input_producers, graph)?;
-        let producer = graph.add_node(DtnRenderSizeExpression {
-            label: Some(label),
-            render_size: render_size_expr,
-        });
-        expressions.insert(key, producer);
+        let render_size = {
+            let mut render_size =
+                DtnIsfRenderSizeExpression::new(pass.WIDTH.clone(), pass.HEIGHT.clone());
+            render_size.label = Some(label);
+            // The node declared one pin per `$name`; feed each from the INPUT of
+            // that name, converting to the float the expression does maths on.
+            let names: Vec<String> = render_size
+                .input_pins()
+                .iter()
+                .map(|pin| pin.name().to_owned())
+                .collect();
+            for name in names {
+                let producer = value_input_producers.get(&name).copied().ok_or_else(|| {
+                    format!(
+                        "The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"
+                    )
+                })?;
+                let producer = producer_for_field(graph, producer, "float")?;
+                render_size.input_pin(&name)?.connect(producer)?;
+            }
+            graph.add_node(render_size)?
+        };
+        expressions.insert(key, render_size);
     }
     Ok(expressions)
 }
@@ -144,85 +162,6 @@ pub(super) fn create_shared_ubo_node(
     ubo.label = Some(format!("Shared UBO ({isf_name})"));
     connect_uniforms(&mut ubo, uniforms)?;
     Ok(Some(graph.add_node(ubo)))
-}
-
-/// Builds the IR render-size expression, wiring an `DtnRenderSize` source into
-/// the render-size pin (when `$WIDTH`/`$HEIGHT` or a `None` dimension needs it)
-/// and the referenced value input's boundary-port producer into one pin per `$name`.
-fn build_render_size(
-    pass: &isf::Pass,
-    value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    graph: &mut IrGraph,
-) -> Result<IrRenderSize> {
-    // None means "use render_size for that dimension" -> needs the render-size pin
-    let mut depends_on_render_size = pass.WIDTH.is_none() || pass.HEIGHT.is_none();
-    let mut named_inputs: Vec<InputPin<TypedAtConstruction>> = Vec::new();
-
-    for expr in [&pass.WIDTH, &pass.HEIGHT].into_iter().flatten() {
-        let (depends, names_in_expression) = extract_variables_used_in_expression(expr);
-        if depends {
-            depends_on_render_size = true;
-        }
-        for name_in_expression in names_in_expression {
-            if named_inputs
-                .iter()
-                .any(|pin| pin.name == name_in_expression)
-            {
-                continue;
-            }
-            let producer = value_input_producers
-                .get(&name_in_expression)
-                .copied()
-                .ok_or_else(|| {
-                    format!(
-                        "The WIDTH/HEIGHT expression of a pass references '${name_in_expression}', but no INPUT with that name is declared - declare it in the INPUTS list"
-                    )
-                })?;
-            named_inputs.push(InputPin::new_connected(name_in_expression, producer));
-        }
-    }
-
-    let render_size = depends_on_render_size.then(|| {
-        let mut pin = InputPin::new("render_size");
-        pin.connect(graph.add_node(DtnRenderSize));
-        pin
-    });
-
-    Ok(IrRenderSize {
-        width: pass.WIDTH.clone(),
-        height: pass.HEIGHT.clone(),
-        render_size,
-        named_inputs,
-    })
-}
-
-/// Returns `(depends_on_render_size, expression_names)`: `$WIDTH`/`$HEIGHT` set the
-/// bool, every other `$NAME` goes into the list.
-fn extract_variables_used_in_expression(expression: &str) -> (bool, Vec<String>) {
-    let mut depends_on_render_size = false;
-    let mut names_in_expression = Vec::new();
-    let mut chars = expression.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '$' {
-            let mut name = String::new();
-            while let Some(&next) = chars.peek() {
-                if next.is_alphanumeric() || next == '_' {
-                    name.push(next);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            if !name.is_empty() {
-                if name == "WIDTH" || name == "HEIGHT" {
-                    depends_on_render_size = true;
-                } else if !names_in_expression.contains(&name) {
-                    names_in_expression.push(name);
-                }
-            }
-        }
-    }
-    (depends_on_render_size, names_in_expression)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -435,7 +374,7 @@ pub(super) fn create_pass_nodes(
             render_pass.label = Some(label);
             render_pass.vertex_end.connect(vertex_end);
             render_pass.pipeline.connect(pipeline);
-            // The render size is fed by the same `DtnRenderSizeExpression` that feeds
+            // The render size is fed by the same `DtnIsfRenderSizeExpression` that feeds
             // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
             render_pass.render_size.connect(render_size_producer);
             render_pass.add_color_attachment("color", color_attachment);
@@ -516,41 +455,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extract_render_size_variables_picks_up_width_height() {
-        let (depends, vars) = extract_variables_used_in_expression("$WIDTH/2");
-        assert!(depends);
-        assert!(vars.is_empty());
-    }
-
-    #[test]
-    fn extract_render_size_variables_picks_up_named_vars() {
-        let (depends, vars) = extract_variables_used_in_expression("$scale * 2");
-        assert!(!depends);
-        assert_eq!(vars, vec!["scale"]);
-    }
-
-    #[test]
-    fn extract_render_size_variables_dedupes_repeats() {
-        let (_, vars) = extract_variables_used_in_expression("$scale * $scale + $offset");
-        assert_eq!(vars, vec!["scale", "offset"]);
-    }
-
-    #[test]
-    fn extract_render_size_variables_mixed() {
-        let (depends, vars) = extract_variables_used_in_expression("floor($WIDTH/$scale)");
-        assert!(depends);
-        assert_eq!(vars, vec!["scale"]);
-    }
-
-    #[test]
-    fn extract_render_size_variables_no_dollars() {
-        let (depends, vars) = extract_variables_used_in_expression("floor(1.0 + 2.0)");
-        assert!(!depends);
-        assert!(vars.is_empty());
-    }
-
-    #[test]
-    fn build_render_size_errors_on_undeclared_name() {
+    fn a_render_size_expression_needs_its_name_declared_as_an_input() {
         let pass = isf::Pass {
             TARGET: None,
             PERSISTENT: None,
@@ -560,6 +465,8 @@ mod tests {
             DESCRIPTION: None,
         };
         let mut graph = IrGraph::new();
-        assert!(build_render_size(&pass, &HashMap::new(), &mut graph).is_err());
+        assert!(
+            create_render_size_expressions("test", &[pass], &HashMap::new(), &mut graph).is_err()
+        );
     }
 }
