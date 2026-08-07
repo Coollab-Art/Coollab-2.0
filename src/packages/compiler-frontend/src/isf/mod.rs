@@ -8,7 +8,7 @@ mod inputs;
 mod parse;
 mod pass_nodes;
 
-pub use compile::compile;
+pub use compile::DtnIsf;
 pub use parse::{
     ImportedImage, Isf, IsfVersion, Meta, Metadata, Pass, PersistentBufferProps, VariableBlueprint,
     parse_isf,

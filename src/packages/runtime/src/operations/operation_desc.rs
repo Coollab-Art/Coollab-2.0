@@ -1,4 +1,4 @@
-//! The lowered, executable operation descriptors. `OperationDesc` is the closed
+//! The generated, executable operation descriptors. `OperationDesc` is the closed
 //! opcode set the runtime materializes into live `Op*` operations. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
@@ -16,7 +16,7 @@ pub use super::op_switcher::OpSwitcherDesc;
 pub use super::value::OpRenderSizeDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `lower` (no variant). Each variant
+/// here); subgraphs are inlined away by `codegen` (no variant). Each variant
 /// materializes into a concrete `Op*` runtime operation.
 #[derive(Debug, Clone)]
 pub enum OperationDesc {
@@ -29,7 +29,7 @@ pub enum OperationDesc {
     BindGroup(OpBindGroupDesc),
     Sampler(OpSamplerDesc),
     RenderPipeline(OpRenderPipelineDesc),
-    FlatColor(OpFlatColorDesc),
+    FlatColorImage(OpFlatColorImageDesc),
     UninitializedDepth(OpUninitializedDepthDesc),
     UninitializedImage(OpUninitializedImageDesc),
     LoadImage(OpLoadImageDesc),
@@ -63,7 +63,7 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.label.as_deref(),
             OperationDesc::Sampler(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
-            OperationDesc::FlatColor(desc) => desc.label.as_deref(),
+            OperationDesc::FlatColorImage(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
             OperationDesc::LoadImage(desc) => desc.label.as_deref(),
@@ -102,7 +102,7 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.inputs(),
             OperationDesc::Sampler(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
-            OperationDesc::FlatColor(op) => op.inputs(),
+            OperationDesc::FlatColorImage(op) => op.inputs(),
             OperationDesc::UninitializedDepth(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
             OperationDesc::LoadImage(desc) => desc.inputs(),

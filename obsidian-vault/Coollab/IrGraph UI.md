@@ -7,3 +7,5 @@ For the exposed UI of their custom "node", I don't think I let them do too much 
 When they write a Shader node, I could auto-detect all the bind groups declared in the shader code, and generate a pin on the node for each binding in each bind group
 
 And in the IrGraph we can preview the output of each node! (maybe Buffer is tricky, but all the images and texture1d can be done easily!)
+
+The UI needs an **"add optional pin" affordance**. An optional pin is modelled `Option<InputPin<T>>`, where `None` means the pin genuinely does not exist and the executor falls back to the input's identity - so it is skipped in pin enumeration, which means the editor cannot show it and `plug_unwired_value_inputs_with_variables` cannot offer it as a [[Variable]]. Today the only way to add one is a `set_<field>` call in Rust. Affects the whole family: a render pass's `vertex_start` / `instance_start` / `instance_end` / `index_buffer` / `depth_stencil_attachment`, the [[Sampler]]'s three address modes, and both attachment clear values. See `136-DataNode Derive.md` for why absence is spelled `None` rather than "an unplugged pin means use the default".

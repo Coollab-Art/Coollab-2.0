@@ -1,7 +1,7 @@
 //! A `Source` surfaces an already-existing ambient value or graph-owned
 //! resource. Unlike an operation it produces no new information and is never
 //! executed or cached - the runtime resolves it on reference. Sources live in
-//! `OpSequenceDesc::sources` (an unordered pool), indexed by `SourceIndex`.
+//! `RtFunctionDesc::sources` (an unordered pool), indexed by `SourceIndex`.
 //! See `85-IrGraph and OpList.md`.
 
 use values::prelude::Value;

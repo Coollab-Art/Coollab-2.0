@@ -5,24 +5,21 @@
 //! a constant, or (via this helper) a blackboard variable the user can edit /
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
 
-use compiler_backend::ir::{
-    InputPinView, IrConstructionCtx, IrNode, DataNode, IrnGraph, OutputPin,
-};
+use compiler_backend::ir::{DataNode, InputPinView, IrGraph, OutputPin};
 use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;
 use variables::prelude::*;
 
 /// Plug every still-unwired value input of `node` with a blackboard variable
-/// added to `graph`, registered into `ctx`. Call before `graph.add_node(node)`.
-/// Pins without metadata are left alone: non-value pins (Image, Buffer, ...)
-/// never carry any, and value pins carry their kind's defaults from
-/// construction unless explicitly cleared.
+/// added to `graph` (and registered into its ctx). Call before appending `node`
+/// to the graph. Pins without metadata are left alone: non-value pins (Image,
+/// Buffer, ...) never carry any, and value pins carry their kind's defaults
+/// from construction unless explicitly cleared.
 // TODO(Variables) two nodes with the same label (e.g. two layers using the same
 // ISF file) produce colliding variable IDs - `Blackboard::register` debug_asserts.
 pub fn plug_unwired_value_inputs_with_variables(
-    graph: &mut IrnGraph,
-    node: &mut IrNode,
-    ctx: &mut IrConstructionCtx,
+    graph: &mut IrGraph,
+    node: &mut dyn DataNode,
 ) -> Result<()> {
     let scope = node.label().unwrap_or("<unnamed>").to_owned();
     for pin in node.input_pins_mut() {
@@ -37,7 +34,9 @@ pub fn plug_unwired_value_inputs_with_variables(
         let variable_id = VariableId::stable(&label, &scope, pin.name());
         let producer = graph.add_variable_node(variable_id.clone(), pin.data_type());
         pin.connect(producer)?;
-        ctx.register_variable(variable_id, NamedVariable { name: label, value });
+        graph
+            .ctx_mut()
+            .register_variable(variable_id, NamedVariable { name: label, value });
     }
     Ok(())
 }
@@ -47,9 +46,9 @@ pub fn plug_unwired_value_inputs_with_variables(
 /// pin exists (e.g. the linker's magenta debug fallback, the test harness's
 /// shared test image).
 pub fn plug_unwired_image_inputs_with(
-    graph: &mut IrnGraph,
-    node: &mut IrNode,
-    make_producer: impl FnOnce(&mut IrnGraph) -> OutputPin<DtyImage>,
+    graph: &mut IrGraph,
+    node: &mut dyn DataNode,
+    make_producer: impl FnOnce(&mut IrGraph) -> OutputPin<DtyImage>,
 ) -> Result<()> {
     let is_unwired_image =
         |pin: &&dyn InputPinView| pin.data_type() == DataType::Image && pin.from().is_none();
@@ -68,17 +67,15 @@ pub fn plug_unwired_image_inputs_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_backend::ir::{InputPin, IntoIrNode, IrnGraph, TypedAtConstruction};
+    use compiler_backend::ir::{DataGraph, InputPin, TypedAtConstruction};
     use values::prelude::*;
 
-    /// A node (a nested graph) exposing the given boundary input pins, labeled "test node".
-    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> IrNode {
-        let mut graph = IrnGraph::new();
+    /// A node exposing the given boundary input pins, labeled "test node".
+    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
+        let mut graph = DataGraph::new();
         graph.label = Some("test node".to_owned());
-        for pin in pins {
-            graph.add_boundary_input_dyn(pin);
-        }
-        graph.into_node()
+        graph.inputs.extend(pins);
+        graph
     }
 
     #[test]
@@ -93,15 +90,14 @@ mod tests {
             .with_label("Amount")
             .with_metadata(metadata)]);
 
-        let mut parent = IrnGraph::new();
-        let mut ctx = IrConstructionCtx::default();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
+        let mut parent = IrGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
             "pin should be plugged"
         );
-        let (id, variable) = &ctx.variables()[0];
+        let (id, variable) = &parent.ctx().variables()[0];
         assert_eq!(variable.name, "Amount");
         assert!(id.as_str().starts_with("Amount@"));
         let ValueWithMetadata::Float(value, metadata) = &variable.value else {
@@ -116,52 +112,51 @@ mod tests {
     fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
 
-        let mut parent = IrnGraph::new();
-        let mut ctx = IrConstructionCtx::default();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
+        let mut parent = IrGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
             "pin should be plugged"
         );
-        let (_, variable) = &ctx.variables()[0];
+        let (_, variable) = &parent.ctx().variables()[0];
         assert_eq!(variable.name, "threshold"); // label falls back to the name
         assert!(matches!(variable.value, ValueWithMetadata::Float(..)));
     }
 
     /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
-    /// the data type alone), so it must NOT become a variable - lowering will
+    /// the data type alone), so it must NOT become a variable - codegen will
     /// error on the unplugged pin instead of the user getting an empty dropdown.
     #[test]
     fn enum_port_without_metadata_is_not_exposed() {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
 
-        let mut parent = IrnGraph::new();
-        let mut ctx = IrConstructionCtx::default();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
+        let mut parent = IrGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
 
-        assert!(ctx.variables().is_empty());
+        assert!(parent.ctx().variables().is_empty());
         assert!(node.input_pins()[0].from().is_none());
     }
 
     #[test]
     fn wired_and_image_pins_are_left_alone() {
+        // An unwired image port and an already-wired value port.
         let mut node = {
-            let mut graph = IrnGraph::new();
-            graph.add_boundary_input::<DtyImage>("inputImage");
-            let wired = InputPin::new_connected(
-                "wired",
-                graph.add_node_constant(FloatValue(1.0)).output_pin(),
-            );
-            graph.inputs.push(wired);
-            graph.into_node()
+            let mut graph = DataGraph::new();
+            graph.add_boundary_input::<DtyImage>("inputImage").unwrap();
+            let constant = graph
+                .add_node(compiler_backend::ir::DtnConstant::new(FloatValue(1.0))).output_pin()
+                .unwrap();
+            graph
+                .inputs
+                .push(InputPin::new_connected("wired", constant));
+            graph
         };
 
-        let mut parent = IrnGraph::new();
-        let mut ctx = IrConstructionCtx::default();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node, &mut ctx).unwrap();
+        let mut parent = IrGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
 
-        assert!(ctx.variables().is_empty());
+        assert!(parent.ctx().variables().is_empty());
         assert!(
             node.input_pins()[0].from().is_none(),
             "image pin stays unwired"

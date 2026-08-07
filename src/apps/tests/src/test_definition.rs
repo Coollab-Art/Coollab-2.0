@@ -18,9 +18,9 @@ pub struct TestDef {
     pub kind: Kind,
     /// Cases to render (resolution + frames + variable overrides). Per-case
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so `build_irgraph` is called once and reused for every case.
+    /// the graph - so `build_graph` is called once and reused for every case.
     pub test_cases: Vec<TestCase>,
-    pub build_irgraph: Box<dyn Fn() -> Result<Ir>>,
+    pub build_graph: Box<dyn Fn() -> Result<Ir>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -118,34 +118,34 @@ mod tests {
             folder: folder.to_owned(),
             kind,
             test_cases: Vec::new(),
-            build_irgraph: Box::new(|| unreachable!("not used by is_ref_file")),
+            build_graph: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 
     #[test]
     fn is_reference_for_test_recognises_every_filename_form() {
-        let load_image = test_def("load_image", Kind::IrnGraph, "atomic");
-        assert!(load_image.is_ref_file("load_image-irgraph-atomic.png"));
+        let load_image = test_def("load_image", Kind::Graph, "atomic");
+        assert!(load_image.is_ref_file("load_image-graph-atomic.png"));
 
-        let resize = test_def("resize", Kind::IrnGraph, "complex");
-        assert!(resize.is_ref_file("resize-fit_x-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-case1-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-case2-frame10-irgraph-complex.png"));
-        assert!(resize.is_ref_file("resize-fit_x-frame3-irgraph-complex.png"));
+        let resize = test_def("resize", Kind::Graph, "complex");
+        assert!(resize.is_ref_file("resize-fit_x-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-case1-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-case2-frame10-graph-complex.png"));
+        assert!(resize.is_ref_file("resize-fit_x-frame3-graph-complex.png"));
     }
 
     #[test]
     fn is_reference_for_test_does_not_claim_a_mismatched_test() {
-        let foo = test_def("foo", Kind::IrnGraph, "atomic");
+        let foo = test_def("foo", Kind::Graph, "atomic");
 
         // `foo` must not swallow `foo_bar`'s refs just because it's a name prefix:
         // a sibling's name continues with snake_case chars, never our `-` separator.
-        assert!(!foo.is_ref_file("foo_bar-irgraph-atomic.png"));
-        assert!(!foo.is_ref_file("foobar-irgraph-atomic.png"));
+        assert!(!foo.is_ref_file("foo_bar-graph-atomic.png"));
+        assert!(!foo.is_ref_file("foobar-graph-atomic.png"));
 
         // Right file name, wrong kind or wrong folder.
         assert!(!foo.is_ref_file("foo-isf-atomic.png"));
-        assert!(!foo.is_ref_file("foo-irgraph-complex.png"));
+        assert!(!foo.is_ref_file("foo-graph-complex.png"));
 
         // Unrelated file with too few segments.
         assert!(!foo.is_ref_file("unrelated.png"));

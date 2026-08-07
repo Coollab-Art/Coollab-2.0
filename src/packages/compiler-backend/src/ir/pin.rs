@@ -1,14 +1,14 @@
 //! The editable IR input pin and the object-safe `InputPinView` trait the editor
-//! iterates over. Unlike the lowered, thin `InputPin<T>` (just a concrete
+//! iterates over. Unlike the generated, thin `InputPin<T>` (just a concrete
 //! `from`), the IR pin is "fat": it also carries the display name, description,
-//! and the value-editing metadata the editor needs. `lower` validates that the
+//! and the value-editing metadata the editor needs. `codegen` validates that the
 //! pin is plugged and erases this to the thin pin. One generic pin covers both
 //! typings via `PinKind`: `InputPin<DtyFloat>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
 //! error), `Result<()>` when a runtime-typed end forces a connect-time check.
-//! No unchecked connect exists. Referenced as `ir::InputPin` where the lowered
+//! No unchecked connect exists. Referenced as `ir::InputPin` where the generated
 //! `InputPin<T>` is also in scope. See `87-Typed Operation Pins.md`,
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
@@ -17,15 +17,15 @@ use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::Result;
 use values::prelude::ValueMetadata;
 
-/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
-/// are not distinguished here - that is `lower`'s job).
+/// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
+/// are not distinguished here - that is `codegen`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);
 
 /// Where an IR input pin gets its value: node `node`, output `output`. The
 /// internal edge address stored in a connected pin's `from` - never a producer
 /// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
-/// lowered counterpart is `runtime`'s `OutputPinRef`.
+/// generated counterpart is `runtime`'s `OutputPinRef`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputPinAddress {
     pub node: NodeIndex,
@@ -121,7 +121,7 @@ impl OutputPin<TypedAtConstruction> {
 /// feed the object-safe connect path. A dedicated trait rather than
 /// `Into<OutputPin<TypedAtConstruction>>` because the erasing blanket `From`
 /// impls would overlap (coherence) with the same-type ones. Implemented by both
-/// `OutputPin` flavors, `NodeRef`, and `NodeHandle`. See `117-Typed Producers.md`.
+/// `OutputPin` flavors, `OutputPin`, and `OutputPins`. See `117-Typed Producers.md`.
 pub trait IntoOutputPin {
     fn into_output_pin(self) -> OutputPin<TypedAtConstruction>;
 }
@@ -189,8 +189,8 @@ fn connect_checked<K: PinKind>(
     Ok(())
 }
 
-/// An editable input pin. `from` is `None` while unplugged mid-edit; `lower`
-/// turns a plugged pin into a thin lowered `InputPin<T>` and errors on an
+/// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`
+/// turns a plugged pin into a thin generated `InputPin<T>` and errors on an
 /// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
 /// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
 #[derive(Debug, Clone)]
@@ -214,10 +214,10 @@ impl<K: PinKind> InputPin<K> {
     /// happens: `()` for a statically-typed producer into a pin of the same
     /// static kind (a mismatch is a compile error), `Result<()>` when a
     /// runtime-typed end forces a connect-time `DataType` check. Accepts an
-    /// `OutputPin<K>` or a single-output `NodeRef<K>`, so
-    /// `pin.connect(graph.add_node(node))` needs no `.output_pin()`. A
-    /// multi-output-capable `NodeHandle` (nested graph / erased node) does not
-    /// coerce - select its output with `.output_pin()`/`.output_pin_named()`
+    /// `OutputPin<K>` or a single-output `OutputPin<K>`, so
+    /// `pin.connect(graph.add_node(node))` needs no ``. A
+    /// multi-output-capable `OutputPins` (nested graph / erased node) does not
+    /// coerce - select its output with ``/`.get()`
     /// first. See `ConnectInto` and `119-Unified Pin Connect.md`.
     pub fn connect<P: ConnectInto<K>>(&mut self, producer: P) -> P::Output {
         producer.connect_into(self)
@@ -242,7 +242,7 @@ impl<K: PinKind> InputPin<K> {
 impl<K: StaticPinKind> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its kind's default
     /// metadata (`PinKind::default_metadata`); call `.connect()` to wire it.
-    /// Lowering errors if it is left unplugged. Operations build their pins (and
+    /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -257,8 +257,8 @@ impl<K: StaticPinKind> InputPin<K> {
 
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
-    /// producer (e.g. a `Cfn` node handing its `color_attachment` pin's producer
-    /// to `IrnRenderPass::add_color_attachment`).
+    /// producer (e.g. a composite node handing its `color_attachment` pin's producer
+    /// to `DtnRenderPass::add_color_attachment`).
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)
     }
@@ -300,7 +300,7 @@ impl InputPin<TypedAtConstruction> {
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
 /// connect result (`()` for a static producer, `Result<()>` for a
 /// runtime-typed one - see `ConnectInto`).
-pub(crate) fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
+pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     name: impl Into<String>,
     producer: P,
 ) -> (InputPin<K>, P::Output) {

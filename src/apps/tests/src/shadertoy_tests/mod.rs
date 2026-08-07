@@ -2,8 +2,8 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::{Ir, IrConstructionCtx};
-use compiler_frontend::shadertoy;
+use compiler_backend::ir::{Ir, IrGraph};
+use compiler_frontend::shadertoy::DtnShadertoy;
 use std::path::{Path, PathBuf};
 
 pub fn tests() -> Vec<TestDef> {
@@ -61,7 +61,7 @@ fn test_spec(path: PathBuf) -> TestDef {
         folder,
         kind: Kind::Shadertoy,
         test_cases,
-        build_irgraph: Box::new(move || build_ir_graph(&path)),
+        build_graph: Box::new(move || build_ir_graph(&path)),
     }
 }
 
@@ -69,8 +69,10 @@ fn build_ir_graph(path: &Path) -> Result<Ir> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut ctx = IrConstructionCtx::default();
-    let node = shadertoy::compile(&isf_content, &mut ctx)
+    let mut graph = IrGraph::new();
+    let image = graph
+        .add_node(DtnShadertoy::new(isf_content))
         .map_err(|e| format!("Compilation failed: {e}"))?;
-    Ok(ctx.finish(node))
+    graph.set_output(image);
+    Ok(Ir::from_graph(graph))
 }

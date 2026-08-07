@@ -16,7 +16,7 @@ pub struct Args {
     group(ArgGroup::new("run_mode").args(["update_refs", "create_refs", "preview"]).multiple(false))
 )]
 struct Cli {
-    /// Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)
+    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
     #[arg(long, value_parser = parse_kind)]
     kind: Vec<Kind>,
 

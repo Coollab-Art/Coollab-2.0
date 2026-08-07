@@ -4,7 +4,7 @@
 //! layout (`reflect_ubo_layout`). See `110-Bind Groups from Shader Reflection.md`
 //! and `95-Uniform Buffer Pins and Backend Layout.md`.
 
-use compiler_backend::ir::{self, UboFieldDesc, UboLayoutDesc};
+use compiler_backend::ir::{self, UboField, UboLayout};
 use runtime::operations::prelude::DataType;
 use runtime::operations::wgpu;
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ pub fn reflect_bind_group_layouts(
     Ok(layouts)
 }
 
-pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<UboLayoutDesc> {
+pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<UboLayout> {
     for (_, ty) in module.types.iter() {
         if ty.name.as_deref() == Some(block_name)
             && let naga::ir::TypeInner::Struct { members, span } = &ty.inner
@@ -87,7 +87,7 @@ pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<Ubo
 pub fn reflect_ubo_layout_of_binding(
     module: &naga::Module,
     binding_name: &str,
-) -> Result<UboLayoutDesc> {
+) -> Result<UboLayout> {
     for (_, global) in module.global_variables.iter() {
         if global.binding.is_none() {
             continue;
@@ -98,9 +98,7 @@ pub fn reflect_ubo_layout_of_binding(
             continue;
         }
         let naga::ir::TypeInner::Struct { members, span } = &ty.inner else {
-            return Err(
-                format!("uniform binding '{binding_name}' is not a struct block").into(),
-            );
+            return Err(format!("uniform binding '{binding_name}' is not a struct block").into());
         };
         return ubo_layout_from_struct(module, members, *span, binding_name);
     }
@@ -112,11 +110,11 @@ fn ubo_layout_from_struct(
     members: &[naga::ir::StructMember],
     span: u32,
     block_name: &str,
-) -> Result<UboLayoutDesc> {
+) -> Result<UboLayout> {
     let fields = members
         .iter()
         .map(|member| {
-            Ok(UboFieldDesc {
+            Ok(UboField {
                 name: member
                     .name
                     .clone()
@@ -126,7 +124,7 @@ fn ubo_layout_from_struct(
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(UboLayoutDesc { size: span, fields })
+    Ok(UboLayout { size: span, fields })
 }
 
 /// Maps a UBO field's naga type to its GLSL-representation `DataType`. Only the

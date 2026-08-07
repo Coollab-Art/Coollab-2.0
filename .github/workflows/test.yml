@@ -86,6 +86,12 @@ jobs:
       # Fail fast on any clippy lint. RUSTFLAGS=-D warnings (set at job level) also
       # turns compiler warnings into errors. Both apply to workspace code only - cargo
       # caps lints on dependencies, so third-party warnings won't block us.
+      # Cheap and compile-free, so it runs before the expensive steps. Citations
+      # live in doc comments, where nothing else would catch a broken one.
+      - name: Post-mortem citations resolve
+        if: steps.skip_check.outputs.skip != 'true'
+        run: python scripts/check_post_mortem_citations.py
+
       - name: Clippy
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src

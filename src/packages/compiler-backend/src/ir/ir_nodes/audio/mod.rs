@@ -1,11 +1,11 @@
-mod irn_audio_input;
-mod irn_audio_volume;
-mod irn_fft;
-mod irn_multi_channel_buffer_to_image;
-mod irn_per_channel;
+mod dtn_audio_input;
+mod dtn_audio_volume;
+mod dtn_fft;
+mod dtn_multi_channel_buffer_to_image;
+mod dtn_per_channel;
 
-pub use irn_audio_input::*;
-pub use irn_audio_volume::*;
-pub use irn_fft::*;
-pub use irn_multi_channel_buffer_to_image::*;
-pub use irn_per_channel::*;
+pub use dtn_audio_input::*;
+pub use dtn_audio_volume::*;
+pub use dtn_fft::*;
+pub use dtn_multi_channel_buffer_to_image::*;
+pub use dtn_per_channel::*;

@@ -5,13 +5,13 @@
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use compiler_backend::ir::{
-    self, IrnBindGroup, IrnBindGroupLayout, IrnGraph, IrnRenderPipeline, NodeRef, OutputPin,
+    self, DtnBindGroup, DtnBindGroupLayout, DtnRenderPipeline, IrGraph, OutputPin,
     TypedAtConstruction,
 };
 use runtime::operations::prelude::{DtyBindGroup, DtyBindGroupLayout};
 use utils::Result;
 
-/// A shader's bind-group interface as added `IrnBindGroupLayout` nodes (one per
+/// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no bind group, and
 /// no pipeline link). The single source both the pipeline
 /// (`add_to_pipeline`) and the bind groups (`build_bind_group`) draw from,
@@ -22,17 +22,17 @@ use utils::Result;
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
-    layout_nodes: Vec<Option<NodeRef<DtyBindGroupLayout>>>,
+    layout_nodes: Vec<Option<OutputPin<DtyBindGroupLayout>>>,
     /// Parallel to `layout_nodes`; set by `build_bind_group`.
     built: Vec<bool>,
 }
 
 impl BindGroupLayouts {
-    /// Add one `IrnBindGroupLayout` node per non-empty reflected layout (dense,
+    /// Add one `DtnBindGroupLayout` node per non-empty reflected layout (dense,
     /// group-index ordered; an empty layout yields a `None` slot) and return
     /// the tracker.
     pub fn add_to_graph(
-        graph: &mut IrnGraph,
+        graph: &mut IrGraph,
         layouts: Vec<ir::BindGroupLayout>,
         label_prefix: &str,
     ) -> Self {
@@ -43,8 +43,9 @@ impl BindGroupLayouts {
                 if layout.entries.is_empty() {
                     return None;
                 }
-                Some(graph.add_node(IrnBindGroupLayout {
+                Some(graph.add_node(DtnBindGroupLayout {
                     label: Some(format!("{label_prefix} group {group_index} layout")),
+                    group: group_index as u32,
                     layout,
                 }))
             })
@@ -55,13 +56,11 @@ impl BindGroupLayouts {
         }
     }
 
-    /// Connect every non-empty group's layout into the pipeline, at its group
-    /// index (an empty group needs no link).
-    pub fn connect_to_pipeline(&self, pipeline: &mut IrnRenderPipeline) {
-        for (group_index, node) in self.layout_nodes.iter().enumerate() {
-            if let Some(node) = node {
-                pipeline.add_bind_group_layout(group_index as u32, node.output_pin());
-            }
+    /// Connect every non-empty group's layout into the pipeline (an empty group
+    /// needs no link).
+    pub fn connect_to_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
+        for node in self.layout_nodes.iter().flatten() {
+            pipeline.add_bind_group_layout(*node);
         }
     }
 
@@ -70,15 +69,15 @@ impl BindGroupLayouts {
         matches!(self.layout_nodes.get(group_index as usize), Some(Some(_)))
     }
 
-    /// Add the `IrnBindGroup` for one group index, on that group's shared layout
-    /// node, returning the producer to feed `IrnRenderPass::add_bind_group`.
+    /// Add the `DtnBindGroup` for one group index, on that group's shared layout
+    /// node, returning the producer to feed `DtnRenderPass::add_bind_group`.
     /// Each entry is `(binding_name, producer)`; the `Vec`'s order is
-    /// irrelevant - lowering matches each entry by name against the layout.
+    /// irrelevant - codegen matches each entry by name against the layout.
     /// Errs if the shader declares no binding in `group_index` (nothing to
     /// build a bind group for).
     pub fn build_bind_group(
         &mut self,
-        graph: &mut IrnGraph,
+        graph: &mut IrGraph,
         group_index: u32,
         label: Option<String>,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -90,13 +89,13 @@ impl BindGroupLayouts {
             .into());
         };
         self.built[group_index as usize] = true;
-        let mut bind_group = IrnBindGroup::new();
+        let mut bind_group = DtnBindGroup::new();
         bind_group.label = label;
         bind_group.layout.connect(*layout_node);
         for (binding_name, producer) in entries {
             bind_group.add_entry(binding_name, producer);
         }
-        Ok(graph.add_node(bind_group).output_pin())
+        Ok(graph.add_node(bind_group))
     }
 
     /// Errs listing any non-empty group that never got a bind group - wgpu
@@ -148,13 +147,13 @@ mod tests {
     }
 
     /// Two non-empty groups (0 and 1); group 2 doesn't exist.
-    fn two_groups(graph: &mut IrnGraph) -> BindGroupLayouts {
+    fn two_groups(graph: &mut IrGraph) -> BindGroupLayouts {
         BindGroupLayouts::add_to_graph(graph, vec![non_empty_layout(), non_empty_layout()], "test")
     }
 
     #[test]
     fn build_bind_group_for_an_undeclared_group_errors() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(
             layouts
@@ -165,7 +164,7 @@ mod tests {
 
     #[test]
     fn verify_errs_until_every_group_got_a_bind_group() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         let mut layouts = two_groups(&mut graph);
         assert!(layouts.verify_all_bind_groups_created().is_err());
         layouts
@@ -182,7 +181,7 @@ mod tests {
     /// building a bind group there errors, and verify needs nothing for it.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
-        let mut graph = IrnGraph::new();
+        let mut graph = IrGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
         let mut layouts = BindGroupLayouts::add_to_graph(
             &mut graph,
@@ -198,13 +197,14 @@ mod tests {
         assert!(layouts.has_group(2));
         {
             // The pipeline gets a layout pin at groups 0 and 2, none at the hole.
-            let mut pipeline = IrnRenderPipeline::new();
+            let mut pipeline = DtnRenderPipeline::new();
             layouts.connect_to_pipeline(&mut pipeline);
             use compiler_backend::ir::DataNode;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
+            // Two links (auto-named by running index) - the hole gets none.
             assert!(pin_names.contains(&"bind_group_layout_0"));
-            assert!(!pin_names.contains(&"bind_group_layout_1"));
-            assert!(pin_names.contains(&"bind_group_layout_2"));
+            assert!(pin_names.contains(&"bind_group_layout_1"));
+            assert!(!pin_names.contains(&"bind_group_layout_2"));
         }
         assert!(
             layouts

@@ -1,17 +1,17 @@
 //! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
 //! two sources - ISF `.fs` files under `src/isf_tests/` and Rust-defined
-//! builders in `irgraph_tests/` (both converge to a `Test`) - renders one frame
+//! builders in `graph_tests/` (both converge to a `Test`) - renders one frame
 //! headlessly for each, and compares the output against a reference image
 //! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
 //! or `--folder dir`; see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
-//! and `80-Runtime Graph Snapshot Tests.md` (the IrnGraph extension).
+//! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
 mod all_tests_to_run;
 mod apply_variable_overrides;
 mod compare_images;
 mod fs;
-mod irgraph_tests;
+mod graph_tests;
 mod isf_tests;
 mod load_test_cases;
 mod parse_cli_args;

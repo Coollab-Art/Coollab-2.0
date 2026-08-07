@@ -71,7 +71,7 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
             // Fallback sentinel chosen to miss common valid enum ints (0, -1)
             // TODO(Convert) the guessed sentinel wants a representation rethink
             // (an explicit off-list signal, not a magic int) - likely a dedicated
-            // `IrnConvert*` node when that lands. See `120-Convert Redesign.md`.
+            // `DtnConvert*` node when that lands. See `120-Convert Redesign.md`.
             // Also in the case of ISF we want a fallback int to match the spec,
             // but probably in other cases this should just be an Error
             Ok(Value::Int(IntValue(value.as_int().unwrap_or(87435468))))
@@ -97,7 +97,7 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
 }
 
 /// Whether `convert_value` supports `from -> to`. Lets the compiler reject an
-/// impossible conversion at lower time rather than at frame time. Keep in sync
+/// impossible conversion at codegen time rather than at frame time. Keep in sync
 /// with `convert_value`.
 pub fn is_convertible(from: DataType, to: DataType) -> bool {
     matches!(

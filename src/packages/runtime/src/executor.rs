@@ -18,7 +18,7 @@ use variables::prelude::*;
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct Runtime {
-    sequence: OpSequence,
+    sequence: RtFunction,
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     texture_pool: TexturePool,
@@ -64,7 +64,7 @@ impl Runtime {
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
-            sequence: OpSequence::empty(),
+            sequence: RtFunction::empty(),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
@@ -81,7 +81,7 @@ impl Runtime {
     /// pool and image library, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
-        self.sequence = OpSequence::empty(); // TODO(Runtime) should be set to None
+        self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.clear_gpu_caches();
@@ -183,15 +183,15 @@ impl Runtime {
     }
 
     #[instrument(skip(variables))]
-    pub fn set_op_sequence(
+    pub fn set_rt_function(
         &mut self,
-        desc: &OpSequenceDesc,
+        desc: &RtFunctionDesc,
         variables: &dyn VariableStore,
     ) -> Result<()> {
-        // The runtime consumes the lowered `OpSequenceDesc`; a frontend builds
-        // the `IrnGraph` that `compiler_backend::ir::lower` turns into this desc.
+        // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
+        // the `IrGraph` that `compiler_backend::ir::codegen` turns into this desc.
         // See `85-IrGraph and OpList.md`.
-        let mut graph = OpSequence::new(&self.wgpu, desc)?;
+        let mut graph = RtFunction::new(&self.wgpu, desc)?;
         // Preload resources before the first frame. Each op resolves its own
         // input pins against the source pool + variables; a pin it can't resolve
         // yet (e.g. a not-yet-set variable) is simply skipped and loads lazily.
@@ -237,7 +237,7 @@ impl Runtime {
             self.window_output = Some(WindowOutput::new(&self.wgpu));
         }
         self.clear_gpu_caches();
-        self.sequence = OpSequence::empty();
+        self.sequence = RtFunction::empty();
         Ok(())
     }
 
@@ -437,7 +437,7 @@ impl Runtime {
     }
 }
 
-fn max_audio_input_duration(desc: &OpSequenceDesc) -> Option<Duration> {
+fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
     desc.operations
         .iter()
         .filter_map(operation_audio_input_duration)
@@ -462,7 +462,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::BindGroup(_)
         | OperationDesc::Sampler(_)
         | OperationDesc::RenderPipeline(_)
-        | OperationDesc::FlatColor(_)
+        | OperationDesc::FlatColorImage(_)
         | OperationDesc::UninitializedDepth(_)
         | OperationDesc::UninitializedImage(_)
         | OperationDesc::ColorAttachment(_)

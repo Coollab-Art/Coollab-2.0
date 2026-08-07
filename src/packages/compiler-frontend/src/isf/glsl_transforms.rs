@@ -104,7 +104,7 @@ fn expand_one_image_call(
         // instead of a hardware sampler2D alias. An optional bias argument is dropped:
         // the reference implementation (VVISF) has no mipmaps, so GL ignores it there too.
         // Images passed as `sampler2D` values to user functions still sample in hardware
-        // (see `sampler_alias`). See `132-Deterministic Blit.md`.
+        // (see `sampler_alias`). See `132-Texture Sampling and VVISF Parity.md`.
         "texture" => Some(ast::function_call(
             &format!("_coollab_sample_{image}"),
             vec![args.get(1)?.clone()],

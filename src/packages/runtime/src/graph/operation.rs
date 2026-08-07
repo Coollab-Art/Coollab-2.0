@@ -34,7 +34,7 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     fn label(&self) -> &str;
 
     /// Run one frame of this op, resolving its input pins via `ctx`. Returns one
-    /// `Data` per output pin, in `output_pins()` order.
+    /// `Data` per output pin, in `output_pin_specs()` order.
     /// See `125-Multi-Output Operations.md`.
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
 

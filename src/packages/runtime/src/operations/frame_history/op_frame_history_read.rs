@@ -1,4 +1,4 @@
-use crate::graph::OpSequence;
+use crate::graph::RtFunction;
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -6,12 +6,12 @@ use values::prelude::Value;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
-/// generator sub-sequence lowered like a `Switcher` scene.
+/// generator sub-sequence generated like a `Switcher` scene.
 #[derive(Debug, Clone)]
 pub struct OpFrameHistoryReadDesc {
     pub history_id: FrameHistoryId,
     pub frames_ago: InputPin<DtyInt>,
-    pub fallback: OpSequenceDesc,
+    pub fallback: RtFunctionDesc,
 }
 
 impl OpFrameHistoryReadDesc {
@@ -24,7 +24,7 @@ impl OpFrameHistoryReadDesc {
 pub struct OpFrameHistoryRead {
     history_id: FrameHistoryId,
     frames_ago: InputPin<DtyInt>,
-    fallback: OpSequence,
+    fallback: RtFunction,
 }
 
 impl OpFrameHistoryRead {
@@ -32,7 +32,7 @@ impl OpFrameHistoryRead {
         Ok(Self {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
-            fallback: OpSequence::new(wgpu, &desc.fallback)?,
+            fallback: RtFunction::new(wgpu, &desc.fallback)?,
         })
     }
 }

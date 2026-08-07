@@ -9,3 +9,9 @@ The requested render size is enforced by the [[Runtime]] at the output boundary 
 	- Follow-up: more value conversions (`Int`<->`Float`, etc.) will be added to `convert_value` (the single source of truth, with `is_convertible` for lower-time validation) as nodes need them. Longer term a generic small-CPU-math-op mechanism should subsume both `IrnRenderSizeExpression` and the per-pair entries in `convert_value`. See [[Compiler]].
 
 - `IrnRenderPass.render_size` (the pass's own output size) is now a plain `Pin<ImageSize>`, not the ISF-specific `IrRenderSize` (see `100-Render Pass Output Size Pin.md`). So `IrRenderSize` has a single remaining consumer, `IrnRenderSizeExpression`, and removing it entirely is now gated purely on the generic small-CPU-math-op work above - no render-pass coupling left to untangle. When that op lands, `IrRenderSize` + `IrnRenderSizeExpression` should both disappear.
+
+- The `IrRenderSize` payload is now also a *pin-model* wart, not just a pending deletion - three symptoms all trace to it being a pin-bearing struct that is not a node:
+	- it hand-writes the `input_pins_impl`/`input_pins_mut_impl` pair, because it can't `#[derive(DataNode)]` (no outputs, no label);
+	- `DtnRenderSizeExpression` is consequently the **only** node left in the codebase hand-writing its `DataNode` impl, just to forward to it;
+	- `DtnSquareRenderSize::expand_into` hand-builds an `InputPin` and drops it into the payload, which breaks "a node owns its pins' metadata; callers only supply producers" (`guidelines/ir-architecture.md`). There is a `// TODO` on that line.
+	- Interim fix if the generic small-CPU-math-op work stays far off: fold the four `IrRenderSize` fields directly into `DtnRenderSizeExpression` and delete the payload type. ~4 call sites - codegen's render-size helper and its unit test, `isf/pass_nodes`' builder, and `DtnSquareRenderSize`. That alone removes all three symptoms without waiting. See `136-DataNode Derive.md`.

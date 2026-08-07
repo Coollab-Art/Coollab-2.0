@@ -166,7 +166,7 @@ fn run_test(
 
     // The graph is built once and reused for every case; cases differ only by
     // the variable overrides applied to the blackboard at render time.
-    let prebuilt_graph = match (test.build_irgraph)() {
+    let prebuilt_graph = match (test.build_graph)() {
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
@@ -237,10 +237,10 @@ fn run_single_test_case(
 
     // Lower the IR graph to the executable desc, then set it (after reset, to
     // regenerate resources).
-    let desc = match compiler_backend::ir::lower(&ir.node) {
+    let desc = match compiler_backend::ir::codegen(&ir.graph) {
         Ok(desc) => desc,
         Err(e) => {
-            results.push(failed(None, format!("Failed to lower graph: {e}")));
+            results.push(failed(None, format!("Failed to codegen graph: {e}")));
             return results;
         }
     };
@@ -254,7 +254,7 @@ fn run_single_test_case(
         }
     };
 
-    if let Err(e) = runtime.set_op_sequence(&desc, &blackboard) {
+    if let Err(e) = runtime.set_rt_function(&desc, &blackboard) {
         results.push(failed(None, format!("Failed to set op sequence: {e}")));
         return results;
     }

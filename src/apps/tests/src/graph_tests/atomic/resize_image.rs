@@ -1,0 +1,68 @@
+﻿use crate::Result;
+use compiler_backend::ir::*;
+use runtime::operations::prelude::*;
+use values::prelude::*;
+use variables::prelude::*;
+
+const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";
+
+pub fn test() -> Result<Ir> {
+    let mut graph = IrGraph::new();
+
+    let source_id = VariableId("source".to_owned());
+    graph.ctx_mut().register_variable(
+        source_id.clone(),
+        NamedVariable {
+            name: "source".to_owned(),
+            value: ValueWithMetadata::Path(
+                PathValue::new(SOURCE_HORIZONTAL),
+                PathMetadata::default(),
+            ),
+        },
+    );
+
+    let placement_id = VariableId("placement".to_owned());
+    graph.ctx_mut().register_variable(
+        placement_id.clone(),
+        NamedVariable {
+            name: "placement".to_owned(),
+            value: ResizePlacement::Fit.into(),
+        },
+    );
+
+    let filter_id = VariableId("filter".to_owned());
+    graph.ctx_mut().register_variable(
+        filter_id.clone(),
+        NamedVariable {
+            name: "filter".to_owned(),
+            value: InterpolationFilter::Linear.into(),
+        },
+    );
+
+    let load_image = {
+        let mut load_image = DtnLoadImage::new();
+        load_image.label = Some("test pattern".to_owned());
+        load_image
+            .path
+            .connect(graph.add_node(DtnVariable::<DtyPath>::new(source_id)));
+        graph.add_node(load_image)
+    };
+
+    let resize = {
+        let mut resize = DtnResizeImage::new();
+        resize.image.connect(load_image);
+        resize
+            .placement
+            .connect(graph.add_node(DtnVariable::<DtyResizePlacement>::new(placement_id)));
+        resize
+            .filter
+            .connect(graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(filter_id)));
+        resize
+            .target_size
+            .connect(graph.add_node(DtnRenderSize));
+        graph.add_node(resize)
+    };
+
+    graph.set_output(resize);
+    Ok(Ir::from_graph(graph))
+}

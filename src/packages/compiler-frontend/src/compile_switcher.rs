@@ -1,7 +1,7 @@
 //! DISABLED (not compiled - its `mod` declaration in `lib.rs` is commented out)
 //! pending the full layer/linker redesign, together with `link.rs`. It predates
 //! the IR design; its only consumer (`editor-dioxus`) is excluded from the
-//! workspace. It targets pre-`Cfn` APIs, so re-enabling it means updating it.
+//! workspace. It targets APIs from before the composite-node model, so re-enabling it means updating it.
 
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
@@ -46,15 +46,15 @@ pub struct SwitcherSource {
 }
 
 pub struct CompiledSwitcher {
-    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to lower
-    /// and hand to `Runtime::set_op_sequence`.
-    pub graph: IrnGraph,
+    /// The fully compiled top-level graph (the `IrGraph` IR), ready to codegen
+    /// and hand to `Runtime::set_rt_function`.
+    pub graph: IrGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
-    let mut top_graph = IrnGraph::new();
+    let mut top_graph = IrGraph::new();
     let mut all_variables = Vec::new();
 
     // Compile each scene into its own subgraph.
@@ -67,7 +67,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         subgraphs.push(scene_node);
     }
 
-    let switcher = IrnSwitcher {
+    let switcher = DtnSwitcher {
         label: Some("Switcher".to_owned()),
         subgraphs,
         active_subgraph_variable_id: source.active_subgraph_variable_id.clone(),
@@ -102,8 +102,8 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
 }
 
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
-/// `link_chain`'s contract). Returns the scene as a single (not-yet-lowered)
-/// `IrNode` for embedding as an `IrnSwitcher` subgraph, plus its Blackboard
+/// `link_chain`'s contract). Returns the scene as a single (not-yet-generated)
+/// `IrNode` for embedding as an `DtnSwitcher` subgraph, plus its Blackboard
 /// variables.
 fn compile_scene(
     scene: &Scene,
@@ -147,7 +147,7 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
 
     let time_variable_id = VariableId::stable("VideoTime", &video_path.to_string_lossy(), "TIME");
 
-    let mut graph = IrnGraph::new();
+    let mut graph = IrGraph::new();
     ctx.register_variable(
         time_variable_id.clone(),
         NamedVariable {
@@ -159,9 +159,9 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // The video reads its playback time through a pin, fed by the Time variable
     // registered above (so a Switcher can still reset that variable), converted
     // to float seconds.
-    let time = graph.add_node(IrnVariable::<DtyTime>::new(time_variable_id));
-    let mut convert = IrnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-    convert.input_pins.time.connect(time);
+    let time = graph.add_node(DtnVariable::<DtyTime>::new(time_variable_id));
+    let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+    convert.time.connect(time);
     let time_source = graph.add_node(convert);
 
     // The video node produces frames at the video's native resolution. The runtime
@@ -169,9 +169,9 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is needed here.
     let video = {
-        let mut video = IrnVideoPlayer::new(video_path.to_path_buf());
+        let mut video = DtnVideoPlayer::new(video_path.to_path_buf());
         video.label = Some(file_name.to_owned());
-        video.input_pins.time.connect(time_source);
+        video.time.connect(time_source);
         graph.add_node(video)
     };
     graph.set_output(video);

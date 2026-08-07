@@ -29,7 +29,8 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
-- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
+- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice).
+- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs the `scripts/` checks + clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
 
 ## Apps and packages
@@ -55,24 +56,28 @@ Only create a new package when the code genuinely needs to be reused across mult
    - Lets users create graphs of nodes, layers, or other interfaces
    - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
 
-2. **Compiler** - split into two crates around the `IrnGraph`/`Ir` boundary (see `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`):
-   - **Frontend** (`src/packages/compiler-frontend`) - app-specific. Takes the project the user created in the UI (ISF shaders, switchers, linked modules) and generates an `IrnGraph` (the editable intermediate graph; a graph is itself a node), registering its variables into an `IrConstructionCtx` that finishes into an inert `Ir`. Does the heavy-lifting of converting high-level user representations into Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.). A different app supplies its own frontend; the irgraph tests bypass its compile entry points by building an `IrnGraph` by hand (they still use a few frontend helpers like `initial_color_attachment` and shader reflection).
-   - **Backend** (`src/packages/compiler-backend`) - app-agnostic and shareable (MapGyver, etc.). Owns the `Ir`/`IrnGraph` types as its input contract, (later) optimizes the graph, and `lower`s it to an `OpSequenceDesc` (the wgpu-free, flat executable form). `compiler-frontend` depends on `compiler-backend`.
+2. **Compiler** - split into two crates around the `IrGraph`/`Ir` boundary (see `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`). Its phases have exact names, not interchangeable in code, comments or docs:
+
+   ```
+                       compiler                      |            runtime
+   DataGraph --expand--> IrGraph --codegen--> RtFunctionDesc --instantiate--> RtFunction
+   ```
+
+   **expand** turns any DataNode into IrNodes in an `IrGraph` (composites become atomics); **codegen** turns one `IrGraph` into an `RtFunctionDesc`; **compile** is the composition (expand -> optimize -> codegen), run once *per compilation unit* - the root plus each gated container - so it produces a tree of descs. **Compilation ends at the desc**: instantiation is the runtime's side of the `Desc` boundary, not a compiler phase.
+   - **Frontend** (`src/packages/compiler-frontend`) - app-specific. Takes the project the user created in the UI (ISF shaders, switchers, linked modules) and generates an `IrGraph` (the flat, terminal intermediate graph; the editable nestable form is `DataGraph`), registering its variables on the graph, which finishes into an inert `Ir`. Does the heavy-lifting of converting high-level user representations into Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.). A different app supplies its own frontend; the graph tests bypass its compile entry points by building an `IrGraph` by hand (they still use a few frontend nodes like `DtnInitialColorAttachment` and shader reflection).
+   - **Backend** (`src/packages/compiler-backend`) - app-agnostic and shareable (MapGyver, etc.). Owns the `Ir`/`IrGraph` types as its input contract, (later) optimizes the graph, and `codegen`s it to an `RtFunctionDesc` (the wgpu-free, flat executable form). `compiler-frontend` depends on `compiler-backend`.
    - Both are decoupled from wgpu details
 
 3. **Runtime** (`src/packages/runtime`)
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.
-   - Runs the `OpSequenceDesc` the backend produces by instantiating it into a live `OpSequence` (operations executed in topological order, plus a source pool resolved on reference)
+   - Runs the `RtFunctionDesc` the backend produces by instantiating it into a live `RtFunction` (operations executed in topological order, plus a source pool resolved on reference)
    - Should be as simple as possible, "close to the metal"
    - Is a simple executor - UI preferences (e.g. device selection) belong to the UI layer, not the Runtime
    - **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.)
 
 ### Desc Pattern
 
-Many objects have two versions:
-- A `Desc` (descriptor) generated by the Compiler, without coupling to wgpu
-- The actual object created by the Runtime from the descriptor
-- Example: `BindGroupDesc` -> `BindGroup`
+`*Desc` means exactly one thing: **the not-yet-instantiated form of a runtime (`Rt`) object**. The whole family lives in `runtime/src/operations/` and is reachable from `RtFunctionDesc` (the `OperationDesc` enum, one `Op*Desc` per operation, plus support types like `BindGroupEntryDesc`); the Compiler produces them without coupling to wgpu, and the Runtime instantiates them (`BindGroupDesc` -> `BindGroup`). **IR-level description types carry no `Desc` suffix** - `ir::BindGroupLayout`, `UboLayout`.
 
 ### Data vs Value
 
