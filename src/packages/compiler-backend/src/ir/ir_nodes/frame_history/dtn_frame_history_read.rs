@@ -1,4 +1,4 @@
-use crate::ir::{AnyDataNode, DataNode, InputPin, impl_ir_node};
+use crate::ir::{ErasedDataNode, DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` frames back
@@ -12,12 +12,12 @@ pub struct DtnFrameHistoryRead {
     /// The generator run on a miss - a separate compilation unit, held
     /// **unexpanded** so `codegen` puts it through the whole chain (see
     /// `compile`). Signature: no parameters, one Image out.
-    pub fallback: Box<dyn AnyDataNode>,
+    pub fallback: Box<dyn ErasedDataNode>,
     pub frames_ago: InputPin<DtyInt>,
 }
 
 impl DtnFrameHistoryRead {
-    pub fn new(history_id: FrameHistoryId, fallback: impl AnyDataNode + 'static) -> Self {
+    pub fn new(history_id: FrameHistoryId, fallback: impl ErasedDataNode + 'static) -> Self {
         dtn_frame_history_read_with_pins!({
             history_id,
             fallback: Box::new(fallback),

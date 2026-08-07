@@ -4,7 +4,7 @@
 //! becomes this function's *parameter* (`Source::GraphInput`). A **gated
 //! container** (a switcher scene, a frame-history fallback, a `PerChannel`
 //! inner) holds an unexpanded node and is a separate compilation unit, so this
-//! re-enters `compile` for it - a unit boundary, not a phase violation. An
+//! re-enters `compile` for it. An
 //! unplugged pin is a codegen error. See `85-IrGraph and OpList.md`.
 
 use super::*;

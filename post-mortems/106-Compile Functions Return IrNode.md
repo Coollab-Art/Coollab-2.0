@@ -2,7 +2,7 @@
 
 *2026 July 1*
 
-*Superseded by [135-Dtn Nodes and Compiler Phases.md](135-Dtn%20Nodes%20and%20Compiler%20Phases.md): the frontend `compile` functions are now `Dtn*` composite **nodes** with real pins (not blackbox `IrNode`s with boundary ports), and containers hold an unexpanded `Box<dyn AnyDataNode>`. The wiring pattern this file settled (`node.input_pin("name").connect(producer)` before insertion) is unchanged.*
+*Superseded by [135-Dtn Nodes and Compiler Phases.md](135-Dtn%20Nodes%20and%20Compiler%20Phases.md): the frontend `compile` functions are now `Dtn*` composite **nodes** with real pins (not blackbox `IrNode`s with boundary ports), and containers hold an unexpanded `Box<dyn ErasedDataNode>`. The wiring pattern this file settled (`node.input_pin("name").connect(producer)` before insertion) is unchanged.*
 
 A follow-through on `105-Graph as Node and Ir Wrapper.md`: now that a graph is a node, the frontend `compile` functions had no reason to hand back a graph the caller mutates, and the `CompiledModule`/`ModuleSignature`/`wrap_module_as_subgraph` layer had no reason to exist. Three settled changes: frontend `compile` functions return a single blackbox `IrNode`; the module layer is deleted and layer roles are derived from pin-name conventions in the linker; wiring collapses to one pattern (`node.input_pin("name").connect(producer)` before nesting). Containers (switcher scenes, frame-history fallbacks) now hold `IrNode`, not `IrnGraph`.
 

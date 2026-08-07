@@ -364,7 +364,7 @@ fn add_audio_input(
 /// Buffer parameter (the channel, fed per iteration) and one Buffer out - so
 /// `inner` goes into a `DataGraph` whose boundary port feeds the pin
 /// `audio_pin_of` picks out. See `85-IrGraph and OpList.md`.
-fn add_per_channel<N: AnyDataNode + Clone + 'static>(
+fn add_per_channel<N: ErasedDataNode + Clone + 'static>(
     graph: &mut IrGraph,
     capture: OutputPin<DtyMultiChannelBuffer>,
     mut inner: N,

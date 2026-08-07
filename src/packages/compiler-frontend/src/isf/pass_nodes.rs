@@ -497,10 +497,6 @@ fn add_sampler(graph: &mut IrGraph, filter: SamplerFilter) -> OutputPin<DtySampl
     graph.add_node(sampler)
 }
 
-/// A fully transparent image: what a persistent buffer reads before it has ever
-/// been written. Its own compilation unit (no parameters, one Image out).
-/// A fully transparent image: what a persistent buffer reads before it has ever
-/// been written. Its own compilation unit (no parameters, one Image out).
 fn transparent_fallback_graph() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let color = graph

@@ -17,9 +17,7 @@
 //! the composition, run once per compilation unit (the root, plus each *gated*
 //! container, which `codegen` re-enters `compile` for). **Compilation ends at
 //! the desc** - instantiation is the runtime's side of the `Desc` boundary, not
-//! a compiler phase. "Lower" is deliberately retired: it is standard for *every*
-//! step down a compiler stack, so it cannot distinguish these two (`expand` is
-//! itself a lowering).
+//! a compiler phase.
 //!
 //! Each node is a concrete type implementing `DataNode` (its pin surface, from
 //! `#[derive(DataNode)]`) plus `TypedDataNode` (the one `expand_into` it
@@ -230,21 +228,21 @@ pub trait TypedDataNode: DataNode {
 }
 
 /// The object-safe erased form of `TypedDataNode`, letting a container hold a
-/// `Box<dyn AnyDataNode>` of any node. **Nobody implements this by hand** - the
+/// `Box<dyn ErasedDataNode>` of any node. **Nobody implements this by hand** - the
 /// blanket impl below derives it from the one `expand_into` a node writes.
 /// It cannot be merged into `TypedDataNode`, whose associated `Outputs` would
 /// have to be specified to name a `dyn` of it - see
 /// `135-Dtn Nodes and Compiler Phases.md`.
-pub trait AnyDataNode: DataNode {
+pub trait ErasedDataNode: DataNode {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins>;
     /// `IrNode`/`IrGraph` and `DataGraph` all want `Clone`, and a
-    /// `Box<dyn AnyDataNode>` field breaks the derive - hence this (and the
+    /// `Box<dyn ErasedDataNode>` field breaks the derive - hence this (and the
     /// `Debug` supertrait on `DataNode`). The alternative, `Arc`, would give up
     /// mutation. Provided by the blanket impl; no node writes it.
-    fn clone_box(&self) -> Box<dyn AnyDataNode>;
+    fn clone_box(&self) -> Box<dyn ErasedDataNode>;
 }
 
-impl<N> AnyDataNode for N
+impl<N> ErasedDataNode for N
 where
     N: TypedDataNode + Clone + 'static,
     N::Outputs: ErasedOutputs,
@@ -252,7 +250,7 @@ where
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins> {
         (*self).expand_into(graph).erase()
     }
-    fn clone_box(&self) -> Box<dyn AnyDataNode> {
+    fn clone_box(&self) -> Box<dyn ErasedDataNode> {
         Box::new(self.clone())
     }
 }
@@ -399,10 +397,6 @@ impl DataNode for IrGraph {
 /// input data). Address-free by construction: each entry is already a producer,
 /// so it serves a multi-output *composite* - whose outputs sit at unrelated
 /// addresses after expansion - as well as a multi-output atomic.
-///
-/// It deliberately does NOT coerce to a producer: pick one explicitly - `output_pin()`
-/// for a single-output node, `output_pin_named(name)` when there are several - so a
-/// multi-output node can never silently connect through its first port.
 /// See `122-NodeHandle No Implicit Coercion.md` and, for the accessor names,
 /// `137-Graph Builders as Nodes.md`.
 #[derive(Debug, Clone, Default)]
@@ -491,13 +485,13 @@ impl TypedDataNode for IrNode {
     }
 }
 
-impl Clone for Box<dyn AnyDataNode> {
+impl Clone for Box<dyn ErasedDataNode> {
     fn clone(&self) -> Self {
         self.clone_box()
     }
 }
 
-impl DataNode for Box<dyn AnyDataNode> {
+impl DataNode for Box<dyn ErasedDataNode> {
     fn label(&self) -> Option<&str> {
         (**self).label()
     }
@@ -651,7 +645,7 @@ impl IrGraph {
 /// fallback, a `PerChannel` inner) - which is why `codegen` re-enters here.
 /// Errors if the unit declares blackboard variables, which nothing collects yet.
 /// See `135-Dtn Nodes and Compiler Phases.md` and `85-IrGraph and OpList.md`.
-pub fn compile(node: Box<dyn AnyDataNode>) -> Result<RtFunctionDesc> {
+pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<RtFunctionDesc> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     graph.set_output(outputs.output_pin()?);

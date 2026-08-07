@@ -1,4 +1,4 @@
-use crate::ir::{AnyDataNode, DataNode, InputPin, impl_ir_node};
+use crate::ir::{ErasedDataNode, DataNode, InputPin, impl_ir_node};
 use runtime::operations::prelude::*;
 
 /// Runs `inner` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding
@@ -9,12 +9,12 @@ pub struct DtnPerChannel {
     pub label: Option<String>,
     /// Run once per channel. Signature: one Buffer parameter (the channel the
     /// decorator feeds each iteration), one Buffer out.
-    pub inner: Box<dyn AnyDataNode>,
+    pub inner: Box<dyn ErasedDataNode>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl DtnPerChannel {
-    pub fn new(inner: impl AnyDataNode + 'static) -> Self {
+    pub fn new(inner: impl ErasedDataNode + 'static) -> Self {
         dtn_per_channel_with_pins!({
             label: None,
             inner: Box::new(inner),

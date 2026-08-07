@@ -1,5 +1,5 @@
 use crate::ir::{
-    AnyDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPin,
+    ErasedDataNode, DataNode, DtnGraphInput, InputPin, IrGraph, NodeIndex, OutputPin,
     OutputPinAddress, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction, TypedDataNode,
 };
 use runtime::operations::prelude::WithDataType;
@@ -16,7 +16,7 @@ use utils::Result;
 /// target `IrGraph`'s real producers. See `135-Dtn Nodes and Compiler Phases.md`.
 #[derive(Debug, Clone, Default, DataNode)]
 pub struct DataGraph {
-    nodes: Vec<Box<dyn AnyDataNode>>,
+    nodes: Vec<Box<dyn ErasedDataNode>>,
     /// Named boundary inputs the parent feeds. `DtnGraphInput` nodes inside the
     /// body read them by index; a port's `from` (set by the parent) is the
     /// external producer.
@@ -40,7 +40,7 @@ impl DataGraph {
     /// `IrGraph::add_node` this is type-erased - a heterogeneous child list
     /// cannot keep each child's `Outputs` type - so a single-output child's
     /// producer is recovered with `.output_pin()`.
-    pub fn add_node(&mut self, node: impl AnyDataNode + 'static) -> OutputPins {
+    pub fn add_node(&mut self, node: impl ErasedDataNode + 'static) -> OutputPins {
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(Box::new(node));
@@ -73,7 +73,7 @@ impl DataGraph {
     /// first - so a child is expanded already wired. Children push straight into
     /// the target, so there is no index-offset splice step.
     fn expand_children(
-        nodes: Vec<Box<dyn AnyDataNode>>,
+        nodes: Vec<Box<dyn ErasedDataNode>>,
         graph: &mut IrGraph,
     ) -> Result<Vec<OutputPins>> {
         let mut expanded: Vec<OutputPins> = Vec::with_capacity(nodes.len());

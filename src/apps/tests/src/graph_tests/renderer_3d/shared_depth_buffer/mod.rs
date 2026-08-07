@@ -73,19 +73,18 @@ pub fn test() -> Result<Ir> {
     };
 
     let depth_stencil_attachment_1 = {
-        let mut depth_stencil_attachment_1 =
+        let mut attachment =
             DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
-        depth_stencil_attachment_1.size.connect(render_size);
-        graph.add_node(depth_stencil_attachment_1)?
+        attachment.size.connect(render_size);
+        graph.add_node(attachment)?
     };
     let color_attachment_1 = {
-        let mut color_attachment_1 =
-            DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-        color_attachment_1.size.connect(render_size);
-        color_attachment_1
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
-        graph.add_node(color_attachment_1)?
+        graph.add_node(attachment)?
     };
 
     let pass_1 = {
