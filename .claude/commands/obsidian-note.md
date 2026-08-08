@@ -40,6 +40,10 @@ The vault uses **plain `-` bullets**, not `- [ ]` checkboxes. Done items get har
 - `=> NO, [reasoning]` pattern when capturing rejected ideas
 - Match the existing voice of the target file (concise). Write new content in English even when a note has legacy French content - we're converging to English-only over time.
 
+## Never record shipped work
+
+The vault holds **only what is still open**. Never write a "Status: X shipped" section, a changelog of what landed, or a summary of how something was built - not even as context for the items that remain. When work completes, hard-delete the bullets it closed and leave the still-open ones; what shipped is recorded by the code and its post-mortem. If an open item needs to reference completed work, cite the post-mortem in one clause rather than describing it.
+
 ## Append-only
 
 - Never reflow or restructure existing content while in there.

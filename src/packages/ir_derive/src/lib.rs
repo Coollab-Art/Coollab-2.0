@@ -1,6 +1,7 @@
-//! Derive macro generating a node's `DataNode` impl and pin constructors. Split into
-//! its own crate because proc-macro code must live in a `proc-macro = true` crate; the
-//! `ir::InputPin`/`InputPinView` types it references live in `compiler-backend::ir`
+//! Derive macros for the node model: `DataNode` (a node's input-pin surface and pin
+//! constructors) and `StaticOutputs` (a node's fixed output set). Split into its own
+//! crate because proc-macro code must live in a `proc-macro = true` crate; the
+//! `ir::InputPin`/`InputPinView` types they reference live in `compiler-backend::ir`
 //! (reached through `::compiler_backend`, which works inside that crate too via
 //! its `extern crate self as compiler_backend`).
 
@@ -290,6 +291,99 @@ fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2
         Some(false) => quote! { ::core::option::Option::Some(&self.label) },
         None => quote! { ::core::option::Option::None },
     }
+}
+
+/// Generates the three impls a node's fixed output set needs - `StaticOutputs`,
+/// `ErasedOutputs` and `AddressedOutputs` - from the struct's fields alone, so a
+/// name, a data type and an output slot are each declared exactly once: the
+/// field's identifier, its type, its position. Every field must be an
+/// `OutputPin<Dty*>` (anything implementing `StaticOutputPin`).
+///
+/// Field naming matches `DataNode`'s input pins: the pin's name *is* the field
+/// identifier, so the two can never drift. Reach these through
+/// `impl_ir_node!`'s multi-output form for an atomic node; a composite with a
+/// fixed output set derives this and builds the struct itself in `expand_into`.
+///
+/// See `142-Typed Multi-Output Nodes.md`.
+#[proc_macro_derive(StaticOutputs)]
+pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+
+    let Data::Struct(data) = &input.data else {
+        return syn::Error::new_spanned(name, "this derive only applies to structs")
+            .to_compile_error()
+            .into();
+    };
+    let Fields::Named(fields) = &data.fields else {
+        return syn::Error::new_spanned(name, "this derive requires named fields")
+            .to_compile_error()
+            .into();
+    };
+    // Nothing needs a generic outputs struct yet, and supporting one means
+    // merging the struct's parameters with `AddressedOutputs`' own `N`.
+    if !input.generics.params.is_empty() {
+        return syn::Error::new_spanned(&input.generics, "a generic outputs struct is unsupported")
+            .to_compile_error()
+            .into();
+    }
+
+    let mut descriptors = Vec::new();
+    let mut addressed_fields = Vec::new();
+    let mut erased = Vec::new();
+    for (output, field) in fields.named.iter().enumerate() {
+        let ident = &field.ident;
+        let ty = &field.ty;
+        descriptors.push(quote! {
+            ::compiler_backend::ir::OutputPinSpec::new(
+                stringify!(#ident),
+                <#ty as ::compiler_backend::ir::StaticOutputPin>::DATA_TYPE,
+            )
+        });
+        addressed_fields.push(quote! {
+            #ident: <#ty as ::compiler_backend::ir::StaticOutputPin>::at(
+                ::compiler_backend::ir::OutputPinAddress { node, output: #output },
+            )
+        });
+        erased.push(quote! {
+            (
+                stringify!(#ident).to_owned(),
+                ::compiler_backend::ir::IntoOutputPin::into_output_pin(self.#ident),
+            )
+        });
+    }
+
+    quote! {
+        impl ::compiler_backend::ir::StaticOutputs for #name {
+            fn descriptors() -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+                ::std::vec![#( #descriptors ),*]
+            }
+            fn at_node(node: ::compiler_backend::ir::NodeIndex) -> Self {
+                Self { #( #addressed_fields, )* }
+            }
+        }
+
+        impl ::compiler_backend::ir::ErasedOutputs for #name {
+            fn erase(self) -> ::utils::Result<::compiler_backend::ir::OutputPins> {
+                ::core::result::Result::Ok(
+                    ::compiler_backend::ir::OutputPins::new(::std::vec![#( #erased ),*]),
+                )
+            }
+        }
+
+        /// Generic over the node: rebuilding the handle needs only the address,
+        /// since every output sits at a slot of the one node.
+        impl<N> ::compiler_backend::ir::AddressedOutputs<N> for #name {
+            type Handle = Self;
+            fn at_address(
+                index: ::compiler_backend::ir::NodeIndex,
+                _node: &N,
+            ) -> Self::Handle {
+                <Self as ::compiler_backend::ir::StaticOutputs>::at_node(index)
+            }
+        }
+    }
+    .into()
 }
 
 /// How many pins a field holds, or `None` when the field isn't a pin at all.

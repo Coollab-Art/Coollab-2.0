@@ -50,7 +50,7 @@ pub use ir_nodes::*;
 pub use pin::connected_pin;
 pub use pin::{
     ConnectInto, InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
-    StaticPinKind, TypedAtConstruction,
+    StaticOutputPin, StaticPinKind, TypedAtConstruction,
 };
 pub use ubo_layout::*;
 
@@ -238,9 +238,9 @@ impl DataNode for IrNode {
 /// A node with several outputs that are *all* statically typed and always
 /// present uses its own struct of named `OutputPin<T>` fields instead
 /// (`OrbitCameraOutputs`) - `OutputPins` is for a varying output *set*, not
-/// merely for more than one output. Such a struct has to implement
-/// `ErasedOutputs` and `AddressedOutputs<TheNode>` by hand; the four shapes
-/// above already do, and without them the node cannot enter a `DataGraph`.
+/// merely for more than one output. Such a struct carries
+/// `#[derive(StaticOutputs)]`, which derives everything the four shapes above
+/// implement by hand, from the fields alone.
 /// See `135-Dtn Nodes and Compiler Phases.md`, `94-Typed Node Creation.md`,
 /// `104-Zero-Output IrNodes.md`, `108-Pin-Model Overhaul.md`, and
 /// `117-Typed Producers.md`.
@@ -311,6 +311,28 @@ impl<T: ErasedOutputs> ErasedOutputs for Result<T> {
         self?.erase()
     }
 }
+
+/// A node's outputs when the output *set* is fixed at compile time: a struct of
+/// named `OutputPin<Dty*>` fields, so a consumer writes `outputs.view_proj`
+/// instead of `output_pin_named("view_proj")?.try_typed()?`. `descriptors()` is
+/// an associated fn because `output_pin_specs()` must answer *before* expansion,
+/// when no `Outputs` value exists yet.
+///
+/// **Never implemented by hand** - `#[derive(StaticOutputs)]` derives it from the
+/// fields, along with `ErasedOutputs` and `AddressedOutputs`, so a name, a data
+/// type and an output slot are each declared exactly once (the field's
+/// identifier, its type, its position). That is what makes "one producer per
+/// declared output" structural rather than a convention. A node then reaches
+/// these through `impl_ir_node!`'s multi-output form.
+/// See `142-Typed Multi-Output Nodes.md`.
+pub trait StaticOutputs: ErasedOutputs + Sized {
+    fn descriptors() -> Vec<OutputPinSpec>;
+    fn at_node(node: NodeIndex) -> Self;
+}
+
+/// Re-exported beside the trait so `use ir::StaticOutputs` brings in both
+/// (they live in separate namespaces), as with `DataNode` above.
+pub use ir_derive::StaticOutputs;
 
 /// The node-insertion surface `IrGraph` and `DataGraph` share: adding a node
 /// whose output is a single statically-typed pin - all a helper that only builds
@@ -415,20 +437,57 @@ pub trait IntoIrNode {
     fn into_node(self) -> IrNode;
 }
 
-/// For a single-output atomic node: implements `IntoIrNode` (its `IrNode` enum
-/// variant), `TypedDataNode` (the typed `add_node` handle) *and* the node's
-/// `output_pin_specs` descriptor, all from one output-type token - so the data type is
-/// declared once, in the node's own file. `boxed` wraps the enum payload in a
-/// `Box`. Invoke it next to the struct, iff the type is an atomic node: that
-/// invocation *is* the atomic/composite distinction. A node whose output shape
-/// isn't a single fixed token (`DtnConvertTo`, `DtnRenderPass`, `IrGraph`)
-/// hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+/// For an atomic node: implements `IntoIrNode` (its `IrNode` enum variant),
+/// `TypedDataNode` (the typed `add_node` handle) *and* the node's
+/// `output_pin_specs` descriptors, all from one output declaration - so the data
+/// types are declared once, in the node's own file. `boxed` wraps the enum
+/// payload in a `Box`. Invoke it next to the struct, iff the type is an atomic
+/// node: that invocation *is* the atomic/composite distinction.
+///
+/// Two forms, by output shape:
+/// - single output, from one data-type token:
+///   `impl_ir_node!(DtnImageSize => ImageSize, ImageSize);`
+/// - several outputs, all statically typed and always present, from a
+///   `#[derive(StaticOutputs)]` struct:
+///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
+///
+/// A node whose output *set* varies with its config (`DtnRenderPass`) or whose
+/// output type is only known at runtime (`DtnConvertTo`, `IrGraph`) hand-writes
+/// these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
+    ($ty:ident => outputs $outputs:ty, $variant:ident) => {
+        impl_ir_node!(@multi $ty => $outputs, $variant, self => $crate::ir::IrNode::$variant(self));
+    };
+    (boxed $ty:ident => outputs $outputs:ty, $variant:ident) => {
+        impl_ir_node!(@multi $ty => $outputs, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
+    };
     ($ty:ident => $data_type:ident, $variant:ident) => {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
     };
     (boxed $ty:ident => $data_type:ident, $variant:ident) => {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
+    };
+    (@multi $ty:ident => $outputs:ty, $variant:ident, $self:ident => $into:expr) => {
+        impl $crate::ir::IntoIrNode for $ty {
+            fn into_node($self) -> $crate::ir::IrNode {
+                $into
+            }
+        }
+        impl $crate::ir::TypedDataNode for $ty {
+            type Outputs = $outputs;
+            fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
+                let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                <$outputs as $crate::ir::StaticOutputs>::at_node(index)
+            }
+        }
+        impl $ty {
+            /// The node's output pin descriptors, straight off its `Outputs`
+            /// struct (feeds `DataNode::output_pin_specs`) - so the descriptors
+            /// and the typed handle cannot disagree.
+            pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::ir::OutputPinSpec> {
+                <$outputs as $crate::ir::StaticOutputs>::descriptors()
+            }
+        }
     };
     (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
         pastey::paste! {

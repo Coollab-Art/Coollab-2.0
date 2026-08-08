@@ -58,6 +58,9 @@ impl Operation for OpOrbitCameraDesc {
         let proj = glam::Mat4::perspective_rh(fov_y, aspect, 0.001, 10000.0);
         let view_proj = proj * view;
 
+        // Order must match the compiler's `OrbitCameraOutputs` field order - the
+        // one link the `StaticOutputs` derive cannot make, since `runtime` can't
+        // see that struct.
         Ok(vec![
             Data::Value(Value::Mat4(Mat4Value(view_proj))),
             Data::Value(Value::Vec3(Vec3Value(eye))),

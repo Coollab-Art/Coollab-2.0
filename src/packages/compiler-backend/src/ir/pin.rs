@@ -114,6 +114,24 @@ impl OutputPin<TypedAtConstruction> {
     }
 }
 
+/// An output pin whose data type is a compile-time fact - what the fields of a
+/// `StaticOutputs` struct are made of. Lets the `StaticOutputs` derive work from
+/// a whole field *type*, so it never parses inside the generics nor maps a
+/// data-type identifier by string.
+pub trait StaticOutputPin: Sized {
+    const DATA_TYPE: DataType;
+    fn at(address: OutputPinAddress) -> Self;
+}
+
+/// Every `Dty*` marker qualifies (each implements `WithDataType`);
+/// `TypedAtConstruction` deliberately does not - it has no static data type.
+impl<K: StaticPinKind + WithDataType> StaticOutputPin for OutputPin<K> {
+    const DATA_TYPE: DataType = K::DATA_TYPE;
+    fn at(address: OutputPinAddress) -> Self {
+        OutputPin::new(address)
+    }
+}
+
 /// Anything convertible into a runtime-typed `OutputPin<TypedAtConstruction>` -
 /// the erased handle the *pin-less* APIs need (they have no pin to connect
 /// into): `set_output` stores its address, `new_connected` builds a
