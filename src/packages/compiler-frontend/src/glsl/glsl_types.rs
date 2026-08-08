@@ -1,7 +1,12 @@
-//! Variable -> GLSL type mapping for UBO field emission. The UBO byte layout is
+//! The GLSL type name a UBO field is declared with, both directions:
+//! [`glsl_type`] to emit it from a variable, [`data_type_of_glsl_type`] to read
+//! it back. The two must stay in step - a type added to one and missed in the
+//! other wires a field to a producer of the wrong type. The UBO byte layout is
 //! computed by the backend (`compiler_backend::ir`), which must agree with the
 //! field types declared here.
 
+use runtime::operations::prelude::DataType;
+use utils::Result;
 use values::prelude::*;
 
 pub fn glsl_type(value: &ValueRef) -> &'static str {
@@ -31,6 +36,31 @@ pub fn glsl_type(value: &ValueRef) -> &'static str {
             "_cpu_only_not_a_gpu_type"
         }
     }
+}
+
+/// The `DataType` a UBO field declared with this GLSL type reflects back as -
+/// the inverse of `glsl_type`, and it must agree with the naga-type mapping in
+/// `shader_interface::reflect`, which is what actually types the field's pin.
+/// No `bool` arm on purpose: `ubo_type_override` declares a bool field as
+/// `uint`, so a bool never reaches a UBO under its own GLSL name.
+pub fn data_type_of_glsl_type(glsl_type: &str) -> Result<DataType> {
+    Ok(match glsl_type {
+        "float" => DataType::Float,
+        "int" => DataType::Int,
+        "uint" => DataType::Uint,
+        "vec2" => DataType::Vec2,
+        "vec3" => DataType::Vec3,
+        "vec4" => DataType::Vec4,
+        "ivec2" => DataType::IVec2,
+        "ivec3" => DataType::IVec3,
+        "ivec4" => DataType::IVec4,
+        "uvec2" => DataType::UVec2,
+        "uvec3" => DataType::UVec3,
+        "uvec4" => DataType::UVec4,
+        "mat3" => DataType::Mat3,
+        "mat4" => DataType::Mat4,
+        other => return Err(format!("'{other}' is not a supported UBO field type").into()),
+    })
 }
 
 /// Returns `Some((glsl_type_in_ubo, glsl_conversion_code))` if the variable's

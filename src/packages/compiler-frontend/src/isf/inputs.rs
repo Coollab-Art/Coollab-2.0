@@ -3,8 +3,8 @@
 
 use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
-use crate::glsl::{glsl_type, ubo_type_override};
-use crate::uniforms::{UniformProducers, producer_for_field};
+use crate::convert::convert_to_if_needed;
+use crate::glsl::{data_type_of_glsl_type, glsl_type, ubo_type_override};
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use std::collections::HashMap;
@@ -117,7 +117,7 @@ fn add_builtin_uniform(
     graph: &mut IrGraph,
 ) -> Result<()> {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let producer = producer_for_field(graph, producer, glsl_type)?;
+    let producer = convert_to_if_needed(graph, producer, data_type_of_glsl_type(glsl_type)?)?;
     uniforms.push((isf_name.to_owned(), producer));
     Ok(())
 }
@@ -420,7 +420,8 @@ fn add_value_input(
 
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    let field_producer = producer_for_field(graph, producer, ubo_glsl_type)?;
+    let field_producer =
+        convert_to_if_needed(graph, producer, data_type_of_glsl_type(ubo_glsl_type)?)?;
     uniforms.push((ubo_field_name, field_producer));
 
     Ok(input.NAME.clone())

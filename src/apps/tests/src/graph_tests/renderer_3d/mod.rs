@@ -10,6 +10,8 @@ graph_tests!(
     depth_only,
     gbuffer,
     instancing,
+    geometry_pass_instancing,
+    geometry_pass_textured_quad,
     shared_depth_buffer,
     vertex_buffer,
     vertex_range,

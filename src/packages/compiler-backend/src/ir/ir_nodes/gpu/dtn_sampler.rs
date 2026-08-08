@@ -26,9 +26,6 @@ impl Default for DtnSampler {
     fn default() -> Self {
         dtn_sampler_with_pins!({
             label: None,
-            address_mode_u: None,
-            address_mode_v: None,
-            address_mode_w: None,
             anisotropy: 1, // off
         })
     }

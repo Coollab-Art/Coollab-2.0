@@ -16,7 +16,6 @@ use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     has_varying_declarations,
 };
-use crate::uniforms::UniformProducers;
 use compiler_backend::ir::*;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;

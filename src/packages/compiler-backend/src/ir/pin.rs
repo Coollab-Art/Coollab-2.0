@@ -368,6 +368,8 @@ impl<K: PinKind> InputPinView for InputPin<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::{DataNode, OutputPinSpec};
+    use runtime::operations::prelude::DtyFloat;
 
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
     #[test]
@@ -413,5 +415,39 @@ mod tests {
                 .metadata
                 .is_none()
         );
+    }
+
+    /// One of each pin shape, so the derive's handling of all three is observable.
+    #[derive(Debug, DataNode)]
+    struct DtnPinShapes {
+        plain: InputPin<DtyFloat>,
+        optional: Option<InputPin<DtyFloat>>,
+        many: Vec<InputPin<DtyFloat>>,
+    }
+
+    impl DtnPinShapes {
+        fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+            Vec::new()
+        }
+    }
+
+    /// What lets a node reflecting a shader hand `DECLARED_PIN_NAMES` to the
+    /// reflection as its reserved-name list: it holds the pins named after a field
+    /// and *only* those. A `Vec` pin's names come from data the shader supplies, so
+    /// reserving one would reject an input that legitimately bears that name; an
+    /// optional pin is still field-named, so omitting it would let a shader input
+    /// shadow the pin.
+    #[test]
+    fn declared_pin_names_holds_the_field_named_pins_and_not_the_data_named_ones() {
+        assert_eq!(DtnPinShapes::DECLARED_PIN_NAMES, ["plain", "optional"]);
+    }
+
+    /// `_with_pins!` supplies every field-named pin, so a constructor only writes
+    /// the fields the derive can't know - a `Vec` pin's contents included.
+    #[test]
+    fn with_pins_supplies_the_plain_and_optional_pins() {
+        let node = dtn_pin_shapes_with_pins!({ many: Vec::new() });
+        assert_eq!(node.plain.name, "plain");
+        assert!(node.optional.is_none());
     }
 }

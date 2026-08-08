@@ -52,7 +52,6 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 ));
 - KILLIAN: and use the scope syntax to create nodes
 - KILLIAN: avoid abbreviations like v_buffer
-- JULES: reflect vertex buffer layout from shader code, and we should only have to specify the StepMode manually
 - KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
 - KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
   - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?

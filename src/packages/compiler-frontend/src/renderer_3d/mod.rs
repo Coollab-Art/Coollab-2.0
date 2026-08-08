@@ -1,3 +1,4 @@
+use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
 use compiler_backend::ir::{
     DataGraph, DtnOrbitCamera, DtnRenderSize, DtnVariable, ErasedDataNode, OutputPin,
 };
@@ -7,7 +8,6 @@ use utils::Result;
 use values::prelude::{ValueWithMetadata, Vec3Metadata, Vec3Value};
 use variables::prelude::{NamedVariable, VariableId};
 
-pub mod blinn_phong;
 pub mod model_parsing;
 pub mod pbr_deferred;
 pub mod wireframe;
@@ -37,13 +37,13 @@ pub fn compile_scene(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(camera)
     };
 
-    let image = pbr_deferred::compile_renderer(
-        &meshes,
-        &mut graph,
-        render_size,
-        camera.view_proj,
-        camera.eye_pos,
-    )?;
+    let image = {
+        let mut renderer = DtnPbrDeferredRenderer::new(meshes);
+        renderer.render_size.connect(render_size);
+        renderer.view_proj.connect(camera.view_proj);
+        renderer.eye_pos.connect(camera.eye_pos);
+        graph.add_node(renderer)
+    };
     graph.set_output(image);
     Ok(Box::new(graph))
 }

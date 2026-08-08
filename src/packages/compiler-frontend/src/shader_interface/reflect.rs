@@ -1,7 +1,8 @@
-//! Reflects a shader module's declared globals - the shader is the source of
-//! truth for its interface. Two outputs: the bind-group layouts
-//! (`reflect_bind_group_layouts`) and a uniform block's std140 field/offset
-//! layout (`reflect_ubo_layout`). See `110-Bind Groups from Shader Reflection.md`
+//! Reflects a shader module's declared interface - the shader is the source of
+//! truth for it. Three outputs: the bind-group layouts
+//! (`reflect_bind_group_layouts`), a uniform block's std140 field/offset layout
+//! (`reflect_ubo_layout`), and a vertex stage's `@location` inputs
+//! (`reflect_vertex_attributes`). See `110-Bind Groups from Shader Reflection.md`
 //! and `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use compiler_backend::ir::{self, UboField, UboLayout};
@@ -66,6 +67,121 @@ pub fn reflect_bind_group_layouts(
         layouts[group as usize].entries.push(entry);
     }
     Ok(layouts)
+}
+
+/// One `@location` input of a vertex stage, as the buffer that feeds it: the
+/// name it is declared under, and how many floats each vertex contributes.
+#[derive(Debug, Clone)]
+pub struct VertexAttribute {
+    pub name: String,
+    pub shader_location: u32,
+    pub components: usize,
+}
+
+impl VertexAttribute {
+    pub fn format(&self) -> Result<wgpu::VertexFormat> {
+        Ok(match self.components {
+            1 => wgpu::VertexFormat::Float32,
+            2 => wgpu::VertexFormat::Float32x2,
+            3 => wgpu::VertexFormat::Float32x3,
+            4 => wgpu::VertexFormat::Float32x4,
+            other => {
+                return Err(format!(
+                    "the '{}' vertex attribute has {other} components, which no vertex format covers",
+                    self.name
+                )
+                .into());
+            }
+        })
+    }
+}
+
+/// Reflects the `@vertex` entry point's `@location` inputs, in location order -
+/// one per vertex buffer the pipeline will want. Reads them off the entry
+/// point's arguments, whether declared inline or grouped in a struct;
+/// `@builtin` arguments (`vertex_index`, ...) are skipped, since the pipeline
+/// feeds those itself. Only float scalars and vectors are supported, matching
+/// the `Vec<f32>` a `DtnVertexBuffer` holds for now.
+pub fn reflect_vertex_attributes(module: &naga::Module) -> Result<Vec<VertexAttribute>> {
+    let entry_point = module
+        .entry_points
+        .iter()
+        .find(|entry_point| entry_point.stage == naga::ShaderStage::Vertex)
+        .ok_or("the vertex shader declares no @vertex entry point")?;
+
+    let mut attributes = Vec::new();
+    for argument in &entry_point.function.arguments {
+        match &argument.binding {
+            Some(binding) => {
+                push_vertex_attribute(
+                    module,
+                    argument.name.as_deref(),
+                    argument.ty,
+                    binding,
+                    &mut attributes,
+                )?;
+            }
+            // An unbound argument is the struct grouping the real inputs, each
+            // member carrying its own binding.
+            None => {
+                let naga::ir::TypeInner::Struct { members, .. } = &module.types[argument.ty].inner
+                else {
+                    return Err("a vertex entry-point argument has neither a @location/@builtin binding nor a struct type".into());
+                };
+                for member in members {
+                    let Some(binding) = &member.binding else {
+                        continue;
+                    };
+                    push_vertex_attribute(
+                        module,
+                        member.name.as_deref(),
+                        member.ty,
+                        binding,
+                        &mut attributes,
+                    )?;
+                }
+            }
+        }
+    }
+
+    attributes.sort_by_key(|attribute| attribute.shader_location);
+    Ok(attributes)
+}
+
+fn push_vertex_attribute(
+    module: &naga::Module,
+    name: Option<&str>,
+    ty: naga::Handle<naga::ir::Type>,
+    binding: &naga::ir::Binding,
+    attributes: &mut Vec<VertexAttribute>,
+) -> Result<()> {
+    let naga::ir::Binding::Location { location, .. } = binding else {
+        return Ok(()); // A @builtin the pipeline supplies itself.
+    };
+    let name =
+        name.ok_or_else(|| format!("the vertex input at @location({location}) is unnamed"))?;
+    attributes.push(VertexAttribute {
+        name: name.to_owned(),
+        shader_location: *location,
+        components: float_component_count(module, ty, name)?,
+    });
+    Ok(())
+}
+
+fn float_component_count(
+    module: &naga::Module,
+    ty: naga::Handle<naga::ir::Type>,
+    name: &str,
+) -> Result<usize> {
+    use naga::ir::{ScalarKind, TypeInner};
+    match &module.types[ty].inner {
+        TypeInner::Scalar(scalar) if scalar.kind == ScalarKind::Float => Ok(1),
+        TypeInner::Vector { size, scalar } if scalar.kind == ScalarKind::Float => Ok(*size as usize),
+        inner => Err(format!(
+            "the '{name}' vertex input has type {inner:?}; only float scalars and vectors are supported"
+        )
+        .into()),
+    }
 }
 
 pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<UboLayout> {
@@ -262,6 +378,105 @@ mod tests {
             .iter()
             .map(|entry| (entry.name.as_str(), entry.entry.binding))
             .collect()
+    }
+
+    fn parse_wgsl(code: &str) -> naga::Module {
+        naga::front::wgsl::parse_str(code).expect("test fixture should compile")
+    }
+
+    fn names_locations_and_components(attributes: &[VertexAttribute]) -> Vec<(&str, u32, usize)> {
+        attributes
+            .iter()
+            .map(|attribute| {
+                (
+                    attribute.name.as_str(),
+                    attribute.shader_location,
+                    attribute.components,
+                )
+            })
+            .collect()
+    }
+
+    /// The common shape: inputs grouped in a struct, declared out of location
+    /// order, alongside a `@builtin` the pipeline supplies itself.
+    #[test]
+    fn vertex_attributes_come_out_in_location_order_without_builtins() {
+        let module = parse_wgsl(
+            r"
+struct VertexInput {
+    @location(2) uv: vec2f,
+    @builtin(vertex_index) index: u32,
+    @location(0) position: vec3f,
+    @location(1) weight: f32,
+};
+
+@vertex
+fn main(model: VertexInput) -> @builtin(position) vec4f {
+    return vec4f(model.position, model.weight + model.uv.x + f32(model.index));
+}
+",
+        );
+        assert_eq!(
+            names_locations_and_components(&reflect_vertex_attributes(&module).unwrap()),
+            vec![("position", 0, 3), ("weight", 1, 1), ("uv", 2, 2)]
+        );
+    }
+
+    /// Inputs declared directly on the entry point, rather than grouped.
+    #[test]
+    fn inline_vertex_arguments_are_reflected() {
+        let module = parse_wgsl(
+            r"
+@vertex
+fn main(@location(0) position: vec3f, @location(1) color: vec4f) -> @builtin(position) vec4f {
+    return position.xyzz * color;
+}
+",
+        );
+        assert_eq!(
+            names_locations_and_components(&reflect_vertex_attributes(&module).unwrap()),
+            vec![("position", 0, 3), ("color", 1, 4)]
+        );
+    }
+
+    /// A bufferless vertex stage reads only builtins, so it wants no buffers.
+    #[test]
+    fn a_bufferless_vertex_stage_has_no_attributes() {
+        let module = parse_wgsl(
+            r"
+@vertex
+fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(index));
+}
+",
+        );
+        assert!(reflect_vertex_attributes(&module).unwrap().is_empty());
+    }
+
+    /// An integer attribute would need a non-float vertex format and a buffer
+    /// that isn't `Vec<f32>`, so it errors here rather than mis-feeding the draw.
+    #[test]
+    fn a_non_float_vertex_input_errors() {
+        let module = parse_wgsl(
+            r"
+@vertex
+fn main(@location(0) bone: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(bone));
+}
+",
+        );
+        assert!(reflect_vertex_attributes(&module).is_err());
+    }
+
+    #[test]
+    fn a_module_with_no_vertex_stage_errors() {
+        let module = parse_wgsl(
+            r"
+@fragment
+fn main() -> @location(0) vec4f { return vec4f(0.0); }
+",
+        );
+        assert!(reflect_vertex_attributes(&module).is_err());
     }
 
     const FULL_INTERFACE: &str = r"#version 450

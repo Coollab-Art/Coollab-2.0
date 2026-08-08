@@ -1,6 +1,6 @@
 //! Assembles a shader's reflected bind-group layouts into IR nodes and tracks
 //! their bind groups. Layout-driven, not shader-specific: it works off
-//! `ir::BindGroupLayout` descs (produced by `glsl::reflect_bind_group_layouts`
+//! `ir::BindGroupLayout` descs (produced by `shader_interface::reflect_bind_group_layouts`
 //! or any other source), so it carries no GLSL/naga knowledge. See
 //! `115-Bind Groups and Layouts as IR Nodes.md`.
 

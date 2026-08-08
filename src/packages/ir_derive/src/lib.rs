@@ -27,10 +27,13 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   out with `#[data_node(no_default)]` when another field has no `Default` of its
 ///   own or wants a non-default value;
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
-///   a struct literal, for exactly those hand-written constructors:
-///   `dtn_fft_with_pins!({ label: None, output_sample_count })`;
+///   a struct literal, plus `None` for every optional pin, for exactly those
+///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_sample_count })`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
-///   pin comes into being - so those names are field identifiers too.
+///   pin comes into being - so those names are field identifiers too;
+/// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a node
+///   whose remaining pins are built from data and must not collide with them
+///   (`DtnFullscreenPass` and `DtnGeometryPass`, reflecting a shader's interface).
 ///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
 /// `108-Pin-Model Overhaul.md`.
@@ -61,30 +64,41 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         .iter()
         .filter_map(|field| Some((field.ident.as_ref()?, pin_shape(&field.ty)?)))
         .collect();
-    let named_pins = named_pin_initializers(&pin_fields);
+    let injected_pins = with_pins_initializers(&pin_fields);
+    let has_plain_pin = pin_fields
+        .iter()
+        .any(|(_, shape)| matches!(shape, PinShape::One));
+    let declared_pin_names = declared_pin_names(&pin_fields);
     let pins = pin_enumeration(&pin_fields, Access::Shared);
     let pins_mut = pin_enumeration(&pin_fields, Access::Mutable);
     let setters = optional_pin_setters(fields);
     let label = label_body(fields);
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
-    // Both are pointless without a plain pin to name: the `Default` would be a
-    // field-wise `Default::default()` (duplicating `#[derive(Default)]`, or failing
-    // on a field that has none), and the macro would inject nothing.
-    let generated_default =
-        if named_pins.is_empty() || has_data_node_flag(&input.attrs, "no_default") {
-            quote! {}
-        } else {
-            generated_default(name, &input.generics, fields)
-        };
-    let with_pins_macro = if named_pins.is_empty() {
+    // Without a plain pin to name, the `Default` would be a field-wise
+    // `Default::default()` - duplicating `#[derive(Default)]`, or failing on a field
+    // that has none. The macro has the weaker requirement of anything to inject,
+    // since an optional pin contributes its `None` without needing a `Default`.
+    let generated_default = if !has_plain_pin || has_data_node_flag(&input.attrs, "no_default") {
         quote! {}
     } else {
-        with_pins_macro(name, &named_pins)
+        generated_default(name, &input.generics, fields)
+    };
+    let with_pins_macro = if injected_pins.is_empty() {
+        quote! {}
+    } else {
+        with_pins_macro(name, &injected_pins)
     };
 
     quote! {
         impl #impl_generics #name #ty_generics #where_clause {
+            /// The name of every pin the struct declares as a field of its own -
+            /// plain and optional alike, since both are named after their field.
+            /// `Vec` pins are absent: their names are computed per element, from
+            /// data the node only has at construction. So this is exactly the set
+            /// a node building data-driven pins must not collide with.
+            pub const DECLARED_PIN_NAMES: &'static [&'static str] = &[#( #declared_pin_names ),*];
+
             /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
             pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
                 let mut pins: ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
@@ -159,15 +173,29 @@ fn pin_enumeration(
         .collect()
 }
 
-/// Each plain pin named from its field identifier, so the two can't drift. Shared by
-/// the generated `Default` and the `_with_pins!` macro.
-fn named_pin_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
+/// What `_with_pins!` injects: each plain pin named from its field identifier, so the
+/// two can't drift, and each optional pin as `None` - the only state one can start in,
+/// since its `set_<field>` is the only way it comes into being. `Vec` pins are absent;
+/// their contents come from the data the constructor is holding.
+fn with_pins_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
-        .filter(|(_, shape)| matches!(shape, PinShape::One))
-        .map(|(field, _)| {
-            quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) }
+        .filter_map(|(field, shape)| match shape {
+            PinShape::One => {
+                Some(quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) })
+            }
+            PinShape::Optional => Some(quote! { #field: ::core::option::Option::None }),
+            PinShape::Many => None,
         })
+        .collect()
+}
+
+/// The field identifier of every pin named after one, for `DECLARED_PIN_NAMES`.
+fn declared_pin_names(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
+    pin_fields
+        .iter()
+        .filter(|(_, shape)| !matches!(shape, PinShape::Many))
+        .map(|(field, _)| quote! { stringify!(#field) })
         .collect()
 }
 

@@ -6,11 +6,12 @@
 //! Entry point: `isf::DtnIsf` (an ISF shader as a composite node). See
 //! `85-IrGraph and OpList.md` and `93-Compiler Frontend Backend Split.md`.
 
-mod bind_group_layouts;
 mod color_spaces;
+mod convert;
 mod convgraph;
 mod dtn_depth_to_image;
 mod dtn_fullscreen_pass;
+mod dtn_geometry_pass;
 mod dtn_initial_color_attachment;
 mod dtn_initial_depth_stencil_attachment;
 mod dtn_side_by_side;
@@ -18,17 +19,17 @@ mod dtn_square_render_size;
 mod glsl;
 mod parsing;
 mod plug_inputs;
-mod uniforms;
+mod shader_interface;
 
-pub use bind_group_layouts::*;
 pub use dtn_depth_to_image::*;
 pub use dtn_fullscreen_pass::*;
+pub use dtn_geometry_pass::*;
 pub use dtn_initial_color_attachment::*;
 pub use dtn_initial_depth_stencil_attachment::*;
 pub use dtn_side_by_side::*;
 pub use dtn_square_render_size::*;
-pub use glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 pub use plug_inputs::*;
+pub use shader_interface::{BindGroupLayouts, reflect_bind_group_layouts, reflect_ubo_layout};
 
 // The layer/linker stack is disabled pending its full redesign (it predates the
 // IR design and its only consumer, editor-dioxus, is excluded from the

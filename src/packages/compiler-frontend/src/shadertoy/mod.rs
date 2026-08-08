@@ -1,7 +1,7 @@
 use compiler_backend::ir::{
     DataNode, DtnConstant, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
     DtnShaderModule, DtnUniformBuffer, DtnVariable, IntoOutputPin, IrGraph, OutputPin,
-    OutputPinSpec, TypedDataNode,
+    OutputPinSpec, TypedDataNode, UniformProducers,
 };
 use runtime::operations::{
     prelude::{
@@ -10,6 +10,7 @@ use runtime::operations::{
     },
     wgpu,
 };
+use std::sync::LazyLock;
 use utils::{Error, Result, contains_keyword};
 use values::prelude::{
     ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
@@ -18,17 +19,30 @@ use values::prelude::{
 use variables::prelude::{NamedVariable, VariableId};
 
 use crate::DtnInitialColorAttachment;
-use crate::bind_group_layouts::BindGroupLayouts;
+use crate::convert::convert_to_if_needed;
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    naga_module_to_wgsl, reflect_bind_group_layouts, reflect_ubo_layout,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, data_type_of_glsl_type,
+    glsl_to_naga_module, naga_module_to_wgsl,
 };
-use crate::uniforms::{UniformProducers, connect_uniforms, producer_for_field};
+use crate::shader_interface::BindGroupLayouts;
+use crate::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
 
 /// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
 /// reflected back by that name (`reflect_ubo_layout`).
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
+
+// TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
+// GLSL) once our naga fork is bumped to match wgpu's naga version, so we
+// don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
+const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
+
+/// [`VERTEX_WGSL`] parsed once for the process rather than once per Shadertoy -
+/// the source is a constant, so every parse would produce the same module.
+static VERTEX_MODULE: LazyLock<std::result::Result<naga::Module, String>> = LazyLock::new(|| {
+    naga::front::wgsl::parse_str(VERTEX_WGSL)
+        .map_err(|error| format!("failed to parse the Shadertoy vertex shader: {error}"))
+});
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
@@ -255,7 +269,7 @@ fn add_builtin_uniform(
     graph: &mut IrGraph,
 ) -> Result<()> {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let producer = producer_for_field(graph, producer, glsl_type)?;
+    let producer = convert_to_if_needed(graph, producer, data_type_of_glsl_type(glsl_type)?)?;
     uniforms.push((isf_name.to_owned(), producer));
     Ok(())
 }
@@ -323,7 +337,7 @@ fn create_ubo_node(
     let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
     let mut ubo = DtnUniformBuffer::new(layout);
     ubo.label = Some(format!("Uniforms ({isf_name})"));
-    connect_uniforms(&mut ubo, uniforms)?;
+    ubo.connect_uniforms(uniforms)?;
     Ok(graph.add_node(ubo))
 }
 
@@ -336,19 +350,14 @@ pub(super) fn create_render_pass_node(
     // Create the shader node
     let label = format!("'{isf_name}'");
 
-    // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
-    // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
-    // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-    const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
     let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
     let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,
     ));
-    let vertex_module = naga::front::wgsl::parse_str(VERTEX_WGSL)
-        .map_err(|error| format!("failed to parse the Shadertoy vertex shader: {error}"))?;
+    let vertex_module = VERTEX_MODULE.as_ref().map_err(String::clone)?;
     let reflected_layouts = reflect_bind_group_layouts(&[
-        (&vertex_module, wgpu::ShaderStages::VERTEX),
+        (vertex_module, wgpu::ShaderStages::VERTEX),
         (fragment_module, wgpu::ShaderStages::FRAGMENT),
     ])?;
     let mut layouts = BindGroupLayouts::add_to_graph(graph, reflected_layouts, &label);

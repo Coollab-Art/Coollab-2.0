@@ -50,6 +50,10 @@ impl Default for PbrMaterial {
     }
 }
 
+/// One mesh's vertex attributes, in the flat float layout a `DtnVertexBuffer`
+/// holds. No element count: it follows from `indices` and the vertex count, and
+/// a field that can contradict the buffers is worth not having.
+#[derive(Clone, Debug)]
 pub struct MeshData {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
@@ -57,9 +61,13 @@ pub struct MeshData {
     pub tangents: Option<Vec<f32>>,
     pub bitangents: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
-    pub vertex_count: u32,
-    pub element_count: u32,
     pub material: PbrMaterial,
+}
+
+impl MeshData {
+    pub fn vertex_count(&self) -> usize {
+        self.positions.len() / 3
+    }
 }
 
 fn extract_texture(
@@ -180,17 +188,10 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
             None
         };
 
-        let (indices, element_count) = if mesh.has_triangles() {
-            let idx_vec: Vec<u32> = mesh.triangle_indices_iter().collect();
-            let count = idx_vec.len() as u32;
-            if count == 0 {
-                (None, vertex_count)
-            } else {
-                (Some(idx_vec), count)
-            }
-        } else {
-            (None, vertex_count)
-        };
+        let indices = mesh
+            .has_triangles()
+            .then(|| mesh.triangle_indices_iter().collect::<Vec<u32>>())
+            .filter(|indices| !indices.is_empty());
 
         let mut pbr_mat = PbrMaterial::default();
         if let Some(mat) = scene.material(mesh.material_index()) {
@@ -242,8 +243,6 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
             tangents,
             bitangents,
             indices,
-            vertex_count,
-            element_count,
             material: pbr_mat,
         });
     }

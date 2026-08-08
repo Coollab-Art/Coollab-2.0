@@ -1,22 +1,18 @@
-use crate::bind_group_layouts::BindGroupLayouts;
-use crate::glsl::{reflect_bind_group_layouts, reflect_ubo_layout};
 use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
-use crate::uniforms::connect_uniforms;
-use crate::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachment};
+use crate::{
+    DtnFullscreenPass, DtnGeometryPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
+};
 use compiler_backend::ir::{
-    DataGraph, DataNode, DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment,
-    DtnFlatColorImage, DtnIndexBuffer, DtnLoadImage, DtnLoadImageFromMemory, DtnRenderPass,
-    DtnRenderPipeline, DtnSampler, DtnShaderModule, DtnUniformBuffer, DtnVertexBuffer,
-    DtnVertexBufferLayout, IntoOutputPin, OutputPin, OutputPins, UboField, UboLayout,
-    default_depth_stencil_state,
+    DataNode, DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment, DtnFlatColorImage,
+    DtnLoadImage, DtnLoadImageFromMemory, DtnSampler, InputPin, IrGraph, OutputPin, OutputPinSpec,
+    OutputPins, TypedDataNode,
 };
 use runtime::operations::prelude::{
-    DataType, DtyBindGroup, DtyColorAttachment, DtyImage, DtyImageSize, DtyMat4, DtySampler,
-    DtyVec3, MipmapMode, SamplerFilter, ShaderStage,
+    DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, PathValue, UintValue, Vec4Value};
+use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets, in the order the fragment shader writes them.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -36,403 +32,206 @@ const TRANSPARENT: ColorValue = ColorValue {
     a: 0.0,
 };
 
-/// Deferred PBR: one G-buffer pass per mesh writing albedo / normal / composite
-/// plus depth, then a single fullscreen lighting pass accumulating into the
-/// composite target. Returns the lit image.
-pub fn compile_renderer(
-    meshes: &[MeshData],
-    graph: &mut DataGraph,
-    render_size: OutputPin<DtyImageSize>,
-    view_proj: OutputPin<DtyMat4>,
-    eye_pos: OutputPin<DtyVec3>,
-) -> Result<OutputPin<DtyImage>> {
-    if meshes.is_empty() {
-        return Err("the model has no mesh to render".into());
-    }
-
-    let gbuffer = compile_gbuffer_passes(meshes, graph, render_size, view_proj, eye_pos)?;
-    compile_lighting_pass(graph, render_size, &gbuffer)
+/// Deferred PBR: one G-buffer `DtnGeometryPass` per mesh writing albedo / normal
+/// / composite plus depth, then a single `DtnFullscreenPass` accumulating light
+/// into the composite target. Outputs the lit image.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnPbrDeferredRenderer {
+    pub label: Option<String>,
+    pub render_size: InputPin<DtyImageSize>,
+    pub view_proj: InputPin<DtyMat4>,
+    pub eye_pos: InputPin<DtyVec3>,
+    meshes: Vec<MeshData>,
 }
 
-fn compile_gbuffer_passes(
-    meshes: &[MeshData],
-    graph: &mut DataGraph,
-    render_size: OutputPin<DtyImageSize>,
-    view_proj: OutputPin<DtyMat4>,
-    eye_pos: OutputPin<DtyVec3>,
-) -> Result<OutputPins> {
-    let vertex_shader_source = include_str!("./gbuffer_vertex.wgsl");
-    let fragment_shader_source = include_str!("./gbuffer_fragment.wgsl");
-    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source)
-        .map_err(|error| format!("the G-buffer vertex shader does not compile: {error}"))?;
-    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source)
-        .map_err(|error| format!("the G-buffer fragment shader does not compile: {error}"))?;
+impl DtnPbrDeferredRenderer {
+    pub fn new(meshes: Vec<MeshData>) -> Self {
+        Self {
+            meshes,
+            ..Self::default()
+        }
+    }
 
-    let mut layouts = BindGroupLayouts::add_to_graph(
-        graph,
-        reflect_bind_group_layouts(&[
-            (&parsed_vertex, wgpu::ShaderStages::VERTEX),
-            (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
-        ])?,
-        "GBuffer Material",
-    );
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
+}
 
-    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
-        vertex_shader_source,
-        ShaderStage::Vertex,
-    ));
-    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
-        fragment_shader_source,
-        ShaderStage::Fragment,
-    ));
+impl TypedDataNode for DtnPbrDeferredRenderer {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let render_size = self
+            .render_size
+            .producer()
+            .ok_or("the 'render_size' pin is unplugged")?;
+        let view_proj = self
+            .view_proj
+            .producer()
+            .ok_or("the 'view_proj' pin is unplugged")?;
+        let eye_pos = self
+            .eye_pos
+            .producer()
+            .ok_or("the 'eye_pos' pin is unplugged")?;
 
-    // One buffer per vertex attribute, each at the shader location its name maps to.
-    let attribute_layouts: Vec<_> = VERTEX_ATTRIBUTES
-        .iter()
-        .enumerate()
-        .map(|(shader_location, attribute)| {
-            graph.add_node(vertex_buffer_layout(attribute, shader_location as u32))
-        })
-        .collect();
-
-    let camera_uniform_buffer = {
-        let mut uniform_buffer =
-            DtnUniformBuffer::new(reflect_ubo_layout(&parsed_vertex, "Camera")?);
-        uniform_buffer.label = Some("CameraUniforms".into());
-        uniform_buffer.input_pin("view_proj")?.connect(view_proj)?;
-        uniform_buffer.input_pin("eye_pos")?.connect(eye_pos)?;
-        graph.add_node(uniform_buffer)
-    };
-    let camera_bind_group = layouts.build_bind_group(
-        graph,
-        1,
-        Some("Camera".into()),
-        vec![("camera".to_owned(), camera_uniform_buffer.into_output_pin())],
-    )?;
-
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.label = Some("GBuffer".into());
-        pipeline.color_targets = vec![
-            ALBEDO_FORMAT.into(),
-            NORMAL_FORMAT.into(),
-            COMPOSITE_FORMAT.into(),
-        ];
-        pipeline.primitive = wgpu::PrimitiveState {
+        // Everything the meshes share, configured once and cloned per draw.
+        let mut pass_template = DtnGeometryPass::new(
+            include_str!("./gbuffer_vertex.wgsl"),
+            include_str!("./gbuffer_fragment.wgsl"),
+        )?;
+        pass_template.primitive_state = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             polygon_mode: wgpu::PolygonMode::Fill,
             cull_mode: Some(wgpu::Face::Back),
             ..Default::default()
         };
-        pipeline.depth_stencil_state = Some(wgpu::DepthStencilState {
-            depth_write_enabled: Some(true),
-            ..default_depth_stencil_state(DEPTH_FORMAT)
-        });
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
-        for layout in attribute_layouts {
-            pipeline.add_vertex_buffer_layout(layout);
-        }
-        layouts.connect_to_pipeline(&mut pipeline);
-        graph.add_node(pipeline)
-    };
+        pass_template.depth_format = Some(DEPTH_FORMAT);
+        pass_template.render_size.connect(render_size);
+        pass_template.input_pin("view_proj")?.connect(view_proj)?;
+        pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
 
-    let mut previous_pass: Option<OutputPins> = None;
-    for (i, mesh) in meshes.iter().enumerate() {
-        let mut pass = DtnRenderPass::new();
-        pass.label = Some(format!("GBuffer {i}"));
-        pass.render_size.connect(render_size);
-        pass.pipeline.connect(pipeline);
+        let mut previous_pass: Option<OutputPins> = None;
+        for (i, mesh) in self.meshes.into_iter().enumerate() {
+            let mut pass = pass_template.clone();
+            pass.label = Some(format!("GBuffer {i}"));
 
-        match &previous_pass {
-            // Subsequent passes load the previous pass's targets.
-            Some(previous) => {
-                for target in ["albedo", "normal", "composite"] {
-                    let mut color = DtnColorAttachment::new();
-                    color.image.connect(previous.output_pin_named(target)?)?;
-                    pass.add_color_attachment(target, graph.add_node(color));
+            match &previous_pass {
+                // Subsequent passes load the previous pass's targets.
+                Some(previous) => {
+                    for (target, format) in TARGETS {
+                        let attachment = {
+                            let mut color = DtnColorAttachment::new();
+                            color.image.connect(previous.output_pin_named(target)?)?;
+                            graph.add_node(color)
+                        };
+                        pass.add_color_target(target, format, attachment);
+                    }
+                    let depth_attachment = {
+                        let mut depth = DtnDepthStencilAttachment::new();
+                        depth.depth.connect(previous.output_pin_named("depth")?)?;
+                        graph.add_node(depth)
+                    };
+                    pass.set_depth_stencil_attachment(depth_attachment);
                 }
-                let mut depth = DtnDepthStencilAttachment::new();
-                depth.depth.connect(previous.output_pin_named("depth")?)?;
-                pass.set_depth_stencil_attachment(graph.add_node(depth));
-            }
-            // The first pass clears them.
-            None => {
-                for (target, format) in [
-                    ("albedo", ALBEDO_FORMAT),
-                    ("normal", NORMAL_FORMAT),
-                    ("composite", COMPOSITE_FORMAT),
-                ] {
-                    pass.add_color_attachment(
-                        target,
-                        initial_color_attachment(graph, render_size, format, TRANSPARENT),
-                    );
+                // The first pass clears them.
+                None => {
+                    for (target, format) in TARGETS {
+                        let attachment = {
+                            let mut attachment = DtnInitialColorAttachment::new(format);
+                            attachment.size.connect(render_size);
+                            attachment
+                                .clear_color
+                                .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+                            graph.add_node(attachment)?
+                        };
+                        pass.add_color_target(target, format, attachment);
+                    }
+                    let depth_attachment = {
+                        let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+                        depth.size.connect(render_size);
+                        graph.add_node(depth)?
+                    };
+                    pass.set_depth_stencil_attachment(depth_attachment);
                 }
-                let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
-                depth.size.connect(render_size);
-                pass.set_depth_stencil_attachment(graph.add_node(depth));
             }
+
+            connect_material(graph, &mut pass, &mesh, render_size)?;
+
+            let vertex_count = mesh.vertex_count();
+            pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, mesh.positions)?;
+            pass.add_vertex_buffer(&["normal"], wgpu::VertexStepMode::Vertex, mesh.normals)?;
+            for (attribute, data, components) in [
+                ("uv", mesh.uvs, 2),
+                ("tangent", mesh.tangents, 3),
+                ("bitangent", mesh.bitangents, 3),
+            ] {
+                let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
+                pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
+            }
+            pass.indices = mesh.indices;
+
+            previous_pass = Some(graph.add_node(pass)?);
         }
 
-        pass.add_bind_group(material_bind_group(graph, &mut layouts, mesh, render_size)?);
-        pass.add_bind_group(camera_bind_group);
-
-        for attribute in VERTEX_ATTRIBUTES {
-            let mut buffer = DtnVertexBuffer::new();
-            buffer.label = Some(attribute.name.to_owned());
-            buffer.data = (attribute.data)(mesh);
-            pass.add_vertex_buffer(graph.add_node(buffer));
-        }
-        if let Some(indices) = &mesh.indices {
-            let mut index_buffer = DtnIndexBuffer::new();
-            index_buffer.data = indices.clone();
-            pass.set_index_buffer(graph.add_node(index_buffer));
-        }
-        pass.vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(mesh.element_count))));
-
-        previous_pass = Some(graph.add_node(pass));
+        let gbuffer = previous_pass.ok_or("the model has no mesh to render")?;
+        lighting_pass(graph, render_size, &gbuffer)
     }
-
-    layouts.verify_all_bind_groups_created()?;
-    // The loop ran at least once: `meshes` was checked non-empty by the caller.
-    previous_pass.ok_or_else(|| "no G-buffer pass was built".into())
 }
 
+/// The G-buffer's color targets, named as the attachments and output pins that
+/// carry them from one mesh's pass to the next.
+const TARGETS: [(&str, wgpu::TextureFormat); 3] = [
+    ("albedo", ALBEDO_FORMAT),
+    ("normal", NORMAL_FORMAT),
+    ("composite", COMPOSITE_FORMAT),
+];
+
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into
-/// its composite target (additive blend), so it loads that image rather than
-/// clearing a fresh one - which is why this doesn't use `DtnFullscreenPass`.
-fn compile_lighting_pass(
-    graph: &mut DataGraph,
+/// its composite target, so it blends additively into that image rather than
+/// clearing a fresh one.
+fn lighting_pass(
+    graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer: &OutputPins,
 ) -> Result<OutputPin<DtyImage>> {
-    let vertex_shader_source = include_str!("./light_vertex.wgsl");
-    let fragment_shader_source = include_str!("./light_fragment.wgsl");
-    let parsed_vertex = naga::front::wgsl::parse_str(vertex_shader_source)
-        .map_err(|error| format!("the lighting vertex shader does not compile: {error}"))?;
-    let parsed_fragment = naga::front::wgsl::parse_str(fragment_shader_source)
-        .map_err(|error| format!("the lighting fragment shader does not compile: {error}"))?;
-
-    let mut layouts = BindGroupLayouts::add_to_graph(
-        graph,
-        reflect_bind_group_layouts(&[
-            (&parsed_vertex, wgpu::ShaderStages::VERTEX),
-            (&parsed_fragment, wgpu::ShaderStages::FRAGMENT),
-        ])?,
-        "Lighting",
-    );
-
-    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
-        vertex_shader_source,
-        ShaderStage::Vertex,
-    ));
-    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
-        fragment_shader_source,
-        ShaderStage::Fragment,
-    ));
-
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.label = Some("Lighting".into());
-        pipeline.color_targets = vec![wgpu::ColorTargetState {
-            format: COMPOSITE_FORMAT,
-            blend: Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent::REPLACE,
-            }),
-            write_mask: wgpu::ColorWrites::ALL,
-        }];
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
-        layouts.connect_to_pipeline(&mut pipeline);
-        graph.add_node(pipeline)
-    };
-
-    let bind_group = layouts.build_bind_group(
-        graph,
-        0,
-        Some("Lighting".into()),
-        vec![
-            (
-                "t_albedo".to_owned(),
-                gbuffer.output_pin_named("albedo")?.into_output_pin(),
-            ),
-            (
-                "t_normal".to_owned(),
-                gbuffer.output_pin_named("normal")?.into_output_pin(),
-            ),
-        ],
-    )?;
-    layouts.verify_all_bind_groups_created()?;
-
-    let mut pass = DtnRenderPass::new();
+    let mut pass = DtnFullscreenPass::new(include_str!("./light_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Lighting".into());
+    pass.blend = Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent::REPLACE,
+    });
     pass.render_size.connect(render_size);
-    pass.pipeline.connect(pipeline);
-    pass.add_bind_group(bind_group);
+    pass.input_pin("t_albedo")?
+        .connect(gbuffer.output_pin_named("albedo")?)?;
+    pass.input_pin("t_normal")?
+        .connect(gbuffer.output_pin_named("normal")?)?;
 
-    let mut composite = DtnColorAttachment::new();
-    composite
-        .image
-        .connect(gbuffer.output_pin_named("composite")?)?;
-    pass.add_color_attachment("out", graph.add_node(composite));
-    // Bufferless: three vertices, no vertex or index buffer.
-    pass.vertex_end
-        .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+    let composite = {
+        let mut composite = DtnColorAttachment::new();
+        composite
+            .image
+            .connect(gbuffer.output_pin_named("composite")?)?;
+        graph.add_node(composite)
+    };
+    pass.color_attachment.connect(composite);
 
-    graph
-        .add_node(pass)
-        .output_pin_named("out")?
-        .try_typed::<DtyImage>()
+    graph.add_node(pass)
 }
 
-/// A vertex attribute the G-buffer shaders declare, in shader-location order.
-/// `data` falls back to zeros for the attributes a model may omit, so every mesh
-/// feeds the same buffer set the pipeline's layouts expect.
-struct VertexAttribute {
-    name: &'static str,
-    components: usize,
-    data: fn(&MeshData) -> Vec<f32>,
-}
-
-const VERTEX_ATTRIBUTES: &[VertexAttribute] = &[
-    VertexAttribute {
-        name: "Position",
-        components: 3,
-        data: |mesh| mesh.positions.clone(),
-    },
-    VertexAttribute {
-        name: "Normal",
-        components: 3,
-        data: |mesh| mesh.normals.clone(),
-    },
-    VertexAttribute {
-        name: "UV",
-        components: 2,
-        data: |mesh| zeros_if_absent(&mesh.uvs, mesh.vertex_count, 2),
-    },
-    VertexAttribute {
-        name: "Tangent",
-        components: 3,
-        data: |mesh| zeros_if_absent(&mesh.tangents, mesh.vertex_count, 3),
-    },
-    VertexAttribute {
-        name: "Bitangent",
-        components: 3,
-        data: |mesh| zeros_if_absent(&mesh.bitangents, mesh.vertex_count, 3),
-    },
-];
-
-fn zeros_if_absent(data: &Option<Vec<f32>>, vertex_count: u32, components: usize) -> Vec<f32> {
-    data.clone()
-        .unwrap_or_else(|| vec![0.0; vertex_count as usize * components])
-}
-
-fn vertex_buffer_layout(
-    attribute: &VertexAttribute,
-    shader_location: u32,
-) -> DtnVertexBufferLayout {
-    let mut layout = DtnVertexBufferLayout::new(
-        (attribute.components * std::mem::size_of::<f32>()) as wgpu::BufferAddress,
-        wgpu::VertexStepMode::Vertex,
-        vec![wgpu::VertexAttribute {
-            offset: 0,
-            shader_location,
-            format: match attribute.components {
-                2 => wgpu::VertexFormat::Float32x2,
-                _ => wgpu::VertexFormat::Float32x3,
-            },
-        }],
-    );
-    layout.label = Some(attribute.name.to_owned());
-    layout
-}
-
-/// The material UBO's layout, hardcoded rather than reflected because the
-/// G-buffer fragment declares it behind a texture-heavy group whose reflection
-/// we only use for the bindings.
-// TODO(Compiler) reflect this from the shader like every other UBO, so the two
-// can't drift apart.
-fn material_ubo_layout() -> UboLayout {
-    UboLayout {
-        size: 48,
-        fields: vec![
-            UboField {
-                name: "base_color".into(),
-                offset: 0,
-                data_type: DataType::Vec4,
-            },
-            UboField {
-                name: "emissive".into(),
-                offset: 16,
-                data_type: DataType::Vec4,
-            },
-            UboField {
-                name: "metallic".into(),
-                offset: 32,
-                data_type: DataType::Float,
-            },
-            UboField {
-                name: "roughness".into(),
-                offset: 36,
-                data_type: DataType::Float,
-            },
-        ],
-    }
-}
-
-/// The per-mesh material group: its uniform block, plus a texture + sampler pair
-/// per PBR map (a flat fallback image where the model has no map).
-fn material_bind_group(
-    graph: &mut DataGraph,
-    layouts: &mut BindGroupLayouts,
+/// The mesh's material: the uniform block's fields, plus a texture + sampler
+/// pair per PBR map (a flat fallback image where the model has no map).
+fn connect_material(
+    graph: &mut IrGraph,
+    pass: &mut DtnGeometryPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
-) -> Result<OutputPin<DtyBindGroup>> {
+) -> Result<()> {
     let material = &mesh.material;
 
-    let uniform_buffer = {
-        let mut uniform_buffer = DtnUniformBuffer::new(material_ubo_layout());
-        // The shader declares both as vec4, and `connect_uniforms` wants a
-        // producer of the field's own type - a Color would need an explicit
-        // convert node in between.
-        let base_color = graph
-            .add_node(DtnConstant::new(Vec4Value(glam::Vec4::from_array(
+    // The shader declares both colors as vec4, and a pin wants a producer of its
+    // own type - a Color would need an explicit convert node in between.
+    pass.input_pin("base_color")?
+        .connect(
+            graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::from_array(
                 material.base_color,
-            ))))
-            .into_output_pin();
-        let emissive = graph
-            .add_node(DtnConstant::new(Vec4Value(glam::Vec4::new(
-                material.emissive[0],
-                material.emissive[1],
-                material.emissive[2],
-                1.0,
-            ))))
-            .into_output_pin();
-        let metallic = graph
-            .add_node(DtnConstant::new(FloatValue(material.metallic)))
-            .into_output_pin();
-        let roughness = graph
-            .add_node(DtnConstant::new(FloatValue(material.roughness)))
-            .into_output_pin();
-        connect_uniforms(
-            &mut uniform_buffer,
-            vec![
-                ("base_color".into(), base_color),
-                ("emissive".into(), emissive),
-                ("metallic".into(), metallic),
-                ("roughness".into(), roughness),
-            ],
+            )))),
         )?;
-        graph.add_node(uniform_buffer)
-    };
+    pass.input_pin("emissive")?
+        .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::new(
+            material.emissive[0],
+            material.emissive[1],
+            material.emissive[2],
+            1.0,
+        )))))?;
+    pass.input_pin("metallic")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic))))?;
+    pass.input_pin("roughness")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness))))?;
 
-    let mut entries = vec![("material".to_owned(), uniform_buffer.into_output_pin())];
     const WHITE: ColorValue = ColorValue {
         r: 1.0,
         g: 1.0,
@@ -474,14 +273,14 @@ fn material_bind_group(
                 sampler(graph, SamplerFilter::Nearest, MipmapMode::Off, 1),
             ),
         };
-        entries.push((format!("t_{name}"), image.into_output_pin()));
-        entries.push((format!("s_{name}"), sampler.into_output_pin()));
+        pass.input_pin(&format!("t_{name}"))?.connect(image)?;
+        pass.input_pin(&format!("s_{name}"))?.connect(sampler)?;
     }
 
-    layouts.build_bind_group(graph, 0, Some("GBuffer".into()), entries)
+    Ok(())
 }
 
-fn texture_image(graph: &mut DataGraph, texture: &TextureInfo) -> OutputPin<DtyImage> {
+fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> OutputPin<DtyImage> {
     match &texture.source {
         TextureSource::File(path) => {
             let mut load = DtnLoadImage::new();
@@ -498,7 +297,7 @@ fn texture_image(graph: &mut DataGraph, texture: &TextureInfo) -> OutputPin<DtyI
 }
 
 fn flat_fallback_image(
-    graph: &mut DataGraph,
+    graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
     color: ColorValue,
 ) -> OutputPin<DtyImage> {
@@ -509,7 +308,7 @@ fn flat_fallback_image(
 }
 
 fn sampler(
-    graph: &mut DataGraph,
+    graph: &mut IrGraph,
     filter: SamplerFilter,
     mipmap_mode: MipmapMode,
     anisotropy: u16,
@@ -523,18 +322,4 @@ fn sampler(
         .connect(graph.add_node(DtnConstant::new(mipmap_mode)));
     sampler.anisotropy = anisotropy;
     graph.add_node(sampler)
-}
-
-fn initial_color_attachment(
-    graph: &mut DataGraph,
-    render_size: OutputPin<DtyImageSize>,
-    format: wgpu::TextureFormat,
-    clear_color: ColorValue,
-) -> OutputPin<DtyColorAttachment> {
-    let mut attachment = DtnInitialColorAttachment::new(format);
-    attachment.size.connect(render_size);
-    attachment
-        .clear_color
-        .connect(graph.add_node(DtnConstant::new(clear_color)));
-    graph.add_node(attachment)
 }

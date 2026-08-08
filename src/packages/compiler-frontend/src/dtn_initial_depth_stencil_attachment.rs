@@ -29,7 +29,6 @@ impl DtnInitialDepthStencilAttachment {
         dtn_initial_depth_stencil_attachment_with_pins!({
             label: None,
             format,
-            clear_depth: None,
         })
     }
 
