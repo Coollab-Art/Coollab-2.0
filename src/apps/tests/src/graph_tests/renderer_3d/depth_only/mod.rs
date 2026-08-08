@@ -1,8 +1,9 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{DtnDepthToImage, DtnInitialDepthStencilAttachment};
-use runtime::operations::{prelude::ShaderStage, wgpu};
-use values::prelude::UintValue;
+use compiler_frontend::{DtnDepthToImage, DtnGeometryPass, DtnInitialDepthStencilAttachment};
+use runtime::operations::wgpu;
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Renders a cube into a depth texture with *no color attachments* (a depth-only
 /// pass, like a shadow-map / depth-prepass), then visualizes the depth as
@@ -34,70 +35,27 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         20, 21, 22, 22, 23, 20, // Bottom
     ];
 
-    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
-        3 * 4, // array_stride: 3 floats (X,Y,Z) * 4 bytes each
-        wgpu::VertexStepMode::Vertex,
-        vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
-            offset: 0,
-            shader_location: 0,
-        }],
-    ));
-    let vertex_buffer = {
-        let mut vertex_buffer = DtnVertexBuffer::new();
-        vertex_buffer.data = vertices;
-        graph.add_node(vertex_buffer)
-    };
-    let index_count = indices.len() as u32;
-    let index_buffer = {
-        let mut index_buffer = DtnIndexBuffer::new();
-        index_buffer.data = indices;
-        graph.add_node(index_buffer)
-    };
-
-    let vertex = graph.add_node(DtnShaderModule::wgsl(
-        include_str!("./vertex.wgsl"),
-        ShaderStage::Vertex,
-    ));
-    let fragment = graph.add_node(DtnShaderModule::wgsl(
-        include_str!("./depth_fragment.wgsl"),
-        ShaderStage::Fragment,
-    ));
-
-    // Depth-only pipeline: no color targets.
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.depth_stencil_state = Some(default_depth_stencil_state(
-            wgpu::TextureFormat::Depth32Float,
-        ));
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
-        graph.add_node(pipeline)
-    };
-
     let render_size = graph.add_node(DtnRenderSize);
 
     let depth_stencil_attachment = {
-        let mut depth_stencil_attachment =
-            DtnInitialDepthStencilAttachment::new(wgpu::TextureFormat::Depth32Float);
+        let mut depth_stencil_attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
         depth_stencil_attachment.size.connect(render_size);
         graph.add_node(depth_stencil_attachment)
     };
 
     // The pass under test: a depth attachment and no color attachments.
     let depth_pass = {
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.label = Some("Depth-Only Pass".into());
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
-        render_pass.set_depth_stencil_attachment(depth_stencil_attachment);
-        render_pass.add_vertex_buffer(vertex_buffer);
-        render_pass.set_index_buffer(index_buffer);
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(index_count))));
-        graph.add_node(render_pass)
+        let mut pass = DtnGeometryPass::new(
+            include_str!("./vertex.wgsl"),
+            include_str!("./depth_fragment.wgsl"),
+        )?;
+        pass.label = Some("Depth-Only Pass".into());
+        pass.render_size.connect(render_size);
+        pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
+        pass.set_depth_stencil_attachment(depth_stencil_attachment);
+        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vertices)?;
+        pass.indices = Some(indices);
+        graph.add_node(pass)
     };
 
     // Visualize the depth-only pass's depth output as grayscale for the snapshot.

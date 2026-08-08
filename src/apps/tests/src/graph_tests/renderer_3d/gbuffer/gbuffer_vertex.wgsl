@@ -6,7 +6,7 @@ struct VertexOutput {
 
 @vertex
 fn main(
-    @location(0) position: vec4f,
+    @location(0) position: vec3f,
     @location(1) normal: vec3f
 ) -> VertexOutput {
     var out: VertexOutput;
@@ -64,8 +64,8 @@ fn main(
         0.0,  0.0,  0.0, 1.0,
     );
     
-    out.clip_position = translation_matrix * z_rotation_matrix * y_rotation_matrix * x_rotation_matrix * scale_matrix * position;
-    out.world_position = position.xyz;
+    out.clip_position = translation_matrix * z_rotation_matrix * y_rotation_matrix * x_rotation_matrix * scale_matrix * vec4f(position, 1.0);
+    out.world_position = position;
     out.normal = normal;
     
     return out;

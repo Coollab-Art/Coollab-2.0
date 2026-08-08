@@ -1,5 +1,5 @@
 @vertex
-fn main(@location(0) position: vec4f) -> @builtin(position) vec4f {
+fn main(@location(0) position: vec3f) -> @builtin(position) vec4f {
     let move_x = -0.1;
     let move_y = -0.1;
     let move_z = 0.7;
@@ -45,5 +45,5 @@ fn main(@location(0) position: vec4f) -> @builtin(position) vec4f {
         0.0, 0.0, 0.0, 1.0,
     );
 
-    return translation_matrix * z_rotation_matrix * y_rotation_matrix * x_rotation_matrix * scale_matrix * position;
+    return translation_matrix * z_rotation_matrix * y_rotation_matrix * x_rotation_matrix * scale_matrix * vec4f(position, 1.0);
 }

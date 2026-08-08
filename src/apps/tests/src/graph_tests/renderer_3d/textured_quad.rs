@@ -1,6 +1,4 @@
-//! `bind_group_texture.rs` built through `DtnGeometryPass` instead of raw nodes -
-//! same scene, so the two share a reference image and any pixel difference is a
-//! bug in the composite. Guards three things the composite derives rather than
+//! A textured quad, guarding three things `DtnGeometryPass` derives rather than
 //! being told: the draw count of an *indexed* pass (6 indices over 4 vertices,
 //! so a count taken from the vertex buffer would be wrong), interleaved
 //! attributes packed into one buffer, and the texture/sampler bind group
@@ -46,7 +44,6 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    // Position and UV interleaved in one buffer, the layout the node derives.
     let vertices = vec![
         -0.5f32, -0.5, 0.0, 1.0, // bottom left (pos, uv)
         0.5, -0.5, 1.0, 1.0, // bottom right
@@ -89,7 +86,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let geometry_pass = {
         let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
-        pass.add_color_target("color", wgpu::TextureFormat::Rgba8Unorm, color_attachment);
+        pass.add_color_target(
+            "color",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment,
+        );
         pass.add_vertex_buffer(&["position", "uv"], wgpu::VertexStepMode::Vertex, vertices)?;
         pass.indices = Some(indices);
         pass.input_pin("t_diffuse")?.connect(image)?;

@@ -1,12 +1,23 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::DtnInitialColorAttachment;
-use runtime::operations::{
-    prelude::{DtyUint, ShaderStage},
-    wgpu,
-};
+use compiler_frontend::{DtnGeometryPass, DtnInitialColorAttachment};
+use runtime::operations::{prelude::DtyUint, wgpu};
 use values::prelude::*;
 use variables::prelude::*;
+
+const VERTEX_WGSL: &str = r"
+@vertex
+fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
+    return vec4f(position, 0.0, 1.0);
+}
+";
+
+const FRAGMENT_WGSL: &str = r"
+@fragment
+fn main() -> @location(0) vec4f {
+    return vec4f(1.0, 0.0, 1.0, 1.0);
+}
+";
 
 /// Draws a sub-range of a vertex buffer holding three triangles, via the
 /// `vertex_start`/`vertex_end` pins (partial-mesh draws; see
@@ -41,49 +52,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         ]);
     }
 
-    let vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
-        2 * 4,
-        wgpu::VertexStepMode::Vertex,
-        vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x2,
-            offset: 0,
-            shader_location: 0,
-        }],
-    ));
-    let vertex_buffer = {
-        let mut vertex_buffer = DtnVertexBuffer::new();
-        vertex_buffer.data = vertices;
-        graph.add_node(vertex_buffer)
-    };
-
-    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
-        r"
-@vertex
-fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
-    return vec4f(position, 0.0, 1.0);
-}
-        ",
-        ShaderStage::Vertex,
-    ));
-    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
-        r"
-@fragment
-fn main() -> @location(0) vec4f {
-    return vec4f(1.0, 0.0, 1.0, 1.0);
-}
-        ",
-        ShaderStage::Fragment,
-    ));
-
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
-        pipeline.add_vertex_buffer_layout(vertex_buffer_layout);
-        graph.add_node(pipeline)
-    };
-
     let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = {
@@ -95,20 +63,21 @@ fn main() -> @location(0) vec4f {
         graph.add_node(color_attachment)
     };
 
-    let render_pass = {
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
-        render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(vertex_buffer);
-        render_pass.set_vertex_start(graph.add_node(vertex_range_variable("vertex_start", 0)));
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(vertex_range_variable("vertex_end", 9)));
-        graph.add_node(render_pass)
+    let geometry_pass = {
+        let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        pass.render_size.connect(render_size);
+        pass.add_color_target(
+            "color",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment,
+        );
+        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vertices)?;
+        pass.set_vertex_start(graph.add_node(vertex_range_variable("vertex_start", 0)));
+        pass.set_vertex_end(graph.add_node(vertex_range_variable("vertex_end", 9)));
+        graph.add_node(pass)
     };
 
-    graph.set_output(render_pass.output_pin_named("color")?);
+    graph.set_output(geometry_pass.output_pin_named("color")?);
 
     Ok(Box::new(graph))
 }

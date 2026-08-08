@@ -5,7 +5,7 @@ use crate::{
 use compiler_backend::ir::{
     DataNode, DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment, DtnFlatColorImage,
     DtnLoadImage, DtnLoadImageFromMemory, DtnSampler, InputPin, IrGraph, OutputPin, OutputPinSpec,
-    OutputPins, TypedDataNode,
+    OutputPins, TypedDataNode, default_depth_stencil_state,
 };
 use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerFilter,
@@ -85,7 +85,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             cull_mode: Some(wgpu::Face::Back),
             ..Default::default()
         };
-        pass_template.depth_format = Some(DEPTH_FORMAT);
+        pass_template.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
         pass_template.render_size.connect(render_size);
         pass_template.input_pin("view_proj")?.connect(view_proj)?;
         pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
@@ -104,7 +104,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        pass.add_color_target(target, format, attachment);
+                        pass.add_color_target(target, format.into(), attachment);
                     }
                     let depth_attachment = {
                         let mut depth = DtnDepthStencilAttachment::new();
@@ -124,7 +124,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                                 .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
                             graph.add_node(attachment)?
                         };
-                        pass.add_color_target(target, format, attachment);
+                        pass.add_color_target(target, format.into(), attachment);
                     }
                     let depth_attachment = {
                         let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);

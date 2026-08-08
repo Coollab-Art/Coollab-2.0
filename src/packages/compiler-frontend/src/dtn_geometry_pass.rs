@@ -1,4 +1,4 @@
-use crate::shader_interface::{ShaderInterface, VertexAttribute, reflect_vertex_attributes};
+use crate::shader_interface::{ShaderInterface, VertexAttributes};
 use compiler_backend::ir::{DataNode, *};
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyUint, ShaderStage,
@@ -17,7 +17,7 @@ use values::prelude::UintValue;
 /// ```ignore
 /// let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
 /// pass.render_size.connect(render_size);
-/// pass.add_color_target("out", COLOR_FORMAT, color_attachment);
+/// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment);
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
 /// pass.input_pin("view_proj")?.connect(view_proj)?; // a UBO field
 /// let images = graph.add_node(pass)?;
@@ -28,11 +28,13 @@ pub struct DtnGeometryPass {
     pub label: Option<String>,
     /// Defaults to filled triangles, no culling.
     pub primitive_state: wgpu::PrimitiveState,
-    /// The format of the buffer connected to `depth_stencil_attachment` - set
-    /// both or neither. The node can't read the producer's format, so keeping
-    /// them equal is the caller's job; `expand_into` only checks they agree on
-    /// presence. `None` means the pass doesn't depth-test at all.
-    pub depth_format: Option<wgpu::TextureFormat>,
+    /// How the pass depth-tests, carrying the format of the buffer connected to
+    /// `depth_stencil_attachment` - set both or neither. The node can't read the
+    /// producer's format, so keeping them equal is the caller's job;
+    /// `expand_into` only checks they agree on presence. `None` means the pass
+    /// doesn't depth-test at all. Build the usual one with
+    /// `default_depth_stencil_state(format)`.
+    pub depth_stencil_state: Option<wgpu::DepthStencilState>,
     pub render_size: InputPin<DtyImageSize>,
     /// Appended by `add_color_target` alongside `color_targets`; each
     /// attachment's name becomes the matching output pin's name.
@@ -53,7 +55,7 @@ pub struct DtnGeometryPass {
     fragment_wgsl: String,
     interface: ShaderInterface,
     /// The vertex stage's `@location` inputs, in location order.
-    vertex_attributes: Vec<VertexAttribute>,
+    vertex_attributes: VertexAttributes,
     /// In `add_vertex_buffer` order, which is the slot each buffer binds at: the
     /// pipeline's layouts and the pass's buffers are both built from this one
     /// list, so the two cannot fall out of step.
@@ -94,31 +96,32 @@ impl DtnGeometryPass {
         Ok(dtn_geometry_pass_with_pins!({
             label: None,
             primitive_state: wgpu::PrimitiveState::default(),
-            depth_format: None,
+            depth_stencil_state: None,
             color_attachments: Vec::new(),
             inputs,
             indices: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
             fragment_wgsl: fragment_wgsl.to_owned(),
             interface,
-            vertex_attributes: reflect_vertex_attributes(&vertex_module)?,
+            vertex_attributes: VertexAttributes::reflect(&vertex_module)?,
             vertex_buffers: Vec::new(),
             color_targets: Vec::new(),
         }))
     }
 
-    /// Add one color target: the pipeline's format for it and the attachment to
-    /// render into, in one call so the two can never disagree.
+    /// Add one color target: the pipeline's state for it and the attachment to
+    /// render into, in one call so the two can never disagree. `format.into()`
+    /// gives the usual state (no blending, every channel written).
     /// `name` also names the matching output pin (select it later with `output_pin_named(name)`).
     pub fn add_color_target<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
-        format: wgpu::TextureFormat,
+        target: wgpu::ColorTargetState,
         producer: P,
     ) -> P::Output {
         let (pin, result) = connected_pin(name, producer);
         self.color_attachments.push(pin);
-        self.color_targets.push(format.into());
+        self.color_targets.push(target);
         result
     }
 
@@ -135,30 +138,20 @@ impl DtnGeometryPass {
         step_mode: wgpu::VertexStepMode,
         data: Vec<f32>,
     ) -> Result<()> {
-        if attributes.is_empty() {
-            return Err("a vertex buffer must hold at least one attribute".into());
+        let attributes = self.vertex_attributes.resolve(attributes)?;
+        for index in &attributes {
+            if self
+                .vertex_buffers
+                .iter()
+                .any(|buffer| buffer.attributes.contains(index))
+            {
+                return Err(format!(
+                    "the '{}' vertex attribute is already fed by another buffer",
+                    self.vertex_attributes.name(*index)
+                )
+                .into());
+            }
         }
-        let attributes = attributes
-            .iter()
-            .map(|name| {
-                let index = self
-                    .vertex_attributes
-                    .iter()
-                    .position(|declared| declared.name == *name)
-                    .ok_or_else(|| format!("the vertex shader declares no '{name}' input"))?;
-                if self
-                    .vertex_buffers
-                    .iter()
-                    .any(|buffer| buffer.attributes.contains(&index))
-                {
-                    return Err(format!(
-                        "the '{name}' vertex attribute is already fed by another buffer"
-                    )
-                    .into());
-                }
-                Ok(index)
-            })
-            .collect::<Result<Vec<_>>>()?;
 
         self.vertex_buffers.push(VertexBufferSpec {
             attributes,
@@ -186,20 +179,26 @@ impl TypedDataNode for DtnGeometryPass {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Geometry Pass").to_owned();
-        if self.color_attachments.is_empty() {
-            return Err("the pass renders into nothing - add a color target".into());
+        // A depth-only pass (a shadow map) renders into the depth buffer alone,
+        // so color targets are optional - but rendering into nothing at all is a
+        // mistake. See `143-Geometry Pass Everywhere.md`.
+        if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
+            return Err(
+                "the pass renders into nothing - add a color target, or a depth attachment for a depth-only pass".into(),
+            );
         }
-        let depth_stencil_state = match (&self.depth_stencil_attachment, self.depth_format) {
-            (Some(_), Some(format)) => Some(default_depth_stencil_state(format)),
+        let depth_stencil_state = match (&self.depth_stencil_attachment, &self.depth_stencil_state)
+        {
+            (Some(_), Some(state)) => Some(state.clone()),
             (None, None) => None,
             (Some(_), None) => {
                 return Err(
-                    "a depth attachment is connected but `depth_format` is unset - the pipeline needs the buffer's format to depth-test".into(),
+                    "a depth attachment is connected but `depth_stencil_state` is unset - the pipeline needs it to depth-test".into(),
                 );
             }
             (None, Some(_)) => {
                 return Err(
-                    "`depth_format` is set but no depth attachment is connected - call `set_depth_stencil_attachment`".into(),
+                    "`depth_stencil_state` is set but no depth attachment is connected - call `set_depth_stencil_attachment`".into(),
                 );
             }
         };
@@ -235,7 +234,10 @@ impl TypedDataNode for DtnGeometryPass {
                     ShaderStage::Fragment,
                 )));
             for buffer in &self.vertex_buffers {
-                let layout = graph.add_node(vertex_buffer_layout(&self.vertex_attributes, buffer)?);
+                let layout = graph.add_node(
+                    self.vertex_attributes
+                        .buffer_layout(&buffer.attributes, buffer.step_mode)?,
+                );
                 pipeline.add_vertex_buffer_layout(layout);
             }
             layouts.connect_to_pipeline(&mut pipeline);
@@ -269,7 +271,7 @@ impl TypedDataNode for DtnGeometryPass {
             // the Nth layout describes.
             for buffer in self.vertex_buffers {
                 let mut vertex_buffer = DtnVertexBuffer::new();
-                vertex_buffer.label = Some(attribute_names(&self.vertex_attributes, &buffer));
+                vertex_buffer.label = Some(self.vertex_attributes.names(&buffer.attributes));
                 vertex_buffer.data = buffer.data;
                 let vertex_buffer = graph.add_node(vertex_buffer);
                 render_pass.add_vertex_buffer(vertex_buffer);
@@ -331,7 +333,7 @@ struct DrawCounts {
 /// each step mode, on how many elements they hold. The two step modes are
 /// independent - 3 vertices and 5 instances is a normal instanced draw.
 fn verify_vertex_buffers(
-    attributes: &[VertexAttribute],
+    attributes: &VertexAttributes,
     buffers: &[VertexBufferSpec],
 ) -> Result<DrawCounts> {
     // TODO(Compiler) a vertex stage that generates its geometry from
@@ -343,14 +345,14 @@ fn verify_vertex_buffers(
             "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnFullscreenPass if you wanted its built-in fullscreen triangle".into(),
         );
     }
-    for (index, attribute) in attributes.iter().enumerate() {
+    for index in 0..attributes.len() {
         if !buffers
             .iter()
             .any(|buffer| buffer.attributes.contains(&index))
         {
             return Err(format!(
                 "the '{}' vertex attribute was not fed - every @location the vertex shader declares needs a buffer (pass zeros if the model has none)",
-                attribute.name
+                attributes.name(index)
             )
             .into());
         }
@@ -359,20 +361,7 @@ fn verify_vertex_buffers(
     let mut vertices = None;
     let mut instances = None;
     for buffer in buffers {
-        let floats_per_element: usize = buffer
-            .attributes
-            .iter()
-            .map(|index| attributes[*index].components)
-            .sum();
-        if buffer.data.len() % floats_per_element != 0 {
-            return Err(format!(
-                "the '{}' vertex buffer holds {} floats, which its {floats_per_element} per element do not divide",
-                attribute_names(attributes, buffer),
-                buffer.data.len()
-            )
-            .into());
-        }
-        let count = (buffer.data.len() / floats_per_element) as u32;
+        let count = attributes.element_count(&buffer.attributes, &buffer.data)?;
         let agreed = match buffer.step_mode {
             wgpu::VertexStepMode::Vertex => &mut vertices,
             wgpu::VertexStepMode::Instance => &mut instances,
@@ -382,7 +371,7 @@ fn verify_vertex_buffers(
             Some(expected) if *expected != count => {
                 return Err(format!(
                     "the '{}' vertex buffer covers {count} elements, but another {:?}-step buffer covers {expected}",
-                    attribute_names(attributes, buffer),
+                    attributes.names(&buffer.attributes),
                     buffer.step_mode
                 )
                 .into());
@@ -396,43 +385,6 @@ fn verify_vertex_buffers(
             .ok_or("the pass has no per-vertex buffer - it would draw no vertices")?,
         instances,
     })
-}
-
-/// One layout per buffer, its attributes tightly packed in the order given.
-///
-/// Tight packing is legal even with a `vec3` in the mix: vertex buffers are
-/// **not** std140, where a `vec3` pads to 16. wgpu only requires the stride to
-/// be a multiple of `VERTEX_ALIGNMENT` (4) and each offset a multiple of
-/// `format.size().min(4)` - which is 4 for every `Float32xN`, since even
-/// `Float32x3`'s 12 bytes clamp to 4. So `vec3, vec2, vec3` packs at offsets
-/// 0, 12, 20 with stride 32, with no padding anywhere.
-fn vertex_buffer_layout(
-    attributes: &[VertexAttribute],
-    buffer: &VertexBufferSpec,
-) -> Result<DtnVertexBufferLayout> {
-    let mut offset = 0;
-    let mut packed = Vec::new();
-    for index in &buffer.attributes {
-        let attribute = &attributes[*index];
-        packed.push(wgpu::VertexAttribute {
-            offset,
-            shader_location: attribute.shader_location,
-            format: attribute.format()?,
-        });
-        offset += (attribute.components * std::mem::size_of::<f32>()) as wgpu::BufferAddress;
-    }
-    let mut layout = DtnVertexBufferLayout::new(offset, buffer.step_mode, packed);
-    layout.label = Some(attribute_names(attributes, buffer));
-    Ok(layout)
-}
-
-fn attribute_names(attributes: &[VertexAttribute], buffer: &VertexBufferSpec) -> String {
-    buffer
-        .attributes
-        .iter()
-        .map(|index| attributes[*index].name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 #[cfg(test)]
@@ -578,37 +530,11 @@ fn main() -> @location(0) vec4f {
         let mut pass = drawable_pass();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment_producer(),
         )
         .unwrap();
         assert!(IrGraph::new().add_node(pass).is_err());
-    }
-
-    /// Attributes packed into one buffer share a layout, at offsets derived from
-    /// their component counts. `vec3, vec2, vec3` lands at 0, 12, 20 with stride
-    /// 32 - **no std140 padding**: a vertex `vec3` is 12 bytes, not 16.
-    #[test]
-    fn interleaved_attributes_share_one_layout_with_derived_offsets() {
-        let mut pass = DtnGeometryPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.add_vertex_buffer(
-            &["position", "uv", "normal"],
-            wgpu::VertexStepMode::Vertex,
-            vec![0.0; 8 * 2], // 8 floats per vertex, 2 vertices
-        )
-        .unwrap();
-
-        let layout =
-            vertex_buffer_layout(&pass.vertex_attributes, &pass.vertex_buffers[0]).unwrap();
-        assert_eq!(layout.array_stride, 32);
-        assert_eq!(
-            layout
-                .attributes
-                .iter()
-                .map(|attribute| (attribute.shader_location, attribute.offset))
-                .collect::<Vec<_>>(),
-            vec![(0, 0), (1, 12), (2, 20)]
-        );
     }
 
     /// The two step modes count independently: a mesh drawn many times has far
@@ -682,7 +608,7 @@ fn main() -> @location(0) vec4f {
             .unwrap();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment_producer(),
         )
         .unwrap();
@@ -690,11 +616,11 @@ fn main() -> @location(0) vec4f {
         assert!(IrGraph::new().add_node(pass).is_err());
     }
 
-    /// A depth attachment and `depth_format` are set together or not at all;
-    /// either one alone would mean an invalid pipeline or a silently dropped
-    /// depth test.
+    /// A depth attachment and `depth_stencil_state` are set together or not at
+    /// all; either one alone would mean an invalid pipeline or a silently
+    /// dropped depth test.
     #[test]
-    fn a_depth_attachment_without_its_format_errs() {
+    fn a_depth_attachment_without_its_state_errs() {
         let mut pass = fully_fed_pass();
         pass.set_depth_stencil_attachment(OutputPin::new_typed(
             OutputPinAddress::new(NodeIndex(0)),
@@ -705,10 +631,49 @@ fn main() -> @location(0) vec4f {
     }
 
     #[test]
-    fn a_depth_format_without_an_attachment_errs() {
+    fn a_depth_state_without_an_attachment_errs() {
         let mut pass = fully_fed_pass();
-        pass.depth_format = Some(wgpu::TextureFormat::Depth32Float);
+        pass.depth_stencil_state = Some(default_depth_stencil_state(
+            wgpu::TextureFormat::Depth32Float,
+        ));
         assert!(IrGraph::new().add_node(pass).is_err());
+    }
+
+    /// A shadow map renders into the depth buffer alone, so a pass with no color
+    /// target is legal - only the truly attachment-less pass is an error. Its
+    /// fragment stage writes no `@location`, matching the empty color targets.
+    #[test]
+    fn a_depth_only_pass_needs_no_color_target() {
+        let mut pass = DtnGeometryPass::new(
+            PACKED_VERTEX,
+            r"
+@fragment
+fn main() {}
+",
+        )
+        .unwrap();
+        pass.add_vertex_buffer(
+            &["position", "uv", "normal"],
+            wgpu::VertexStepMode::Vertex,
+            vec![0.0; 8 * 2],
+        )
+        .unwrap();
+        pass.render_size
+            .connect(OutputPin::new_typed(
+                OutputPinAddress::new(NodeIndex(0)),
+                DataType::ImageSize,
+            ))
+            .unwrap();
+        pass.depth_stencil_state = Some(default_depth_stencil_state(
+            wgpu::TextureFormat::Depth32Float,
+        ));
+        pass.set_depth_stencil_attachment(OutputPin::new_typed(
+            OutputPinAddress::new(NodeIndex(0)),
+            DataType::DepthStencilAttachment,
+        ))
+        .unwrap();
+        let pass = IrGraph::new().add_node(pass).unwrap();
+        assert!(pass.output_pin_named("depth").is_ok());
     }
 
     /// End to end, with every reflected pin wired: the pass codegens, so the
@@ -746,7 +711,11 @@ fn main() -> @location(0) vec4f {
         let geometry_pass = {
             let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
             pass.render_size.connect(render_size);
-            pass.add_color_target("out", wgpu::TextureFormat::Rgba8Unorm, color_attachment);
+            pass.add_color_target(
+                "out",
+                wgpu::TextureFormat::Rgba8Unorm.into(),
+                color_attachment,
+            );
             pass.input_pin("t_base_color")
                 .unwrap()
                 .connect(image)
@@ -789,15 +758,21 @@ fn main() -> @location(0) vec4f {
         pass
     }
 
-    /// Every attribute fed and a color target attached, so expansion reaches the
-    /// checks a test is actually after.
-    fn fully_fed_pass() -> DtnGeometryPass {
+    /// Every attribute fed, so expansion reaches the checks a test is actually
+    /// after - but nothing to render into yet.
+    fn fully_fed_pass_without_color_target() -> DtnGeometryPass {
         let mut pass = drawable_pass();
         pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
             .unwrap();
+        pass
+    }
+
+    /// The same, with a color target attached.
+    fn fully_fed_pass() -> DtnGeometryPass {
+        let mut pass = fully_fed_pass_without_color_target();
         pass.add_color_target(
             "out",
-            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment_producer(),
         )
         .unwrap();

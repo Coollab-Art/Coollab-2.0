@@ -29,6 +29,7 @@
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
+	- Narrowed: nothing hand-builds a `DtnVertexBufferLayout` anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a buffer node with a layout node that doesn't describe it.
 
 - todo: internal warning if the preload of an image fails (eg because the variable can't be found yet. This shouldn't happen ideally)
 

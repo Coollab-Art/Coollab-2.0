@@ -1,9 +1,0 @@
-// Mirrors `instancing.json5` case for case: the two tests render the same scene
-// through different node graphs, so they share reference images.
-// `instance_end` is exclusive, so the drawn instances are `[start, end)`.
-// Instance offsets: 0 = left, 1 = center, 2 = right.
-[
-    { name: "all",       variables: { instance_start: 0, instance_end: 3 } }, // left, center, right
-    { name: "last_two",  variables: { instance_start: 1, instance_end: 3 } }, // center, right
-    { name: "first_two", variables: { instance_start: 0, instance_end: 2 } }, // left, center
-]

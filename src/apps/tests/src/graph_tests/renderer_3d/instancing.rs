@@ -1,12 +1,35 @@
+//! Covers what `DtnGeometryPass` cannot get from reflection: a per-instance step
+//! mode, and the `instance_start`/`instance_end` pins driven by variables.
+
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::DtnInitialColorAttachment;
-use runtime::operations::{
-    prelude::{DtyUint, ShaderStage},
-    wgpu,
-};
+use compiler_frontend::{DtnGeometryPass, DtnInitialColorAttachment};
+use runtime::operations::{prelude::DtyUint, wgpu};
 use values::prelude::*;
 use variables::prelude::*;
+
+const VERTEX_WGSL: &str = r"
+struct VertexOutput {
+    @builtin(position) clip_position: vec4f,
+};
+
+@vertex
+fn main(
+    @location(0) position: vec2f,
+    @location(1) offset: vec2f,
+) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = vec4f(position + offset, 0.0, 1.0);
+    return out;
+}
+";
+
+const FRAGMENT_WGSL: &str = r"
+@fragment
+fn main() -> @location(0) vec4f {
+    return vec4f(1.0, 0.0, 1.0, 1.0);
+}
+";
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -34,75 +57,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         0.5, 0.0, // instance 2: right
     ];
 
-    let position_vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
-        2 * 4,
-        wgpu::VertexStepMode::Vertex,
-        vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x2,
-            offset: 0,
-            shader_location: 0,
-        }],
-    ));
-    let vertex_count = vertices.len() as u32 / 2; // 2 floats per vertex (X, Y); per-instance buffer does not affect this
-    let position_vertex_buffer = {
-        let mut vertex_buffer_pos = DtnVertexBuffer::new();
-        vertex_buffer_pos.data = vertices;
-        graph.add_node(vertex_buffer_pos)
-    };
-
-    let instances_vertex_buffer_layout = graph.add_node(DtnVertexBufferLayout::new(
-        2 * 4,
-        wgpu::VertexStepMode::Instance,
-        vec![wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x2,
-            offset: 0,
-            shader_location: 1,
-        }],
-    ));
-    let instances_vertex_buffer = {
-        let mut vertex_buffer_inst = DtnVertexBuffer::new();
-        vertex_buffer_inst.data = instances;
-        graph.add_node(vertex_buffer_inst)
-    };
-
-    let vertex = graph.add_node(DtnShaderModule::wgsl(
-        r#"
-struct VertexOutput {
-    @builtin(position) clip_position: vec4f,
-};
-
-@vertex
-fn main(
-    @location(0) position: vec2f,
-    @location(1) offset: vec2f,
-) -> VertexOutput {
-    var out: VertexOutput;
-    out.clip_position = vec4f(position + offset, 0.0, 1.0);
-    return out;
-}
-        "#,
-        ShaderStage::Vertex,
-    ));
-    let fragment = graph.add_node(DtnShaderModule::wgsl(
-        r#"
-@fragment
-fn main() -> @location(0) vec4f {
-    return vec4f(1.0, 0.0, 1.0, 1.0);
-}
-        "#,
-        ShaderStage::Fragment,
-    ));
-
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.vertex_shader.connect(vertex);
-        pipeline.fragment_shader.connect(fragment);
-        pipeline.add_vertex_buffer_layout(position_vertex_buffer_layout);
-        pipeline.add_vertex_buffer_layout(instances_vertex_buffer_layout);
-        graph.add_node(pipeline)
-    };
-
     let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = {
@@ -114,23 +68,24 @@ fn main() -> @location(0) vec4f {
         graph.add_node(color_attachment)
     };
 
-    let render_pass = {
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
-        render_pass.add_color_attachment("color", color_attachment);
-        render_pass.add_vertex_buffer(position_vertex_buffer);
-        render_pass.add_vertex_buffer(instances_vertex_buffer);
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(vertex_count))));
-        render_pass
-            .set_instance_start(graph.add_node(instance_range_variable("instance_start", 0)));
-        render_pass.set_instance_end(graph.add_node(instance_range_variable("instance_end", 3)));
-        graph.add_node(render_pass)
+    let geometry_pass = {
+        let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        pass.render_size.connect(render_size);
+        pass.add_color_target(
+            "color",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment,
+        );
+        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vertices)?;
+        pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, instances)?;
+        // `vertex_end` is left absent: the three vertices the buffer holds are
+        // exactly what we want drawn.
+        pass.set_instance_start(graph.add_node(instance_range_variable("instance_start", 0)));
+        pass.set_instance_end(graph.add_node(instance_range_variable("instance_end", 3)));
+        graph.add_node(pass)
     };
 
-    graph.set_output(render_pass.output_pin_named("color")?);
+    graph.set_output(geometry_pass.output_pin_named("color")?);
 
     Ok(Box::new(graph))
 }
