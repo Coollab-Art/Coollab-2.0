@@ -2,6 +2,8 @@
 
 *2026 August 8*
 
+*`DtnGeometryPass` was renamed `DtnMeshPass` later the same day - see the note in `141-Geometry Pass Node.md`. The old name is kept in the text below.*
+
 `141-Geometry Pass Node.md` established that `DtnGeometryPass` derives its vertex buffer layouts from the shader - `add_vertex_buffer(&[names], step_mode, data)` names attributes, and the formats, offsets and stride follow from their declared types. But that logic stayed private to `dtn_geometry_pass.rs`, so the sixteen sites that built a `DtnVertexBufferLayout` without the node - every `renderer_3d` graph test - still hand-wrote `wgpu::VertexAttribute { format, offset, shader_location }` and a byte stride next to a WGSL literal that already stated all of it, plus a `vertices.len() as u32 / 2` divisor stating it a third time. Nothing caught a drift between the three. Two moves close it: the reflection becomes `VertexAttributes` (the vertex mirror of `BindGroupLayouts`, in the same `shader_interface` folder), and every `renderer_3d` test goes through `DtnGeometryPass`, which leaves reflection as the only path in the repo. Three capability gaps had to close first.
 
 ## Alternatives considered

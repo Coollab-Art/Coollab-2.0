@@ -1,9 +1,9 @@
-//! Covers what `DtnGeometryPass` cannot get from reflection: a per-instance step
+//! Covers what `DtnMeshPass` cannot get from reflection: a per-instance step
 //! mode, and the `instance_start`/`instance_end` pins driven by variables.
 
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{DtnGeometryPass, DtnInitialColorAttachment};
+use compiler_frontend::{DtnInitialColorAttachment, DtnMeshPass};
 use runtime::operations::{prelude::DtyUint, wgpu};
 use values::prelude::*;
 use variables::prelude::*;
@@ -68,8 +68,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(color_attachment)
     };
 
-    let geometry_pass = {
-        let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+    let mesh_pass = {
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
@@ -85,7 +85,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(pass)
     };
 
-    graph.set_output(geometry_pass.output_pin_named("color")?);
+    graph.set_output(mesh_pass.output_pin_named("color")?);
 
     Ok(Box::new(graph))
 }

@@ -14,8 +14,11 @@ use values::prelude::UintValue;
 /// `DataNode::input_pin(name)`), and the vertex stage's `@location` inputs become
 /// the attribute set `add_vertex_buffer` feeds by name. Outputs one image per
 /// color target, plus `depth` when the pass depth-tests.
+///
+/// It also builds the pipeline, layouts and bind groups it needs, but it is named
+/// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
-/// let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+/// let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
 /// pass.render_size.connect(render_size);
 /// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment);
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
@@ -24,7 +27,7 @@ use values::prelude::UintValue;
 /// ```
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
-pub struct DtnGeometryPass {
+pub struct DtnMeshPass {
     pub label: Option<String>,
     /// Defaults to filled triangles, no culling.
     pub primitive_state: wgpu::PrimitiveState,
@@ -72,7 +75,7 @@ struct VertexBufferSpec {
     data: Vec<f32>,
 }
 
-impl DtnGeometryPass {
+impl DtnMeshPass {
     /// Reflects both stages into the pass's pins - see the type's docs. Errs if
     /// either shader doesn't compile, if the vertex stage declares an input this
     /// can't feed from a float buffer, or if two shader entries flatten to the
@@ -93,7 +96,7 @@ impl DtnGeometryPass {
             Self::DECLARED_PIN_NAMES,
         )?;
 
-        Ok(dtn_geometry_pass_with_pins!({
+        Ok(dtn_mesh_pass_with_pins!({
             label: None,
             primitive_state: wgpu::PrimitiveState::default(),
             depth_stencil_state: None,
@@ -175,10 +178,10 @@ impl DtnGeometryPass {
     }
 }
 
-impl TypedDataNode for DtnGeometryPass {
+impl TypedDataNode for DtnMeshPass {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
-        let label_prefix = self.label.as_deref().unwrap_or("Geometry Pass").to_owned();
+        let label_prefix = self.label.as_deref().unwrap_or("Mesh Pass").to_owned();
         // A depth-only pass (a shadow map) renders into the depth buffer alone,
         // so color targets are optional - but rendering into nothing at all is a
         // mistake. See `143-Geometry Pass Everywhere.md`.
@@ -461,7 +464,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     /// deliberately *not* pins - they carry CPU data, fed by `add_vertex_buffer`.
     #[test]
     fn reflects_both_stages_into_typed_pins() {
-        let pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+        let pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -485,7 +488,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     #[test]
     fn a_binding_named_like_a_declared_pin_errs() {
         assert!(
-            DtnGeometryPass::new(
+            DtnMeshPass::new(
                 VERTEX,
                 r"
 @group(0) @binding(0) var render_size: texture_2d<f32>;
@@ -503,7 +506,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn feeding_an_undeclared_attribute_errs() {
-        let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         assert!(
             pass.add_vertex_buffer(&["tangent"], wgpu::VertexStepMode::Vertex, vec![0.0; 3])
                 .is_err()
@@ -512,7 +515,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn an_attribute_fed_twice_errs() {
-        let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
             .unwrap();
         assert!(
@@ -541,7 +544,7 @@ fn main() -> @location(0) vec4f {
     /// more instances than vertices, and neither constrains the other.
     #[test]
     fn per_vertex_and_per_instance_counts_are_independent() {
-        let mut pass = DtnGeometryPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
             .unwrap();
         pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, vec![0.0; 10])
@@ -556,7 +559,7 @@ fn main() -> @location(0) vec4f {
     /// the caller mismatched its data.
     #[test]
     fn disagreeing_counts_within_a_step_mode_err() {
-        let mut pass = DtnGeometryPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 6]) // 2 vertices
             .unwrap();
         pass.add_vertex_buffer(
@@ -570,7 +573,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn vertex_data_not_divisible_by_the_element_size_errs() {
-        let mut pass = DtnGeometryPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 7])
             .unwrap();
         assert!(verify_vertex_buffers(&pass.vertex_attributes, &pass.vertex_buffers).is_err());
@@ -578,7 +581,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn a_pass_with_no_per_vertex_buffer_errs() {
-        let mut pass = DtnGeometryPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, vec![0.0; 6])
             .unwrap();
         // `position` is unfed, so this errors before the count check - but either
@@ -588,7 +591,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn a_pass_rendering_into_nothing_errs() {
-        let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
             .unwrap();
         pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
@@ -644,7 +647,7 @@ fn main() -> @location(0) vec4f {
     /// fragment stage writes no `@location`, matching the empty color targets.
     #[test]
     fn a_depth_only_pass_needs_no_color_target() {
-        let mut pass = DtnGeometryPass::new(
+        let mut pass = DtnMeshPass::new(
             PACKED_VERTEX,
             r"
 @fragment
@@ -708,8 +711,8 @@ fn main() {}
             graph.add_node(attachment).unwrap()
         };
 
-        let geometry_pass = {
-            let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+        let mesh_pass = {
+            let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
             pass.render_size.connect(render_size);
             pass.add_color_target(
                 "out",
@@ -745,14 +748,14 @@ fn main() {}
             .unwrap();
             graph.add_node(pass).unwrap()
         };
-        graph.set_output(geometry_pass.output_pin_named("out").unwrap());
+        graph.set_output(mesh_pass.output_pin_named("out").unwrap());
 
         assert!(codegen(&graph).is_ok());
     }
 
     /// A pass with `position` fed but `uv` still missing.
-    fn drawable_pass() -> DtnGeometryPass {
-        let mut pass = DtnGeometryPass::new(VERTEX, FRAGMENT).unwrap();
+    fn drawable_pass() -> DtnMeshPass {
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
             .unwrap();
         pass
@@ -760,7 +763,7 @@ fn main() {}
 
     /// Every attribute fed, so expansion reaches the checks a test is actually
     /// after - but nothing to render into yet.
-    fn fully_fed_pass_without_color_target() -> DtnGeometryPass {
+    fn fully_fed_pass_without_color_target() -> DtnMeshPass {
         let mut pass = drawable_pass();
         pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
             .unwrap();
@@ -768,7 +771,7 @@ fn main() {}
     }
 
     /// The same, with a color target attached.
-    fn fully_fed_pass() -> DtnGeometryPass {
+    fn fully_fed_pass() -> DtnMeshPass {
         let mut pass = fully_fed_pass_without_color_target();
         pass.add_color_target(
             "out",

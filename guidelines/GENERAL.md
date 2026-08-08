@@ -65,6 +65,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 
 - Avoid abbreviations (e.g. `encoder` not `enc`, `internal_variables` not `internal_vars`). In match arms use short but clear names (e.g. `value`/`meta` not `v`/`m`). **This applies to prose in comments and docs too** - write "identifier", not "ident", even when the surrounding code touches `syn`'s `Ident` (an external API name we can't rename is no licence to abbreviate our own writing).
 - Name a node (or the pin it produces) for what it *is*, never for the role it happens to play - `let side_by_side = side_by_side(...)`, then `graph.set_output(side_by_side)`, never `let output = ...`.
+  - A *composite* node is named for the contract it hands back, not the machinery it assembles to get there - `DtnMeshPass` expands into a render pass **plus** a pipeline, layouts, bind groups and buffers, and is still a `*Pass` because a render pass is what it returns and how callers manipulate it (`144-Mesh Pass Naming.md`).
 - Closure parameters: prefer a descriptive name (`predicate`, `compare`, `transform`, `keep`, ...) when the role is specific. When it isn't, use `callback` rather than the conventional short `f` - readability wins over the stdlib convention
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level
 - Try to avoid intermediate variables like `let x = ctx.field;` when the variable is only used in one place - use `ctx.field` directly ; unless it really helps readability

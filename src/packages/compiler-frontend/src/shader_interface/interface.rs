@@ -1,7 +1,7 @@
 //! A shader's reflected bind-group interface, flattened into one
 //! name-addressed pin per shader entry - a texture, a sampler, or an individual
 //! field of a uniform-buffer. Shared by the pass composites (`DtnFullscreenPass`,
-//! `DtnGeometryPass`) so a pass's pin surface is derived in exactly one place;
+//! `DtnMeshPass`) so a pass's pin surface is derived in exactly one place;
 //! see `141-Geometry Pass Node.md`.
 
 use super::BindGroupLayouts;

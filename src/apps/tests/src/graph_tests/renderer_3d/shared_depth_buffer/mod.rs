@@ -1,8 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{
-    DtnGeometryPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
-};
+use compiler_frontend::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass};
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -50,7 +48,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let pass_1 = {
         let mut pass =
-            DtnGeometryPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
+            DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
         pass.label = Some("Near yellow triangle".into());
         pass.render_size.connect(render_size);
         pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
@@ -85,7 +83,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let pass_2 = {
         let mut pass =
-            DtnGeometryPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
+            DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
         pass.label = Some("Far blue quad".into());
         pass.render_size.connect(render_size);
         pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));

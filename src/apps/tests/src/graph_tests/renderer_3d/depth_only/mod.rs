@@ -1,6 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{DtnDepthToImage, DtnGeometryPass, DtnInitialDepthStencilAttachment};
+use compiler_frontend::{DtnDepthToImage, DtnInitialDepthStencilAttachment, DtnMeshPass};
 use runtime::operations::wgpu;
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -45,7 +45,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // The pass under test: a depth attachment and no color attachments.
     let depth_pass = {
-        let mut pass = DtnGeometryPass::new(
+        let mut pass = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./depth_fragment.wgsl"),
         )?;

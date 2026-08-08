@@ -1,8 +1,8 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnDepthToImage, DtnFullscreenPass, DtnGeometryPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnSideBySide, DtnSquareRenderSize,
+    DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide, DtnSquareRenderSize,
 };
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::wgpu;
@@ -104,7 +104,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     let albedo_color_attachment = cleared_color_attachment(graph);
     let normal_color_attachment = cleared_color_attachment(graph);
 
-    let mut pass = DtnGeometryPass::new(
+    let mut pass = DtnMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
         include_str!("./gbuffer_fragment.wgsl"),
     )?;

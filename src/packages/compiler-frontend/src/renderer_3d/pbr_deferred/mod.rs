@@ -1,6 +1,6 @@
 use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
 use crate::{
-    DtnFullscreenPass, DtnGeometryPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
+    DtnFullscreenPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
 };
 use compiler_backend::ir::{
     DataNode, DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment, DtnFlatColorImage,
@@ -32,7 +32,7 @@ const TRANSPARENT: ColorValue = ColorValue {
     a: 0.0,
 };
 
-/// Deferred PBR: one G-buffer `DtnGeometryPass` per mesh writing albedo / normal
+/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
 /// / composite plus depth, then a single `DtnFullscreenPass` accumulating light
 /// into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
@@ -75,7 +75,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .ok_or("the 'eye_pos' pin is unplugged")?;
 
         // Everything the meshes share, configured once and cloned per draw.
-        let mut pass_template = DtnGeometryPass::new(
+        let mut pass_template = DtnMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
         )?;
@@ -206,7 +206,7 @@ fn lighting_pass(
 /// pair per PBR map (a flat fallback image where the model has no map).
 fn connect_material(
     graph: &mut IrGraph,
-    pass: &mut DtnGeometryPass,
+    pass: &mut DtnMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<()> {

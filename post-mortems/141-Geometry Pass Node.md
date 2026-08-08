@@ -4,6 +4,8 @@
 
 *Status: implemented.*
 
+*`DtnGeometryPass` was renamed `DtnMeshPass` on 2026 August 8 - "geometry pass" is deferred-rendering jargon for the G-buffer fill specifically, while the node also serves wireframe and any forward path. See `144-Mesh Pass Naming.md`. The old name is kept in the text below.*
+
 Merging `main` into `3d-renderer` left `renderer_3d`'s three renderers (`blinn_phong`, `wireframe`, `pbr_deferred`) as the last graph-building free functions in `compiler-frontend`, each a `compile_renderer(meshes, &mut graph, render_size, view_proj, eye_pos)`. `137-Graph Builders as Nodes.md` already settled that such a function must become a node, so that part is not the open question. What was open is the *shape*: all three repeat one block - parse vertex + fragment WGSL, reflect bind-group layouts, add shader modules, build a `DtnRenderPipeline` with vertex-buffer layouts, then chain one `DtnRenderPass` per mesh loading the previous pass's attachments - and `DtnFullscreenPass` already encapsulates exactly that for the bufferless case. Decision: add `DtnGeometryPass` as its vertex-buffer sibling and make each renderer a thin composite over it. The merge itself shipped the renderers as ported free functions, deliberately, so the mechanical merge stayed reviewable on its own.
 
 ## Alternatives considered

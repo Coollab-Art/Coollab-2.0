@@ -1,5 +1,5 @@
 use crate::renderer_3d::model_parsing::MeshData;
-use crate::{DtnGeometryPass, DtnInitialColorAttachment};
+use crate::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler_backend::ir::{
     DataNode, DtnColorAttachment, DtnConstant, InputPin, IrGraph, OutputPin, OutputPinSpec,
     OutputPins, TypedDataNode,
@@ -20,7 +20,7 @@ const DARK_GREY: ColorValue = ColorValue {
     a: 1.0,
 };
 
-/// One line-mode `DtnGeometryPass` per mesh, each loading the previous pass's
+/// One line-mode `DtnMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnWireframeRenderer {
@@ -62,7 +62,7 @@ impl TypedDataNode for DtnWireframeRenderer {
             .ok_or("the 'eye_pos' pin is unplugged")?;
 
         // Everything the meshes share, configured once and cloned per draw.
-        let mut pass_template = DtnGeometryPass::new(
+        let mut pass_template = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;

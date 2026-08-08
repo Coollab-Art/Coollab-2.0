@@ -1,4 +1,4 @@
-//! A textured quad, guarding three things `DtnGeometryPass` derives rather than
+//! A textured quad, guarding three things `DtnMeshPass` derives rather than
 //! being told: the draw count of an *indexed* pass (6 indices over 4 vertices,
 //! so a count taken from the vertex buffer would be wrong), interleaved
 //! attributes packed into one buffer, and the texture/sampler bind group
@@ -7,7 +7,7 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler_backend::ir::*;
-use compiler_frontend::{DtnGeometryPass, DtnInitialColorAttachment};
+use compiler_frontend::{DtnInitialColorAttachment, DtnMeshPass};
 use runtime::operations::{
     prelude::{MipmapMode, SamplerFilter},
     wgpu,
@@ -83,8 +83,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(color_attachment)
     };
 
-    let geometry_pass = {
-        let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+    let mesh_pass = {
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
@@ -98,7 +98,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(pass)
     };
 
-    graph.set_output(geometry_pass.output_pin_named("color")?);
+    graph.set_output(mesh_pass.output_pin_named("color")?);
 
     Ok(Box::new(graph))
 }

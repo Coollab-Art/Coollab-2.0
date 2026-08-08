@@ -1,8 +1,6 @@
 use crate::Result;
 use compiler_backend::ir::*;
-use compiler_frontend::{
-    DtnGeometryPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
-};
+use compiler_frontend::{DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass};
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -87,8 +85,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(color_attachment)
     };
 
-    let geometry_pass = {
-        let mut pass = DtnGeometryPass::new(
+    let mesh_pass = {
+        let mut pass = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;
@@ -109,6 +107,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(pass)
     };
 
-    graph.set_output(geometry_pass.output_pin_named("color")?);
+    graph.set_output(mesh_pass.output_pin_named("color")?);
     Ok(Box::new(graph))
 }

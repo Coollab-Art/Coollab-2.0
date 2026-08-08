@@ -1,7 +1,7 @@
 use crate::Result;
 use compiler_backend::ir::*;
 use compiler_frontend::{
-    DtnGeometryPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnSideBySide,
+    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide,
     DtnSquareRenderSize,
 };
 use runtime::operations::{prelude::DtyImageSize, wgpu};
@@ -148,7 +148,7 @@ fn add_triangle_to_graph(
     };
 
     let pass_node = {
-        let mut pass = DtnGeometryPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.label = Some(if enable_depth_write {
             "Opaque Pass".into()
         } else {
