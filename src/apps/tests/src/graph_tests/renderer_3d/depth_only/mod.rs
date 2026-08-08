@@ -1,6 +1,7 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{DtnDepthToImage, DtnInitialDepthStencilAttachment};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{DtnDepthToImage, DtnInitialDepthStencilAttachment};
+use compiler::ir::*;
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::UintValue;
 

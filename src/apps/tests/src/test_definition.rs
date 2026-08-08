@@ -2,7 +2,7 @@
 
 use crate::Result;
 use crate::test_kind::Kind;
-use compiler_backend::ir::ErasedDataNode;
+use compiler::data_graph::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use utils::number_of_digits;

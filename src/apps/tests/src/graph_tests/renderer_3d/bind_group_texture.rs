@@ -1,7 +1,10 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
-use compiler_backend::ir::*;
-use compiler_frontend::{BindGroupLayouts, DtnInitialColorAttachment, reflect_bind_group_layouts};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{BindGroupLayouts, DtnInitialColorAttachment};
+use compiler::ir::*;
+use compiler::pin::*;
+use compiler::reflect_bind_group_layouts;
 use runtime::operations::{
     prelude::{MipmapMode, SamplerFilter, ShaderStage},
     wgpu,

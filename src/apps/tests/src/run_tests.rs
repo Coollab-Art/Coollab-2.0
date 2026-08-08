@@ -10,7 +10,7 @@ use crate::fs::remove_files_if;
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
-use compiler_backend::ir::compile;
+use compiler::compile;
 use indicatif::{ProgressBar, ProgressStyle};
 use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};

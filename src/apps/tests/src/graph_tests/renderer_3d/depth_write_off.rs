@@ -1,8 +1,10 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{
     DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnSideBySide, DtnSquareRenderSize,
 };
+use compiler::ir::*;
+use compiler::pin::*;
 use runtime::operations::{
     prelude::{DtyImageSize, ShaderStage},
     wgpu,

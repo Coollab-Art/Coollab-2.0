@@ -1,8 +1,8 @@
 //! Derive macro generating a node's `DataNode` impl and pin constructors. Split into
 //! its own crate because proc-macro code must live in a `proc-macro = true` crate; the
-//! `ir::InputPin`/`InputPinView` types it references live in `compiler-backend::ir`
-//! (reached through `::compiler_backend`, which works inside that crate too via
-//! its `extern crate self as compiler_backend`).
+//! `InputPin`/`InputPinView` types it references live in `compiler::pin` and the
+//! `DataNode` trait in `compiler::data_graph` (reached through `::compiler`, which
+//! works inside that crate too via its `extern crate self as compiler`).
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
@@ -86,14 +86,14 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
     quote! {
         impl #impl_generics #name #ty_generics #where_clause {
             /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
-            pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
-                let mut pins: ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
+            pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
+                let mut pins: ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins )*
                 pins
             }
             /// Mutable counterpart of `input_pins_impl` (feeds `DataNode::input_pins_mut`).
-            pub(crate) fn input_pins_mut_impl(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
-                let mut pins: ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
+            pub(crate) fn input_pins_mut_impl(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
+                let mut pins: ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins_mut )*
                 pins
             }
@@ -101,17 +101,17 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         }
         #generated_default
         #with_pins_macro
-        impl #impl_generics ::compiler_backend::ir::DataNode for #name #ty_generics #where_clause {
+        impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
             }
-            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
+            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
                 self.input_pins_impl()
             }
-            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
+            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
                 self.input_pins_mut_impl()
             }
-            fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+            fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 self.output_pin_specs_impl()
             }
         }
@@ -134,12 +134,12 @@ fn pin_enumeration(
     let (reference, cast, vec_iter) = match access {
         Access::Shared => (
             quote!(&),
-            quote!(&dyn ::compiler_backend::ir::InputPinView),
+            quote!(&dyn ::compiler::pin::InputPinView),
             quote!(iter),
         ),
         Access::Mutable => (
             quote!(&mut),
-            quote!(&mut dyn ::compiler_backend::ir::InputPinView),
+            quote!(&mut dyn ::compiler::pin::InputPinView),
             quote!(iter_mut),
         ),
     };
@@ -166,7 +166,7 @@ fn named_pin_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_ma
         .iter()
         .filter(|(_, shape)| matches!(shape, PinShape::One))
         .map(|(field, _)| {
-            quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) }
+            quote! { #field: ::compiler::pin::InputPin::new(stringify!(#field)) }
         })
         .collect()
 }
@@ -183,7 +183,7 @@ fn generated_default(
         let ident = &field.ident;
         match pin_shape(&field.ty) {
             Some(PinShape::One) => {
-                quote! { #ident: ::compiler_backend::ir::InputPin::new(stringify!(#ident)) }
+                quote! { #ident: ::compiler::pin::InputPin::new(stringify!(#ident)) }
             }
             _ => quote! { #ident: ::core::default::Default::default() },
         }
@@ -214,12 +214,12 @@ fn optional_pin_setters(
             );
             Some(quote! {
                 #[doc = #doc]
-                pub fn #setter<P: ::compiler_backend::ir::ConnectInto<#inner>>(
+                pub fn #setter<P: ::compiler::pin::ConnectInto<#inner>>(
                     &mut self,
                     producer: P,
                 ) -> P::Output {
                     let (pin, result) =
-                        ::compiler_backend::ir::connected_pin(stringify!(#ident), producer);
+                        ::compiler::pin::connected_pin(stringify!(#ident), producer);
                     self.#ident = ::core::option::Option::Some(pin);
                     result
                 }

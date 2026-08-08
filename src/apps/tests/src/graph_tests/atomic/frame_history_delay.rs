@@ -5,8 +5,9 @@
 //! ring has filled).
 
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::shadertoy::DtnShadertoy;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::shadertoy::DtnShadertoy;
 use runtime::operations::prelude::FrameHistoryId;
 use values::prelude::*;
 

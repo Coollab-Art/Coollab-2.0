@@ -1,0 +1,21 @@
+[package]
+edition = "2024"
+name = "compiler"
+
+[dependencies]
+# Internal
+ir_derive = {path = "../ir_derive"}
+runtime = {path = "../runtime"}
+utils = {path = "../utils"}
+values = {path = "../values"}
+variables = {path = "../variables"}
+# External
+derivative = {workspace = true}
+glam = {workspace = true}
+glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
+naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out", "termcolor"]}# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
+pastey = {workspace = true}
+petgraph = {workspace = true}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+tracing = {workspace = true}

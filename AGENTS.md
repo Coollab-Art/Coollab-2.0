@@ -54,19 +54,20 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
-   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
+   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
 
-2. **Compiler** - split into two crates around the `DataGraph`/`IrGraph` boundary (see `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`). Its phases have exact names, not interchangeable in code, comments or docs:
+2. **Compiler** (`src/packages/compiler`) - app-agnostic and shareable (MapGyver, etc.), decoupled from wgpu details. Its phases have exact names, not interchangeable in code, comments or docs:
 
    ```
                        compiler                      |            runtime
    DataGraph --expand--> IrGraph --codegen--> RtFunctionDesc --instantiate--> RtFunction
    ```
 
-   **expand** turns any DataNode into IrNodes in an `IrGraph` (composites become atomics); **codegen** turns one `IrGraph` into an `RtFunctionDesc`; **compile** is the composition (expand -> optimize -> codegen), run once *per compilation unit* - the root plus each gated container - so it produces a tree of descs. **Compilation ends at the desc**: instantiation is the runtime's side of the `Desc` boundary, not a compiler phase.
-   - **Frontend** (`src/packages/compiler-frontend`) - app-specific. Takes the project the user created in the UI (ISF shaders, switchers, linked modules) and builds the nodes it expands from (the editable nestable form is `DataGraph`; expansion produces the flat, terminal `IrGraph`). Does the heavy-lifting of converting high-level user representations into Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.). A different app supplies its own frontend; the graph tests bypass its compile entry points by hand-building a `DataGraph` (they still use a few frontend nodes like `DtnInitialColorAttachment` and shader reflection).
-   - **Backend** (`src/packages/compiler-backend`) - app-agnostic and shareable (MapGyver, etc.). Owns the `DataGraph`/`IrGraph` types as its input contract, (later) optimizes the graph, and `codegen`s it to an `RtFunctionDesc` (the wgpu-free, flat executable form). Blackboard variables ride on the `DtnVariable` nodes that read them and land on each unit's desc, so compilation stays inert - nothing activates until the app seeds a store from `desc.all_variables()`. `compiler-frontend` depends on `compiler-backend`.
-   - Both are decoupled from wgpu details
+   **expand** turns any DataNode into IrNodes in an `IrGraph` (composites become atomics); **codegen** turns one `IrGraph` into an `RtFunctionDesc`; **compile** is the composition (expand -> optimize -> codegen), run once *per compilation unit* - the root plus each gated container - so it produces a tree of descs. **Compilation ends at the desc**: instantiation is the runtime's side of the `Desc` boundary, not a compiler phase. See `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`.
+
+   Frontend and backend are *phases inside this crate*, not separate crates - `isf`/`shadertoy`/`glsl` parse foreign shader formats into nodes, `ir` owns the `IrGraph` and its codegen. Nodes come in three families: `ir::ir_nodes` (the atomics - one per `IrNode` variant, mirroring `runtime`'s `operations`), `gpu_helpers` (composites for GPU rendering plumbing - `DtnFullscreenPass`, `DtnInitialColorAttachment`, ...), and the `isf`/`shadertoy` importers. Only the atomics survive expansion. The graph-authoring vocabulary shared by all of them lives in `data_graph` (the `DataNode` trait family, `DataGraph`) and `pin`. Blackboard variables ride on the `DtnVariable` nodes that read them and land on each unit's desc, so compilation stays inert - nothing activates until the app seeds a store from `desc.all_variables()`.
+
+   - **`src/packages/compiler-frontend`** - the Coollab-specific frontend: turns the state the user authored in the UI (node library, node graphs, layers, switchers) into a `DataGraph` for `compiler` to compile. Deliberately thin - anything an app other than Coollab would want belongs in `compiler`. Today it holds only the node library (`nodeslib`) and the disabled layer stack. The graph tests skip it entirely, hand-building a `DataGraph` from `compiler`'s nodes.
 
 3. **Runtime** (`src/packages/runtime`)
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.

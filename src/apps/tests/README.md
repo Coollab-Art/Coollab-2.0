@@ -60,7 +60,7 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
 
    ```rust
    use crate::Result;
-   use compiler_backend::ir::*;
+   use compiler::ir::*;
 
    pub fn test() -> Result<Box<dyn ErasedDataNode>> {
        let mut graph = DataGraph::new();

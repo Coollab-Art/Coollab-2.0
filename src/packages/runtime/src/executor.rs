@@ -189,7 +189,7 @@ impl Runtime {
         variables: &dyn VariableStore,
     ) -> Result<()> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
-        // the `IrGraph` that `compiler_backend::ir::codegen` turns into this desc.
+        // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
         // See `85-IrGraph and OpList.md`.
         let mut graph = RtFunction::new(&self.wgpu, desc)?;
         // Preload resources before the first frame. Each op resolves its own

@@ -1,3 +1,5 @@
+use compiler::isf::{Meta, Metadata, parse_isf};
+
 /// Hierarchical catalog of all node definitions discovered on disk
 /// (Tab -> Category -> Node), split into "generators" (no `inputImage`) and
 /// "post_process" (has `inputImage`). Hot-reloaded by the editor as files
@@ -25,7 +27,7 @@ pub struct Node {
     pub name: String,
     /// The raw file content (JSON metadata block + GLSL code). Needed for compilation.
     pub content: String,
-    pub meta: crate::isf::Meta,
+    pub meta: Meta,
     /// The GLSL code portion of the ISF file (everything after the JSON metadata block).
     pub code: String,
     /// True if this ISF declares an "inputImage" input (i.e. it's a post-processing effect).
@@ -204,11 +206,11 @@ impl Category {
 
 impl Node {
     pub fn new(name: String, content: String) -> utils::Result<Self> {
-        let isf = crate::isf::parse_isf(&content)?;
+        let isf = parse_isf(&content)?;
         let code = isf.code.to_owned();
         let meta = isf.meta;
         let is_post_process = meta.INPUTS.iter().any(|input| {
-            input.NAME == "inputImage" && matches!(input.metadata, crate::isf::Metadata::Image {})
+            input.NAME == "inputImage" && matches!(input.metadata, Metadata::Image {})
         });
         // `isf` is now fully destructured, releasing the borrow on `content`.
         Ok(Self {

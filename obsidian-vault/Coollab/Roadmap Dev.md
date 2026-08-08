@@ -38,7 +38,7 @@
 ### 3D renderer
 
 - all TODOs in gbuffer/mod.rs
-- JULES: should irn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
+- JULES: should the irnode dtn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
 - JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
 let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(

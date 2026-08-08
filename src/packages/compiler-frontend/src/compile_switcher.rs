@@ -5,7 +5,7 @@
 
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
-use compiler_backend::ir::*;
+use compiler::ir::*;
 use runtime::operations::prelude::{DtyTime, TimeComponent, TimeUnit};
 use std::path::Path;
 use utils::Result;

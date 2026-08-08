@@ -1,5 +1,5 @@
 use crate::theme::{self, Palette};
-use compiler_frontend::isf::Metadata;
+use compiler::isf::Metadata;
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{

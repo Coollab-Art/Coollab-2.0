@@ -1,8 +1,9 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{
-    BindGroupLayouts, DtnInitialColorAttachment, reflect_bind_group_layouts, reflect_ubo_layout,
-};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{BindGroupLayouts, DtnInitialColorAttachment};
+use compiler::ir::*;
+use compiler::pin::*;
+use compiler::{reflect_bind_group_layouts, reflect_ubo_layout};
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 

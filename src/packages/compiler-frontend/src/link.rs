@@ -15,7 +15,7 @@
 //! `106-Compile Functions Return IrNode.md`.
 
 use crate::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use compiler_backend::ir::*;
+use compiler::ir::*;
 use runtime::operations::prelude::*;
 use utils::Result;
 use values::prelude::ColorValue;
