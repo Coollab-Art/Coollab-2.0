@@ -1,13 +1,19 @@
 ## Tests
 
+- sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
+
 - when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
+- test the math expression node with a test that outputs text
+
+- we would like a model test with the same model exported in many formats, and it would be nice if they could share a single ref. Also usable in other cases, eg embeddedFile and LoadFile should both always have the same output
 
 - test Transitions (will make good images for the ISF article)
 - test the Switcher 
 
 - setup tests for all the new features
+  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 - Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
 
@@ -25,13 +31,7 @@
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
-- Crate rename runtime_desc → operation_desc
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
-
-- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
-	- Narrowed: nothing hand-builds a `DtnVertexBufferLayout` anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a buffer node with a layout node that doesn't describe it.
-
-- todo: internal warning if the preload of an image fails (eg because the variable can't be found yet. This shouldn't happen ideally)
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
@@ -39,8 +39,6 @@
 ### 3D renderer
 
 - all TODOs in gbuffer/mod.rs
-- JULES: should the irnode dtn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
-- JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
 let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
     2 * 4,
@@ -57,9 +55,13 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
   - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
 
-### Multipin
+- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
+	- Narrowed: nothing hand-builds a vertex buffer layout anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a `DtnVertexBuffer` with a `DtnRenderPipeline.vertex_buffer_layouts` entry that doesn't describe it (the layout is pipeline config since `146-Vertex Buffer Layout as Config.md`, not a node of its own).
 
-- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins. => Actually i think i don't like this InputPin struct anymore, maybe remove it everywhere ? (but the autogeneration was nice, but maybe we can still do it by traversing the node struct and finding all its fields of type input pin / vec<pin> / option<pin> ?)
+- merge into main : 
+  - tests must pass (put failing ones in ignore)
+  - assimp build slows us down ? What is the best way to do it?
+  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much
 
 ### Pin semantic
 
@@ -71,8 +73,6 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 - Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
 - Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
-
-- Write that guideline somewhere : IR = very close to metal, for example we don't add a Mesh data abstraction in there, because it doesn't correspond to any wgpu object. The true types are vertex buffer and index buffer, and in the frontend we might group them in a Mesh struct, but in the IR they are separate things, that happen to all get plugged together in the same RenderPass (or maybe not, eg the Shadow Map render pass only needs the POsition vertex buffer, not the UV/normal vertex buffer. That's why it's good to not have them grouped: in the IR we only plug what is necessary)
 
 - should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike UVec2)
   - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
