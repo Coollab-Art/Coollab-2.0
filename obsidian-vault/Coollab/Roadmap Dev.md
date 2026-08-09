@@ -1,5 +1,7 @@
 ## Tests
 
+- sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
+
 - when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
@@ -71,8 +73,6 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 - Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
 - Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
-
-- Write that guideline somewhere : IR = very close to metal, for example we don't add a Mesh data abstraction in there, because it doesn't correspond to any wgpu object. The true types are vertex buffer and index buffer, and in the frontend we might group them in a Mesh struct, but in the IR they are separate things, that happen to all get plugged together in the same RenderPass (or maybe not, eg the Shadow Map render pass only needs the POsition vertex buffer, not the UV/normal vertex buffer. That's why it's good to not have them grouped: in the IR we only plug what is necessary)
 
 - should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike UVec2)
   - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
