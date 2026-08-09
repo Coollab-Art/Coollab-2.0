@@ -243,7 +243,7 @@ pub(super) fn create_pass_nodes(
     // Group 0's producers are all shared nodes (the single UBO +
     // input/imported/audio images), so its bind group is built once and
     // connected to every pass's render pass.
-    let shared_bind_group: Option<OutputPin<DtyBindGroup>> = 'shared: {
+    let shared_bind_group: Option<(u32, OutputPin<DtyBindGroup>)> = 'shared: {
         if !layouts.has_group(SHARED_BIND_GROUP) {
             break 'shared None;
         }
@@ -306,7 +306,7 @@ pub(super) fn create_pass_nodes(
         // Group 0 is the shared bind group; group 1 (named-buffer textures) is
         // per-pass, because a buffer's producer depends on which passes ran
         // before this one (`named_buffer_sources` is updated as passes are built).
-        let mut bind_groups: Vec<OutputPin<DtyBindGroup>> = Vec::new();
+        let mut bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)> = Vec::new();
         if let Some(shared) = shared_bind_group {
             bind_groups.push(shared);
         }
@@ -381,8 +381,8 @@ pub(super) fn create_pass_nodes(
             // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.
             render_pass.render_size.connect(render_size_producer);
             render_pass.add_color_attachment("color", color_attachment);
-            for bind_group in bind_groups {
-                render_pass.add_bind_group(bind_group);
+            for (group_index, bind_group) in bind_groups {
+                render_pass.add_bind_group(group_index, bind_group);
             }
             graph
                 .add_node(render_pass)

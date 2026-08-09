@@ -42,10 +42,6 @@ pub struct DtnMeshPass {
     /// `default_depth_stencil_state(format)`.
     pub depth_stencil_state: Option<wgpu::DepthStencilState>,
     pub render_size: InputPin<DtyImageSize>,
-    /// Appended by `add_color_target` alongside `color_targets`, and named after
-    /// the fragment output each one feeds - which is also the matching output
-    /// pin's name. Insertion order carries no meaning, they are matched by name.
-    pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
@@ -70,12 +66,12 @@ pub struct DtnMeshPass {
     /// The fragment stage's `@location` outputs - the color targets this pass
     /// must feed, and what `add_color_target` resolves a name against.
     color_outputs: ColorOutputs,
-    /// Parallel to `color_attachments`: both are appended only by
-    /// `add_color_target`, which is what pairs an attachment with its state. A
-    /// single `Vec` of pin-plus-state would hide the pins from
-    /// `#[derive(DataNode)]`, which recognises pin fields by type - see
-    /// `147-Color Attachments by Name.md`.
-    color_targets: Vec<ColorTargetSpec>,
+    /// Appended by `add_color_target`, each attachment pin named after the
+    /// fragment output its target feeds - which is also the matching output
+    /// pin's name. Insertion order carries no meaning, they are matched by name.
+    /// See `147-Color Attachments by Name.md` and `149-Bind Group Slots on Pins.md`.
+    #[data_node(pin_in = "attachment")]
+    color_targets: Vec<ColorTarget>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,10 +83,11 @@ struct VertexBufferSpec {
 }
 
 #[derive(Debug, Clone)]
-struct ColorTargetSpec {
+struct ColorTarget {
     /// Index into `color_outputs` - the fragment output this target feeds.
     output: usize,
     state: wgpu::ColorTargetState,
+    attachment: InputPin<DtyColorAttachment>,
 }
 
 impl DtnMeshPass {
@@ -118,7 +115,6 @@ impl DtnMeshPass {
             label: None,
             primitive_state: wgpu::PrimitiveState::default(),
             depth_stencil_state: None,
-            color_attachments: Vec::new(),
             inputs,
             indices: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
@@ -162,16 +158,15 @@ impl DtnMeshPass {
         // shader agree; the caller's label stands in for an unnamed output.
         let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
         let (pin, result) = connected_pin(name, producer);
-        self.color_attachments.push(pin);
-        self.color_targets.push(ColorTargetSpec {
+        self.color_targets.push(ColorTarget {
             output,
             state: target,
+            attachment: pin,
         });
         result.into_connect_result()
     }
 
-    /// The color targets in `@location` order, as indices into
-    /// `color_attachments` / `color_targets` (the two are parallel).
+    /// The color targets in `@location` order, as indices into `color_targets`.
     fn color_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.color_targets.len()).collect();
         order.sort_by_key(|index| {
@@ -246,7 +241,10 @@ impl DtnMeshPass {
             .color_order()
             .into_iter()
             .map(|index| {
-                OutputPinSpec::new(self.color_attachments[index].name.clone(), DataType::Image)
+                OutputPinSpec::new(
+                    self.color_targets[index].attachment.name.clone(),
+                    DataType::Image,
+                )
             })
             .collect();
         if self.depth_stencil_attachment.is_some() {
@@ -263,7 +261,7 @@ impl TypedDataNode for DtnMeshPass {
         // A depth-only pass (a shadow map) renders into the depth buffer alone,
         // so color targets are optional - but rendering into nothing at all is a
         // mistake. See `143-Geometry Pass Everywhere.md`.
-        if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
+        if self.color_targets.is_empty() && self.depth_stencil_attachment.is_none() {
             return Err(
                 "the pass renders into nothing - add a color target, or a depth attachment for a depth-only pass".into(),
             );
@@ -338,7 +336,7 @@ impl TypedDataNode for DtnMeshPass {
             render_pass.pipeline.connect(pipeline);
             render_pass.render_size = self.render_size;
             for index in color_order {
-                let pin = &self.color_attachments[index];
+                let pin = &self.color_targets[index].attachment;
                 let producer = pin.producer().ok_or_else(|| {
                     format!(
                         "the '{}' color attachment is unplugged - connect it before expanding the pass",
@@ -353,8 +351,8 @@ impl TypedDataNode for DtnMeshPass {
                 )?;
                 render_pass.set_depth_stencil_attachment(producer);
             }
-            for bind_group in bind_groups {
-                render_pass.add_bind_group(bind_group);
+            for (group_index, bind_group) in bind_groups {
+                render_pass.add_bind_group(group_index, bind_group);
             }
             // Same list the layouts came from, so the Nth buffer binds the slot
             // the Nth layout describes.

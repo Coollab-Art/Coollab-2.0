@@ -178,8 +178,8 @@ impl TypedDataNode for DtnFullscreenPass {
             render_pass
                 .vertex_end
                 .connect(graph.add_node(DtnConstant::new(UintValue(3))));
-            for bind_group in bind_groups {
-                render_pass.add_bind_group(bind_group);
+            for (group_index, bind_group) in bind_groups {
+                render_pass.add_bind_group(group_index, bind_group);
             }
             graph.add_node(render_pass)
         };

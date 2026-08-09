@@ -23,6 +23,15 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// supplies for a single-output atomic and a multi-output or composite node
 /// writes itself.
 ///
+/// A `Vec` whose *elements* pair a pin with per-element config (a bind group with
+/// its `@group(N)`, a color target with its state) declares where the pin lives
+/// with `#[data_node(pin_in = "field")]` - an attribute because a proc macro only
+/// sees this struct's tokens and cannot look inside the element type for the
+/// `InputPin` field. Mind the failure mode: a pin-holding `Vec` *without* the
+/// attribute is silently not a pin field (indistinguishable from a plain config
+/// `Vec`), so its pins never enumerate - which the editor and `input_pin(name)`
+/// experience as the pins not existing. See `149-Bind Group Slots on Pins.md`.
+///
 /// So that no pin name is ever written by hand, it also generates:
 /// - a `Default` naming each plain pin from its field identifier
 ///   (`color: InputPin::new("color")`), for any node that has such a pin - opt
@@ -64,7 +73,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
 
     let pin_fields: Vec<(&syn::Ident, PinShape)> = fields
         .iter()
-        .filter_map(|field| Some((field.ident.as_ref()?, pin_shape(&field.ty)?)))
+        .filter_map(|field| Some((field.ident.as_ref()?, field_pin_shape(field)?)))
         .collect();
     let injected_pins = with_pins_initializers(&pin_fields);
     let has_plain_pin = pin_fields
@@ -171,6 +180,9 @@ fn pin_enumeration(
             PinShape::Many => quote! {
                 pins.extend(self.#field.#vec_iter().map(|pin| pin as #cast));
             },
+            PinShape::ManyNested { pin_field } => quote! {
+                pins.extend(self.#field.#vec_iter().map(|element| #reference element.#pin_field as #cast));
+            },
         })
         .collect()
 }
@@ -187,7 +199,7 @@ fn with_pins_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_ma
                 Some(quote! { #field: ::compiler::pin::InputPin::new(stringify!(#field)) })
             }
             PinShape::Optional => Some(quote! { #field: ::core::option::Option::None }),
-            PinShape::Many => None,
+            PinShape::Many | PinShape::ManyNested { .. } => None,
         })
         .collect()
 }
@@ -196,7 +208,7 @@ fn with_pins_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_ma
 fn declared_pin_names(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
-        .filter(|(_, shape)| !matches!(shape, PinShape::Many))
+        .filter(|(_, shape)| !matches!(shape, PinShape::Many | PinShape::ManyNested { .. }))
         .map(|(field, _)| quote! { stringify!(#field) })
         .collect()
 }
@@ -392,6 +404,21 @@ enum PinShape {
     One,
     Optional,
     Many,
+    /// A `Vec` of elements each pairing a pin with per-element config; `pin_field`
+    /// is the element field holding the `InputPin`, named by
+    /// `#[data_node(pin_in = "...")]` (the macro can't see the element type's fields).
+    ManyNested {
+        pin_field: syn::Ident,
+    },
+}
+
+/// `pin_shape` plus the field's attributes: `pin_in` overrides the type-shape
+/// scan, since a `Vec<Element>` is otherwise indistinguishable from plain config.
+fn field_pin_shape(field: &syn::Field) -> Option<PinShape> {
+    if let Some(pin_field) = nested_pin_field(&field.attrs) {
+        return Some(PinShape::ManyNested { pin_field });
+    }
+    pin_shape(&field.ty)
 }
 
 fn pin_shape(ty: &Type) -> Option<PinShape> {
@@ -401,6 +428,24 @@ fn pin_shape(ty: &Type) -> Option<PinShape> {
         "Vec" if inner_type_is_pin(ty) => Some(PinShape::Many),
         _ => None,
     }
+}
+
+/// The `pin_in = "field"` value of a `#[data_node(..)]` attribute, if present.
+fn nested_pin_field(attrs: &[syn::Attribute]) -> Option<syn::Ident> {
+    let mut found = None;
+    for attr in attrs {
+        if !attr.path().is_ident("data_node") {
+            continue;
+        }
+        let _ = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("pin_in") {
+                let value: syn::LitStr = meta.value()?.parse()?;
+                found = Some(format_ident!("{}", value.value()));
+            }
+            Ok(())
+        });
+    }
+    found
 }
 
 fn last_segment_ident(ty: &Type) -> Option<String> {

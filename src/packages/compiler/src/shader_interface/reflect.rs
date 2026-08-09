@@ -5,7 +5,8 @@
 //! (`reflect_vertex_attributes`). See `110-Bind Groups from Shader Reflection.md`
 //! and `95-Uniform Buffer Pins and Backend Layout.md`.
 
-use crate::ir::{self, UboField, UboLayout};
+use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
+use crate::ir::{UboField, UboLayout};
 use runtime::operations::prelude::DataType;
 use runtime::operations::wgpu;
 use std::collections::BTreeMap;
@@ -13,7 +14,7 @@ use utils::{Result, list_by_similarity};
 
 /// Reflects the bind-group interface across the given shader `stages`: vertex + fragment
 /// for a render pipeline, a single compute stage, or any combination. One
-/// `ir::BindGroupLayout` per bind group, sized to the highest group index any
+/// `BindGroupLayout` per bind group, sized to the highest group index any
 /// global binds to (a group with no declared globals yields an empty desc, so
 /// the dense pipeline-layout array wgpu requires stays index-aligned). An
 /// entry's visibility is the union of the stages that declare it (declaration
@@ -23,11 +24,11 @@ use utils::{Result, list_by_similarity};
 /// future naga bump).
 pub fn reflect_bind_group_layouts(
     stages: &[(&naga::Module, wgpu::ShaderStages)],
-) -> Result<Vec<ir::BindGroupLayout>> {
+) -> Result<Vec<BindGroupLayout>> {
     // Union per (group, binding): stages that share an interface (e.g. a custom
     // vertex re-declaring the fragment's) must agree, and the entry's visibility
     // is the union of the stages that declare it.
-    let mut bindings = BTreeMap::<(u32, u32), ir::BindGroupLayoutEntry>::new();
+    let mut bindings = BTreeMap::<(u32, u32), BindGroupLayoutEntry>::new();
     for &(module, stage) in stages {
         for (_, global) in module.global_variables.iter() {
             let Some(resource_binding) = &global.binding else {
@@ -57,14 +58,14 @@ pub fn reflect_bind_group_layouts(
 
     let group_count = bindings
         .keys()
-        .map(|(group, _)| group + 1)
+        .map(|(group_index, _)| group_index + 1)
         .max()
         .unwrap_or(0) as usize;
-    let mut layouts = vec![ir::BindGroupLayout::default(); group_count];
+    let mut layouts = vec![BindGroupLayout::default(); group_count];
     // BTreeMap iterates in ascending (group, binding) order, so each group's
     // entries come out sorted by binding.
-    for ((group, _), entry) in bindings {
-        layouts[group as usize].entries.push(entry);
+    for ((group_index, _), entry) in bindings {
+        layouts[group_index as usize].entries.push(entry);
     }
     Ok(layouts)
 }
@@ -381,7 +382,7 @@ fn reflect_global(
     global: &naga::GlobalVariable,
     resource_binding: &naga::ResourceBinding,
     stage: wgpu::ShaderStages,
-) -> Result<ir::BindGroupLayoutEntry> {
+) -> Result<BindGroupLayoutEntry> {
     let ty = &module.types[global.ty];
     // An instance-less GLSL uniform block has no variable name; its name is the
     // block's (the type's).
@@ -437,7 +438,7 @@ fn reflect_global(
         }
     };
 
-    Ok(ir::BindGroupLayoutEntry {
+    Ok(BindGroupLayoutEntry {
         name,
         entry: wgpu::BindGroupLayoutEntry {
             binding: resource_binding.binding,
@@ -458,7 +459,7 @@ mod tests {
             .expect("test fixture should compile")
     }
 
-    fn names_and_bindings(layout: &ir::BindGroupLayout) -> Vec<(&str, u32)> {
+    fn names_and_bindings(layout: &BindGroupLayout) -> Vec<(&str, u32)> {
         layout
             .entries
             .iter()

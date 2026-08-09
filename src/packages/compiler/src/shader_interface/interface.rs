@@ -5,9 +5,10 @@
 //! see `141-Geometry Pass Node.md`.
 
 use super::BindGroupLayouts;
+use super::bind_group_layout::BindGroupLayout;
 use super::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
 use crate::data_graph::GraphBuilder;
-use crate::ir::{self, DtnUniformBuffer, UboLayout};
+use crate::ir::{DtnUniformBuffer, UboLayout};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBindGroup};
 use runtime::operations::wgpu;
@@ -21,7 +22,7 @@ use utils::Result;
 #[derive(Debug, Clone)]
 pub(crate) struct ShaderInterface {
     /// Reflected across every given stage, group-index dense.
-    bind_group_layouts: Vec<ir::BindGroupLayout>,
+    bind_group_layouts: Vec<BindGroupLayout>,
     /// One per uniform-buffer binding; `add_to_graph` builds each into a
     /// `DtnUniformBuffer` holding that buffer's field pins.
     ubos: Vec<UboBinding>,
@@ -29,7 +30,7 @@ pub(crate) struct ShaderInterface {
 
 #[derive(Debug, Clone)]
 struct UboBinding {
-    group: u32,
+    group_index: u32,
     binding_name: String,
     layout: UboLayout,
 }
@@ -49,8 +50,8 @@ impl ShaderInterface {
 
         let mut inputs = Vec::new();
         let mut ubos = Vec::new();
-        for (group, layout) in bind_group_layouts.iter().enumerate() {
-            let group = group as u32;
+        for (group_index, layout) in bind_group_layouts.iter().enumerate() {
+            let group_index = group_index as u32;
             for entry in &layout.entries {
                 match entry.entry.ty {
                     wgpu::BindingType::Buffer { .. } => {
@@ -59,7 +60,7 @@ impl ShaderInterface {
                             inputs.push(InputPin::new_typed(field.name.clone(), field.data_type));
                         }
                         ubos.push(UboBinding {
-                            group,
+                            group_index,
                             binding_name: entry.name.clone(),
                             layout: ubo_layout,
                         });
@@ -99,21 +100,22 @@ impl ShaderInterface {
     /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
     /// uniform block (each `inputs` field pin moves into its buffer), the shared
     /// layout nodes, and one bind group per non-empty group. Returns the layouts
-    /// (to `connect_to_pipeline`) and the bind groups (to add to the pass).
-    /// Every pin in `inputs` must be connected: their producers are forwarded
-    /// into the bind groups here, so they can't wait for codegen.
+    /// (to `connect_to_pipeline`) and the `(group index, bind group)` pairs (to
+    /// add to the pass). Every pin in `inputs` must be connected: their producers are
+    /// forwarded into the bind groups here, so they can't wait for codegen.
+    #[allow(clippy::type_complexity)] // The tuple spells `add_bind_group`'s two arguments; an alias would hide them.
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,
         inputs: Vec<InputPin<TypedAtConstruction>>,
         label_prefix: &str,
-    ) -> Result<(BindGroupLayouts, Vec<OutputPin<DtyBindGroup>>)> {
+    ) -> Result<(BindGroupLayouts, Vec<(u32, OutputPin<DtyBindGroup>)>)> {
         let (mut entries_per_group, mut ubo_field_pins) =
             sort_inputs_to_destinations(inputs, &self.bind_group_layouts, &self.ubos)?;
 
         for ubo in self.ubos {
             let field_pins = ubo_field_pins
-                .remove(&(ubo.group, ubo.binding_name.clone()))
+                .remove(&(ubo.group_index, ubo.binding_name.clone()))
                 .unwrap_or_default();
             let uniform_buffer = {
                 let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
@@ -123,7 +125,7 @@ impl ShaderInterface {
                 uniform_buffer.uniforms = field_pins;
                 graph.add_node(uniform_buffer)
             };
-            entries_per_group[ubo.group as usize]
+            entries_per_group[ubo.group_index as usize]
                 .push((ubo.binding_name, uniform_buffer.into_output_pin()));
         }
 
@@ -175,7 +177,7 @@ type UboFieldPins = HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>>;
 
 fn sort_inputs_to_destinations(
     inputs: Vec<InputPin<TypedAtConstruction>>,
-    bind_group_layouts: &[ir::BindGroupLayout],
+    bind_group_layouts: &[BindGroupLayout],
     ubos: &[UboBinding],
 ) -> Result<(EntriesPerGroup, UboFieldPins)> {
     // The group whose layout declares `pin_name` as a non-buffer binding.
@@ -183,7 +185,7 @@ fn sort_inputs_to_destinations(
         bind_group_layouts
             .iter()
             .enumerate()
-            .find_map(|(group, layout)| {
+            .find_map(|(group_index, layout)| {
                 layout
                     .entries
                     .iter()
@@ -191,27 +193,27 @@ fn sort_inputs_to_destinations(
                         entry.name == pin_name
                             && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
                     })
-                    .then_some(group as u32)
+                    .then_some(group_index as u32)
             })
     };
 
     let mut entries_per_group: EntriesPerGroup = vec![Vec::new(); bind_group_layouts.len()];
     let mut ubo_field_pins = UboFieldPins::new();
     for pin in inputs {
-        if let Some(group) = binding_group_of(&pin.name) {
+        if let Some(group_index) = binding_group_of(&pin.name) {
             let producer = pin.producer().ok_or_else(|| {
                 format!(
                     "the '{}' input is unplugged - connect it before expanding the pass",
                     pin.name
                 )
             })?;
-            entries_per_group[group as usize].push((pin.name, producer));
+            entries_per_group[group_index as usize].push((pin.name, producer));
         } else if let Some(ubo) = ubos
             .iter()
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
         {
             ubo_field_pins
-                .entry((ubo.group, ubo.binding_name.clone()))
+                .entry((ubo.group_index, ubo.binding_name.clone()))
                 .or_default()
                 .push(pin);
         } else {

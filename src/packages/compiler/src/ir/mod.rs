@@ -17,11 +17,9 @@
 //! `DtnVariable` nodes that read them, and land on its `RtFunctionDesc`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
-mod bind_group_layout;
 mod codegen;
 mod ir_nodes;
 mod ubo_layout;
-pub use bind_group_layout::*;
 pub use codegen::codegen;
 pub use ir_nodes::*;
 pub use ubo_layout::*;

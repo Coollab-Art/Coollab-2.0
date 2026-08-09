@@ -362,7 +362,7 @@ pub(super) fn create_render_pass_node(
         (fragment_module, wgpu::ShaderStages::FRAGMENT),
     ])?;
     let mut layouts = BindGroupLayouts::add_to_graph(graph, reflected_layouts, &label);
-    let bind_group = layouts.build_bind_group(
+    let (group_index, bind_group) = layouts.build_bind_group(
         graph,
         BIND_GROUP_INDEX,
         Some(format!("{label} bind group")),
@@ -399,7 +399,7 @@ pub(super) fn create_render_pass_node(
         render_pass
             .vertex_end
             .connect(graph.add_node(DtnConstant::new(UintValue(3))));
-        render_pass.add_bind_group(bind_group);
+        render_pass.add_bind_group(group_index, bind_group);
         render_pass.add_color_attachment("color", color_attachment);
         graph.add_node(render_pass)
     };
