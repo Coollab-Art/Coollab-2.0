@@ -49,6 +49,7 @@ macro_rules! define_convert_to {
                 )*
                 DataType::Image
                 | DataType::Depth
+                | DataType::Bytes
                 | DataType::UniformBuffer
                 | DataType::Buffer
                 | DataType::MultiChannelBuffer

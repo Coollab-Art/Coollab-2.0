@@ -1,6 +1,7 @@
 use super::super::horizontal_pattern;
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use values::prelude::PathValue;
 

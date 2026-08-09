@@ -11,6 +11,7 @@
 mod audio;
 mod dtn_switcher;
 mod dtn_video_player;
+mod file;
 mod frame_history;
 mod gpu;
 mod image;
@@ -19,6 +20,7 @@ mod value;
 pub use audio::*;
 pub use dtn_switcher::*;
 pub use dtn_video_player::*;
+pub use file::*;
 pub use frame_history::*;
 pub use gpu::*;
 pub use image::*;

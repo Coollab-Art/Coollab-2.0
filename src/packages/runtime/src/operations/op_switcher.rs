@@ -120,12 +120,6 @@ impl Operation for OpSwitcher {
         &self.label // TODO(Switcher) should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
     }
 
-    fn preload(&mut self, ctx: &mut PreloadContext) {
-        for subgraph in &mut self.subgraphs {
-            subgraph.preload(ctx);
-        }
-    }
-
     fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         let current_index = self.active_subgraph_index(variables);
         let scene_changed = self.previous_active_index != Some(current_index);
@@ -154,7 +148,7 @@ impl Operation for OpSwitcher {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
-            return Ok(vec![Data::Image(ctx.image_library.get_flat_color(
+            return Ok(vec![Data::Image(ctx.flat_colors.get(
                 0.,
                 0.,
                 0.,

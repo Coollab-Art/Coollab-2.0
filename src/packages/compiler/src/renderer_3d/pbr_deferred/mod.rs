@@ -3,8 +3,8 @@ use crate::gpu_helpers::{
     DtnFullscreenPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
 };
 use crate::ir::{
-    DtnColorAttachment, DtnConstant, DtnDepthStencilAttachment, DtnFlatColorImage, DtnLoadImage,
-    DtnLoadImageFromMemory, DtnSampler, IrGraph, default_depth_stencil_state,
+    DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
+    DtnFlatColorImage, DtnLoadFile, DtnSampler, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
@@ -280,20 +280,21 @@ fn connect_material(
     Ok(())
 }
 
+/// Only the *bytes* differ between an external and an embedded texture; both go
+/// through the same decode.
 fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> OutputPin<DtyImage> {
-    match &texture.source {
+    let bytes = match &texture.source {
         TextureSource::File(path) => {
-            let mut load = DtnLoadImage::new();
-            load.path
+            let mut file = DtnLoadFile::new();
+            file.path
                 .connect(graph.add_node(DtnConstant::new(PathValue::new(path))));
-            graph.add_node(load)
+            graph.add_node(file)
         }
-        TextureSource::InMemory(bytes) => {
-            let mut load = DtnLoadImageFromMemory::new();
-            load.data = bytes.clone();
-            graph.add_node(load)
-        }
-    }
+        TextureSource::InMemory(bytes) => graph.add_node(DtnEmbeddedFile::new(bytes.clone())),
+    };
+    let mut decode = DtnDecodeImage::new();
+    decode.data.connect(bytes);
+    graph.add_node(decode)
 }
 
 fn flat_fallback_image(

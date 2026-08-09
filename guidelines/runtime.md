@@ -8,7 +8,7 @@ Reach for the project's helper instead of the raw/std one.
 
 - Always use `ImageSize` instead of separate `width`/`height` fields
 - Always use `TexturePool::acquire()` to get textures - never call `device.create_texture()` directly
-- Use `ImageLibrary::get_flat_color()` for placeholder/fallback images (e.g. transparent 1x1) - don't create `ImageData` from scratch, the library caches them
+- Use `FlatColorLibrary::get()` for placeholder/fallback images (e.g. transparent 1x1) - don't create `ImageData` from scratch, the library caches them
 - Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
 
 ## Gotchas

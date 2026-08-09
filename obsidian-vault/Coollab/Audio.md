@@ -10,7 +10,7 @@
 - ARE (de sarv) (audio reaction engine)
 ## Followups from [56-ISF Audio](../../post-mortems/56-ISF%20Audio.md)
 
-- **Audio library** (like `ImageLibrary`) for deduplication when multiple ISF inputs share a source.
+- **Audio library** for deduplication when multiple ISF inputs share a source.
 - **Audio from files** — the `OpAudioInput` node name is deliberately source-agnostic.
 - Make sure multibuffer data is cheap to copy (or at least reuse buffer/memory nicely).
 - Test with 2-channel audio — the audio.fs shader should show both waveforms.

@@ -1,13 +1,14 @@
 use super::super::horizontal_pattern;
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
 
 // Drives the LoadImage path pin from a variable (rather than a constant), so the
-// path is resolved through the blackboard at preload + execute time.
+// path is resolved through the blackboard at execute time.
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 

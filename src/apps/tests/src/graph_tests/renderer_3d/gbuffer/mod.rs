@@ -2,8 +2,9 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
     DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide, DtnSquareRenderSize,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide,
 };
+use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};

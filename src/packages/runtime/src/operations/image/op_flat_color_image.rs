@@ -42,8 +42,8 @@ impl Operation for OpFlatColorImageDesc {
             size.0
         };
         Ok(vec![Data::Image(
-            ctx.image_library
-                .get_flat_color(color.r, color.g, color.b, color.a, size),
+            ctx.flat_colors
+                .get(color.r, color.g, color.b, color.a, size),
         )])
     }
 

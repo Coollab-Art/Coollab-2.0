@@ -1,6 +1,6 @@
 //! End-to-end exercise of the render pass's copy-on-consume: it draws a yellow
 //! triangle *into* a blue `FlatColorImage` image (via a color attachment with
-//! `LoadOp::Load`). That image aliases the shared `ImageLibrary` cache and
+//! `LoadOp::Load`). That image aliases the shared `FlatColorLibrary` cache and
 //! also feeds another reader, so the pass must render into a private deep copy
 //! (`ImageData::deep_copy`), never into the producer's image. The output shows
 //! the pristine blue on the left and the triangle-over-blue on the right; a
@@ -10,7 +10,8 @@
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnSideBySide, DtnSquareRenderSize};
+use compiler::gpu_helpers::DtnSideBySide;
+use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::{prelude::ShaderStage, wgpu};
@@ -21,7 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so the two images fit side-by-side undistorted
 
-    // The shared producer: a blue flat color (aliases the ImageLibrary cache).
+    // The shared producer: a blue flat color (aliases the FlatColorLibrary cache).
     let blue = {
         let mut flat_color = DtnFlatColorImage::new();
         flat_color

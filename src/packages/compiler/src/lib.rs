@@ -23,9 +23,10 @@
 //! Nodes come in three families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
 //!   `runtime`'s `operations`. These *are* the IR.
-//! - `gpu_helpers` - composites standing for a piece of GPU rendering plumbing
-//!   (`DtnFullscreenPass`, `DtnMeshPass`, `DtnInitialColorAttachment`, ...).
-//!   They expand away.
+//! - `gpu_helpers` / `image` - composites standing for a piece of GPU rendering
+//!   plumbing (`DtnFullscreenPass`, `DtnMeshPass`, `DtnInitialColorAttachment`,
+//!   ...) or for an image-domain operation (`DtnLoadImage`,
+//!   `DtnSquareRenderSize`). They expand away.
 //! - `isf` / `shadertoy` / `renderer_3d` - composites standing for a whole
 //!   renderer or an imported shader format. They expand away too; most of those
 //!   modules is parsing and shader authoring.
@@ -52,6 +53,7 @@ mod plug_inputs;
 
 pub mod data_graph;
 pub mod gpu_helpers;
+pub mod image;
 pub mod ir;
 pub mod isf;
 pub mod pin;

@@ -221,6 +221,7 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
+    use crate::image::DtnLoadImage;
     use runtime::operations::prelude::{MipmapMode, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
@@ -314,7 +315,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             let mut load = DtnLoadImage::new();
             load.path
                 .connect(graph.add_node(DtnConstant::new(PathValue::new("dummy.png"))));
-            graph.add_node(load)
+            graph.add_node(load).unwrap()
         };
         let sampler = {
             let mut sampler = DtnSampler::new();

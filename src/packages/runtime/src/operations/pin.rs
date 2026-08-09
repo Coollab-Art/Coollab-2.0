@@ -81,6 +81,10 @@ macro_rules! define_pin_data_types {
         // carries it as `Data::Image` (the format distinguishes it). See
         // `127-Depth Texture Type.md`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepth;
+        // The raw contents of a file. Deliberately not a `Value` kind: a `Value`
+        // is serialized into project files and hashed every frame, which a
+        // multi-megabyte blob has no business being.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
@@ -104,6 +108,7 @@ macro_rules! define_pin_data_types {
         pub enum DataType {
             Image,
             Depth,
+            Bytes,
             UniformBuffer,
             Buffer,
             MultiChannelBuffer,
@@ -124,7 +129,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment);
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {

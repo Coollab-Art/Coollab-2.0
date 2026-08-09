@@ -8,6 +8,7 @@ use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{MipmapMode, SamplerFilter},

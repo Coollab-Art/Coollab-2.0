@@ -32,8 +32,9 @@ pub enum OperationDesc {
     FlatColorImage(OpFlatColorImageDesc),
     UninitializedDepth(OpUninitializedDepthDesc),
     UninitializedImage(OpUninitializedImageDesc),
-    LoadImage(OpLoadImageDesc),
-    LoadImageFromMemory(OpLoadImageFromMemoryDesc),
+    LoadFile(OpLoadFileDesc),
+    EmbeddedFile(OpEmbeddedFileDesc),
+    DecodeImage(OpDecodeImageDesc),
     VertexBuffer(OpVertexBufferDesc),
     IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
@@ -71,8 +72,9 @@ impl OperationDesc {
             OperationDesc::FlatColorImage(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
-            OperationDesc::LoadImage(desc) => desc.label.as_deref(),
-            OperationDesc::LoadImageFromMemory(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFile(desc) => desc.label.as_deref(),
+            OperationDesc::EmbeddedFile(desc) => desc.label.as_deref(),
+            OperationDesc::DecodeImage(desc) => desc.label.as_deref(),
             OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
@@ -114,8 +116,9 @@ impl OperationDesc {
             | OperationDesc::FlatColorImage(_)
             | OperationDesc::UninitializedDepth(_)
             | OperationDesc::UninitializedImage(_)
-            | OperationDesc::LoadImage(_)
-            | OperationDesc::LoadImageFromMemory(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
             | OperationDesc::VertexBuffer(_)
             | OperationDesc::IndexBuffer(_)
             | OperationDesc::UniformBuffer(_)
@@ -156,8 +159,9 @@ impl OperationDesc {
             OperationDesc::FlatColorImage(op) => op.inputs(),
             OperationDesc::UninitializedDepth(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
-            OperationDesc::LoadImage(desc) => desc.inputs(),
-            OperationDesc::LoadImageFromMemory(desc) => desc.inputs(),
+            OperationDesc::LoadFile(desc) => desc.inputs(),
+            OperationDesc::EmbeddedFile(desc) => desc.inputs(),
+            OperationDesc::DecodeImage(desc) => desc.inputs(),
             OperationDesc::VertexBuffer(desc) => desc.inputs(),
             OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),

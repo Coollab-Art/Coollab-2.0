@@ -2,6 +2,8 @@
 
 *2026 June 14*
 
+*Superseded by [148-Load Image Split.md](148-Load%20Image%20Split.md) - `Operation::preload` and `PreloadContext` are deleted (preload was a degraded copy of the executor's loop), and `OpLoadImage` itself is split into `OpLoadFile` + `OpDecodeImage`. The typed-pin conclusion survives: `OpLoadFile` carries the same `InputPin<DtyPath>` and resolves it through the context per frame.*
+
 `OpLoadImage` was the last value op that didn't follow the typed-pin pattern (`88-FlatColor Color Pin.md`, `87-Typed Operation Pins.md`): instead of storing its lowered `InputPin<category::Path>` and resolving it through the context per frame, it threw the pin away at construction and materialized a bespoke `PathSource::{Constant, Variable}` enum, then hand-rolled resolution in `execute`, `version`, and `preload`. We unified it onto the standard pin path. The one thing that had forced the special case was `preload()`: it ran with only `&mut ImageLibrary` and no resolve context, so a constant path had to be resolved eagerly at construction. The fix was to give `preload` a real context.
 
 ## Alternatives considered

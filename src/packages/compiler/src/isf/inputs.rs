@@ -6,6 +6,7 @@ use super::parse as isf;
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::*;
 use crate::glsl::{data_type_of_glsl_type, glsl_type, ubo_type_override};
+use crate::image::DtnLoadImage;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::*;
@@ -245,7 +246,7 @@ pub(super) fn add_imported_images(
             abs_path,
             shared_image_entries,
             graph_desc,
-        );
+        )?;
     }
     Ok(())
 }
@@ -258,19 +259,20 @@ fn add_image_node(
     path: std::path::PathBuf,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
-) {
+) -> Result<()> {
     let path_source = graph.add_node(DtnConstant::new(PathValue::new(path)));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);
     load_image.path.connect(path_source);
-    let node = graph.add_node(load_image);
+    let node = graph.add_node(load_image)?;
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node,
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

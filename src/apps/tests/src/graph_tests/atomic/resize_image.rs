@@ -1,5 +1,6 @@
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use values::prelude::*;

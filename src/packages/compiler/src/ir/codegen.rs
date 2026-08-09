@@ -391,23 +391,33 @@ impl Codegen {
                         )),
                 )
             }
-            IrNode::LoadImage(op) => {
+            IrNode::LoadFile(op) => {
                 let path = self.resolve_pin(view, memo, &op.path)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::LoadImage(OpLoadImageDesc {
+                        .add_operation(OperationDesc::LoadFile(OpLoadFileDesc {
                             label: op.label.clone(),
                             path: InputPin::new(path),
                             is_hot_reloaded: op.is_hot_reloaded,
                         })),
                 )
             }
-            IrNode::LoadImageFromMemory(op) => op_ref(self.out.add_operation(
-                OperationDesc::LoadImageFromMemory(OpLoadImageFromMemoryDesc {
+            IrNode::EmbeddedFile(op) => op_ref(self.out.add_operation(
+                OperationDesc::EmbeddedFile(OpEmbeddedFileDesc {
                     label: op.label.clone(),
                     data: op.data.clone(),
                 }),
             )),
+            IrNode::DecodeImage(op) => {
+                let data = self.resolve_pin(view, memo, &op.data)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::DecodeImage(OpDecodeImageDesc {
+                            label: op.label.clone(),
+                            data: InputPin::new(data),
+                        })),
+                )
+            }
             IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
                 OperationDesc::VertexBuffer(OpVertexBufferDesc {
                     label: op.label.clone(),
@@ -949,8 +959,9 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::UninitializedImage(_)
         | IrNode::ColorAttachment(_)
         | IrNode::DepthStencilAttachment(_)
-        | IrNode::LoadImage(_)
-        | IrNode::LoadImageFromMemory(_)
+        | IrNode::LoadFile(_)
+        | IrNode::EmbeddedFile(_)
+        | IrNode::DecodeImage(_)
         | IrNode::VertexBuffer(_)
         | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)
@@ -1451,31 +1462,53 @@ mod tests {
     }
 
     /// Constant sources fold into the pool; the operation references them, and
-    /// the LoadImage operation is the sequence output.
+    /// the decode operation is the sequence output.
     #[test]
-    fn codegens_a_constant_fed_load_image() {
+    fn codegens_a_constant_fed_load_file_and_decode() {
         let mut graph = IrGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
-        let load = {
-            let mut load_image = DtnLoadImage::new();
-            load_image.label = Some("load".to_owned());
-            load_image.path.connect(path);
-            graph.add_node(load_image)
+        let file = {
+            let mut load_file = DtnLoadFile::new();
+            load_file.label = Some("load".to_owned());
+            load_file.path.connect(path);
+            graph.add_node(load_file)
         };
-        graph.set_output(load);
+        let decode = {
+            let mut decode = DtnDecodeImage::new();
+            decode.data.connect(file);
+            graph.add_node(decode)
+        };
+        graph.set_output(decode);
 
         let seq = codegen(&graph).unwrap();
 
-        assert_eq!(seq.operations.len(), 1);
-        assert_eq!(seq.sources.len(), 1);
-        let OperationDesc::LoadImage(desc) = &seq.operations[0] else {
-            panic!("expected LoadImage operation");
+        let load_op = op_index_where(&seq, |op| matches!(op, OperationDesc::LoadFile(_)));
+        let decode_op = op_index_where(&seq, |op| matches!(op, OperationDesc::DecodeImage(_)));
+
+        assert_eq!(
+            seq.sources.len(),
+            1,
+            "the path constant folded into the pool"
+        );
+        let OperationDesc::LoadFile(load) = &seq.operations[load_op] else {
+            unreachable!()
         };
-        assert_eq!(desc.path.from, OutputPinRef::Source(SourceIndex(0)));
+        assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
+        let OperationDesc::DecodeImage(decode) = &seq.operations[decode_op] else {
+            unreachable!()
+        };
+        assert_eq!(
+            decode.data.from,
+            OutputPinRef::Operation {
+                op: OpIndex(load_op),
+                output: 0
+            },
+            "the decode reads the file it was wired to"
+        );
         assert_eq!(
             seq.output,
             Some(OutputPinRef::Operation {
-                op: OpIndex(0),
+                op: OpIndex(decode_op),
                 output: 0
             })
         );
@@ -1484,7 +1517,7 @@ mod tests {
     #[test]
     fn unplugged_pin_is_an_error() {
         let mut graph = IrGraph::new();
-        let load = graph.add_node(DtnLoadImage::new());
+        let load = graph.add_node(DtnLoadFile::new());
         graph.set_output(load);
         assert!(codegen(&graph).is_err());
     }

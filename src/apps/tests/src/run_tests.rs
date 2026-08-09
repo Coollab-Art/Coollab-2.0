@@ -262,8 +262,6 @@ fn run_single_test_case(
     // In benchmark mode, reset GPU caches so each test starts fair.
     runtime.reset(config.benchmark /* reset_gpu_caches */);
 
-    // Build the blackboard before setting the graph so preload can resolve
-    // variable-driven inputs (e.g. a LoadImage path from a variable).
     let mut blackboard = match build_test_blackboard(desc, test_case) {
         Ok(b) => b,
         Err(e) => {
@@ -272,7 +270,7 @@ fn run_single_test_case(
         }
     };
 
-    if let Err(e) = runtime.set_rt_function(desc, &blackboard) {
+    if let Err(e) = runtime.set_rt_function(desc) {
         results.push(failed(None, format!("Failed to set op sequence: {e}")));
         return results;
     }

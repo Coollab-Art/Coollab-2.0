@@ -42,10 +42,6 @@ impl Operation for OpFrameHistoryRead {
         "FrameHistoryRead"
     }
 
-    fn preload(&mut self, ctx: &mut PreloadContext) {
-        self.fallback.preload(ctx);
-    }
-
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
         let frames_ago = frames_ago_value(ctx.resolve_value(self.frames_ago.from)?)?;

@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpLoadImageFromMemory, OpMathExpression,
-    OpPerChannel, OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpMathExpression, OpPerChannel, OpResizeImage,
+    OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -76,20 +76,6 @@ impl RtFunction {
         })
     }
 
-    pub fn preload(&mut self, ctx: &mut PreloadContext) {
-        // Nothing has executed yet, so an op's only inputs are this sequence's
-        // source pool (no operation outputs, no graph inputs).
-        let no_operation_outputs = HashMap::new();
-        for &node_idx in &self.execution_order {
-            let inputs = OpInputs {
-                operation_outputs: &no_operation_outputs,
-                sources: &self.sources,
-                graph_inputs: &[],
-            };
-            self.graph[node_idx].preload(&mut ctx.with_inputs(inputs));
-        }
-    }
-
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         for &node_idx in &self.execution_order {
             self.graph[node_idx].on_before_frame(variables);
@@ -137,7 +123,6 @@ impl RtFunction {
                 let resolve_ctx = ResolveContext {
                     variables: shared.variables,
                     render_size: shared.render_size,
-                    image_library: shared.image_library,
                     frame_histories: &self.frame_histories,
                     inputs: op_inputs,
                 };
@@ -221,8 +206,9 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::Sampler(desc) => Box::new(desc.clone()),
         OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColorImage(desc) => Box::new(desc.clone()),
-        OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
-        OperationDesc::LoadImageFromMemory(desc) => Box::new(OpLoadImageFromMemory::new(desc)),
+        OperationDesc::LoadFile(desc) => Box::new(desc.clone()),
+        OperationDesc::EmbeddedFile(desc) => Box::new(desc.clone()),
+        OperationDesc::DecodeImage(desc) => Box::new(desc.clone()),
         OperationDesc::VertexBuffer(desc) => Box::new(OpVertexBuffer::new(desc)),
         OperationDesc::IndexBuffer(desc) => Box::new(OpIndexBuffer::new(desc)),
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),

@@ -480,6 +480,7 @@ fn verify_vertex_buffers(
 mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
+    use crate::image::DtnLoadImage;
     use crate::ir::{DtnRenderSize, codegen};
     use runtime::operations::prelude::{MipmapMode, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
@@ -917,7 +918,7 @@ fn main() -> GBuffer {
             let mut load = DtnLoadImage::new();
             load.path
                 .connect(graph.add_node(DtnConstant::new(PathValue::new("dummy.png"))));
-            graph.add_node(load)
+            graph.add_node(load).unwrap()
         };
         let sampler = {
             let mut sampler = DtnSampler::new();

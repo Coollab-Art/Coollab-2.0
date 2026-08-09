@@ -6,6 +6,7 @@ use crate::graph_tests;
 
 graph_tests!(
     aliased_image_copy,
+    decode_image,
     flat_color,
     load_image,
     load_image_from_variable,

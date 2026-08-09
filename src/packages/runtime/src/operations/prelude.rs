@@ -3,6 +3,7 @@
 pub use crate::operations::audio::{
     OpAudioInputDesc, OpAudioVolumeDesc, OpFftDesc, OpMultiChannelBufferToImageDesc,
 };
+pub use crate::operations::file::{OpEmbeddedFileDesc, OpLoadFileDesc};
 pub use crate::operations::frame_history::{
     FrameHistoryId, OpFrameHistoryReadDesc, OpFrameHistoryWriteDesc,
 };
@@ -15,9 +16,7 @@ pub use crate::operations::gpu::{
     VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
-pub use crate::operations::image::{
-    OpFlatColorImageDesc, OpImageSizeDesc, OpLoadImageDesc, OpLoadImageFromMemoryDesc,
-};
+pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};
 pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;

@@ -1,0 +1,11 @@
+//! Composite nodes standing for an image-domain operation - loading an image
+//! from disk, deriving a square render size - so a caller wires one node instead
+//! of the several `ir_nodes` it expands into. None of them survives expansion:
+//! they have no `IrNode` variant, which is what separates this folder from
+//! `ir/ir_nodes/image/`.
+
+mod dtn_load_image;
+mod dtn_square_render_size;
+
+pub use dtn_load_image::*;
+pub use dtn_square_render_size::*;

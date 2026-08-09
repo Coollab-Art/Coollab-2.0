@@ -6,14 +6,6 @@
 - **Pre-allocation** ([[Performance]]): `pool.preallocate(specs)` called at graph creation. Compiler computes budgets.
 - **Per-frame linear scan** ([[Performance]]): `TexturePool::acquire()` is O(pool_size), called many times per frame. Fine for tens of textures; flag for later. Fix: bucket by `(width, height, format)` into `HashMap<TextureKey, Vec<PooledTexture>>` if profiling shows it matters.
 
-## Followups from [3-ImageLibrary](../../post-mortems/3-ImageLibrary.md)
-
-- **Hot-reload**: File watching + version bumping deferred. The `version` field and `version()` method are in place. When a file changes, `reload()` would re-load, bump version, and the next frame would pick up the new data.
-
-## Followups from [5-Node Output Caching](../../post-mortems/5-Node%20Output%20Caching.md)
-
-- **Image hot-reload**: `ImageLibrary` already has per-entry `version`. Wire up a file watcher to bump it.
-
 ## Followups from [6-Uniform Buffer as RuntimeNode](../../post-mortems/6-Uniform%20Buffer%20as%20RuntimeNode.md)
 
 - **Node-managed caching** ([[Performance]]): With `&mut self`, each node could manage its own output cache. Runtime always calls `execute()` and lets the node decide. Simplifies the runtime loop (no version check phase = fewer borrow conflicts).
@@ -31,4 +23,4 @@
 
 ## Code-quality followups
 
-- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context.rs`). `SharedContext` bundles ambient resources (wgpu, variables, image_library, texture_pool, caches) with per-frame state (`render_size`, `encoder`). Factoring the frame state out would let `preload` reuse the slimmed ambient context directly, likely removing the separate `PreloadContext` added in `90-LoadImage Path Pin and Preload Context.md`. Deferred there because it ripples through `execute_graph` and `OpSequence::execute`.
+- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `encoder`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.
