@@ -13,6 +13,7 @@
 - test the Switcher 
 
 - setup tests for all the new features
+  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
 - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 - Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
 
