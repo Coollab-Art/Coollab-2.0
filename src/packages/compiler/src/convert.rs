@@ -59,7 +59,6 @@ macro_rules! define_convert_to {
                 | DataType::Sampler
                 | DataType::IndexBuffer
                 | DataType::VertexBuffer
-                | DataType::VertexBufferLayout
                 | DataType::ColorAttachment
                 | DataType::DepthStencilAttachment => {
                     return Err(format!("cannot convert a value to {to:?}").into());

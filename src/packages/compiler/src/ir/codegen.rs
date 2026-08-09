@@ -322,23 +322,6 @@ impl Codegen {
                     bind_group_layouts[slot] =
                         Some(InputPin::new(self.resolve_pin(view, memo, pin)?));
                 }
-                let mut vertex_buffer_layouts =
-                    Vec::with_capacity(node.vertex_buffer_layouts.len());
-                for pin in &node.vertex_buffer_layouts {
-                    let from = pin
-                        .from
-                        .ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
-                    let layout_node = &view.nodes[from.node.0];
-                    if let IrNode::VertexBufferLayout(vbl) = layout_node {
-                        vertex_buffer_layouts.push(VertexBufferLayoutDesc {
-                            array_stride: vbl.array_stride,
-                            step_mode: vbl.step_mode,
-                            attributes: vbl.attributes.clone(),
-                        });
-                    } else {
-                        return Err("expected VertexBufferLayout node".into());
-                    }
-                }
                 op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
                     OpRenderPipelineDesc {
                         label: node.label.clone(),
@@ -348,7 +331,7 @@ impl Codegen {
                         color_targets: node.color_targets.clone(),
                         depth_stencil: node.depth_stencil_state.clone(),
                         bind_group_layouts,
-                        vertex_buffer_layouts,
+                        vertex_buffer_layouts: node.vertex_buffer_layouts.clone(),
                     },
                 )))
             }
@@ -721,11 +704,6 @@ impl Codegen {
             IrNode::CurrentDate(_) => {
                 GeneratedNode::Single(OutputPinRef::Source(self.out.add_source(Source::Date)))
             }
-            IrNode::VertexBufferLayout(_) => {
-                return Err(
-                    "VertexBufferLayout node should only be evaluated via RenderPipeline".into(),
-                );
-            }
             // A graph input is this unit's *parameter*. Inside a graph being
             // spliced into a parent it resolves to the producer the parent
             // wired; at the top of its own compilation unit (a switcher scene,
@@ -986,7 +964,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Variable(_)
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
-        | IrNode::VertexBufferLayout(_)
         | IrNode::GraphInput(_) => false,
     }
 }

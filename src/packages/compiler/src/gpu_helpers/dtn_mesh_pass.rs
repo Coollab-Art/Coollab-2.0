@@ -238,13 +238,14 @@ impl TypedDataNode for DtnMeshPass {
                     self.fragment_wgsl,
                     ShaderStage::Fragment,
                 )));
-            for buffer in &self.vertex_buffers {
-                let layout = graph.add_node(
+            pipeline.vertex_buffer_layouts = self
+                .vertex_buffers
+                .iter()
+                .map(|buffer| {
                     self.vertex_attributes
-                        .buffer_layout(&buffer.attributes, buffer.step_mode)?,
-                );
-                pipeline.add_vertex_buffer_layout(layout);
-            }
+                        .buffer_layout(&buffer.attributes, buffer.step_mode)
+                })
+                .collect::<Result<Vec<_>>>()?;
             layouts.connect_to_pipeline(&mut pipeline);
             graph.add_node(pipeline)
         };

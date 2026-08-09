@@ -22,9 +22,9 @@ pub struct DtnRenderPipeline {
     /// array wgpu wants from it. An empty group simply has no entry.
     /// See `130-Node Construction API.md`.
     pub(crate) bind_group_layouts: Vec<InputPin<DtyBindGroupLayout>>,
-    /// Built via `add_vertex_buffer_layout` so the node owns each pin's name
-    /// (see the "node owns its pins' metadata" rule in `guidelines/ir-architecture.md`).
-    pub(crate) vertex_buffer_layouts: Vec<InputPin<DtyVertexBufferLayout>>,
+    /// Index N is the slot the Nth vertex buffer the render pass binds must match.
+    /// See `146-Vertex Buffer Layout as Config.md`.
+    pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
 impl DtnRenderPipeline {
@@ -44,21 +44,6 @@ impl DtnRenderPipeline {
             producer,
         );
         self.bind_group_layouts.push(pin);
-        result
-    }
-
-    /// Add a vertex-buffer layout (auto-named `vertex_buffer_layout_N`; the
-    /// position is the `@location` base the buffer binds at). Same return
-    /// convention as `InputPin::connect`.
-    pub fn add_vertex_buffer_layout<P: ConnectInto<DtyVertexBufferLayout>>(
-        &mut self,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin(
-            format!("vertex_buffer_layout_{}", self.vertex_buffer_layouts.len()),
-            producer,
-        );
-        self.vertex_buffer_layouts.push(pin);
         result
     }
 }

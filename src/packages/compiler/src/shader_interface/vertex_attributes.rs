@@ -5,7 +5,7 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
-use crate::ir::DtnVertexBufferLayout;
+use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
 use utils::Result;
 
@@ -64,21 +64,23 @@ impl VertexAttributes {
         &self,
         indices: &[usize],
         step_mode: wgpu::VertexStepMode,
-    ) -> Result<DtnVertexBufferLayout> {
+    ) -> Result<VertexBufferLayoutDesc> {
         let mut offset = 0;
-        let mut packed = Vec::new();
+        let mut attributes = Vec::new();
         for index in indices {
             let attribute = &self.0[*index];
-            packed.push(wgpu::VertexAttribute {
+            attributes.push(wgpu::VertexAttribute {
                 offset,
                 shader_location: attribute.shader_location,
                 format: attribute.format()?,
             });
             offset += (attribute.components * std::mem::size_of::<f32>()) as wgpu::BufferAddress;
         }
-        let mut layout = DtnVertexBufferLayout::new(offset, step_mode, packed);
-        layout.label = Some(self.names(indices));
-        Ok(layout)
+        Ok(VertexBufferLayoutDesc {
+            array_stride: offset,
+            step_mode,
+            attributes,
+        })
     }
 
     /// How many vertices (or instances) `data` covers, from the floats each
