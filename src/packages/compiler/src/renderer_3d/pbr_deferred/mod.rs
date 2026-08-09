@@ -15,7 +15,7 @@ use runtime::operations::wgpu;
 use utils::Result;
 use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
-/// The G-buffer's three targets, in the order the fragment shader writes them.
+/// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const COMPOSITE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -105,7 +105,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        pass.add_color_target(target, format.into(), attachment);
+                        pass.add_color_target(target, format.into(), attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnDepthStencilAttachment::new();
@@ -125,7 +125,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                                 .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
                             graph.add_node(attachment)?
                         };
-                        pass.add_color_target(target, format.into(), attachment);
+                        pass.add_color_target(target, format.into(), attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
@@ -159,11 +159,10 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
     }
 }
 
-/// The G-buffer's color targets, named as the attachments and output pins that
-/// carry them from one mesh's pass to the next.
+/// The G-buffer's color targets.
 const TARGETS: [(&str, wgpu::TextureFormat); 3] = [
-    ("albedo", ALBEDO_FORMAT),
-    ("normal", NORMAL_FORMAT),
+    ("albedo_metallic", ALBEDO_FORMAT),
+    ("normal_roughness", NORMAL_FORMAT),
     ("composite", COMPOSITE_FORMAT),
 ];
 
@@ -187,9 +186,9 @@ fn lighting_pass(
     });
     pass.render_size.connect(render_size);
     pass.input_pin("t_albedo")?
-        .connect(gbuffer.output_pin_named("albedo")?)?;
+        .connect(gbuffer.output_pin_named("albedo_metallic")?)?;
     pass.input_pin("t_normal")?
-        .connect(gbuffer.output_pin_named("normal")?)?;
+        .connect(gbuffer.output_pin_named("normal_roughness")?)?;
 
     let composite = {
         let mut composite = DtnColorAttachment::new();

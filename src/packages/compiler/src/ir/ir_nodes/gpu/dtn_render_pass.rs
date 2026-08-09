@@ -13,6 +13,14 @@ pub struct DtnRenderPass {
     /// simply has no entry.
     pub(crate) bind_groups: Vec<InputPin<DtyBindGroup>>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
+    /// Order-*dependent*, unlike `bind_groups`: slot N is the fragment shader's
+    /// `@location(N)`, and must line up with the connected pipeline's Nth
+    /// `color_targets` entry. This node holds no shader to check that against -
+    /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
+    /// by hand owns the correspondence. `DtnMeshPass` is the composite that
+    /// reflects the fragment stage and resolves attachments by name, and it is
+    /// what feeds these in location order. See `147-Color Attachments by Name.md`.
+    ///
     /// Each attachment's name becomes the matching output pin's name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,

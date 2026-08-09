@@ -10,6 +10,7 @@ mod image_size;
 mod math;
 mod path;
 mod rect;
+mod similarity;
 mod string;
 
 pub use base36::*;
@@ -19,4 +20,5 @@ pub use image_size::*;
 pub use math::*;
 pub use path::*;
 pub use rect::*;
+pub use similarity::*;
 pub use string::*;

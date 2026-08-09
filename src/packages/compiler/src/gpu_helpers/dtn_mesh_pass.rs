@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::{ShaderInterface, VertexAttributes};
+use crate::shader_interface::{ColorOutputs, ShaderInterface, VertexAttributes};
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyUint, ShaderStage,
 };
@@ -13,16 +13,17 @@ use values::prelude::UintValue;
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
 /// interface becomes one flat, name-addressed pin per shader entry (a texture, a
 /// sampler, or an individual uniform-buffer field, reached through the inherited
-/// `DataNode::input_pin(name)`), and the vertex stage's `@location` inputs become
-/// the attribute set `add_vertex_buffer` feeds by name. Outputs one image per
-/// color target, plus `depth` when the pass depth-tests.
+/// `DataNode::input_pin(name)`), the vertex stage's `@location` inputs become the
+/// attribute set `add_vertex_buffer` feeds by name, and the fragment stage's
+/// `@location` outputs become the color targets `add_color_target` feeds by name.
+/// Outputs one image per color target, plus `depth` when the pass depth-tests.
 ///
 /// It also builds the pipeline, layouts and bind groups it needs, but it is named
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
 /// let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
 /// pass.render_size.connect(render_size);
-/// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment);
+/// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
 /// pass.input_pin("view_proj")?.connect(view_proj)?; // a UBO field
 /// let images = graph.add_node(pass)?;
@@ -41,8 +42,9 @@ pub struct DtnMeshPass {
     /// `default_depth_stencil_state(format)`.
     pub depth_stencil_state: Option<wgpu::DepthStencilState>,
     pub render_size: InputPin<DtyImageSize>,
-    /// Appended by `add_color_target` alongside `color_targets`; each
-    /// attachment's name becomes the matching output pin's name.
+    /// Appended by `add_color_target` alongside `color_targets`, and named after
+    /// the fragment output each one feeds - which is also the matching output
+    /// pin's name. Insertion order carries no meaning, they are matched by name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
@@ -65,8 +67,15 @@ pub struct DtnMeshPass {
     /// pipeline's layouts and the pass's buffers are both built from this one
     /// list, so the two cannot fall out of step.
     vertex_buffers: Vec<VertexBufferSpec>,
-    /// Parallel to `color_attachments`.
-    color_targets: Vec<wgpu::ColorTargetState>,
+    /// The fragment stage's `@location` outputs - the color targets this pass
+    /// must feed, and what `add_color_target` resolves a name against.
+    color_outputs: ColorOutputs,
+    /// Parallel to `color_attachments`: both are appended only by
+    /// `add_color_target`, which is what pairs an attachment with its state. A
+    /// single `Vec` of pin-plus-state would hide the pins from
+    /// `#[derive(DataNode)]`, which recognises pin fields by type - see
+    /// `147-Color Attachments by Name.md`.
+    color_targets: Vec<ColorTargetSpec>,
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +84,13 @@ struct VertexBufferSpec {
     attributes: Vec<usize>,
     step_mode: wgpu::VertexStepMode,
     data: Vec<f32>,
+}
+
+#[derive(Debug, Clone)]
+struct ColorTargetSpec {
+    /// Index into `color_outputs` - the fragment output this target feeds.
+    output: usize,
+    state: wgpu::ColorTargetState,
 }
 
 impl DtnMeshPass {
@@ -110,6 +126,7 @@ impl DtnMeshPass {
             interface,
             vertex_attributes: VertexAttributes::reflect(&vertex_module)?,
             vertex_buffers: Vec::new(),
+            color_outputs: ColorOutputs::reflect(&fragment_module)?,
             color_targets: Vec::new(),
         }))
     }
@@ -117,17 +134,73 @@ impl DtnMeshPass {
     /// Add one color target: the pipeline's state for it and the attachment to
     /// render into, in one call so the two can never disagree. `format.into()`
     /// gives the usual state (no blending, every channel written).
-    /// `name` also names the matching output pin (select it later with `output_pin_named(name)`).
+    ///
+    /// `name` is the fragment output to feed, and also names the matching output
+    /// pin (select it later with `output_pin_named(name)`). Call order is
+    /// irrelevant - the slot comes from the shader's declared `@location`. A
+    /// shader whose single output is unnamed (`-> @location(0) vec4f`) takes any
+    /// name, since there is nothing to resolve against.
+    /// See `147-Color Attachments by Name.md`.
+    ///
+    /// Errs on a name the fragment shader doesn't declare, an output already fed
+    /// by another call, or a producer of the wrong data type.
     pub fn add_color_target<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
         target: wgpu::ColorTargetState,
         producer: P,
-    ) -> P::Output {
+    ) -> Result<()>
+    where
+        P::Output: IntoConnectResult,
+    {
+        let name = name.into();
+        let output = self.color_outputs.resolve(&name)?;
+        if self.color_targets.iter().any(|spec| spec.output == output) {
+            return Err(format!("the '{name}' color target is already fed").into());
+        }
+        // The shader's own name where it has one, so the output pin and the
+        // shader agree; the caller's label stands in for an unnamed output.
+        let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
         let (pin, result) = connected_pin(name, producer);
         self.color_attachments.push(pin);
-        self.color_targets.push(target);
-        result
+        self.color_targets.push(ColorTargetSpec {
+            output,
+            state: target,
+        });
+        result.into_connect_result()
+    }
+
+    /// The color targets in `@location` order, as indices into
+    /// `color_attachments` / `color_targets` (the two are parallel).
+    fn color_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.color_targets.len()).collect();
+        order.sort_by_key(|index| {
+            self.color_outputs
+                .location(self.color_targets[*index].output)
+        });
+        order
+    }
+
+    /// `color_order`, refusing a pass that leaves a declared output unfed - wgpu
+    /// wants every target the pipeline declares to have an attachment.
+    fn verified_color_order(&self) -> Result<Vec<usize>> {
+        if self.color_targets.len() != self.color_outputs.len() {
+            let missing: Vec<&str> = (0..self.color_outputs.len())
+                .filter(|output| !self.color_targets.iter().any(|spec| spec.output == *output))
+                .filter_map(|output| self.color_outputs.name(output))
+                .collect();
+            // An unnamed output is necessarily the only one, so there is nothing
+            // to list when that is the one left unfed.
+            return Err(match missing.as_slice() {
+                [] => "the fragment shader writes a color output that no color target feeds - call add_color_target".into(),
+                missing => format!(
+                    "the fragment shader writes color outputs that no color target feeds: {} - add one for each",
+                    missing.join(", ")
+                )
+                .into(),
+            });
+        }
+        Ok(self.color_order())
     }
 
     /// Feed one vertex buffer, holding `attributes` interleaved in the order
@@ -167,11 +240,14 @@ impl DtnMeshPass {
     }
 
     /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    /// In `@location` order, matching what the expanded render pass outputs.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         let mut pins: Vec<OutputPinSpec> = self
-            .color_attachments
-            .iter()
-            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::Image))
+            .color_order()
+            .into_iter()
+            .map(|index| {
+                OutputPinSpec::new(self.color_attachments[index].name.clone(), DataType::Image)
+            })
             .collect();
         if self.depth_stencil_attachment.is_some() {
             pins.push(OutputPinSpec::new("depth", DataType::Depth));
@@ -207,6 +283,9 @@ impl TypedDataNode for DtnMeshPass {
                 );
             }
         };
+        // The one place call order stops mattering: from here on, target N is
+        // whatever the fragment shader declared at `@location(N)`.
+        let color_order = self.verified_color_order()?;
 
         let counts = verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
         let element_count = match &self.indices {
@@ -227,7 +306,10 @@ impl TypedDataNode for DtnMeshPass {
             let mut pipeline = DtnRenderPipeline::new();
             pipeline.label = Some(label_prefix.clone());
             pipeline.primitive = self.primitive_state;
-            pipeline.color_targets = self.color_targets;
+            pipeline.color_targets = color_order
+                .iter()
+                .map(|index| self.color_targets[*index].state.clone())
+                .collect();
             pipeline.depth_stencil_state = depth_stencil_state;
             pipeline.vertex_shader.connect(
                 graph.add_node(DtnShaderModule::wgsl(self.vertex_wgsl, ShaderStage::Vertex)),
@@ -255,14 +337,15 @@ impl TypedDataNode for DtnMeshPass {
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
             render_pass.render_size = self.render_size;
-            for pin in self.color_attachments {
+            for index in color_order {
+                let pin = &self.color_attachments[index];
                 let producer = pin.producer().ok_or_else(|| {
                     format!(
                         "the '{}' color attachment is unplugged - connect it before expanding the pass",
                         pin.name
                     )
                 })?;
-                render_pass.add_color_attachment(pin.name, producer);
+                render_pass.add_color_attachment(pin.name.clone(), producer);
             }
             if let Some(pin) = self.depth_stencil_attachment {
                 let producer = pin.producer().ok_or(
@@ -682,6 +765,147 @@ fn main() {}
         assert!(pass.output_pin_named("depth").is_ok());
     }
 
+    /// A fragment stage writing two targets, declared out of location order so
+    /// the two can be told apart.
+    const MRT_FRAGMENT: &str = r"
+struct GBuffer {
+    @location(1) normal: vec4f,
+    @location(0) albedo: vec4f,
+};
+@fragment
+fn main() -> GBuffer {
+    var out: GBuffer;
+    out.albedo = vec4f(1.0);
+    out.normal = vec4f(0.0);
+    return out;
+}
+";
+
+    fn mrt_pass() -> DtnMeshPass {
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, MRT_FRAGMENT).unwrap();
+        pass.add_vertex_buffer(
+            &["position", "uv", "normal"],
+            wgpu::VertexStepMode::Vertex,
+            vec![0.0; 8 * 2],
+        )
+        .unwrap();
+        pass.render_size
+            .connect(OutputPin::new_typed(
+                OutputPinAddress::new(NodeIndex(0)),
+                DataType::ImageSize,
+            ))
+            .unwrap();
+        pass
+    }
+
+    /// The whole point: the slot a target lands in comes from the shader's
+    /// `@location`, so adding them in any order gives the same pass. Here
+    /// `normal` is added first and must still end up at slot 1, behind `albedo`.
+    #[test]
+    fn color_targets_land_in_location_order_whatever_order_they_were_added() {
+        let mut pass = mrt_pass();
+        pass.add_color_target(
+            "normal",
+            wgpu::TextureFormat::Rgba16Float.into(),
+            color_attachment_producer(),
+        )
+        .unwrap();
+        pass.add_color_target(
+            "albedo",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment_producer(),
+        )
+        .unwrap();
+
+        let formats: Vec<wgpu::TextureFormat> = pass
+            .verified_color_order()
+            .unwrap()
+            .into_iter()
+            .map(|index| pass.color_targets[index].state.format)
+            .collect();
+        assert_eq!(
+            formats,
+            vec![
+                wgpu::TextureFormat::Rgba8Unorm,  // albedo, @location(0)
+                wgpu::TextureFormat::Rgba16Float, // normal, @location(1)
+            ]
+        );
+        // The output pins follow the same order, so `at(0)` is the albedo image.
+        let names: Vec<String> = pass
+            .output_pin_specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(names, vec!["albedo", "normal"]);
+    }
+
+    #[test]
+    fn a_target_the_fragment_shader_does_not_declare_errs() {
+        let error = mrt_pass()
+            .add_color_target(
+                "albedo_metallic",
+                wgpu::TextureFormat::Rgba8Unorm.into(),
+                color_attachment_producer(),
+            )
+            .unwrap_err()
+            .to_string();
+        // The message names what the caller could have written instead.
+        assert!(error.contains("albedo"));
+        assert!(error.contains("normal"));
+    }
+
+    #[test]
+    fn feeding_the_same_target_twice_errs() {
+        let mut pass = mrt_pass();
+        pass.add_color_target(
+            "albedo",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment_producer(),
+        )
+        .unwrap();
+        assert!(
+            pass.add_color_target(
+                "albedo",
+                wgpu::TextureFormat::Rgba8Unorm.into(),
+                color_attachment_producer(),
+            )
+            .is_err()
+        );
+    }
+
+    /// wgpu wants an attachment for every target the pipeline declares, so a
+    /// half-fed MRT pass is caught here rather than at draw time.
+    #[test]
+    fn an_unfed_color_output_errs() {
+        let mut pass = mrt_pass();
+        pass.add_color_target(
+            "albedo",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment_producer(),
+        )
+        .unwrap();
+        assert!(IrGraph::new().add_node(pass).is_err());
+    }
+
+    /// An inline `-> @location(0) vec4f` result has no name in the language, so
+    /// the caller's label is free - and names the output pin.
+    #[test]
+    fn an_unnamed_single_output_takes_the_callers_label() {
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
+        pass.add_color_target(
+            "whatever",
+            wgpu::TextureFormat::Rgba8Unorm.into(),
+            color_attachment_producer(),
+        )
+        .unwrap();
+        let names: Vec<String> = pass
+            .output_pin_specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(names, vec!["whatever"]);
+    }
+
     /// End to end, with every reflected pin wired: the pass codegens, so the
     /// reflected vertex layouts, buffers and bind groups all line up.
     #[test]
@@ -721,7 +945,8 @@ fn main() {}
                 "out",
                 wgpu::TextureFormat::Rgba8Unorm.into(),
                 color_attachment,
-            );
+            )
+            .unwrap();
             pass.input_pin("t_base_color")
                 .unwrap()
                 .connect(image)

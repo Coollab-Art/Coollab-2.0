@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::ShaderInterface;
+use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, ShaderStage,
 };
@@ -92,10 +92,12 @@ impl DtnFullscreenPass {
     /// one per texture binding (`DtyImage`, or depth for `texture_depth_2d`),
     /// sampler binding, and uniform-buffer *field* (typed by the reflected
     /// type). Errs on a duplicate input name (e.g. a UBO field shadowing a
-    /// binding), which would make `input_pin` lookups ambiguous.
+    /// binding), which would make `input_pin` lookups ambiguous, or on a shader
+    /// that doesn't write exactly one color output.
     pub fn new(fragment_wgsl: &str, color_format: wgpu::TextureFormat) -> Result<Self> {
         let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
             .map_err(|error| format!("the fragment shader does not compile: {error}"))?;
+        verify_writes_a_single_color_output(&fragment_module)?;
         let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(String::clone)?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
@@ -184,6 +186,34 @@ impl TypedDataNode for DtnFullscreenPass {
         render_pass
             .output_pin_named("color")?
             .try_typed::<DtyImage>()
+    }
+}
+
+/// This node renders into exactly one image: it has a single required
+/// `color_attachment` pin, one `color_format`, no depth pin at all, and one
+/// `"color"` output. So a shader writing a different number of color outputs
+/// cannot be represented, and saying so here beats a wgpu validation failure at
+/// draw time. Multiple targets, and depth-only passes, are `DtnMeshPass`'s job.
+// TODO(Compiler) a bufferless pass writing only depth (a fullscreen depth fill)
+// is inexpressible: this node would need a depth-stencil pin and an optional
+// color side before the zero-output case could be allowed through.
+fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result<()> {
+    let outputs = reflect_fragment_outputs(fragment_module)?;
+    match outputs.as_slice() {
+        [output] if output.location == 0 => Ok(()),
+        [output] => Err(format!(
+            "the fragment shader writes its color output at @location({}), but a fullscreen pass renders into a single attachment at @location(0)",
+            output.location
+        )
+        .into()),
+        [] => Err(
+            "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnMeshPass for a depth-only pass".into(),
+        ),
+        outputs => Err(format!(
+            "the fragment shader writes {} color outputs, but a fullscreen pass renders into a single attachment - use DtnMeshPass for multiple targets",
+            outputs.len()
+        )
+        .into()),
     }
 }
 

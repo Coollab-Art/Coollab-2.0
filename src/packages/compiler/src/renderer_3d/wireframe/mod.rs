@@ -87,7 +87,7 @@ impl TypedDataNode for DtnWireframeRenderer {
                 }
                 None => initial_color_attachment(graph, render_size)?,
             };
-            pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment);
+            pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
 
             pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, mesh.positions)?;
             pass.indices = mesh.indices;

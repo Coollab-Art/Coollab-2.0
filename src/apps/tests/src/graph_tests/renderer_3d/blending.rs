@@ -70,7 +70,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 write_mask: wgpu::ColorWrites::ALL,
             },
             color_attachment,
-        );
+        )?;
         pass.add_vertex_buffer(
             &["position", "color"],
             wgpu::VertexStepMode::Vertex,

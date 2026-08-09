@@ -118,12 +118,12 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
         "albedo",
         wgpu::TextureFormat::Rgba8Unorm.into(),
         albedo_color_attachment,
-    );
+    )?;
     pass.add_color_target(
         "normal",
         wgpu::TextureFormat::Rgba8Unorm.into(),
         normal_color_attachment,
-    );
+    )?;
     pass.add_vertex_buffer(
         &["position", "normal"],
         wgpu::VertexStepMode::Vertex,

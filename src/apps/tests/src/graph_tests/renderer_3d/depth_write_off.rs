@@ -174,7 +174,7 @@ fn add_triangle_to_graph(
                 write_mask: wgpu::ColorWrites::ALL,
             },
             color_attachment,
-        );
+        )?;
         pass.add_vertex_buffer(
             &["position", "color"],
             wgpu::VertexStepMode::Vertex,

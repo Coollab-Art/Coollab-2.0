@@ -91,7 +91,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
-        );
+        )?;
         pass.add_vertex_buffer(&["position", "uv"], wgpu::VertexStepMode::Vertex, vertices)?;
         pass.indices = Some(indices);
         pass.input_pin("t_diffuse")?.connect(image)?;

@@ -9,7 +9,7 @@ use crate::ir::{self, UboField, UboLayout};
 use runtime::operations::prelude::DataType;
 use runtime::operations::wgpu;
 use std::collections::BTreeMap;
-use utils::Result;
+use utils::{Result, list_by_similarity};
 
 /// Reflects the bind-group interface across the given shader `stages`: vertex + fragment
 /// for a render pipeline, a single compute stage, or any combination. One
@@ -168,6 +168,69 @@ fn push_vertex_attribute(
     Ok(())
 }
 
+/// One `@location` output of a fragment stage - the color attachment the pass
+/// must render into at that slot.
+#[derive(Debug, Clone)]
+pub struct FragmentOutput {
+    /// `None` for an inline result (`-> @location(0) vec4f`), which the language
+    /// gives no way to name. Such a result is necessarily the *only* output: an
+    /// entry point returns one value, and the multi-output form (a struct) names
+    /// every member. So an unnamed output is exactly the case where there is
+    /// nothing to address by name and no ordering to get wrong.
+    pub name: Option<String>,
+    pub location: u32,
+}
+
+/// Reflects the `@fragment` entry point's `@location` outputs, in location
+/// order. Reads them off the entry point's result, whether declared inline or as
+/// a struct of named members; `@builtin` outputs (`frag_depth`, ...) are skipped.
+/// A shader with no result at all (a depth-only pass) reflects to an empty set.
+pub fn reflect_fragment_outputs(module: &naga::Module) -> Result<Vec<FragmentOutput>> {
+    let entry_point = module
+        .entry_points
+        .iter()
+        .find(|entry_point| entry_point.stage == naga::ShaderStage::Fragment)
+        .ok_or("the fragment shader declares no @fragment entry point")?;
+
+    let mut outputs = Vec::new();
+    if let Some(result) = &entry_point.function.result {
+        match &result.binding {
+            Some(binding) => push_fragment_output(None, binding, &mut outputs),
+            // An unbound result is the struct grouping the real outputs, each
+            // member carrying its own binding.
+            None => {
+                let naga::ir::TypeInner::Struct { members, .. } = &module.types[result.ty].inner
+                else {
+                    return Err("the fragment entry point's result has neither a @location/@builtin binding nor a struct type".into());
+                };
+                for member in members {
+                    let Some(binding) = &member.binding else {
+                        continue;
+                    };
+                    push_fragment_output(member.name.as_deref(), binding, &mut outputs);
+                }
+            }
+        }
+    }
+
+    outputs.sort_by_key(|output| output.location);
+    Ok(outputs)
+}
+
+fn push_fragment_output(
+    name: Option<&str>,
+    binding: &naga::ir::Binding,
+    outputs: &mut Vec<FragmentOutput>,
+) {
+    let naga::ir::Binding::Location { location, .. } = binding else {
+        return; // A @builtin (frag_depth, sample_mask), not a color attachment.
+    };
+    outputs.push(FragmentOutput {
+        name: name.map(str::to_owned),
+        location: *location,
+    });
+}
+
 fn float_component_count(
     module: &naga::Module,
     ty: naga::Handle<naga::ir::Type>,
@@ -192,7 +255,16 @@ pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<Ubo
             return ubo_layout_from_struct(module, members, *span, block_name);
         }
     }
-    Err(format!("uniform block '{block_name}' not found in the shader").into())
+    let declared = module
+        .types
+        .iter()
+        .filter(|(_, ty)| matches!(ty.inner, naga::ir::TypeInner::Struct { .. }))
+        .filter_map(|(_, ty)| ty.name.as_deref());
+    Err(format!(
+        "uniform block '{block_name}' not found in the shader. It declares the blocks: {}",
+        list_by_similarity(block_name, declared)
+    )
+    .into())
 }
 
 /// Like `reflect_ubo_layout`, but looks the block up by its *binding* name - the
@@ -218,7 +290,21 @@ pub fn reflect_ubo_layout_of_binding(
         };
         return ubo_layout_from_struct(module, members, *span, binding_name);
     }
-    Err(format!("uniform binding '{binding_name}' not found in the shader").into())
+    let declared = module
+        .global_variables
+        .iter()
+        .filter(|(_, global)| global.binding.is_some())
+        .filter_map(|(_, global)| {
+            global
+                .name
+                .as_deref()
+                .or(module.types[global.ty].name.as_deref())
+        });
+    Err(format!(
+        "uniform binding '{binding_name}' not found in the shader. It declares the bindings: {}",
+        list_by_similarity(binding_name, declared)
+    )
+    .into())
 }
 
 fn ubo_layout_from_struct(

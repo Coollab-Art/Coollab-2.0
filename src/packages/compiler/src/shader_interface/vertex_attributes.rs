@@ -7,7 +7,7 @@
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
-use utils::Result;
+use utils::{Result, list_by_similarity};
 
 /// A vertex stage's `@location` inputs, in location order. Attributes are
 /// addressed by index into this set, so a caller resolves names once
@@ -46,7 +46,16 @@ impl VertexAttributes {
                 self.0
                     .iter()
                     .position(|declared| declared.name == *name)
-                    .ok_or_else(|| format!("the vertex shader declares no '{name}' input").into())
+                    .ok_or_else(|| {
+                        format!(
+                            "the vertex shader declares no '{name}' input. It declares: {}",
+                            list_by_similarity(
+                                name,
+                                self.0.iter().map(|declared| declared.name.as_str())
+                            )
+                        )
+                        .into()
+                    })
             })
             .collect()
     }

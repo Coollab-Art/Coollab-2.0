@@ -8,7 +8,7 @@ use crate::pin::{
     PinConnector, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, PinKind};
-use utils::Result;
+use utils::{Result, list_by_similarity};
 
 /// Derives everything a node needs beyond its own `expand_into`: this trait's
 /// whole impl, plus the pin constructors. Re-exported here so `use data_graph::DataNode`
@@ -30,13 +30,24 @@ pub trait DataNode: std::fmt::Debug {
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
 
     fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
+        // Collected up front so the error can list them: `input_pins_mut`
+        // borrows `self` mutably, so the names can't be gathered afterwards.
+        let names: Vec<String> = self
+            .input_pins()
+            .iter()
+            .map(|pin| pin.name().to_owned())
+            .collect();
         let pin = self
             .input_pins_mut()
             .into_iter()
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(PinConnector { pin }),
-            None => Err(format!("input_pin: no pin named '{name}'").into()),
+            None => Err(format!(
+                "no input pin named '{name}'. This node has: {}",
+                list_by_similarity(name, names.iter().map(String::as_str))
+            )
+            .into()),
         }
     }
 }

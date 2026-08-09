@@ -76,7 +76,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
-        );
+        )?;
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vertices)?;
         pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, instances)?;
         // `vertex_end` is left absent: the three vertices the buffer holds are

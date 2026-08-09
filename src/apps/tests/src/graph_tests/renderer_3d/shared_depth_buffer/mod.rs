@@ -60,7 +60,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment_1,
-        );
+        )?;
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, triangle_near)?;
         pass.indices = Some(triangle_indices);
         graph.add_node(pass)
@@ -95,7 +95,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment_2,
-        );
+        )?;
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, quad_far)?;
         pass.indices = Some(quad_indices);
         graph.add_node(pass)

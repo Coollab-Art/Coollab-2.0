@@ -16,7 +16,7 @@ use crate::ir;
 use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use utils::Result;
+use utils::{Result, list_by_similarity};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
@@ -840,8 +840,18 @@ impl Codegen {
                 })
                 .collect();
             leftover.sort_unstable();
+            let declared = layout_node
+                .layout
+                .entries
+                .iter()
+                .map(|layout_entry| layout_entry.name.as_str());
+            // Ranked against the first unknown name; `leftover` is non-empty
+            // here, since a binding with *no* pin already errored above.
+            let query = leftover.first().copied().unwrap_or_default();
             return Err(format!(
-                "entry pins were supplied for bindings the shader does not declare: {leftover:?}"
+                "entry pins were supplied for bindings the shader does not declare: {}. It declares: {}",
+                leftover.join(", "),
+                list_by_similarity(query, declared)
             )
             .into());
         }

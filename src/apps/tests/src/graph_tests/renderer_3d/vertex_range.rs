@@ -71,7 +71,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
-        );
+        )?;
         pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vertices)?;
         pass.set_vertex_start(graph.add_node(vertex_range_variable("vertex_start", 0)));
         pass.set_vertex_end(graph.add_node(vertex_range_variable("vertex_end", 9)));

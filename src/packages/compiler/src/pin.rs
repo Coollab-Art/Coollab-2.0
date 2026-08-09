@@ -19,7 +19,7 @@
 
 use crate::data_graph::DataNode;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::Result;
+use utils::{Result, list_by_similarity};
 use values::prelude::ValueMetadata;
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -189,6 +189,27 @@ impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
     type Output = Result<()>;
     fn connect_into(self, pin: &mut InputPin<K>) -> Result<()> {
         connect_checked(pin, self.address, self.data_type())
+    }
+}
+
+/// Collapses a `ConnectInto::Output` into a plain `Result`, for an `add_*`/`set_*`
+/// that can fail for a reason of its own (a name to resolve against the shader, a
+/// slot to claim) and would otherwise hand back `Result<Result<()>>`. A statically
+/// typed producer's `()` is always `Ok`. An `add_*` with no failure of its own
+/// still returns `P::Output`. See `147-Color Attachments by Name.md`.
+pub trait IntoConnectResult {
+    fn into_connect_result(self) -> Result<()>;
+}
+
+impl IntoConnectResult for () {
+    fn into_connect_result(self) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl IntoConnectResult for Result<()> {
+    fn into_connect_result(self) -> Result<()> {
+        self
     }
 }
 
@@ -548,7 +569,16 @@ impl OutputPins {
             .iter()
             .find(|(output_name, _)| output_name == name)
             .map(|(_, producer)| *producer)
-            .ok_or_else(|| format!("no output named '{name}'").into())
+            .ok_or_else(|| {
+                format!(
+                    "no output named '{name}'. This node has: {}",
+                    list_by_similarity(
+                        name,
+                        self.0.iter().map(|(output_name, _)| output_name.as_str())
+                    )
+                )
+                .into()
+            })
     }
 
     /// The output at slot `index` (the order `output_pin_specs()` declares).

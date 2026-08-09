@@ -1,10 +1,8 @@
 use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use rapidfuzz::fuzz::ratio;
-use std::cmp::Ordering;
 use strum::IntoEnumIterator;
-use utils::is_snake_case;
+use utils::{is_snake_case, similarity, sorted_by_similarity};
 
 /// Above this `similarity` (a 0..=1 score), a candidate file name is close enough
 /// to a typo'd `--file` filter to be worth suggesting instead of listing every
@@ -301,78 +299,15 @@ fn file_no_match_error<'a>(
     format!("{arg} '{filter}' does not match any test file. {body}")
 }
 
-/// Unique `candidates` reordered best-first by similarity to `filter` (a typo'd
-/// name). A `*` in `filter` means it's an intended wildcard, not a typo, so
-/// similarity ranking is meaningless - fall back to alphabetical order.
-fn sorted_by_similarity<'a>(
-    filter: &str,
-    candidates: impl Iterator<Item = &'a str>,
-) -> Vec<&'a str> {
-    let mut unique: Vec<&str> = candidates.collect();
-    unique.sort_unstable();
-    unique.dedup();
-    if !filter.contains('*') {
-        // Stable sort keeps the alphabetical order among equally-similar names.
-        unique.sort_by(|a, b| {
-            similarity(filter, b)
-                .partial_cmp(&similarity(filter, a))
-                .unwrap_or(Ordering::Equal)
-        });
-    }
-    unique
-}
-
-/// How close `candidate` is to a typo'd `filter`, as a 0..=1 score (higher is
-/// better). This is fuzzywuzzy's "partial ratio": the filter is scored (via
-/// `rapidfuzz`'s edit-distance `ratio`) against the best-matching *window* of the
-/// candidate rather than the whole thing. Scoring the region the filter actually
-/// resembles is what lets it catch fragments (`strobe` -> `xmas_strobe`), typos
-/// (`blurr` -> `blur`), and both at once (`strbe` -> `xmas_strobe`).
-/// Case-insensitive.
-fn similarity(filter: &str, candidate: &str) -> f64 {
-    let filter: Vec<char> = filter.to_lowercase().chars().collect();
-    let candidate: Vec<char> = candidate.to_lowercase().chars().collect();
-    if filter.is_empty() || candidate.is_empty() {
-        return 0.0;
-    }
-    if filter.len() >= candidate.len() {
-        return ratio(filter.iter().copied(), candidate.iter().copied());
-    }
-    candidate
-        .windows(filter.len())
-        .map(|window| ratio(filter.iter().copied(), window.iter().copied()))
-        .fold(0.0, f64::max)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn similarity_ranks_close_typo_first() {
-        let ranked = sorted_by_similarity(
-            "blurr",
-            ["voronoi", "blur", "box_blur", "gradient"].into_iter(),
-        );
-        assert_eq!(ranked[0], "blur");
-    }
-
-    #[test]
-    fn a_fragment_beats_a_shared_prefix() {
-        // `strobe` is a fragment of `xmas_strobe`, which is what the user meant -
-        // it must outrank `starnest` (a mere shared `st` prefix).
-        let ranked =
-            sorted_by_similarity("strobe", ["starnest", "xmas_strobe", "blur"].into_iter());
-        assert_eq!(ranked[0], "xmas_strobe");
-    }
-
-    #[test]
     fn a_fragment_with_a_typo_still_matches() {
         // `strbe` is `strobe` with a dropped letter, inside `xmas_strobe` - a typo
-        // and a fragment at once. Neither a plain substring test nor prefix-based
-        // scoring would catch it, but window-based fuzzy matching does.
-        let ranked = sorted_by_similarity("strbe", ["starnest", "xmas_strobe", "blur"].into_iter());
-        assert_eq!(ranked[0], "xmas_strobe");
+        // and a fragment at once. `utils`'s window-based fuzzy matching catches it;
+        // here we only check the error message carries the suggestion through.
         let error = file_no_match_error("--file", "strbe", ["starnest", "xmas_strobe"].into_iter());
         assert!(error.contains("xmas_strobe"));
     }
@@ -401,11 +336,5 @@ mod tests {
         assert!(error.contains("voronoi"));
         assert!(error.contains("blur"));
         assert!(error.contains("gradient"));
-    }
-
-    #[test]
-    fn wildcard_filter_falls_back_to_alphabetical_order() {
-        let ranked = sorted_by_similarity("bl*", ["voronoi", "gradient", "blur"].into_iter());
-        assert_eq!(ranked, vec!["blur", "gradient", "voronoi"]);
     }
 }
