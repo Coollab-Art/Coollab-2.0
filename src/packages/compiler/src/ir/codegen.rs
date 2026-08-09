@@ -1,0 +1,2199 @@
+//! Generates the flat, executable `RtFunctionDesc` from one unit's `IrGraph`.
+//! Each IR node resolves to an `OutputPinRef` - operations append to the ordered
+//! execution list, sources to the resolved-on-reference pool - and a graph input
+//! becomes this function's *parameter* (`Source::GraphInput`). A **gated
+//! container** (a switcher scene, a frame-history fallback, a `PerChannel`
+//! inner) holds an unexpanded node and is a separate compilation unit, so this
+//! re-enters `compile` for it. An
+//! unplugged pin is a codegen error. See `85-IrGraph and OpList.md`.
+
+use super::*;
+use crate::compile::{compile, verify_signature};
+#[cfg(test)]
+use crate::ir;
+// The generated, thin pin - not the compiler's fat `pin::InputPin` (see
+// `116-Ir Prefix and Pin Type Naming.md`).
+use runtime::operations::input_pin::InputPin;
+use runtime::operations::wgpu;
+use std::collections::HashMap;
+use utils::Result;
+
+/// Lower a self-contained root node (typically a `Graph`, but any node works: a
+/// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
+/// node has no parent inputs; its primary output is the sequence output. See
+/// `107-Ir Holds a Node.md`.
+pub fn codegen(root: &IrGraph) -> Result<RtFunctionDesc> {
+    let mut codegen = Codegen::default();
+    let outputs = codegen.flatten_graph(root, &[])?;
+    codegen.out.output = outputs.first().copied();
+    Ok(codegen.out)
+}
+
+#[derive(Default)]
+struct Codegen {
+    out: RtFunctionDesc,
+}
+
+/// Immutable view of the node list currently being flattened.
+struct GraphView<'a> {
+    nodes: &'a [IrNode],
+    /// `OutputPinRef` feeding each `GraphInput` slot (the parent's producers).
+    input_refs: &'a [OutputPinRef],
+}
+
+/// The `DtnBindGroupLayout` node feeding `pin` - a config carrier codegen reads
+/// through the edge (named entries, `@group(N)` index), never generated, so it
+/// must sit directly in the same graph.
+fn connected_bind_group_layout<'a>(
+    view: &'a GraphView,
+    pin: &crate::ir::InputPin<DtyBindGroupLayout>,
+) -> Result<&'a DtnBindGroupLayout> {
+    let from = pin
+        .from
+        .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name))?;
+    let IrNode::BindGroupLayout(layout_node) = &view.nodes[from.node.0] else {
+        return Err(format!(
+            "a bind-group-layout pin must be fed directly by a BindGroupLayout node in the same graph (codegen reads its named entries and @group index), got {:?}",
+            view.nodes[from.node.0]
+        )
+        .into());
+    };
+    Ok(layout_node)
+}
+
+/// How an IR node generated; decides how a requested output index on it is
+/// addressed. An operation's outputs live on the one generated op (indexed by
+/// `output`); an inlined subgraph's named outputs each map to a *different*
+/// inner producer, so grafting an index onto one ref would be wrong.
+/// See `125-Multi-Output Operations.md`.
+#[derive(Clone)]
+enum GeneratedNode {
+    Operation(OpIndex),
+    /// A single-output producer whose ref is used as-is: a source, or a
+    /// `GraphInput` fed by the parent.
+    Single(OutputPinRef),
+}
+
+/// IR `NodeIndex` -> its generated form, per graph instance.
+#[derive(Default)]
+struct Memo {
+    nodes: HashMap<NodeIndex, GeneratedNode>,
+}
+
+impl Codegen {
+    /// Force-resolve every operation node (preserves side-effecting / unreferenced
+    /// ones), in node order; sources are added lazily when first referenced.
+    fn flatten_nodes(&mut self, view: &GraphView, memo: &mut Memo) -> Result<()> {
+        for (i, node) in view.nodes.iter().enumerate() {
+            if is_operation(node) {
+                self.resolve_node(view, memo, NodeIndex(i))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Flatten a whole graph, returning one resolved producer per named output.
+    fn flatten_graph(
+        &mut self,
+        graph: &IrGraph,
+        input_refs: &[OutputPinRef],
+    ) -> Result<Vec<OutputPinRef>> {
+        if graph.outputs.is_empty() {
+            return Err("graph has no output".into());
+        }
+        let view = GraphView {
+            nodes: &graph.nodes,
+            input_refs,
+        };
+        let mut memo = Memo::default();
+        self.flatten_nodes(&view, &mut memo)?;
+        graph
+            .outputs
+            .iter()
+            .map(|output| self.resolve_pin_ref(&view, &mut memo, output.from))
+            .collect()
+    }
+
+    /// Resolve an IR pin address (node + output index) to its generated producer.
+    fn resolve_pin_ref(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: OutputPinAddress,
+    ) -> Result<OutputPinRef> {
+        match self.resolve_node(view, memo, pin.node)? {
+            GeneratedNode::Operation(op) => Ok(OutputPinRef::Operation {
+                op,
+                output: pin.output,
+            }),
+            GeneratedNode::Single(reference) => {
+                debug_assert!(
+                    pin.output == 0,
+                    "single-output producer addressed at output {} (compiler bug)",
+                    pin.output
+                );
+                Ok(reference)
+            }
+        }
+    }
+
+    /// Resolve a node (by index) to its generated form: append the generated
+    /// operation, or add the source to the pool.
+    /// This is where codegen hardcodes what to do with each kind of node, and
+    /// where the operation/source distinction is (re)introduced - the IR has
+    /// none. See `91-IrNode Unification.md`. Memoized per graph instance.
+    fn resolve_node(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        index: NodeIndex,
+    ) -> Result<GeneratedNode> {
+        if let Some(generated) = memo.nodes.get(&index) {
+            return Ok(generated.clone());
+        }
+        let generated = match &view.nodes[index.0] {
+            // --- Operations: appended to the ordered execution list ---
+            IrNode::RenderPass(render_pass) => {
+                let pipeline =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
+                let bind_groups = render_pass
+                    .bind_groups
+                    .iter()
+                    .map(|pin| {
+                        // The @group(N) index lives on the layout the bind
+                        // group was built on - peek through the two edges.
+                        let from = pin.from.ok_or("unplugged bind group pin")?;
+                        let IrNode::BindGroup(bind_group) = &view.nodes[from.node.0] else {
+                            return Err(format!(
+                                "a render pass's bind-group pin must be fed directly by a BindGroup node in the same graph (codegen reads its layout's @group index), got {:?}",
+                                view.nodes[from.node.0]
+                            )
+                            .into());
+                        };
+                        let layout = connected_bind_group_layout(view, &bind_group.layout)?;
+                        Ok((
+                            layout.group,
+                            InputPin::new(self.resolve_pin(view, memo, pin)?),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
+                let render_size =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
+                let depth_stencil_attachment =
+                    self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
+                let color_attachments = render_pass
+                    .color_attachments
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let vertex_buffers = render_pass
+                    .vertex_buffers
+                    .iter()
+                    .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let index_buffer =
+                    self.resolve_optional_pin(view, memo, &render_pass.index_buffer)?;
+                let vertex_end =
+                    InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
+                let vertex_start =
+                    self.resolve_optional_pin(view, memo, &render_pass.vertex_start)?;
+                let instance_end =
+                    self.resolve_optional_pin(view, memo, &render_pass.instance_end)?;
+                let instance_start =
+                    self.resolve_optional_pin(view, memo, &render_pass.instance_start)?;
+                op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
+                    OpRenderPassDesc {
+                        label: render_pass.label.clone(),
+                        pipeline,
+                        bind_groups,
+                        render_size,
+                        depth_stencil_attachment,
+                        color_attachments,
+                        vertex_buffers,
+                        index_buffer,
+                        vertex_start,
+                        vertex_end,
+                        instance_end,
+                        instance_start,
+                    },
+                ))))
+            }
+            IrNode::FrameHistoryWrite(node) => {
+                let image = self.resolve_pin(view, memo, &node.image)?;
+                op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
+                    OpFrameHistoryWriteDesc {
+                        history_id: node.history_id,
+                        max_frames_ago: node.max_frames_ago,
+                        image: InputPin::new(image),
+                    },
+                )))
+            }
+            IrNode::FrameHistoryRead(node) => {
+                let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
+                // The fallback is a generator (no parent inputs), generated as its own
+                // self-contained sequence - like a Switcher scene.
+                verify_signature(node.fallback.as_ref(), &[], &[DataType::Image])?;
+                let fallback = compile(node.fallback.clone_box())?;
+                op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
+                    OpFrameHistoryReadDesc {
+                        history_id: node.history_id,
+                        frames_ago: InputPin::new(frames_ago),
+                        fallback,
+                    },
+                )))
+            }
+            IrNode::ShaderModule(node) => op_ref(self.out.add_operation(
+                OperationDesc::ShaderModule(OpShaderModuleDesc {
+                    label: node.label.clone(),
+                    code: node.code.clone(),
+                    language: node.language,
+                    stage: node.stage,
+                    entry_point: node.entry_point.clone(),
+                }),
+            )),
+            IrNode::BindGroupLayout(node) => {
+                // The shader-side binding names die here: the runtime layout desc
+                // keeps only the wgpu entries (it binds positionally); the names
+                // were consumed resolving the bind groups' entry pins.
+                let layout = BindGroupLayoutDesc {
+                    entries: node
+                        .layout
+                        .entries
+                        .iter()
+                        .map(|entry| entry.entry)
+                        .collect(),
+                };
+                op_ref(self.out.add_operation(OperationDesc::BindGroupLayout(
+                    OpBindGroupLayoutDesc {
+                        label: node.label.clone(),
+                        layout,
+                    },
+                )))
+            }
+            IrNode::BindGroup(bind_group) => {
+                let desc = self.codegen_bind_group(view, memo, bind_group)?;
+                op_ref(self.out.add_operation(OperationDesc::BindGroup(desc)))
+            }
+            IrNode::Sampler(node) => {
+                let magnification =
+                    InputPin::new(self.resolve_pin(view, memo, &node.magnification)?);
+                let minification =
+                    InputPin::new(self.resolve_pin(view, memo, &node.minification)?);
+                let mipmap = InputPin::new(self.resolve_pin(view, memo, &node.mipmap_mode)?);
+                let address_mode_u = self.resolve_optional_pin(view, memo, &node.address_mode_u)?;
+                let address_mode_v = self.resolve_optional_pin(view, memo, &node.address_mode_v)?;
+                let address_mode_w = self.resolve_optional_pin(view, memo, &node.address_mode_w)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Sampler(OpSamplerDesc {
+                            label: node.label.clone(),
+                            magnification,
+                            minification,
+                            mipmap_mode: mipmap,
+                            address_mode_u,
+                            address_mode_v,
+                            address_mode_w,
+                            anisotropy: node.anisotropy,
+                        })),
+                )
+            }
+            IrNode::RenderPipeline(node) => {
+                let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
+                let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
+                // The desc's layout array is positional (index = `@group(N)`, a
+                // wgpu requirement; `None` is an empty group), rebuilt here from
+                // the node's order-independent layout pins - each connected
+                // `DtnBindGroupLayout` carries its own group index.
+                // See `130-Node Construction API.md`.
+                let mut bind_group_layouts = Vec::new();
+                for pin in &node.bind_group_layouts {
+                    let group_index = connected_bind_group_layout(view, pin)?.group;
+                    let slot = group_index as usize;
+                    if slot >= bind_group_layouts.len() {
+                        bind_group_layouts.resize(slot + 1, None);
+                    }
+                    if bind_group_layouts[slot].is_some() {
+                        return Err(format!(
+                            "the pipeline links two bind group layouts at group {group_index}"
+                        )
+                        .into());
+                    }
+                    bind_group_layouts[slot] =
+                        Some(InputPin::new(self.resolve_pin(view, memo, pin)?));
+                }
+                let mut vertex_buffer_layouts =
+                    Vec::with_capacity(node.vertex_buffer_layouts.len());
+                for pin in &node.vertex_buffer_layouts {
+                    let from = pin
+                        .from
+                        .ok_or_else(|| "unplugged vertex buffer layout pin".to_string())?;
+                    let layout_node = &view.nodes[from.node.0];
+                    if let IrNode::VertexBufferLayout(vbl) = layout_node {
+                        vertex_buffer_layouts.push(VertexBufferLayoutDesc {
+                            array_stride: vbl.array_stride,
+                            step_mode: vbl.step_mode,
+                            attributes: vbl.attributes.clone(),
+                        });
+                    } else {
+                        return Err("expected VertexBufferLayout node".into());
+                    }
+                }
+                op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
+                    OpRenderPipelineDesc {
+                        label: node.label.clone(),
+                        vertex_shader: InputPin::new(vertex_shader),
+                        fragment_shader: InputPin::new(fragment_shader),
+                        primitive: node.primitive,
+                        color_targets: node.color_targets.clone(),
+                        depth_stencil: node.depth_stencil_state.clone(),
+                        bind_group_layouts,
+                        vertex_buffer_layouts,
+                    },
+                )))
+            }
+            IrNode::FlatColorImage(op) => {
+                let color = self.resolve_pin(view, memo, &op.color)?;
+                let size = self.resolve_pin(view, memo, &op.size)?;
+                op_ref(self.out.add_operation(OperationDesc::FlatColorImage(
+                    OpFlatColorImageDesc {
+                        label: op.label.clone(),
+                        color: InputPin::new(color),
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::UninitializedDepth(op) => {
+                let size = self.resolve_pin(view, memo, &op.size)?;
+                op_ref(self.out.add_operation(OperationDesc::UninitializedDepth(
+                    OpUninitializedDepthDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::UninitializedImage(op) => {
+                let size = self.resolve_pin(view, memo, &op.size)?;
+                op_ref(self.out.add_operation(OperationDesc::UninitializedImage(
+                    OpUninitializedImageDesc {
+                        label: op.label.clone(),
+                        format: op.format,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::ColorAttachment(op) => {
+                let image = self.resolve_pin(view, memo, &op.image)?;
+                let clear_color = self.resolve_optional_pin(view, memo, &op.clear_color)?;
+                op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
+                    OpColorAttachmentDesc {
+                        label: op.label.clone(),
+                        image: InputPin::new(image),
+                        clear_color,
+                    },
+                )))
+            }
+            IrNode::DepthStencilAttachment(op) => {
+                let depth = self.resolve_pin(view, memo, &op.depth)?;
+                let clear_depth = self.resolve_optional_pin(view, memo, &op.clear_depth)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::DepthStencilAttachment(
+                            OpDepthStencilAttachmentDesc {
+                                label: op.label.clone(),
+                                depth: InputPin::new(depth),
+                                clear_depth,
+                            },
+                        )),
+                )
+            }
+            IrNode::LoadImage(op) => {
+                let path = self.resolve_pin(view, memo, &op.path)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::LoadImage(OpLoadImageDesc {
+                            label: op.label.clone(),
+                            path: InputPin::new(path),
+                            is_hot_reloaded: op.is_hot_reloaded,
+                        })),
+                )
+            }
+            IrNode::LoadImageFromMemory(op) => op_ref(self.out.add_operation(
+                OperationDesc::LoadImageFromMemory(OpLoadImageFromMemoryDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                }),
+            )),
+            IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
+                OperationDesc::VertexBuffer(OpVertexBufferDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                }),
+            )),
+            IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
+                OpIndexBufferDesc {
+                    label: op.label.clone(),
+                    data: op.data.clone(),
+                },
+            ))),
+            IrNode::UniformBuffer(op) => {
+                // Each value pin fills the shader-block field of the same name.
+                if op.uniforms.len() != op.layout.fields.len() {
+                    return Err(format!(
+                        "uniform buffer supplies {} values but its shader block has {} fields",
+                        op.uniforms.len(),
+                        op.layout.fields.len()
+                    )
+                    .into());
+                }
+                let mut uniforms = Vec::with_capacity(op.uniforms.len());
+                for pin in &op.uniforms {
+                    let field = op
+                        .layout
+                        .fields
+                        .iter()
+                        .find(|field| field.name == pin.name)
+                        .ok_or_else(|| {
+                            format!(
+                                "uniform buffer value '{}' matches no field of the shader block",
+                                pin.name
+                            )
+                        })?;
+                    let from = self.resolve_pin(view, memo, pin)?;
+                    uniforms.push(UniformDesc {
+                        offset: field.offset,
+                        from,
+                    });
+                }
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::UniformBuffer(OpUniformBufferDesc {
+                            label: op.label.clone(),
+                            size: op.layout.size,
+                            uniforms,
+                        })),
+                )
+            }
+            IrNode::MathExpression(op) => {
+                let named_inputs = op
+                    .named_inputs
+                    .iter()
+                    .map(|pin| {
+                        Ok(MathExpressionInput {
+                            name_in_expression: pin.name.clone(),
+                            from: self.resolve_pin(view, memo, pin)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                op_ref(self.out.add_operation(OperationDesc::MathExpression(
+                    OpMathExpressionDesc {
+                        label: op.label.clone(),
+                        expression: op.expression.clone(),
+                        named_inputs,
+                    },
+                )))
+            }
+            IrNode::ResizeImage(op) => {
+                let image = self.resolve_pin(view, memo, &op.image)?;
+                let placement = self.resolve_pin(view, memo, &op.placement)?;
+                let filter = self.resolve_pin(view, memo, &op.filter)?;
+                let target_size = self.resolve_pin(view, memo, &op.target_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ResizeImage(OpResizeImageDesc {
+                            label: op.label.clone(),
+                            image: InputPin::new(image),
+                            target_size: InputPin::new(target_size),
+                            behaviour: ResizeBehaviourDesc {
+                                placement: InputPin::new(placement),
+                                filter: InputPin::new(filter),
+                            },
+                        })),
+                )
+            }
+            IrNode::ImageSize(op) => {
+                if !matches!(op.image.data_type(), DataType::Image | DataType::Depth) {
+                    return Err(format!(
+                        "ImageSize expects an image or depth texture, got {:?}",
+                        op.image.data_type()
+                    )
+                    .into());
+                }
+                let image = self.resolve_pin(view, memo, &op.image)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ImageSize(OpImageSizeDesc {
+                            label: op.label.clone(),
+                            image: InputPin::new(image),
+                        })),
+                )
+            }
+            IrNode::ImageSizeComponent(op) => {
+                let size = self.resolve_pin(view, memo, &op.size)?;
+                op_ref(self.out.add_operation(OperationDesc::ImageSizeComponent(
+                    OpImageSizeComponentDesc {
+                        label: op.label.clone(),
+                        component: op.component,
+                        size: InputPin::new(size),
+                    },
+                )))
+            }
+            IrNode::ImageSizeFromComponents(op) => {
+                let width = self.resolve_pin(view, memo, &op.width)?;
+                let height = self.resolve_pin(view, memo, &op.height)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ImageSizeFromComponents(
+                            OpImageSizeFromComponentsDesc {
+                                label: op.label.clone(),
+                                width: InputPin::new(width),
+                                height: InputPin::new(height),
+                            },
+                        )),
+                )
+            }
+            IrNode::MultiChannelBufferToImage(op) => {
+                let buffer = self.resolve_pin(view, memo, &op.buffer)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::MultiChannelBufferToImage(
+                            OpMultiChannelBufferToImageDesc {
+                                label: op.label.clone(),
+                                buffer: InputPin::new(buffer),
+                            },
+                        )),
+                )
+            }
+            IrNode::Convert(op) => {
+                let from = op.input.data_type();
+                if !is_convertible(from, op.to) {
+                    return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
+                }
+                let input = self.resolve_pin(view, memo, &op.input)?; // ConvertNode keeps a bare erased pin
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Convert(OpConvertDesc {
+                            label: None,
+                            input,
+                            to: op.to,
+                        })),
+                )
+            }
+            IrNode::Switcher(switcher) => {
+                // Scenes are generators (no parent inputs); each is its own sequence.
+                let scenes = switcher
+                    .subgraphs
+                    .iter()
+                    .map(|scene| {
+                        verify_signature(scene.as_ref(), &[], &[DataType::Image])?;
+                        compile(scene.clone_box())
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::Switcher(OpSwitcherDesc {
+                            label: switcher.label.clone(),
+                            scenes,
+                            active_subgraph_variable_id: switcher
+                                .active_subgraph_variable_id
+                                .clone(),
+                            reset_time_on_scene_change_variable_id: switcher
+                                .reset_time_on_scene_change_variable_id
+                                .clone(),
+                        })),
+                )
+            }
+            IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
+                OpAudioInputDesc {
+                    label: op.label.clone(),
+                    input_duration: op.input_duration,
+                    output_sample_count: op.output_sample_count,
+                },
+            ))),
+            IrNode::ConvertTimeToFloat(op) => {
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                op_ref(self.out.add_operation(OperationDesc::ConvertTimeToFloat(
+                    OpConvertTimeToFloatDesc {
+                        label: op.label.clone(),
+                        input: InputPin::new(time),
+                        component: op.component,
+                        unit: op.unit,
+                    },
+                )))
+            }
+            IrNode::ConvertFloatToUint(op) => {
+                let float = self.resolve_pin(view, memo, &op.float)?;
+                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToUint(
+                    OpConvertFloatToUintDesc {
+                        label: op.label.clone(),
+                        rounding: op.rounding,
+                        float: InputPin::new(float),
+                    },
+                )))
+            }
+            IrNode::OrbitCamera(op) => {
+                let orbit = self.resolve_pin(view, memo, &op.orbit)?;
+                let target = self.resolve_pin(view, memo, &op.target)?;
+                let render_size = self.resolve_pin(view, memo, &op.render_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::OrbitCamera(OpOrbitCameraDesc {
+                            label: op.label.clone(),
+                            orbit: InputPin::new(orbit),
+                            target: InputPin::new(target),
+                            render_size: InputPin::new(render_size),
+                        })),
+                )
+            }
+            IrNode::Fft(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
+                    label: op.label.clone(),
+                    audio: InputPin::new(audio),
+                    output_sample_count: op.output_sample_count,
+                })))
+            }
+            IrNode::AudioVolume(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
+                            label: op.label.clone(),
+                            audio: InputPin::new(audio),
+                        })),
+                )
+            }
+            IrNode::PerChannel(op) => {
+                let audio = self.resolve_pin(view, memo, &op.audio)?;
+                // The first real user of `RtFunction` parameters: the inner is
+                // a function Buffer -> Buffer, called once per channel with a
+                // different argument.
+                verify_signature(op.inner.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
+                let inner_seq = compile(op.inner.clone_box())?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::PerChannel(OpPerChannelDesc {
+                            audio: InputPin::new(audio),
+                            inner: inner_seq,
+                        })),
+                )
+            }
+            IrNode::VideoPlayer(op) => {
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::VideoPlayer(OpVideoPlayerDesc {
+                            label: op.label.clone(),
+                            path: op.path.clone(),
+                            time: InputPin::new(time),
+                        })),
+                )
+            }
+            // --- Sources: added to the resolved-on-reference pool ---
+            IrNode::Constant(source) => GeneratedNode::Single(OutputPinRef::Source(
+                self.out.add_source(Source::Constant(source.value.clone())),
+            )),
+            IrNode::Variable(source) => {
+                if let VariableOrigin::Declared(variable) = &source.origin {
+                    // Two nodes declaring one variable is a compiler bug: a
+                    // producer fans out to many consumers, so a second read node
+                    // is never needed. (Across units it is legitimate - each has
+                    // its own desc - so this only checks within one.)
+                    if self.out.variables.iter().any(|(id, _)| *id == source.id) {
+                        return Err(format!(
+                            "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
+                            source.id
+                        )
+                        .into());
+                    }
+                    self.out
+                        .variables
+                        .push((source.id.clone(), variable.clone()));
+                }
+                GeneratedNode::Single(OutputPinRef::Source(
+                    self.out.add_source(Source::Variable(source.id.clone())),
+                ))
+            }
+            IrNode::RenderSize(_) => GeneratedNode::Single(OutputPinRef::Source(
+                self.out.add_source(Source::RenderSize),
+            )),
+            IrNode::CurrentDate(_) => {
+                GeneratedNode::Single(OutputPinRef::Source(self.out.add_source(Source::Date)))
+            }
+            IrNode::VertexBufferLayout(_) => {
+                return Err(
+                    "VertexBufferLayout node should only be evaluated via RenderPipeline".into(),
+                );
+            }
+            // A graph input is this unit's *parameter*. Inside a graph being
+            // spliced into a parent it resolves to the producer the parent
+            // wired; at the top of its own compilation unit (a switcher scene,
+            // a `PerChannel` inner) nobody has - it stays a parameter the
+            // container supplies per call, which is what `Source::GraphInput`
+            // is. See `85-IrGraph and OpList.md`.
+            IrNode::GraphInput(source) => {
+                GeneratedNode::Single(match view.input_refs.get(source.slot) {
+                    Some(supplied) => *supplied,
+                    None => OutputPinRef::Source(
+                        self.out
+                            .add_source(Source::GraphInput { slot: source.slot }),
+                    ),
+                })
+            }
+        };
+        memo.nodes.insert(index, generated.clone());
+        Ok(generated)
+    }
+
+    /// Resolve a single input pin to its generated producer reference, erroring if
+    /// the pin is left unplugged.
+    fn resolve_pin(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: &dyn InputPinView,
+    ) -> Result<OutputPinRef> {
+        let from = pin
+            .from()
+            .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name()))?;
+        self.resolve_pin_ref(view, memo, from)
+    }
+
+    /// Resolve an optional input pin to its generated pin: absent stays `None`,
+    /// present codegens like `resolve_pin`.
+    fn resolve_optional_pin<P: InputPinView, T>(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        pin: &Option<P>,
+    ) -> Result<Option<InputPin<T>>> {
+        Ok(match pin {
+            Some(pin) => Some(InputPin::new(self.resolve_pin(view, memo, pin)?)),
+            None => None,
+        })
+    }
+
+    /// Lower an `DtnBindGroup`, resolving each entry pin's name to its binding
+    /// number against the connected `DtnBindGroupLayout`'s named entries - the
+    /// single name->binding resolution point: each entry gets its binding baked
+    /// in here, and the runtime binds positionally without ever seeing a name.
+    /// The Err paths validate that the entry pins cover the layout's interface
+    /// exactly: a binding with no pin, a pin matching no binding, or a kind
+    /// mismatch all fail at codegen instead of as an uncaptured wgpu device
+    /// error at render time. This is the one place codegen reads a *connected*
+    /// node's config - the layout node is the single source of truth for
+    /// name->binding, the same shape as the UBO arm resolving its pins against
+    /// its shader-block layout. See `115-Bind Groups and Layouts as IR Nodes.md`
+    /// and `114-Positional Runtime Bind Groups.md`.
+    fn codegen_bind_group(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        bind_group: &DtnBindGroup,
+    ) -> Result<OpBindGroupDesc> {
+        let layout_node = connected_bind_group_layout(view, &bind_group.layout)?;
+        // The entry list follows the layout's declared interface, so wiring
+        // order can't drift.
+        let mut entries = Vec::with_capacity(layout_node.layout.entries.len());
+        for layout_entry in &layout_node.layout.entries {
+            let Some(pin) = bind_group
+                .entries
+                .iter()
+                .find(|entry| entry.name == layout_entry.name)
+            else {
+                return Err(format!(
+                    "the shader declares binding '{}' but the bind group has no entry pin for it",
+                    layout_entry.name
+                )
+                .into());
+            };
+            let from = self.resolve_pin(view, memo, pin)?;
+            // The entry pin carries its producer's data type (see
+            // `117-Typed Producers.md`), so the resource kind is derived from
+            // it and checked against the shader's declared binding type here.
+            let resource = match (&layout_entry.entry.ty, pin.data_type()) {
+                (wgpu::BindingType::Buffer { .. }, DataType::UniformBuffer) => {
+                    BindingResourceDesc::UniformBuffer(InputPin::new(from))
+                }
+                (
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        ..
+                    },
+                    DataType::Depth,
+                ) => BindingResourceDesc::Texture(InputPin::new(from)),
+                // Any non-depth texture binding takes a color `Image` producer;
+                // the guard keeps a color image out of a depth binding (and the
+                // arm above keeps depth out of a color binding). See
+                // `127-Depth Texture Type.md`.
+                (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
+                    if *sample_type != wgpu::TextureSampleType::Depth =>
+                {
+                    BindingResourceDesc::Texture(InputPin::new(from))
+                }
+                (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
+                    BindingResourceDesc::Sampler(InputPin::new(from))
+                }
+                (ty, data_type) => {
+                    return Err(format!(
+                        "kind mismatch for shader binding '{}': the shader wants {ty:?}, got a {data_type:?} producer",
+                        layout_entry.name
+                    )
+                    .into());
+                }
+            };
+            entries.push(BindGroupEntryDesc {
+                binding: layout_entry.entry.binding,
+                resource,
+            });
+        }
+        if bind_group.entries.len() != entries.len() {
+            let mut leftover: Vec<&str> = bind_group
+                .entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .filter(|name| {
+                    !layout_node
+                        .layout
+                        .entries
+                        .iter()
+                        .any(|layout_entry| layout_entry.name == *name)
+                })
+                .collect();
+            leftover.sort_unstable();
+            return Err(format!(
+                "entry pins were supplied for bindings the shader does not declare: {leftover:?}"
+            )
+            .into());
+        }
+        let layout = InputPin::new(self.resolve_pin(view, memo, &bind_group.layout)?);
+        Ok(OpBindGroupDesc {
+            label: bind_group.label.clone(),
+            layout,
+            entries,
+        })
+    }
+
+    /// A render pass's bind groups each carry the `@group(N)` they are set at,
+    /// but nothing in the runtime checks the bind group was built *for* that
+    /// group; error unless group N's bind group sits on the *same* layout op
+    /// the pipeline links at slot N (the identity-sharing contract) - otherwise
+    /// a mis-indexed list is a late captured device error, or a silent wrong
+    /// render when the layouts happen to match. Every `Some` pipeline slot
+    /// needs exactly one bind group (wgpu's `MissingBindGroup` check); a `None`
+    /// slot (empty group) must have none. Runs on the generated, flat references,
+    /// so it sees through graph boundaries.
+    /// See `115-Bind Groups and Layouts as IR Nodes.md` and
+    /// `121-Render Pass Bind Group Indices.md`.
+    fn verify_render_pass_bind_groups(
+        &self,
+        pipeline: &InputPin<DtyRenderPipeline>,
+        bind_groups: &[(u32, InputPin<DtyBindGroup>)],
+    ) -> Result<()> {
+        let OutputPinRef::Operation { op, .. } = pipeline.from else {
+            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+        };
+        let OperationDesc::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
+            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+        };
+        let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
+        for (group_index, bind_group_pin) in bind_groups {
+            let slot = *group_index as usize;
+            let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
+                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+            };
+            let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+            };
+            let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
+                return Err(format!(
+                    "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
+                )
+                .into());
+            };
+            if covered[slot] {
+                return Err(
+                    format!("the render pass sets two bind groups at group {group_index}").into(),
+                );
+            }
+            covered[slot] = true;
+            if bind_group_desc.layout.from != layout.from {
+                return Err(format!(
+                    "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
+                )
+                .into());
+            }
+        }
+        for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
+            if layout.is_some() && !covered[slot] {
+                return Err(format!(
+                    "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The generated form of a freshly-added operation (its outputs are addressed by
+/// index on the one `OpIndex`).
+fn op_ref(op: OpIndex) -> GeneratedNode {
+    GeneratedNode::Operation(op)
+}
+
+/// Whether a node codegens to an operation (vs. a source). Drives the pre-pass that
+/// force-adds every operation in node order; sources are added on reference.
+fn is_operation(node: &IrNode) -> bool {
+    // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
+    match node {
+        IrNode::RenderPass(_)
+        | IrNode::FrameHistoryRead(_)
+        | IrNode::FrameHistoryWrite(_)
+        | IrNode::ShaderModule(_)
+        | IrNode::BindGroupLayout(_)
+        | IrNode::BindGroup(_)
+        | IrNode::Sampler(_)
+        | IrNode::RenderPipeline(_)
+        | IrNode::FlatColorImage(_)
+        | IrNode::UninitializedDepth(_)
+        | IrNode::UninitializedImage(_)
+        | IrNode::ColorAttachment(_)
+        | IrNode::DepthStencilAttachment(_)
+        | IrNode::LoadImage(_)
+        | IrNode::LoadImageFromMemory(_)
+        | IrNode::VertexBuffer(_)
+        | IrNode::IndexBuffer(_)
+        | IrNode::UniformBuffer(_)
+        | IrNode::MathExpression(_)
+        | IrNode::ResizeImage(_)
+        | IrNode::ImageSize(_)
+        | IrNode::ImageSizeComponent(_)
+        | IrNode::ImageSizeFromComponents(_)
+        | IrNode::MultiChannelBufferToImage(_)
+        | IrNode::Convert(_)
+        | IrNode::ConvertTimeToFloat(_)
+        | IrNode::ConvertFloatToUint(_)
+        | IrNode::Switcher(_)
+        | IrNode::OrbitCamera(_)
+        | IrNode::AudioInput(_)
+        | IrNode::Fft(_)
+        | IrNode::AudioVolume(_)
+        | IrNode::PerChannel(_)
+        | IrNode::VideoPlayer(_) => true,
+        IrNode::Constant(_)
+        | IrNode::Variable(_)
+        | IrNode::RenderSize(_)
+        | IrNode::CurrentDate(_)
+        | IrNode::VertexBufferLayout(_)
+        | IrNode::GraphInput(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data_graph::DataGraph;
+    use values::prelude::{ColorValue, IntValue, PathValue, UintValue};
+    use variables::prelude::VariableId;
+
+    /// A minimal render pass writing into `attachment_images` (one color
+    /// attachment per producer, in order), returning its `OutputPins`. Shader
+    /// source is never compiled by `codegen`, so a placeholder suffices.
+    fn add_render_pass(
+        graph: &mut IrGraph,
+        attachment_images: Vec<OutputPin<TypedAtConstruction>>,
+    ) -> OutputPins {
+        let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = attachment_images
+                .iter()
+                .map(|_| wgpu::TextureFormat::Rgba8Unorm.into())
+                .collect();
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(DtnRenderSize));
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        for (index, image) in attachment_images.into_iter().enumerate() {
+            let mut color_attachment = DtnColorAttachment::new();
+            color_attachment.image.connect(image).unwrap();
+            render_pass.add_color_attachment(
+                format!("attachment_{index}"),
+                graph.add_node(color_attachment),
+            );
+        }
+        graph.add_node(render_pass)
+    }
+
+    fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
+        let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        uninit.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(uninit).into_output_pin()
+    }
+
+    /// Give a hand-built test pass one color attachment (a scratch image) so it
+    /// has an output to expose.
+    fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass) {
+        let image = add_uninitialized_image(graph);
+        let mut color_attachment = DtnColorAttachment::new();
+        color_attachment.image.connect(image).unwrap();
+        render_pass.add_color_attachment("color", graph.add_node(color_attachment));
+    }
+
+    /// `vertex_end` is a required pin, so leaving it unplugged is a codegen
+    /// error (nothing tells the pass how many elements to draw).
+    #[test]
+    fn render_pass_without_vertex_end_errors() {
+        let mut graph = IrGraph::new();
+        let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(DtnRenderSize));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// Index of the single operation matching `matches`; panics on 0 or 2+.
+    fn op_index_where(seq: &RtFunctionDesc, matches: impl Fn(&OperationDesc) -> bool) -> usize {
+        let indices: Vec<usize> = seq
+            .operations
+            .iter()
+            .enumerate()
+            .filter_map(|(index, op)| matches(op).then_some(index))
+            .collect();
+        assert_eq!(indices.len(), 1, "expected exactly one matching operation");
+        indices[0]
+    }
+
+    /// Consuming a multi-output node's second output resolves to the generated
+    /// op's output index 1 (guards `OutputPins::producer` + `resolve_pin_ref`).
+    #[test]
+    fn consuming_a_second_output_addresses_output_index_1() {
+        let mut graph = IrGraph::new();
+        let image_a = add_uninitialized_image(&mut graph);
+        let image_b = add_uninitialized_image(&mut graph);
+        let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
+        graph.set_output(pass.output_pin_named("attachment_1").unwrap());
+
+        let seq = codegen(&graph).unwrap();
+
+        let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
+        assert_eq!(
+            seq.output,
+            Some(OutputPinRef::Operation {
+                op: OpIndex(pass_op),
+                output: 1
+            })
+        );
+    }
+
+    /// Codegen never rewrites the wiring for in-place mutation: a producer
+    /// shared between a render pass's attachment and another reader codegens with
+    /// both consumers referencing it directly. Correctness is the runtime's job:
+    /// the pass renders into a private deep copy of each attachment
+    /// (copy-on-consume; see `126-In-Place Attachment Mutation and Copy Insertion.md`).
+    #[test]
+    fn shared_producer_feeds_all_consumers_directly() {
+        let mut graph = IrGraph::new();
+        let image = add_uninitialized_image(&mut graph);
+        let pass = add_render_pass(&mut graph, vec![image]);
+        // Another reader of the same image.
+        graph.add_node(DtnImageSize::new(image));
+        graph.set_output(pass.output_pin_named("attachment_0").unwrap());
+
+        let seq = codegen(&graph).unwrap();
+
+        let uninit = op_index_where(&seq, |op| {
+            matches!(op, OperationDesc::UninitializedImage(_))
+        });
+        let uninit_ref = OutputPinRef::Operation {
+            op: OpIndex(uninit),
+            output: 0,
+        };
+        let attachment = op_index_where(&seq, |op| matches!(op, OperationDesc::ColorAttachment(_)));
+        let OperationDesc::ColorAttachment(attachment_desc) = &seq.operations[attachment] else {
+            unreachable!()
+        };
+        assert_eq!(attachment_desc.image.from, uninit_ref);
+        let image_size = op_index_where(&seq, |op| matches!(op, OperationDesc::ImageSize(_)));
+        let OperationDesc::ImageSize(image_size_desc) = &seq.operations[image_size] else {
+            unreachable!()
+        };
+        assert_eq!(image_size_desc.image.from, uninit_ref);
+    }
+
+    /// The typed convert builder returns a statically-typed handle and codegens
+    /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
+    #[test]
+    fn convert_node_codegens_with_its_target_type() {
+        let mut graph = IrGraph::new();
+        let producer = graph.add_node(test_variable("s", DataType::ImageSize));
+        let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
+        convert.input.connect(producer).unwrap();
+        let converted: OutputPin<DtyVec2> = graph.add_node(convert);
+        graph.set_output(converted);
+        let seq = codegen(&graph).unwrap();
+        let convert = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::Convert(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a Convert operation");
+        assert_eq!(convert.to, DataType::Vec2);
+    }
+
+    /// The dedicated Time -> Float node carries its component/unit config into
+    /// its generated desc.
+    #[test]
+    fn convert_time_to_float_codegens_with_its_config() {
+        let mut graph = IrGraph::new();
+        let time = graph.add_node(test_variable("t", DataType::Time));
+        let node = {
+            let mut node =
+                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
+            node.time.connect(time).unwrap();
+            graph.add_node(node)
+        };
+        graph.set_output(node);
+        let seq = codegen(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ConvertTimeToFloat(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a ConvertTimeToFloat operation");
+        assert!(matches!(desc.component, TimeComponent::DeltaTime));
+        assert!(matches!(desc.unit, TimeUnit::Milliseconds));
+    }
+
+    /// An unsupported `from -> to` pair is rejected at codegen time.
+    #[test]
+    fn unsupported_conversion_fails_to_codegen() {
+        let mut graph = IrGraph::new();
+        let producer = graph.add_node(test_variable("x", DataType::Float));
+        let mut convert = DtnConvertTo::<DtyMat4>::new_from(DataType::Float);
+        convert.input.connect(producer).unwrap();
+        let converted = graph.add_node(convert);
+        graph.set_output(converted);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// A declared variable of `data_type`, at its type's default value - for
+    /// tests that just need a value producer. Returns the node rather than
+    /// inserting it, so either graph type can take it.
+    fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
+        let value = data_type
+            .default_metadata()
+            .expect("a value data type")
+            .with_default_value();
+        DtnVariableDyn::declared(
+            VariableId(id.to_owned()),
+            data_type,
+            variables::prelude::NamedVariable {
+                name: id.to_owned(),
+                value,
+            },
+        )
+    }
+
+    /// The point of `AddressedOutputs` taking the node: a dynamically-typed
+    /// source hands back the *same* single typed producer whichever graph it
+    /// goes into - the `DataGraph` rebuilds it from the node, since the address
+    /// alone can't say what type it is.
+    #[test]
+    fn a_dyn_source_gets_the_same_handle_from_either_graph() {
+        let node = test_variable("v", DataType::Color);
+
+        let mut ir_graph = IrGraph::new();
+        let from_ir_graph = ir_graph.add_node(node.clone());
+
+        let mut data_graph = DataGraph::new();
+        let from_data_graph = data_graph.add_node(node);
+
+        assert_eq!(from_ir_graph.data_type(), DataType::Color);
+        assert_eq!(from_data_graph.data_type(), DataType::Color);
+        assert_eq!(from_ir_graph.address, from_data_graph.address);
+    }
+
+    /// A constant is the odd one out of the three dynamic sources: it stores no
+    /// `data_type`, deriving it from the `Value` instead - so it is the case
+    /// where `DynSourceNode` earns its keep, and it still codegens to the same
+    /// `Source::Constant` the typed `DtnConstant<V>` produces.
+    #[test]
+    fn a_dyn_constant_matches_its_typed_form() {
+        let value = ColorValue::new(1., 0., 1., 1.);
+
+        let typed = {
+            let mut graph = IrGraph::new();
+            let constant = graph.add_node(DtnConstant::new(value));
+            graph.set_output(constant);
+            graph
+        };
+        let dynamic = {
+            let mut graph = IrGraph::new();
+            let constant = graph.add_node(DtnConstantDyn::new(value.into_value()));
+            assert_eq!(constant.data_type(), DataType::Color);
+            graph.set_output(constant);
+            graph
+        };
+
+        assert_eq!(
+            format!("{:?}", codegen(&typed).unwrap().sources),
+            format!("{:?}", codegen(&dynamic).unwrap().sources),
+        );
+    }
+
+    /// The regression the declaration-on-the-node design exists to prevent: a
+    /// *gated* unit's body may declare variables, and they land on that unit's
+    /// own desc - reachable from the root, but not hoisted into it.
+    #[test]
+    fn a_gated_units_variables_land_on_its_own_desc() {
+        let mut scene = DataGraph::new();
+        let mut flat_color = DtnFlatColorImage::new();
+        flat_color.size.connect(scene.add_node(DtnRenderSize));
+        flat_color.color.connect(
+            scene
+                .add_node(test_variable("scene color", DataType::Color))
+                .try_typed::<DtyColor>()
+                .unwrap(),
+        );
+        let image = scene.add_node(flat_color);
+        scene.set_output(image);
+
+        let desc = compile(Box::new(DtnSwitcher {
+            label: None,
+            subgraphs: vec![Box::new(scene)],
+            active_subgraph_variable_id: VariableId("active".to_owned()),
+            reset_time_on_scene_change_variable_id: VariableId("reset".to_owned()),
+        }))
+        .unwrap();
+
+        assert!(
+            desc.variables.is_empty(),
+            "the scene's variable belongs to the scene's unit, not the parent's"
+        );
+        assert_eq!(
+            desc.all_variables()
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            ["scene color"],
+            "and it is reachable from the root, for seeding the blackboard"
+        );
+    }
+
+    /// Two nodes declaring one variable in the same unit is a compiler bug - one
+    /// producer fans out to both consumers instead.
+    #[test]
+    fn declaring_one_variable_twice_in_a_unit_errors() {
+        let mut graph = IrGraph::new();
+        let first = flat_color_of_variable(&mut graph, "dup");
+        flat_color_of_variable(&mut graph, "dup");
+        graph.set_output(first);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// A flat-color image driven by a colour variable named `id` - an operation
+    /// (so codegen always visits it) that reads exactly one variable.
+    fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
+        let color = graph.add_node(test_variable(id, DataType::Color));
+        let size = graph.add_node(DtnRenderSize);
+        let mut flat = DtnFlatColorImage::new();
+        flat.color.connect(color).unwrap();
+        flat.size.connect(size);
+        graph.add_node(flat)
+    }
+
+    /// A generator unit (no parameters, one Image out) - what a frame-history
+    /// fallback needs.
+    fn transparent_generator() -> DataGraph {
+        let mut graph = DataGraph::new();
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
+        let size = graph.add_node(DtnRenderSize);
+        let mut flat = DtnFlatColorImage::new();
+        flat.color.connect(color);
+        flat.size.connect(size);
+        let out = graph.add_node(flat);
+        graph.set_output(out);
+        graph
+    }
+
+    /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`
+    /// serving it back both codegen to operations sharing the buffer id; the read's
+    /// fallback codegens to its own nested sub-sequence.
+    #[test]
+    fn codegens_frame_history_read_and_write() {
+        let mut graph = IrGraph::new();
+        let history_id = FrameHistoryId(0);
+
+        let read = {
+            let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
+            read.frames_ago
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
+
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+        let produced = {
+            let mut produced = DtnFlatColorImage::new();
+            produced.color.connect(color);
+            produced.size.connect(graph.add_node(DtnRenderSize));
+            graph.add_node(produced)
+        };
+
+        let mut write = DtnFrameHistoryWrite::new(history_id, 2);
+        write.image.connect(produced);
+        graph.add_node(write); // a sink; force-resolved as an operation
+
+        graph.set_output(read);
+
+        let seq = codegen(&graph).unwrap();
+
+        let write_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::FrameHistoryWrite(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a FrameHistoryWrite operation");
+        assert_eq!(write_desc.history_id, history_id);
+        assert_eq!(write_desc.max_frames_ago, 2);
+
+        let read_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::FrameHistoryRead(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a FrameHistoryRead operation");
+        assert_eq!(read_desc.history_id, history_id);
+        // The fallback is a self-contained sub-sequence with its own output.
+        assert!(read_desc.fallback.output.is_some());
+        assert!(
+            read_desc
+                .fallback
+                .operations
+                .iter()
+                .any(|op| matches!(op, OperationDesc::FlatColorImage(_)))
+        );
+    }
+
+    /// Two rings named distinctly stay distinct after a subgraph is inlined into
+    /// its parent (both share one `RtFunction` / ring store). Ids are derived
+    /// from what the ring *is*, so nesting can't collide them and nothing has to
+    /// offset them per inline.
+    #[test]
+    fn frame_history_ids_stay_distinct_across_a_nested_data_graph() {
+        // Inner generator: owns a ring and writes to it.
+        let inner_id = FrameHistoryId::stable("test", "inner");
+        let mut inner = DataGraph::new();
+        let inner_read = {
+            let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
+            inner_read
+                .frames_ago
+                .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+            inner.add_node(inner_read)
+        };
+        let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
+        inner_write.image.connect(inner_read);
+        inner.add_node(inner_write);
+        inner.set_output(inner_read);
+
+        // Parent: its own ring, and it inlines `inner`.
+        let parent_id = FrameHistoryId::stable("test", "parent");
+        assert_ne!(inner_id, parent_id);
+        let mut parent = IrGraph::new();
+        let parent_read = {
+            let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
+            parent_read
+                .frames_ago
+                .connect(parent.add_node(DtnConstant::new(IntValue(1))));
+            parent.add_node(parent_read)
+        };
+        let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
+        parent_write.image.connect(parent_read);
+        parent.add_node(parent_write);
+        let subgraph = parent.add_node(inner).unwrap();
+        parent.set_output(subgraph.output_pin().unwrap());
+
+        let seq = codegen(&parent).unwrap();
+
+        let history_ids: Vec<u64> = seq
+            .operations
+            .iter()
+            .filter_map(|op| match op {
+                OperationDesc::FrameHistoryWrite(desc) => Some(desc.history_id.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(history_ids.len(), 2, "both writes should be present");
+        assert_ne!(
+            history_ids[0], history_ids[1],
+            "ids from one ctx stay distinct through inlining"
+        );
+    }
+
+    /// Constant sources fold into the pool; the operation references them, and
+    /// the LoadImage operation is the sequence output.
+    #[test]
+    fn codegens_a_constant_fed_load_image() {
+        let mut graph = IrGraph::new();
+        let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
+        let load = {
+            let mut load_image = DtnLoadImage::new();
+            load_image.label = Some("load".to_owned());
+            load_image.path.connect(path);
+            graph.add_node(load_image)
+        };
+        graph.set_output(load);
+
+        let seq = codegen(&graph).unwrap();
+
+        assert_eq!(seq.operations.len(), 1);
+        assert_eq!(seq.sources.len(), 1);
+        let OperationDesc::LoadImage(desc) = &seq.operations[0] else {
+            panic!("expected LoadImage operation");
+        };
+        assert_eq!(desc.path.from, OutputPinRef::Source(SourceIndex(0)));
+        assert_eq!(
+            seq.output,
+            Some(OutputPinRef::Operation {
+                op: OpIndex(0),
+                output: 0
+            })
+        );
+    }
+
+    #[test]
+    fn unplugged_pin_is_an_error() {
+        let mut graph = IrGraph::new();
+        let load = graph.add_node(DtnLoadImage::new());
+        graph.set_output(load);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// The shader -> pipeline -> render-pass chain codegens so the render pass's
+    /// `pipeline` pin references a `RenderPipeline` op, whose two shader pins
+    /// reference `ShaderModule` ops.
+    #[test]
+    fn codegens_shader_pipeline_render_pass_chain() {
+        use runtime::operations::prelude::ShaderStage;
+        use runtime::operations::wgpu;
+
+        let mut graph = IrGraph::new();
+        let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+
+        let render_size = graph.add_node(DtnRenderSize);
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass.render_size.connect(render_size);
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
+
+        let seq = codegen(&graph).unwrap();
+
+        // The render pass's pipeline pin -> a RenderPipeline op.
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        let OutputPinRef::Operation {
+            op: pipeline_op, ..
+        } = render_pass_desc.pipeline.from
+        else {
+            panic!("pipeline pin should be fed by an operation");
+        };
+        let OperationDesc::RenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+            panic!("pipeline pin should reference a RenderPipeline op");
+        };
+
+        // The pipeline's two shader pins -> ShaderModule ops.
+        for shader_pin in [
+            pipeline_desc.vertex_shader.from,
+            pipeline_desc.fragment_shader.from,
+        ] {
+            let OutputPinRef::Operation { op, .. } = shader_pin else {
+                panic!("shader pin should be fed by an operation");
+            };
+            assert!(matches!(
+                seq.operations[op.0],
+                OperationDesc::ShaderModule(_)
+            ));
+        }
+    }
+
+    fn ubo_layout_entry(name: &str, binding: u32) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry {
+            name: name.to_owned(),
+            entry: wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        }
+    }
+
+    fn texture_layout_entry(name: &str, binding: u32) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry {
+            name: name.to_owned(),
+            entry: wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                },
+                count: None,
+            },
+        }
+    }
+
+    /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
+    /// feed a bind group's UBO entry pin.
+    fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
+        graph.add_node(DtnUniformBuffer::new(UboLayout {
+            size: 16,
+            fields: vec![],
+        }))
+    }
+
+    /// A `FlatColorImage` producer to feed a bind group's texture entry pin.
+    fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
+        let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+        let mut flat = DtnFlatColorImage::new();
+        flat.color.connect(color);
+        flat.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(flat)
+    }
+
+    /// The layout -> {pipeline, bind group} -> render pass chain codegens with the
+    /// pins wired through: the pipeline's layout pin and the bind group's layout
+    /// pin reference the *same* `BindGroupLayout` op (shared by identity), the
+    /// render pass's bind-group pin references the `BindGroup` op, and the bind
+    /// group's entries come out in layout order with baked binding numbers -
+    /// even though the entry pins were wired in the reverse order.
+    #[test]
+    fn codegens_bind_group_layout_and_bind_group_chain() {
+        use runtime::operations::prelude::ShaderStage;
+
+        let mut graph = IrGraph::new();
+        let layout = graph.add_node(DtnBindGroupLayout {
+            label: None,
+            group: 0,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0), texture_layout_entry("tex", 1)],
+            },
+        });
+
+        let ubo = empty_ubo(&mut graph);
+        let texture = flat_color(&mut graph);
+        let bind_group = {
+            let mut bind_group = DtnBindGroup::new();
+            bind_group.layout.connect(layout);
+            // Reverse of the layout order; the layout drives the output.
+            bind_group.add_entry("tex", texture);
+            bind_group.add_entry("ubo", ubo);
+            graph.add_node(bind_group)
+        };
+
+        let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.add_bind_group_layout(layout);
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            graph.add_node(pipeline)
+        };
+
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.add_bind_group(bind_group);
+        render_pass.pipeline.connect(pipeline);
+        render_pass
+            .render_size
+            .connect(graph.add_node(DtnRenderSize));
+        render_pass
+            .vertex_end
+            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        attach_color_attachment(&mut graph, &mut render_pass);
+        let pass = graph.add_node(render_pass);
+        graph.set_output(pass.output_pin().unwrap());
+
+        let seq = codegen(&graph).unwrap();
+
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        assert_eq!(render_pass_desc.bind_groups.len(), 1);
+        assert_eq!(
+            render_pass_desc.bind_groups[0].0, 0,
+            "the bind group carries its @group index"
+        );
+        let OutputPinRef::Operation {
+            op: bind_group_op, ..
+        } = render_pass_desc.bind_groups[0].1.from
+        else {
+            panic!("bind-group pin should be fed by an operation");
+        };
+        let OperationDesc::BindGroup(bind_group_desc) = &seq.operations[bind_group_op.0] else {
+            panic!("bind-group pin should reference a BindGroup op");
+        };
+
+        // Entries follow the layout order with baked binding numbers, and each
+        // resolved to the right resource kind.
+        assert!(matches!(
+            &bind_group_desc.entries[..],
+            [
+                BindGroupEntryDesc {
+                    binding: 0,
+                    resource: BindingResourceDesc::UniformBuffer(_),
+                },
+                BindGroupEntryDesc {
+                    binding: 1,
+                    resource: BindingResourceDesc::Texture(_),
+                },
+            ]
+        ));
+
+        // The bind group's layout pin and the pipeline's layout pin reference
+        // the same BindGroupLayout op.
+        let pipeline_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPipeline(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPipeline operation");
+        assert_eq!(pipeline_desc.bind_group_layouts.len(), 1);
+        assert_eq!(
+            Some(bind_group_desc.layout.from),
+            pipeline_desc.bind_group_layouts[0]
+                .as_ref()
+                .map(|pin| pin.from)
+        );
+        let OutputPinRef::Operation { op: layout_op, .. } = bind_group_desc.layout.from else {
+            panic!("layout pin should be fed by an operation");
+        };
+        assert!(matches!(
+            seq.operations[layout_op.0],
+            OperationDesc::BindGroupLayout(_)
+        ));
+    }
+
+    /// Each render-pass bind group carries the `@group(N)` it is set at;
+    /// codegen asserts the bind group at group N sits on the *same* layout op
+    /// its pipeline links there, every non-empty group is covered exactly once,
+    /// and nothing is set at an empty/out-of-range group - so a wrong index
+    /// fails at codegen instead of as a late wgpu device error (or a silent
+    /// wrong render). The Vec order itself is irrelevant.
+    #[test]
+    fn render_pass_bind_groups_mismatching_pipeline_layouts_error() {
+        use runtime::operations::prelude::ShaderStage;
+
+        // Each entry selects which of the prepared bind groups the pass sets;
+        // every bind group's @group index comes from the layout it sits on.
+        // Layouts: 0 -> group 0 (linked), 1 -> group 1 (linked),
+        // 2 -> group 1 (an identical twin the pipeline does NOT link),
+        // 3 -> group 2 (out of the pipeline's range).
+        let build = |bind_groups: &[usize]| {
+            let mut graph = IrGraph::new();
+            let layout_configs = [(0u32, "ubo0"), (1, "ubo1"), (1, "ubo1"), (2, "ubo2")];
+            let layouts: Vec<_> = layout_configs
+                .iter()
+                .map(|&(group, name)| {
+                    graph.add_node(DtnBindGroupLayout {
+                        label: None,
+                        group,
+                        layout: BindGroupLayout {
+                            entries: vec![ubo_layout_entry(name, 0)],
+                        },
+                    })
+                })
+                .collect();
+            let ubo = empty_ubo(&mut graph);
+            let groups: Vec<_> = layout_configs
+                .iter()
+                .zip(&layouts)
+                .map(|(&(_, name), layout)| {
+                    let mut group = DtnBindGroup::new();
+                    group.layout.connect(*layout);
+                    group.add_entry(name, ubo);
+                    graph.add_node(group)
+                })
+                .collect();
+            let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+            let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+            let pipeline = {
+                let mut pipeline = DtnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                pipeline.add_bind_group_layout(layouts[0]);
+                pipeline.add_bind_group_layout(layouts[1]);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let mut render_pass = DtnRenderPass::new();
+            for &which in bind_groups {
+                render_pass.add_bind_group(groups[which]);
+            }
+            render_pass.pipeline.connect(pipeline);
+            render_pass
+                .render_size
+                .connect(graph.add_node(DtnRenderSize));
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            attach_color_attachment(&mut graph, &mut render_pass);
+            let pass = graph.add_node(render_pass);
+            graph.set_output(pass.output_pin().unwrap());
+            codegen(&graph)
+        };
+
+        assert!(build(&[0, 1]).is_ok());
+        assert!(build(&[1, 0]).is_ok()); // Vec order is irrelevant
+        assert!(build(&[0, 2]).is_err()); // group 1's bind group sits on a twin layout, not the linked one
+        assert!(build(&[0]).is_err()); // group 1 (non-empty) left without a bind group
+        assert!(build(&[0, 1, 1]).is_err()); // two bind groups at group 1
+        assert!(build(&[0, 1, 3]).is_err()); // group 2 out of the pipeline's range
+    }
+
+    /// An empty group is a `None` hole in the pipeline's layout slots: the
+    /// render pass needs no bind group there (and may not set one), and the
+    /// carried group indices land past the hole.
+    #[test]
+    fn render_pass_skips_an_empty_group_hole() {
+        use runtime::operations::prelude::ShaderStage;
+
+        let build = |bind_at_hole: bool| {
+            let mut graph = IrGraph::new();
+            let layout0 = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                group: 0,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo0", 0)],
+                },
+            });
+            let layout1 = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                group: 1,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo1", 0)],
+                },
+            });
+            let layout2 = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                group: 2,
+                layout: BindGroupLayout {
+                    entries: vec![ubo_layout_entry("ubo2", 0)],
+                },
+            });
+            let ubo = empty_ubo(&mut graph);
+            let group0 = {
+                let mut group = DtnBindGroup::new();
+                group.layout.connect(layout0);
+                group.add_entry("ubo0", ubo);
+                graph.add_node(group)
+            };
+            // Sits at the pipeline's empty group 1 - only set when bind_at_hole.
+            let group1 = {
+                let mut group = DtnBindGroup::new();
+                group.layout.connect(layout1);
+                group.add_entry("ubo1", ubo);
+                graph.add_node(group)
+            };
+            let group2 = {
+                let mut group = DtnBindGroup::new();
+                group.layout.connect(layout2);
+                group.add_entry("ubo2", ubo);
+                graph.add_node(group)
+            };
+            let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+            let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+            let pipeline = {
+                let mut pipeline = DtnRenderPipeline::new();
+                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+                // Group 1 is an empty hole.
+                pipeline.add_bind_group_layout(layout0);
+                pipeline.add_bind_group_layout(layout2);
+                pipeline.vertex_shader.connect(vertex);
+                pipeline.fragment_shader.connect(fragment);
+                graph.add_node(pipeline)
+            };
+            let mut render_pass = DtnRenderPass::new();
+            render_pass.add_bind_group(group0);
+            render_pass.add_bind_group(group2);
+            if bind_at_hole {
+                render_pass.add_bind_group(group1);
+            }
+            render_pass.pipeline.connect(pipeline);
+            render_pass
+                .render_size
+                .connect(graph.add_node(DtnRenderSize));
+            render_pass
+                .vertex_end
+                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            attach_color_attachment(&mut graph, &mut render_pass);
+            let pass = graph.add_node(render_pass);
+            graph.set_output(pass.output_pin().unwrap());
+            codegen(&graph)
+        };
+
+        let seq = build(false).unwrap();
+        let render_pass_desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::RenderPass(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a RenderPass operation");
+        let group_indices: Vec<u32> = render_pass_desc
+            .bind_groups
+            .iter()
+            .map(|(group_index, _)| *group_index)
+            .collect();
+        assert_eq!(group_indices, vec![0, 2]);
+
+        assert!(build(true).is_err()); // setting a bind group at the hole errors
+    }
+
+    #[test]
+    fn bind_group_missing_entry_pin_errors() {
+        let mut graph = IrGraph::new();
+        let layout = graph.add_node(DtnBindGroupLayout {
+            label: None,
+            group: 0,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0)],
+            },
+        });
+        let bind_group = {
+            let mut bind_group = DtnBindGroup::new();
+            bind_group.layout.connect(layout);
+            graph.add_node(bind_group)
+        };
+        graph.set_output(bind_group);
+        assert!(codegen(&graph).is_err());
+    }
+
+    #[test]
+    fn bind_group_leftover_entry_pin_errors() {
+        let mut graph = IrGraph::new();
+        let layout = graph.add_node(DtnBindGroupLayout {
+            label: None,
+            group: 0,
+            layout: BindGroupLayout {
+                entries: vec![ubo_layout_entry("ubo", 0)],
+            },
+        });
+        let ubo = empty_ubo(&mut graph);
+        let bind_group = {
+            let mut bind_group = DtnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("ubo", ubo);
+            bind_group.add_entry("typo", ubo);
+            graph.add_node(bind_group)
+        };
+        graph.set_output(bind_group);
+        assert!(codegen(&graph).is_err());
+    }
+
+    #[test]
+    fn bind_group_kind_mismatch_errors() {
+        let mut graph = IrGraph::new();
+        let layout = graph.add_node(DtnBindGroupLayout {
+            label: None,
+            group: 0,
+            layout: BindGroupLayout {
+                entries: vec![texture_layout_entry("tex", 0)],
+            },
+        });
+        let ubo = empty_ubo(&mut graph);
+        let bind_group = {
+            let mut bind_group = DtnBindGroup::new();
+            bind_group.layout.connect(layout);
+            bind_group.add_entry("tex", ubo);
+            graph.add_node(bind_group)
+        };
+        graph.set_output(bind_group);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// Each value pin fills the layout field of the same name - pin order
+    /// doesn't matter (here the pins are wired in the reverse of the fields).
+    #[test]
+    fn codegens_uniform_buffer_matching_fields_by_name() {
+        let mut graph = IrGraph::new();
+        let float_var = graph.add_node(test_variable("a", DataType::Float));
+        let vec4_var = graph.add_node(test_variable("b", DataType::Vec4));
+
+        let mut float_pin = ir::InputPin::new_typed("a", DataType::Float);
+        float_pin.connect(float_var).unwrap();
+        let mut vec4_pin = ir::InputPin::new_typed("b", DataType::Vec4);
+        vec4_pin.connect(vec4_var).unwrap();
+
+        let layout = UboLayout {
+            size: 32,
+            fields: vec![
+                UboField {
+                    name: "a".to_owned(),
+                    offset: 0,
+                    data_type: DataType::Float,
+                },
+                UboField {
+                    name: "b".to_owned(),
+                    offset: 16,
+                    data_type: DataType::Vec4,
+                },
+            ],
+        };
+        let ubo = {
+            let mut ubo = DtnUniformBuffer::new(layout);
+            ubo.label = Some("ubo".to_owned());
+            ubo.uniforms = vec![vec4_pin, float_pin]; // reverse of the field order
+            graph.add_node(ubo)
+        };
+        graph.set_output(ubo);
+
+        let seq = codegen(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| {
+                if let OperationDesc::UniformBuffer(desc) = op {
+                    Some(desc)
+                } else {
+                    None
+                }
+            })
+            .expect("expected a UniformBuffer operation");
+
+        assert_eq!(
+            desc.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
+            vec![16, 0]
+        );
+        assert_eq!(desc.size, 32);
+    }
+
+    /// A pin whose name matches no layout field is a compiler bug, caught at codegen.
+    #[test]
+    fn uniform_buffer_pin_with_no_matching_field_errors() {
+        let mut graph = IrGraph::new();
+        let float_var = graph.add_node(test_variable("a", DataType::Float));
+        let mut pin = ir::InputPin::new_typed("typo", DataType::Float);
+        pin.connect(float_var).unwrap();
+
+        let ubo = {
+            let mut ubo = DtnUniformBuffer::new(UboLayout {
+                size: 4,
+                fields: vec![UboField {
+                    name: "a".to_owned(),
+                    offset: 0,
+                    data_type: DataType::Float,
+                }],
+            });
+            ubo.uniforms = vec![pin];
+            graph.add_node(ubo)
+        };
+        graph.set_output(ubo);
+
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// A math expression reads no ambient state: each `$name` resolves to a
+    /// source-fed pin (resolved on reference), named after the pin feeding it.
+    #[test]
+    fn codegens_math_expression_to_source_fed_pins() {
+        let mut graph = IrGraph::new();
+
+        let width = {
+            let mut width = DtnImageSizeComponent::new(ImageSizeComponent::Width);
+            width.size.connect(graph.add_node(DtnRenderSize));
+            let pixels = graph.add_node(width);
+            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+            as_float.input.connect(pixels).unwrap();
+            graph.add_node(as_float)
+        };
+        let scale = graph.add_node(test_variable("scale", DataType::Float));
+
+        let expression = {
+            let mut expression = DtnMathExpression::new("$WIDTH * $scale");
+            expression.label = Some("size".to_owned());
+            expression
+                .input_pin("WIDTH")
+                .unwrap()
+                .connect(width)
+                .unwrap();
+            expression
+                .input_pin("scale")
+                .unwrap()
+                .connect(scale)
+                .unwrap();
+            graph.add_node(expression)
+        };
+        graph.set_output(expression);
+
+        let seq = codegen(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::MathExpression(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a MathExpression operation");
+
+        assert_eq!(desc.expression, "$WIDTH * $scale");
+        assert_eq!(desc.named_inputs.len(), 2);
+        assert_eq!(desc.named_inputs[0].name_in_expression, "WIDTH");
+        assert!(
+            matches!(desc.named_inputs[0].from, OutputPinRef::Operation { .. }),
+            "$WIDTH is fed by the component extractor, not read ambiently"
+        );
+        assert_eq!(desc.named_inputs[1].name_in_expression, "scale");
+        assert!(matches!(desc.named_inputs[1].from, OutputPinRef::Source(_)));
+    }
+
+    /// The render size reaches an expression as two numbers and comes back as an
+    /// `ImageSize` - the chain an ISF pass size expands into.
+    #[test]
+    fn codegens_an_image_size_split_and_rebuilt() {
+        let mut graph = IrGraph::new();
+
+        let render_size = graph.add_node(DtnRenderSize);
+        let mut component = |component| {
+            let mut extract = DtnImageSizeComponent::new(component);
+            extract.size.connect(render_size);
+            graph.add_node(extract)
+        };
+        let width = component(ImageSizeComponent::Width);
+        let height = component(ImageSizeComponent::Height);
+
+        let size = {
+            let mut size = DtnImageSizeFromComponents::new();
+            size.width.connect(width);
+            size.height.connect(height);
+            graph.add_node(size)
+        };
+        graph.set_output(size);
+
+        let seq = codegen(&graph).unwrap();
+        let components: Vec<_> = seq
+            .operations
+            .iter()
+            .filter_map(|op| match op {
+                OperationDesc::ImageSizeComponent(desc) => Some(desc),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(components.len(), 2);
+        assert!(matches!(components[0].component, ImageSizeComponent::Width));
+        assert!(matches!(
+            components[1].component,
+            ImageSizeComponent::Height
+        ));
+
+        let from_components = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ImageSizeFromComponents(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected an ImageSizeFromComponents operation");
+        assert!(matches!(
+            from_components.width.from,
+            OutputPinRef::Operation { .. }
+        ));
+        assert!(matches!(
+            from_components.height.from,
+            OutputPinRef::Operation { .. }
+        ));
+    }
+
+    /// A `Float -> Uint` conversion carries its rounding policy into the desc,
+    /// rather than going through the generic parameterless convert.
+    #[test]
+    fn codegens_float_to_uint_with_its_rounding() {
+        let mut graph = IrGraph::new();
+
+        let float = graph.add_node(test_variable("scale", DataType::Float));
+        let rounded = {
+            let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Round);
+            rounded.float.connect(float).unwrap();
+            graph.add_node(rounded)
+        };
+        graph.set_output(rounded);
+
+        let seq = codegen(&graph).unwrap();
+        let desc = seq
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                OperationDesc::ConvertFloatToUint(desc) => Some(desc),
+                _ => None,
+            })
+            .expect("expected a ConvertFloatToUint operation");
+        assert!(matches!(desc.rounding, RoundingMode::Round));
+    }
+}

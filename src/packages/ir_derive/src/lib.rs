@@ -1,9 +1,10 @@
 //! Derive macros for the node model: `DataNode` (a node's input-pin surface and pin
 //! constructors) and `StaticOutputs` (a node's fixed output set). Split into its own
 //! crate because proc-macro code must live in a `proc-macro = true` crate; the
-//! `ir::InputPin`/`InputPinView` types they reference live in `compiler-backend::ir`
-//! (reached through `::compiler_backend`, which works inside that crate too via
-//! its `extern crate self as compiler_backend`).
+//! `InputPin`/`InputPinView` types they reference live in `compiler::pin` and the
+//! `DataNode`/`StaticOutputs` traits in `compiler::data_graph` (reached through
+//! `::compiler`, which works inside that crate too via its
+//! `extern crate self as compiler`).
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
@@ -101,14 +102,14 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
             pub const DECLARED_PIN_NAMES: &'static [&'static str] = &[#( #declared_pin_names ),*];
 
             /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
-            pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
-                let mut pins: ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
+            pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
+                let mut pins: ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins )*
                 pins
             }
             /// Mutable counterpart of `input_pins_impl` (feeds `DataNode::input_pins_mut`).
-            pub(crate) fn input_pins_mut_impl(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
-                let mut pins: ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> = ::std::vec::Vec::new();
+            pub(crate) fn input_pins_mut_impl(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
+                let mut pins: ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins_mut )*
                 pins
             }
@@ -116,17 +117,17 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         }
         #generated_default
         #with_pins_macro
-        impl #impl_generics ::compiler_backend::ir::DataNode for #name #ty_generics #where_clause {
+        impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
             }
-            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler_backend::ir::InputPinView> {
+            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
                 self.input_pins_impl()
             }
-            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler_backend::ir::InputPinView> {
+            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
                 self.input_pins_mut_impl()
             }
-            fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+            fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 self.output_pin_specs_impl()
             }
         }
@@ -149,12 +150,12 @@ fn pin_enumeration(
     let (reference, cast, vec_iter) = match access {
         Access::Shared => (
             quote!(&),
-            quote!(&dyn ::compiler_backend::ir::InputPinView),
+            quote!(&dyn ::compiler::pin::InputPinView),
             quote!(iter),
         ),
         Access::Mutable => (
             quote!(&mut),
-            quote!(&mut dyn ::compiler_backend::ir::InputPinView),
+            quote!(&mut dyn ::compiler::pin::InputPinView),
             quote!(iter_mut),
         ),
     };
@@ -183,7 +184,7 @@ fn with_pins_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_ma
         .iter()
         .filter_map(|(field, shape)| match shape {
             PinShape::One => {
-                Some(quote! { #field: ::compiler_backend::ir::InputPin::new(stringify!(#field)) })
+                Some(quote! { #field: ::compiler::pin::InputPin::new(stringify!(#field)) })
             }
             PinShape::Optional => Some(quote! { #field: ::core::option::Option::None }),
             PinShape::Many => None,
@@ -212,7 +213,7 @@ fn generated_default(
         let ident = &field.ident;
         match pin_shape(&field.ty) {
             Some(PinShape::One) => {
-                quote! { #ident: ::compiler_backend::ir::InputPin::new(stringify!(#ident)) }
+                quote! { #ident: ::compiler::pin::InputPin::new(stringify!(#ident)) }
             }
             _ => quote! { #ident: ::core::default::Default::default() },
         }
@@ -243,12 +244,12 @@ fn optional_pin_setters(
             );
             Some(quote! {
                 #[doc = #doc]
-                pub fn #setter<P: ::compiler_backend::ir::ConnectInto<#inner>>(
+                pub fn #setter<P: ::compiler::pin::ConnectInto<#inner>>(
                     &mut self,
                     producer: P,
                 ) -> P::Output {
                     let (pin, result) =
-                        ::compiler_backend::ir::connected_pin(stringify!(#ident), producer);
+                        ::compiler::pin::connected_pin(stringify!(#ident), producer);
                     self.#ident = ::core::option::Option::Some(pin);
                     result
                 }
@@ -335,51 +336,51 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
         let ident = &field.ident;
         let ty = &field.ty;
         descriptors.push(quote! {
-            ::compiler_backend::ir::OutputPinSpec::new(
+            ::compiler::pin::OutputPinSpec::new(
                 stringify!(#ident),
-                <#ty as ::compiler_backend::ir::StaticOutputPin>::DATA_TYPE,
+                <#ty as ::compiler::pin::StaticOutputPin>::DATA_TYPE,
             )
         });
         addressed_fields.push(quote! {
-            #ident: <#ty as ::compiler_backend::ir::StaticOutputPin>::at(
-                ::compiler_backend::ir::OutputPinAddress { node, output: #output },
+            #ident: <#ty as ::compiler::pin::StaticOutputPin>::at(
+                ::compiler::pin::OutputPinAddress { node, output: #output },
             )
         });
         erased.push(quote! {
             (
                 stringify!(#ident).to_owned(),
-                ::compiler_backend::ir::IntoOutputPin::into_output_pin(self.#ident),
+                ::compiler::pin::IntoOutputPin::into_output_pin(self.#ident),
             )
         });
     }
 
     quote! {
-        impl ::compiler_backend::ir::StaticOutputs for #name {
-            fn descriptors() -> ::std::vec::Vec<::compiler_backend::ir::OutputPinSpec> {
+        impl ::compiler::data_graph::StaticOutputs for #name {
+            fn descriptors() -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 ::std::vec![#( #descriptors ),*]
             }
-            fn at_node(node: ::compiler_backend::ir::NodeIndex) -> Self {
+            fn at_node(node: ::compiler::pin::NodeIndex) -> Self {
                 Self { #( #addressed_fields, )* }
             }
         }
 
-        impl ::compiler_backend::ir::ErasedOutputs for #name {
-            fn erase(self) -> ::utils::Result<::compiler_backend::ir::OutputPins> {
+        impl ::compiler::data_graph::ErasedOutputs for #name {
+            fn erase(self) -> ::utils::Result<::compiler::pin::OutputPins> {
                 ::core::result::Result::Ok(
-                    ::compiler_backend::ir::OutputPins::new(::std::vec![#( #erased ),*]),
+                    ::compiler::pin::OutputPins::new(::std::vec![#( #erased ),*]),
                 )
             }
         }
 
         /// Generic over the node: rebuilding the handle needs only the address,
         /// since every output sits at a slot of the one node.
-        impl<N> ::compiler_backend::ir::AddressedOutputs<N> for #name {
+        impl<N> ::compiler::data_graph::AddressedOutputs<N> for #name {
             type Handle = Self;
             fn at_address(
-                index: ::compiler_backend::ir::NodeIndex,
+                index: ::compiler::pin::NodeIndex,
                 _node: &N,
             ) -> Self::Handle {
-                <Self as ::compiler_backend::ir::StaticOutputs>::at_node(index)
+                <Self as ::compiler::data_graph::StaticOutputs>::at_node(index)
             }
         }
     }

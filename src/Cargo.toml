@@ -4,7 +4,7 @@ members = [
   "apps/editor",
   "apps/test-pattern-generator",
   "apps/tests",
-  "packages/compiler-backend",
+  "packages/compiler",
   "packages/compiler-frontend",
   "packages/ffmpeg-prebuilt",
   "packages/ir_derive",

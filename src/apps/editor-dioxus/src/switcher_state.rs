@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use compiler_frontend::compile_switcher;
+use compiler::gpu_helpers::compile_switcher;
 use variables::prelude::*;
 
 pub struct SwitcherState {

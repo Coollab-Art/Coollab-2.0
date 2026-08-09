@@ -9,8 +9,10 @@
 //! `126-In-Place Attachment Mutation and Copy Insertion.md`.
 
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{DtnSideBySide, DtnSquareRenderSize};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{DtnSideBySide, DtnSquareRenderSize};
+use compiler::ir::*;
+use compiler::pin::*;
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 

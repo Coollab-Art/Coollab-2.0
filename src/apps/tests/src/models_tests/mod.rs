@@ -104,7 +104,7 @@ fn model_test_spec(path: PathBuf) -> TestDef {
         kind: Kind::Models,
         test_cases,
         build_node: Box::new(move || {
-            compiler_frontend::renderer_3d::compile_scene(&path).map_err(Into::into)
+            compiler::renderer_3d::compile_scene(&path).map_err(Into::into)
         }),
     }
 }

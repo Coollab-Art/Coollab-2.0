@@ -1,6 +1,7 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::ir::*;
 use runtime::operations::{prelude::DtyUint, wgpu};
 use values::prelude::*;
 use variables::prelude::*;

@@ -1,0 +1,100 @@
+use crate::data_graph::{DataNode, TypedDataNode};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
+use runtime::operations::prelude::*;
+
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnRenderPass {
+    pub label: Option<String>,
+    pub pipeline: InputPin<DtyRenderPipeline>,
+    pub render_size: InputPin<DtyImageSize>,
+    /// Order-independent; each bind group's `@group(N)` index is derived at
+    /// codegen from the `DtnBindGroupLayout` it was built on. An empty group
+    /// simply has no entry.
+    pub(crate) bind_groups: Vec<InputPin<DtyBindGroup>>,
+    pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
+    /// Each attachment's name becomes the matching output pin's name.
+    pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
+    pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
+    pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
+    /// The (inclusive) lower bound of the drawn range. Unset = 0.
+    pub(crate) vertex_start: Option<InputPin<DtyUint>>,
+    /// The (exclusive) upper bound of the drawn range.
+    /// When vertex_start is not set or set to 0, this corresponds to the number of vertices drawn.
+    pub vertex_end: InputPin<DtyUint>,
+    pub(crate) instance_start: Option<InputPin<DtyUint>>,
+    pub(crate) instance_end: Option<InputPin<DtyUint>>,
+}
+
+impl DtnRenderPass {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set a bind group (auto-named `bind_group_N`). Its `@group(N)` index is
+    /// derived from the `DtnBindGroupLayout` it was built on. Order-independent;
+    /// an empty group simply has no entry.
+    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) =
+            connected_pin(format!("bind_group_{}", self.bind_groups.len()), producer);
+        self.bind_groups.push(pin);
+        result
+    }
+
+    /// Add a color attachment the pass renders into. `name` also names the
+    /// matching output pin (select it later with `output_pin_named(name)`).
+    /// Returns `()` for a statically-typed producer, `Result` for a
+    /// runtime-typed one (e.g. another pass's `output_pin_named(name)`).
+    pub fn add_color_attachment<P: ConnectInto<DtyColorAttachment>>(
+        &mut self,
+        name: impl Into<String>,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(name, producer);
+        self.color_attachments.push(pin);
+        result
+    }
+
+    /// Add a vertex buffer (auto-named `vertex_buffer_N`).
+    pub fn add_vertex_buffer<P: ConnectInto<DtyVertexBuffer>>(&mut self, producer: P) -> P::Output {
+        let (pin, result) = connected_pin(
+            format!("vertex_buffer_{}", self.vertex_buffers.len()),
+            producer,
+        );
+        self.vertex_buffers.push(pin);
+        result
+    }
+}
+
+impl DtnRenderPass {
+    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        let mut pins: Vec<OutputPinSpec> = self
+            .color_attachments
+            .iter()
+            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::Image))
+            .collect();
+        if self.depth_stencil_attachment.is_some() {
+            pins.push(OutputPinSpec::new("depth", DataType::Depth));
+        }
+        pins
+    }
+}
+
+/// Multi-output: `add_node` hands back a `OutputPins`; select an output with
+/// `output_pin_named(name)` (or `output_pin()` when there is exactly one).
+/// See `125-Multi-Output Operations.md`.
+impl IntoIrNode for DtnRenderPass {
+    fn into_node(self) -> IrNode {
+        IrNode::RenderPass(Box::new(self))
+    }
+}
+
+impl TypedDataNode for DtnRenderPass {
+    type Outputs = OutputPins;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let node = self.into_node();
+        let index = graph.push(node.clone());
+        OutputPins::of_node(index, &node)
+    }
+}

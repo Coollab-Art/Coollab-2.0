@@ -1,9 +1,11 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{
     DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
     DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide, DtnSquareRenderSize,
 };
+use compiler::ir::*;
+use compiler::pin::*;
 use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
 use runtime::operations::wgpu;
 use values::prelude::*;

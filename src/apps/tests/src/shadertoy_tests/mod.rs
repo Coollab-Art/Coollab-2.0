@@ -2,8 +2,8 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::{DataGraph, ErasedDataNode};
-use compiler_frontend::shadertoy::DtnShadertoy;
+use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::shadertoy::DtnShadertoy;
 use std::path::{Path, PathBuf};
 
 pub fn tests() -> Vec<TestDef> {

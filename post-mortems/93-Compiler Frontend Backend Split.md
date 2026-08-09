@@ -2,6 +2,8 @@
 
 *2026 June 15*
 
+*Superseded by [145-Compiler Crate Merge.md](145-Compiler Crate Merge.md) - the two crates are one `compiler` crate again, and `compiler-frontend` now holds only the Coollab-specific node library.*
+
 `92-IR Layer in Compiler.md` had just moved the whole IR layer into the `compiler` crate, leaving one crate doing two jobs: turning app-specific user sources (ISF, switchers, linked modules, the on-disk node catalog) into an `IrGraph`, and consuming that `IrGraph` to `lower` it into an `OpSequenceDesc`. This session split `compiler` into `compiler-frontend` (the app-specific producers) and `compiler-backend` (the IR types + `lower` + `system_variables`, app-agnostic and shareable with MapGyver et al.). The split was clean because the IR layer (`ir/`, `lower.rs`, `ir_nodes/`) imported nothing from the frontend modules; the dependency only ever flowed frontend -> IR, so the work was a pure relocation. `lower` still produces a byte-identical `OpSequenceDesc` and no reference image changed.
 
 ## Alternatives considered

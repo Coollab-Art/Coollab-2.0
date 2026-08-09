@@ -1,5 +1,6 @@
 use crate::Result;
-use compiler_backend::ir::*;
+use compiler::data_graph::*;
+use compiler::ir::*;
 use runtime::operations::prelude::*;
 use utils::ImageSize;
 use values::prelude::*;

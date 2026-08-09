@@ -792,26 +792,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "compiler-backend"
-version = "0.0.0"
-dependencies = [
- "derivative",
- "ir_derive",
- "pastey 0.2.3",
- "runtime",
- "utils",
- "values",
- "variables",
-]
-
-[[package]]
-name = "compiler-frontend"
+name = "compiler"
 version = "0.0.0"
 dependencies = [
  "asset-importer",
- "compiler-backend",
+ "derivative",
  "glam",
  "glsl-lang",
+ "ir_derive",
  "naga 28.0.0",
  "pastey 0.2.3",
  "petgraph 0.8.3",
@@ -822,6 +810,14 @@ dependencies = [
  "utils",
  "values",
  "variables",
+]
+
+[[package]]
+name = "compiler-frontend"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "utils",
 ]
 
 [[package]]
@@ -1223,6 +1219,7 @@ dependencies = [
 name = "editor"
 version = "0.0.0"
 dependencies = [
+ "compiler",
  "compiler-frontend",
  "egui",
  "egui-snarl",
@@ -4611,8 +4608,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "colored",
- "compiler-backend",
- "compiler-frontend",
+ "compiler",
  "image",
  "image-compare",
  "indicatif",

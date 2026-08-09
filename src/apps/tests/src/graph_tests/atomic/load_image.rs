@@ -1,6 +1,7 @@
 use super::super::horizontal_pattern;
 use crate::Result;
-use compiler_backend::ir::*;
+use compiler::data_graph::*;
+use compiler::ir::*;
 use values::prelude::PathValue;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

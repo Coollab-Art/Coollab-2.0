@@ -1,5 +1,6 @@
 use clap::ValueEnum;
-use compiler_backend::ir::{DataNode, IrGraph};
+use compiler::data_graph::DataNode;
+use compiler::ir::IrGraph;
 
 #[derive(Debug, Clone, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "lower")]

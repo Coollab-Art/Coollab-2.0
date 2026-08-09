@@ -1,5 +1,5 @@
 //! Each test is a Rust function that builds a node - usually a `DataGraph` -
-//! via the `compiler_backend::ir` builder API. The runner puts it through
+//! via the `compiler::ir` builder API. The runner puts it through
 //! `ir::compile` as one compilation unit, so a test's pins and outputs are its
 //! signature. Design rationale and rejected alternatives in
 //! `80-Runtime Graph Snapshot Tests.md`.
@@ -13,7 +13,7 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use compiler_backend::ir::ErasedDataNode;
+use compiler::data_graph::ErasedDataNode;
 use std::path::{Path, PathBuf};
 
 /// The graph kind's whole public surface: concatenates each submodule's

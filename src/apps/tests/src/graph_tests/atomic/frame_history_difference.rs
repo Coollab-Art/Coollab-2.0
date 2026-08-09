@@ -8,9 +8,10 @@
 //! the whole disk.
 
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::isf::DtnIsf;
-use compiler_frontend::shadertoy::DtnShadertoy;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::isf::DtnIsf;
+use compiler::shadertoy::DtnShadertoy;
 use runtime::operations::prelude::FrameHistoryId;
 use std::path::Path;
 use values::prelude::*;

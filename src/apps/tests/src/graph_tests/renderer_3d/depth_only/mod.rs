@@ -1,6 +1,7 @@
 use crate::Result;
-use compiler_backend::ir::*;
-use compiler_frontend::{DtnDepthToImage, DtnInitialDepthStencilAttachment, DtnMeshPass};
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{DtnDepthToImage, DtnInitialDepthStencilAttachment, DtnMeshPass};
+use compiler::ir::*;
 use runtime::operations::wgpu;
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;

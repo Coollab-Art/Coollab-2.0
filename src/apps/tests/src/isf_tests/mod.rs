@@ -2,9 +2,10 @@ use crate::Result;
 use crate::load_test_cases::load_test_cases;
 use crate::test_definition::{TestCase, TestDef};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{DataGraph, DtnConstant, DtnLoadImage, ErasedDataNode};
-use compiler_frontend::isf::DtnIsf;
-use compiler_frontend::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
+use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::ir::{DtnConstant, DtnLoadImage};
+use compiler::isf::DtnIsf;
+use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
