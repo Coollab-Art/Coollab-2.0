@@ -5,6 +5,8 @@
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
 
+- we would like a model test with the same model exported in many formats, and it would be nice if they could share a single ref. Also usable in other cases, eg embeddedFile and LoadFile should both always have the same output
+
 - test Transitions (will make good images for the ISF article)
 - test the Switcher 
 
@@ -28,18 +30,12 @@
 
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
-- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
-
-- todo: internal warning if the preload of an image fails (eg because the variable can't be found yet. This shouldn't happen ideally)
-
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
 
 ### 3D renderer
 
 - all TODOs in gbuffer/mod.rs
-- JULES: should the irnode dtn_vertex_buffer_layout really exist ? Since it disappears during lowering and doesn't correspond to an op, and is pure config we never want to change.
-- JULES: is color attachment identified by order or by name ?
 - KILLIAN: names fields instead of constructor args :
 let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
     2 * 4,
@@ -57,9 +53,13 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 - KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
   - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
 
-### Multipin
+- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
+	- Narrowed: nothing hand-builds a vertex buffer layout anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a `DtnVertexBuffer` with a `DtnRenderPipeline.vertex_buffer_layouts` entry that doesn't describe it (the layout is pipeline config since `146-Vertex Buffer Layout as Config.md`, not a node of its own).
 
-- Also need to fix : IrnRenderPipeline lost its #[derive(IrInputPins)] sub-struct (callers now write pipeline.vertex_shader.connect(...) instead of pipeline.input_pins.vertex_shader...) — the dynamic layout pins force a hand-written IrNodeView anyway, and the derive can't mix fixed + dynamic pins. => Actually i think i don't like this InputPin struct anymore, maybe remove it everywhere ? (but the autogeneration was nice, but maybe we can still do it by traversing the node struct and finding all its fields of type input pin / vec<pin> / option<pin> ?)
+- merge into main : 
+  - tests must pass (put failing ones in ignore)
+  - assimp build slows us down ? What is the best way to do it?
+  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much
 
 ### Pin semantic
 
