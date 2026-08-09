@@ -3,6 +3,7 @@
 - when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
+- test the math expression node with a test that outputs text
 
 - test Transitions (will make good images for the ISF article)
 - test the Switcher 
@@ -25,7 +26,6 @@
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
-- Crate rename runtime_desc → operation_desc
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
