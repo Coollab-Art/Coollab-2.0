@@ -1,0 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Sponza
+[
+  {
+    "width": 1536,
+    "height": 1536,
+    "variables": {
+      "target": [0, 1, 0], // [x, y, z]
+      "orbit": [0, 90, 90] // [radius, theta, phi]
+    }
+  }
+]
