@@ -13,34 +13,33 @@ use values::prelude::*;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.
 
-const FRAMES_AGO: i32 = 10;
-
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut main = DataGraph::new();
+    let mut graph = DataGraph::new();
 
     // Each frame is a distinct colour (red channel steps with iFrame).
-    let image = main.add_node(DtnShadertoy::new(
+    let image = graph.add_node(DtnShadertoy::new(
         "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
     ));
 
     // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
     let history_id = FrameHistoryId(0);
     {
-        let mut write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-        write.image.connect(image);
-        main.add_node(write);
+        let mut history_write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
+        history_write.image.connect(image);
+        graph.add_node(history_write);
     }
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
-    let read = {
-        let mut read = DtnFrameHistoryRead::new(history_id, magenta_fallback());
-        read.frames_ago
-            .connect(main.add_node(DtnConstant::new(IntValue(FRAMES_AGO))));
-        main.add_node(read)
+    let delayed_image = {
+        let mut delayed_image = DtnFrameHistoryRead::new(history_id, magenta_fallback());
+        delayed_image
+            .frames_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO))));
+        graph.add_node(delayed_image)
     };
-    main.set_output(read);
 
-    Ok(Box::new(main))
+    graph.set_output(delayed_image);
+    Ok(Box::new(graph))
 }
 
 fn magenta_fallback() -> DataGraph {
@@ -56,3 +55,5 @@ fn magenta_fallback() -> DataGraph {
     graph.set_output(flat_color);
     graph
 }
+
+const FRAMES_AGO: i32 = 10;

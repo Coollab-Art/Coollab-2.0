@@ -20,16 +20,15 @@ use values::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let render_size = graph.add_node(DtnSquareRenderSize::new()); // Square size so the two images fit side-by-side undistorted
+    let render_size = graph.add_node(DtnSquareRenderSize::new());
 
     // The shared producer: a blue flat color (aliases the FlatColorLibrary cache).
     let blue = {
-        let mut flat_color = DtnFlatColorImage::new();
-        flat_color
-            .color
+        let mut blue = DtnFlatColorImage::new();
+        blue.color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 1., 1.))));
-        flat_color.size.connect(render_size);
-        graph.add_node(flat_color)
+        blue.size.connect(render_size);
+        graph.add_node(blue)
     };
 
     // A pass drawing a yellow triangle over the blue image (LoadOp::Load - no
@@ -64,22 +63,21 @@ fn main() -> @location(0) vec4f {
     };
 
     let color_attachment = {
-        let mut color_attachment = DtnColorAttachment::new();
-        color_attachment.image.connect(blue);
-        graph.add_node(color_attachment)
+        let mut attachment = DtnColorAttachment::new();
+        attachment.image.connect(blue);
+        graph.add_node(attachment)
     };
 
     let render_pass = {
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.label = Some("triangle over blue".into());
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
+        let mut pass = DtnRenderPass::new();
+        pass.label = Some("triangle over blue".into());
+        pass.pipeline.connect(pipeline);
+        pass.render_size.connect(render_size);
         // Bufferless triangle (positions hardcoded in the vertex shader).
-        render_pass
-            .vertex_end
+        pass.vertex_end
             .connect(graph.add_node(DtnConstant::new(UintValue(3))));
-        render_pass.add_color_attachment("color", color_attachment);
-        graph.add_node(render_pass)
+        pass.add_color_attachment("color", color_attachment);
+        graph.add_node(pass)
     };
 
     // Left: the blue image read directly (borrowed - must stay pristine).

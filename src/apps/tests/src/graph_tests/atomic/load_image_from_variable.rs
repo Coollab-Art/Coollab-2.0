@@ -1,5 +1,9 @@
-use super::super::horizontal_pattern;
+//! `DtnLoadImage` with its `path` pin driven by a *variable* rather than a
+//! constant, so the path is resolved through the blackboard at execute time.
+//! Renders the same picture as `load_image`.
+
 use crate::Result;
+use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
@@ -7,8 +11,6 @@ use runtime::operations::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
 
-// Drives the LoadImage path pin from a variable (rather than a constant), so the
-// path is resolved through the blackboard at execute time.
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
@@ -22,11 +24,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ),
         },
     ));
+
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.path.connect(path);
         graph.add_node(load_image)
     };
+
     graph.set_output(load_image);
     Ok(Box::new(graph))
 }

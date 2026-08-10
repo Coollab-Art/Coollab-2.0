@@ -1,9 +1,69 @@
+//! Alpha transparency on a color target (`BlendState::ALPHA_BLENDING`): a
+//! semi-transparent magenta triangle over an opaque cyan one. Without blending
+//! the overlap would be flat magenta instead of the blend of the two.
+
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
 use values::prelude::*;
+
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+
+    let render_size = graph.add_node(DtnRenderSize);
+
+    let color_attachment = {
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+        graph.add_node(attachment)
+    };
+
+    let mesh_pass = {
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        pass.render_size.connect(render_size);
+        pass.add_color_target(
+            "color",
+            wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            },
+            color_attachment,
+        )?;
+        pass.add_vertex_buffer(
+            &["position", "color"],
+            wgpu::VertexStepMode::Vertex,
+            opaque_then_translucent_triangles(),
+        )?;
+        graph.add_node(pass)
+    };
+
+    graph.set_output(mesh_pass.output_pin_named("color")?);
+
+    Ok(Box::new(graph))
+}
+
+/// Two overlapping triangles as `[X, Y,  R, G, B, A]` per vertex: an opaque cyan
+/// one, then a 50%-alpha magenta one over it.
+fn opaque_then_translucent_triangles() -> Vec<f32> {
+    #[rustfmt::skip]
+    let vertices = vec![
+        // Cyan, opaque
+        -0.5f32,  0.5,  0.0, 1.0, 1.0, 1.0,
+        -0.5,    -0.5,  0.0, 1.0, 1.0, 1.0,
+         0.5,    -0.5,  0.0, 1.0, 1.0, 1.0,
+        // Magenta, 50% alpha, overlapping
+        -0.3,  0.7,  1.0, 0.0, 1.0, 0.5,
+        -0.3, -0.3,  1.0, 0.0, 1.0, 0.5,
+         0.7, -0.3,  1.0, 0.0, 1.0, 0.5,
+    ];
+    vertices
+}
 
 const VERTEX_WGSL: &str = r"
 struct VertexOutput {
@@ -28,59 +88,3 @@ fn main(@location(0) color: vec4f) -> @location(0) vec4f {
     return color;
 }
 ";
-
-/// Tests rendering with alpha transparency by drawing a semi-transparent magenta
-/// triangle over an opaque cyan triangle (target `ALPHA_BLENDING`).
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
-
-    #[rustfmt::skip]
-    let vertices = vec![
-        // Background triangle (Cyan, opaque)
-        -0.5f32,  0.5,   0.0, 1.0, 1.0, 1.0,
-        -0.5,    -0.5,   0.0, 1.0, 1.0, 1.0,
-         0.5,    -0.5,   0.0, 1.0, 1.0, 1.0,
-        // Foreground triangle (Magenta, 50% alpha) overlapping
-        -0.3,  0.7,   1.0, 0.0, 1.0, 0.5,
-        -0.3, -0.3,   1.0, 0.0, 1.0, 0.5,
-         0.7, -0.3,   1.0, 0.0, 1.0, 0.5,
-    ];
-
-    let indices = vec![0, 1, 2, 3, 4, 5];
-
-    let render_size = graph.add_node(DtnRenderSize);
-
-    let color_attachment = {
-        let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-        color_attachment.size.connect(render_size);
-        color_attachment
-            .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)
-    };
-
-    let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
-        pass.render_size.connect(render_size);
-        pass.add_color_target(
-            "color",
-            wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            },
-            color_attachment,
-        )?;
-        pass.add_vertex_buffer(
-            &["position", "color"],
-            wgpu::VertexStepMode::Vertex,
-            vertices,
-        )?;
-        pass.indices = Some(indices);
-        graph.add_node(pass)
-    };
-
-    graph.set_output(mesh_pass.output_pin_named("color")?);
-
-    Ok(Box::new(graph))
-}

@@ -36,7 +36,7 @@ For every file modified this session, verify related documentation still matches
 2. **Crate-level `//!` blocks.** If `lib.rs` was changed in a way that affects what the crate is for (new entry point, removed pattern, restructured ownership), re-read the `//!` block.
 3. **Co-located `README.md`.** Scan any `README.md` in the same directory or parent-up-to-crate-root for references to the changed file or its symbols.
 
-### Pass 2 - AGENTS.md, guidelines/, GETTING_STARTED.md, TDD.md sweep (broader, every recap)
+### Pass 2 - AGENTS.md, guidelines/, GETTING_STARTED.md sweep (broader, every recap)
 
 AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `guidelines/*.md` area files) is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
 
@@ -47,7 +47,7 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 5. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
 6. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
 7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, FFmpeg install). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
-8. **TDD.md** explains the workflow of using the test framework to develop new features. Are the steps still up to date? Is how the test framework works still described accurately?
+8. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
 

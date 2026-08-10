@@ -1,3 +1,8 @@
+//! Passes data from the CPU to the GPU via a uniform buffer, reached through
+//! the pin the pass reflects for the `u_color` block field. Renders a magenta
+//! triangle - the color comes from the uniform, so any other color means the
+//! block never reached the shader.
+
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
@@ -5,34 +10,6 @@ use compiler::ir::*;
 use runtime::operations::wgpu;
 use values::prelude::*;
 
-const VERTEX_WGSL: &str = r#"
-struct VertexOutput {
-    @builtin(position) clip_position: vec4f,
-};
-@vertex
-fn main(
-    @location(0) position: vec2f,
-) -> VertexOutput {
-    var out: VertexOutput;
-    out.clip_position = vec4f(position, 0.0, 1.0);
-    return out;
-}
-"#;
-
-const FRAGMENT_WGSL: &str = r#"
-struct ColorBlock {
-    u_color: vec4f,
-}
-@group(0) @binding(0) var<uniform> u_color_block: ColorBlock;
-
-@fragment
-fn main() -> @location(0) vec4f {
-    return u_color_block.u_color;
-}
-"#;
-
-/// Tests passing data from the CPU to the GPU via a uniform buffer, reached
-/// through the pin the pass reflects for the `u_color` block field.
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
@@ -45,12 +22,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.add_node(DtnRenderSize);
 
     let color_attachment = {
-        let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-        color_attachment.size.connect(render_size);
-        color_attachment
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
-        graph.add_node(color_attachment)
+        graph.add_node(attachment)
     };
 
     let mesh_pass = {
@@ -71,3 +48,29 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     Ok(Box::new(graph))
 }
+
+const VERTEX_WGSL: &str = r"
+struct VertexOutput {
+    @builtin(position) clip_position: vec4f,
+};
+@vertex
+fn main(
+    @location(0) position: vec2f,
+) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = vec4f(position, 0.0, 1.0);
+    return out;
+}
+";
+
+const FRAGMENT_WGSL: &str = r"
+struct ColorBlock {
+    u_color: vec4f,
+}
+@group(0) @binding(0) var<uniform> u_color_block: ColorBlock;
+
+@fragment
+fn main() -> @location(0) vec4f {
+    return u_color_block.u_color;
+}
+";
