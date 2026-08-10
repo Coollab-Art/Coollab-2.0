@@ -2,7 +2,12 @@
 
 - sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
 
-- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
+- rename --file as --test and --folder as --group
+- terminology : the json defines Variants of a test
+
+- ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
+
+- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?). Maybe always create a folder if we have a json5 ?
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
@@ -23,6 +28,8 @@
 
 ### Cleanups
 
+- remove the Boundary port term, its just a normal input pin no ?
+
 - should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
 
 - only pass texture size if the ISF shader actually needs it?
@@ -38,30 +45,12 @@
 
 ### 3D renderer
 
-- all TODOs in gbuffer/mod.rs
-- KILLIAN: names fields instead of constructor args :
-let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
-    2 * 4,
-    wgpu::VertexStepMode::Vertex,
-    vec![wgpu::VertexAttribute {
-        format: wgpu::VertexFormat::Float32x2,
-        offset: 0,
-        shader_location: 0,
-    }],
-));
-- KILLIAN: and use the scope syntax to create nodes
-- KILLIAN: avoid abbreviations like v_buffer
-- KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
-- KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
-  - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
-
-- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
-	- Narrowed: nothing hand-builds a vertex buffer layout anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a `DtnVertexBuffer` with a `DtnRenderPipeline.vertex_buffer_layouts` entry that doesn't describe it (the layout is pipeline config since `146-Vertex Buffer Layout as Config.md`, not a node of its own).
-
 - merge into main : 
-  - tests must pass (put failing ones in ignore)
-  - assimp build slows us down ? What is the best way to do it?
-  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much
+  - what is the best away to build/include assimp ? (NB: for a while we will need to use killian's fork)
+  - tests must pass (put failing ones in ignore) => no, reintroduce ref-override
+  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much (maybe a new folder like "failing" which is ignored by default ?)
+  - make clean layout for model tests
+  - rename kind::models to model
 
 ### Pin semantic
 
@@ -198,6 +187,10 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
+
+## Editor
+
+- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
 
 ##
 

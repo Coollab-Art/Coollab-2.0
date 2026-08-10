@@ -256,7 +256,12 @@ fn run(
                 src_is_srgb: true,
             },
         );
-        rt.wgpu().queue.submit([encoder.finish()]);
+        // A detached thread has no caller to return this to. Skipping `present()` leaves
+        // the previous frame on screen; dropping `surface_texture` unpresented discards it.
+        if let Err(error) = rt.wgpu().submit(encoder) {
+            tracing::error!("Failed to submit the output blit: {error}");
+            continue;
+        }
         drop(rt);
 
         surface_texture.present();

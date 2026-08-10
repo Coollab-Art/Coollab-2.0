@@ -280,7 +280,7 @@ impl ImageData {
         // Generate mipmaps
         ctx.mipmap_generator
             .generate(&ctx.wgpu.device, &mut encoder, &destination);
-        ctx.wgpu.queue.submit([encoder.finish()]);
+        ctx.wgpu.submit(encoder)?;
 
         Ok(ImageData::from_gpu(destination, self.color_space))
     }
@@ -532,7 +532,7 @@ fn submit_gpu_readback(
         },
     );
 
-    ctx.wgpu.queue.submit([encoder.finish()]);
+    ctx.wgpu.submit(encoder)?;
 
     Ok(PendingReadback {
         buffer,
@@ -593,7 +593,7 @@ fn convert_cpu_image_to_gpu(
                 label: Some("Mipmap generation (CPU upload)"),
             });
         mipmap_generator.generate(&wgpu.device, &mut encoder, &texture);
-        wgpu.queue.submit([encoder.finish()]);
+        wgpu.submit(encoder)?;
     }
 
     Ok(texture)

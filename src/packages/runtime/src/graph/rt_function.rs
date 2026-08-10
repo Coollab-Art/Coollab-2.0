@@ -147,11 +147,8 @@ impl RtFunction {
 
             let label = self.graph[node_idx].label().to_owned();
 
-            if needs_flush {
-                shared
-                    .wgpu
-                    .queue
-                    .submit([shared.encoder.take().unwrap().finish()]);
+            if needs_flush && let Some(encoder) = shared.encoder.take() {
+                shared.wgpu.submit(encoder)?;
             }
             if node_kind == OpKind::Gpu && shared.encoder.is_none() {
                 *shared.encoder = Some(shared.wgpu.device.create_command_encoder(

@@ -5,6 +5,7 @@
 - `ir-architecture.md` - compiler / IR / graph
 - `runtime.md` - runtime package (GPU, video, execution, output)
 - `glsl.md` - shader compilation
+- `testing.md` - the `tests` app: TDD workflow, shaping a test, reference-image rules
 - `build-ci.md` - build tooling / CI
 
 `comments.md` is a different flavor: cross-cutting detailed comment-quality rules, applied strictly by `/code-review` and `/dev-doc` rather than read before coding.

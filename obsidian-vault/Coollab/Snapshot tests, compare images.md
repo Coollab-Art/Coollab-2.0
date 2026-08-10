@@ -9,3 +9,5 @@ Store screenshots and ensure shaders still compile and render the same as on the
 	- [[Audio Input]] — synthetic buffer injection instead of real device (cpal stream stub?)
 	- [[NDI]] — mock receiver providing a known frame
 	- [[MIDI]] — queue injection
+
+- Tests in a run share one wgpu device, so one test's GPU error can be reported as another test's failure — see [[Test Isolation]]

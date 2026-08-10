@@ -31,5 +31,5 @@ pub use executor::Runtime;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
 pub use gpu::wgpu_context::{configure_default_surface, prefer_non_srgb_surface_format};
 pub use image_data::{ImageData, PendingReadback, ReadbackData};
-pub use output::{Output, PreviewRect};
+pub use output::{Output, PresentOutcome, PreviewRect};
 pub use system_variables::register_system_variables;

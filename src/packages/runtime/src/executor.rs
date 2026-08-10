@@ -300,8 +300,8 @@ impl Runtime {
         self.sequence.execute(&[], &mut shared)?;
 
         // Flush any remaining GPU work
-        if let Some(enc) = encoder {
-            self.wgpu.queue.submit([enc.finish()]);
+        if let Some(encoder) = encoder {
+            self.wgpu.submit(encoder)?;
         }
 
         self.flat_colors.maybe_cleanup();
