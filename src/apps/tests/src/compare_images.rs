@@ -1,3 +1,4 @@
+use crate::Result;
 use image::RgbaImage;
 
 /// Minimum SSIM a case must reach to pass, unless it sets its own `ssim` in its
@@ -17,21 +18,22 @@ pub fn compare_images(
     actual: &RgbaImage,
     reference: &RgbaImage,
     min_ssim: f64,
-) -> ComparisonResult {
-    assert_eq!(
-        actual.dimensions(),
-        reference.dimensions(),
-        "Actual and reference images have different sizes ({:?} vs {:?}). \
-         Did the render size change? Regenerate references with --update-refs.",
-        actual.dimensions(),
-        reference.dimensions()
-    );
+) -> Result<ComparisonResult> {
+    if actual.dimensions() != reference.dimensions() {
+        return Err(format!(
+            "Rendered {:?} but the reference is {:?}. Did the render size change? \
+             Regenerate references with --update-refs.",
+            actual.dimensions(),
+            reference.dimensions()
+        )
+        .into());
+    }
 
     let ssim = mean_ssim_rgba(actual, reference);
-    ComparisonResult {
+    Ok(ComparisonResult {
         passed: ssim >= min_ssim,
         ssim,
-    }
+    })
 }
 
 /// Mean SSIM over the four RGBA channels treated as grayscale planes - every

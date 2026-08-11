@@ -1,9 +1,9 @@
-//! Snapshot-test runner for the compiler+runtime stack. Discovers tests from
-//! two sources - ISF `.fs` files under `src/isf_tests/` and Rust-defined
-//! builders in `graph_tests/` (both converge to a `Test`) - renders one frame
-//! headlessly for each, and compares the output against a reference image
-//! via SSIM. Run via `cargo run -p tests` from `src/`. Filter with `--file Name`
-//! or `--folder dir`; see `--help` for the full flag list. Design rationale in
+//! Snapshot-test runner for the compiler+runtime stack. Discovers tests per kind
+//! (data files for ISF / Shadertoy / models, sharing the layout `test_discovery`
+//! enforces; Rust builders for `graph_tests`), renders them headlessly and
+//! compares the output against a reference image via SSIM. Run via
+//! `cargo run -p tests` from `src/`. Filter with `--file Name` or `--folder dir`;
+//! see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
@@ -15,11 +15,12 @@ mod graph_dump;
 mod graph_tests;
 mod isf_tests;
 mod load_test_cases;
-mod models_tests;
+mod model_tests;
 mod parse_cli_args;
 mod run_tests;
 mod shadertoy_tests;
 mod test_definition;
+mod test_discovery;
 mod test_kind;
 
 /// Test-infra error: a plain message string, deliberately NOT `utils::Error`.
@@ -153,6 +154,7 @@ fn run() -> Result<ExitCode> {
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
+        refs_override: args.refs_override.as_deref(),
         tmp_dir: &tmp_dir,
         run_mode: args.run_mode,
         verbose: args.verbose,

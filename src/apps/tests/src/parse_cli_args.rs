@@ -1,10 +1,12 @@
 use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
 use clap::{ArgGroup, Parser};
+use std::path::{Path, PathBuf};
 use utils::ImageSize;
 
 pub struct Args {
     pub filters: Filters,
     pub run_mode: RunMode,
+    pub refs_override: Option<PathBuf>,
     pub verbose: bool,
     pub benchmark: bool,
     pub graph_dump: Option<crate::graph_dump::GraphDumpFormat>,
@@ -57,6 +59,12 @@ struct Cli {
     #[arg(long, value_name = "WxH|*N", num_args = 0..=1, default_missing_value = "", value_parser = parse_preview)]
     preview: Option<PreviewSize>,
 
+    /// Compare against the references in DIR instead of refs/, rendering each
+    /// frame at that reference's own size. For measuring how close we are to a
+    /// foreign reference set (e.g. `refs-gltf`); we never write new refs to that folder.
+    #[arg(long, value_name = "DIR", conflicts_with = "run_mode")]
+    refs_override: Option<PathBuf>,
+
     /// Measure render time for each test
     #[arg(long)]
     benchmark: bool,
@@ -81,6 +89,22 @@ pub fn parse_cli_args() -> Result<Args> {
         RunMode::Compare
     };
 
+    // Resolved against the crate root, like `refs/` and `tmp/` are. Checked here
+    // rather than at first use so a typo fails before rendering anything.
+    let refs_override = cli
+        .refs_override
+        .map(|dir| Path::new(env!("CARGO_MANIFEST_DIR")).join(dir));
+    if let Some(dir) = &refs_override
+        && !dir.is_dir()
+    {
+        return Err(format!(
+            "--refs-override '{}' is not a directory. Pass a reference folder next to `refs/`, \
+             e.g. `--refs-override refs-gltf`.",
+            dir.display()
+        )
+        .into());
+    }
+
     let args = Args {
         filters: Filters {
             kinds: cli.kind,
@@ -91,6 +115,7 @@ pub fn parse_cli_args() -> Result<Args> {
             ignore_files: cli.ignore_file,
         },
         run_mode,
+        refs_override,
         verbose: cli.verbose,
         benchmark: cli.benchmark,
         graph_dump: cli.graph,

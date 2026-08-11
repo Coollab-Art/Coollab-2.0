@@ -12,7 +12,8 @@ pub struct TestDef {
     /// File for `--file` / `--ignore-file`
     /// This is NOT the name to use for the output reference image. Use ref_file_name() instead.
     pub file: String,
-    /// Folder for `--folder` / `--ignore-folder`, "/"-separated.
+    /// The group the test lives in, for `--folder` / `--ignore-folder`. Always a
+    /// single path segment: tests are exactly `<kind>_tests/<group>/<test>` deep.
     pub folder: String,
     /// Test kind for the `--kind` filter.
     pub kind: Kind,
@@ -73,8 +74,18 @@ impl Default for TestCase {
 }
 
 impl TestDef {
-    pub fn is_in_failing_folder(&self) -> bool {
-        self.folder.split('/').any(|segment| segment == "failing")
+    pub fn is_in_failing_group(&self) -> bool {
+        self.folder == "failing"
+    }
+
+    /// How to name this test in output: `<test>-<kind>-<group>`, i.e. its whole
+    /// identity. The bare `file` is only unique by luck - two kinds or two groups
+    /// may hold a test of the same name - so anything a reader has to tell apart
+    /// uses this. It is deliberately the same shape as `ref_file_name` (which adds
+    /// the case and frame in the middle), so a line in the output and a file in
+    /// `refs/` read as obviously the same test.
+    pub fn label(&self) -> String {
+        format!("{}-{}-{}", self.file, self.kind, self.folder)
     }
 
     pub fn ref_file_name(&self, test_case_index: usize, frame: Option<u32>) -> String {
@@ -96,14 +107,7 @@ impl TestDef {
             let digits = number_of_digits(test_case.frames.iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
-        // Models tests live in a folder named after the test itself, so the
-        // folder segment would just repeat the name.
-        // TODO: find a better way to organize 3D tests, then remove this
-        if self.kind == Kind::Models {
-            res.push_str(&format!("-{}", self.kind));
-        } else {
-            res.push_str(&format!("-{}-{}", self.kind, self.folder));
-        }
+        res.push_str(&format!("-{}-{}", self.kind, self.folder));
         res
     }
 
@@ -113,12 +117,7 @@ impl TestDef {
         // Test names are snake_case (no `-`), so`-` is always the separator we added between file name, folder name etc
         let stem = filename.rsplit_once('.').map_or(filename, |(left, _)| left);
         let parts = stem.split('-').collect::<Vec<&str>>();
-        // TODO: find a better way to organize 3D tests, then remove this
-        if self.kind == Kind::Models {
-            matches!(parts.as_slice(), [file, .., kind] if *file == self.file && *kind == self.kind.to_string())
-        } else {
-            matches!(parts.as_slice(), [file, .., kind, folder] if *file == self.file && *kind == self.kind.to_string() && *folder == self.folder)
-        }
+        matches!(parts.as_slice(), [file, .., kind, folder] if *file == self.file && *kind == self.kind.to_string() && *folder == self.folder)
     }
 }
 

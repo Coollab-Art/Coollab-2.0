@@ -60,7 +60,7 @@ Tell the user, in this order:
 
 ## 4. Test sweep
 
-1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
+1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-folder "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
 ## 5. Code review

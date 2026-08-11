@@ -6,8 +6,8 @@
   },
   "json5.schemas": [
     {
-      "fileMatch": ["src-apps/tests/test-files/**/*.json5"],
-      "url": "./src-apps/tests/schema.json5"
+      "fileMatch": ["src/apps/tests/src/**/config.json5"],
+      "url": "./src/apps/tests/schema.json5"
     }
   ],
   "cSpell.words": [
@@ -36,10 +36,12 @@
     "imageops",
     "imghorizontal",
     "imgvertical",
+    "INFACING",
     "irgraph",
     "irnodes",
     "isfbuiltin",
     "ISFVSN",
+    "Khronos",
     "lavapipe",
     "libav",
     "libblas",
@@ -98,6 +100,6 @@
     "statusBarItem.remoteForeground": "#15202b",
     "statusBar.debuggingBackground": "#61dafb",
     "statusBar.debuggingForeground": "#15202b"
-},
+  },
   "peacock.color": "#61dafb"
 }

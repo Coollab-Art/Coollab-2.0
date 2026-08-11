@@ -23,14 +23,14 @@ pub struct Filters {
 impl Filters {
     /// True iff `test` passes every filter.
     fn keep(&self, test: &TestDef) -> bool {
-        let relative_dir = test.folder.as_str();
+        let group = test.folder.as_str();
         let file = test.file.as_str();
 
         if !self.folders.is_empty()
-            && !self.folders.iter().any(|folder| {
-                let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, relative_dir)
-            })
+            && !self
+                .folders
+                .iter()
+                .any(|filter| matches_wildcard(filter, group))
         {
             return false;
         }
@@ -52,10 +52,11 @@ impl Filters {
             return false;
         }
 
-        if self.ignore_folders.iter().any(|folder| {
-            let normalized = folder.replace('\\', "/");
-            folder_matches(&normalized, relative_dir)
-        }) {
+        if self
+            .ignore_folders
+            .iter()
+            .any(|skip| matches_wildcard(skip, group))
+        {
             return false;
         }
 
@@ -67,29 +68,34 @@ impl Filters {
             return false;
         }
 
-        // Skip the "failing" folder unless filters explicitly target something
+        // Skip the "failing" group unless filters explicitly target something
         // inside it. `--folder` and `--file` unlock failing tests (the user
         // asked for a specific path or file); `--kind` does NOT unlock (you
         // can ask for "all graph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
-        if test.is_in_failing_folder() && !has_failing_unlock {
+        if test.is_in_failing_group() && !has_failing_unlock {
             return false;
         }
 
         true
     }
 
+    /// Only the *inclusive* filters are validated. A `--folder`/`--file` that
+    /// matches nothing means the run does nothing, so the user has to be told;
+    /// an `--ignore-*` that matches nothing is a no-op, and the habitual
+    /// exclusion `--ignore-folder "_extras*"` has to survive kinds that have no
+    /// such group at all.
+    /// See `151-Test Folder Layout.md`.
     pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
         &self,
         all_tests: &[TestDef],
     ) -> Vec<String> {
         let mut errors = Vec::new();
         let folder_does_not_match = |pattern: &str| {
-            let normalized = pattern.replace('\\', "/");
             !all_tests
                 .iter()
-                .any(|test| folder_matches(&normalized, &test.folder))
+                .any(|test| matches_wildcard(pattern, &test.folder))
         };
         let file_does_not_match = |pattern: &str| {
             !all_tests
@@ -97,14 +103,9 @@ impl Filters {
                 .any(|test| matches_wildcard(pattern, &test.file))
         };
 
-        // Folders drop the empty top-level one; both sets are deduped when listed.
+        // Both sets are deduped when listed back to the user.
         let file_candidates = || all_tests.iter().map(|test| test.file.as_str());
-        let folder_candidates = || {
-            all_tests
-                .iter()
-                .map(|test| test.folder.as_str())
-                .filter(|folder| !folder.is_empty())
-        };
+        let folder_candidates = || all_tests.iter().map(|test| test.folder.as_str());
 
         for filter in &self.folders {
             if folder_does_not_match(filter) {
@@ -115,27 +116,9 @@ impl Filters {
                 ));
             }
         }
-        for filter in &self.ignore_folders {
-            if folder_does_not_match(filter) {
-                errors.push(folder_no_match_error(
-                    "--ignore-folder",
-                    filter,
-                    folder_candidates(),
-                ));
-            }
-        }
         for filter in &self.files {
             if file_does_not_match(filter) {
                 errors.push(file_no_match_error("--file", filter, file_candidates()));
-            }
-        }
-        for filter in &self.ignore_files {
-            if file_does_not_match(filter) {
-                errors.push(file_no_match_error(
-                    "--ignore-file",
-                    filter,
-                    file_candidates(),
-                ));
             }
         }
         errors
@@ -150,6 +133,7 @@ impl Filters {
 /// known broken on the current machine.
 pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
     let mut all_tests = all_tests()?;
+    verify_groups_are_snake_case(&all_tests)?;
 
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
@@ -180,10 +164,48 @@ fn all_tests() -> Result<Vec<TestDef>> {
     Ok(all)
 }
 
+/// A group name has to survive two things at once, and snake_case is what covers
+/// both:
+///
+/// - It is **one path component**. The layout is `<kind>_tests/<group>/<test>` and
+///   nothing deeper (see `test_discovery`), and `--folder` matching relies on it -
+///   a group is compared as a single wildcard pattern, with no path handling. So
+///   `/` is out (the only way to get one is `graph_tests` joining a nested
+///   `module_path!()`; the file-based kinds take a single directory name and can't
+///   express it) and so is `\`, legal in a Unix directory name.
+/// - It is **embedded verbatim in every reference filename**
+///   (`<test>-<kind>-<group>.png`), so it cannot contain `-`, which `is_ref_file`
+///   splits those names on - the same reason test names are snake_case.
+///
+/// Checked over every kind at once, and before filtering, because the filtering is
+/// one of the things relying on it.
+fn verify_groups_are_snake_case(tests: &[TestDef]) -> Result<()> {
+    let bad: Vec<String> = tests
+        .iter()
+        .filter(|test| !is_snake_case(&test.folder))
+        .map(|test| {
+            format!(
+                "  {:?} test '{}' in group '{}'",
+                test.kind, test.file, test.folder
+            )
+        })
+        .collect();
+    if !bad.is_empty() {
+        return Err(format!(
+            "A test's group must be a single snake_case folder: tests are exactly \
+             <kind>_tests/<group>/<test> deep, and the group goes into every reference \
+             filename. Fix these:\n{}",
+            bad.join("\n")
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
     let bad: Vec<&TestDef> = tests
         .iter()
-        .filter(|test| test.kind != Kind::Models && !is_snake_case(&test.file))
+        .filter(|test| !is_snake_case(&test.file))
         .collect();
     if !bad.is_empty() {
         let bad_list = bad
@@ -202,22 +224,6 @@ fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
         .into());
     }
     Ok(())
-}
-
-/// Checks if a file's relative directory starts with the given folder filter.
-/// Both the filter and dir should use `/` as separator.
-/// The filter supports `*` wildcards on each path component.
-/// E.g. filter `atom*` matches dir `atomic` and `atomic/sub`.
-fn folder_matches(filter: &str, dir: &str) -> bool {
-    let filter_parts: Vec<&str> = filter.split('/').collect();
-    let dir_parts: Vec<&str> = dir.split('/').collect();
-    if filter_parts.len() > dir_parts.len() {
-        return false;
-    }
-    filter_parts
-        .iter()
-        .zip(dir_parts.iter())
-        .all(|(pattern, actual)| matches_wildcard(pattern, actual))
 }
 
 /// Matches `text` against a `pattern` that may contain `*` wildcards.
@@ -302,6 +308,33 @@ fn file_no_match_error<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extras_idiom_covers_every_group_form_and_nothing_else() {
+        // The everyday loop is `--ignore-folder "_extras*"`, so this single
+        // pattern is what keeps the slow groups out of it.
+        let ignored = |group: &str| matches_wildcard("_extras*", group);
+
+        assert!(ignored("_extras")); // bare - the common case for most kinds
+        assert!(ignored("_extras_with_refs")); // subdivided
+        assert!(ignored("_extras_with_no_refs"));
+        assert!(!ignored("core"));
+        assert!(!ignored("atomic"));
+        // Not a loose match on the word: a group has to opt in with the `_`.
+        assert!(!ignored("extras"));
+        assert!(!ignored("extraspecial"));
+    }
+
+    #[test]
+    fn a_wildcard_is_allowed_to_match_nothing() {
+        // `*` matches the empty sequence - it is not "one or more characters" -
+        // so `audio*` covers a bare `audio` group as well as its subdivisions.
+        // This is what makes the single `_extras*` pattern above cover `_extras`.
+        assert!(matches_wildcard("audio*", "audio"));
+        assert!(matches_wildcard("audio*", "audio_playback"));
+        assert!(matches_wildcard("*", ""));
+        assert!(matches_wildcard("a*b", "ab"));
+    }
 
     #[test]
     fn a_fragment_with_a_typo_still_matches() {

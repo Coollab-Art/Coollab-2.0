@@ -3,6 +3,7 @@
 - sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
 
 - rename --file as --test and --folder as --group
+- stop saying sidecar, say config
 - terminology : the json defines Variants of a test
 
 - ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
@@ -46,11 +47,15 @@
 ### 3D renderer
 
 - merge into main : 
-  - what is the best away to build/include assimp ? (NB: for a while we will need to use killian's fork)
-  - tests must pass (put failing ones in ignore) => no, reintroduce ref-override
-  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much (maybe a new folder like "failing" which is ignored by default ?)
-  - make clean layout for model tests
-  - rename kind::models to model
+  - what is the best way to build/include assimp ? (NB: for a while we will need to use killian's fork)
+
+- turn this into a data node: compiler::renderer_3d::compile_scene
+
+- **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
+	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.
+
+- the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
+  - maybe it to setup proper profiling / benchmarking setup?
 
 ### Pin semantic
 
@@ -114,6 +119,7 @@
 
 ## Profiling / Benchmark
 
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
 - Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
   - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"

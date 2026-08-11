@@ -1,0 +1,8 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/NormalTangentMirrorTest
+[
+  {
+    "variables": {
+      "orbit": [4.25, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

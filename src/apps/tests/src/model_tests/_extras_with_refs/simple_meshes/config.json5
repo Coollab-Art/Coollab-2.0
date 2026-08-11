@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SimpleMeshes
+[
+  {
+    "variables": {
+      "target": [1, 0, 0], // [x, y, z]
+      "orbit": [3, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

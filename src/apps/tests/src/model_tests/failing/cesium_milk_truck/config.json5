@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMilkTruck
+[
+  {
+    "variables": {
+      "target": [0, 1.3, 0], // [x, y, z]
+      "orbit": [7.8, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

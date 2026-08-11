@@ -4621,7 +4621,6 @@ dependencies = [
  "utils",
  "values",
  "variables",
- "walkdir",
 ]
 
 [[package]]

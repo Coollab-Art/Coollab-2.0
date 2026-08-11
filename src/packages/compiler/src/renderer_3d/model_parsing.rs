@@ -114,6 +114,15 @@ fn extract_texture(
     })
 }
 
+/// Every file extension `parse_model` accepts, lowercase and without the dot -
+/// for a file-open filter, or for finding the model among a folder's files.
+pub fn importable_model_extensions() -> Vec<String> {
+    asset_importer::get_all_importer_descs_iter()
+        .flat_map(|importer| importer.file_extensions)
+        .map(|extension| extension.to_lowercase())
+        .collect()
+}
+
 pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,
