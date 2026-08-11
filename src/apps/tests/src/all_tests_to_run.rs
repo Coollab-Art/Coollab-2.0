@@ -125,16 +125,17 @@ impl Filters {
     }
 }
 
-/// Discover and filter every test kind's specs. The "failing" folder holds
-/// tests that are known to fail (e.g. unsupported features, driver bugs) - they
-/// are skipped unless `filters.folders` / `filters.files` explicitly target
-/// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
-/// specific folders or tests by pattern, useful for skipping tests that are
-/// known broken on the current machine.
-pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
-    let mut all_tests = all_tests()?;
-    verify_groups_are_snake_case(&all_tests)?;
-
+/// Narrow every discovered test down to the ones this run should execute. The
+/// "failing" folder holds tests that are known to fail (e.g. unsupported features,
+/// driver bugs) - they are skipped unless `filters.folders` / `filters.files`
+/// explicitly target them. `filters.ignore_folders` / `filters.ignore_files` let the
+/// caller drop specific folders or tests by pattern, useful for skipping tests that
+/// are known broken on the current machine.
+///
+/// Takes the whole set rather than discovering it, because `main` needs the
+/// unfiltered list too - `verify_no_orphan_references` can only tell an orphaned
+/// reference from one belonging to a test this run skipped if it sees every test.
+pub fn tests_to_run(mut all_tests: Vec<TestDef>, filters: &Filters) -> Result<Vec<TestDef>> {
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
     if !filter_errors.is_empty() {
@@ -156,11 +157,12 @@ pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
-fn all_tests() -> Result<Vec<TestDef>> {
+pub fn all_tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     for kind in Kind::iter() {
         all.extend(kind.tests()?);
     }
+    verify_groups_are_snake_case(&all)?;
     Ok(all)
 }
 

@@ -17,6 +17,7 @@ mod isf_tests;
 mod load_test_cases;
 mod model_tests;
 mod parse_cli_args;
+mod reference_files;
 mod run_tests;
 mod shadertoy_tests;
 mod test_definition;
@@ -60,9 +61,10 @@ impl From<&str> for TestError {
 /// two-param uses, write `std::result::Result<T, E>` explicitly.
 pub type Result<T> = std::result::Result<T, TestError>;
 
-use all_tests_to_run::all_tests_to_run;
+use all_tests_to_run::{all_tests, tests_to_run};
 use colored::Colorize;
 use fs::remove_files_if;
+use reference_files::verify_no_orphan_references;
 use run_tests::{TestRunConfig, run_tests};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -122,7 +124,18 @@ fn run() -> Result<ExitCode> {
     std::fs::create_dir_all(&tmp_dir)
         .map_err(|e| format!("Failed to create tmp directory: {e}"))?;
 
-    let tests = all_tests_to_run(&args.filters)?;
+    // Orphan detection needs every test, so it runs before filtering. Only in
+    // Compare mode: the write modes are how you *repair* a reference set, so
+    // refusing to run would leave no way out.
+    let all_tests = all_tests()?;
+    if args.run_mode == RunMode::Compare {
+        verify_no_orphan_references(&all_tests, &reference_dir)?;
+        if let Some(refs_override) = &args.refs_override {
+            verify_no_orphan_references(&all_tests, refs_override)?;
+        }
+    }
+
+    let tests = tests_to_run(all_tests, &args.filters)?;
     if tests.is_empty() {
         println!("No test files found.");
         return Ok(ExitCode::SUCCESS);
@@ -218,6 +231,15 @@ fn run() -> Result<ExitCode> {
                 .yellow()
                 .to_string();
                 print!(", {missing}");
+            }
+            // How much of the override set this run actually covered - the number a
+            // graduating test moves when its image is deleted from that set. Not a
+            // failure, so it stays uncoloured.
+            if summary.not_in_reference_set > 0 {
+                print!(
+                    ", {} not in the reference set",
+                    summary.not_in_reference_set
+                );
             }
             println!();
         }

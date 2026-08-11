@@ -223,9 +223,20 @@ Examples:
 - `weird_worms-frame021-isf-complex.png` - single unnamed case, multi-frame.
 - `bool-case0-isf-atomic.png`, `bool-case1-isf-atomic.png` - multi-case unnamed.
 
-All references live in a flat `refs/` folder. The test runner detects stale
-references (images that no longer match any test case) and reports them as
-errors.
+All references live in a flat `refs/` folder, and every `.png` in it must be one
+some test asks for. A file that isn't - left behind by a renamed or deleted test,
+group or case - is an **error** that stops the run, listing the offenders:
+
+```
+ERROR: '...\refs' holds 1 reference image(s) that no test asks for. [...]
+  index_buffer-graph-renderer_3d.png
+```
+
+Delete it, or `git mv` it to the name the test now expects. The check runs in
+Compare mode only, since the write modes are how you repair a reference set, and
+it is checked against **every** test rather than the filtered ones - so
+`--folder core` doesn't call every other group's references orphaned. Under
+`--refs-override` the override folder is checked the same way.
 
 ## Groups with a meaning: `failing` and `_extras*`
 
@@ -278,21 +289,38 @@ settled it. See `151-Test Folder Layout.md`.
 
 ## Comparing Against a Foreign Reference Set
 
-`--refs-override <DIR>` reads every reference from `DIR` instead of `refs/`. Its
-one use today is measuring how close the 3D renderer is to the upstream Khronos
-renders in [refs-gltf/](refs-gltf/README.md):
+`--refs-override <DIR>` measures each frame against `DIR`'s image instead of
+`refs/`. Its one use today is measuring how close the 3D renderer is to the
+upstream Khronos renders in [refs-gltf/](refs-gltf/README.md):
 
 ```bash
 cargo run -p tests -- --refs-override refs-gltf --folder core --folder _extras_with_refs --verbose
 ```
 
-- **No fallback to `refs/`**: a test with no image in `DIR` is reported as a
-  missing reference rather than quietly passing against our own render.
+- **No fallback to `refs/`, and no error either**: a frame `DIR` holds no image for
+  is *not part of this comparison*. It is skipped before rendering and counted as
+  `not in the reference set`, which is neither a pass nor a failure and does not
+  affect the exit code. `DIR` is expected to be partial.
+- **That is how a test graduates**, in two steps. Every green line in an override
+  run means "our render now matches this upstream image", so:
+
+  ```bash
+  git rm src/apps/tests/refs-gltf/<the image>
+  cargo run -p tests -- --update-refs --file <test>
+  ```
+
+  The second step is not optional: `refs/` still holds the render from *before* the
+  renderer improved, so without it the baseline you're calling validated is the old
+  wrong picture. (`--create-refs` won't do it - it leaves existing files alone.)
+  What's left in `DIR` is exactly the work remaining, and the skip count tells you
+  how much of the set the run covered.
 - **The render size comes from the reference image**, since a foreign set was
   rendered at its own resolutions. That is what lets the model tests declare no
   size of their own.
 - **Compare-mode only** - incompatible with `--update-refs`, `--create-refs` and
   `--preview`. It never writes anything.
+- **Orphans in `DIR` are an error too**, exactly as in `refs/` (see *Reference
+  Image Naming*), so a rename can't leave one behind unnoticed.
 
 ## Benchmark Mode
 

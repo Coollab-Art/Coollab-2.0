@@ -7,6 +7,7 @@ use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
 use crate::fs::remove_files_if;
+use crate::reference_files::expected_ref_file_names;
 use crate::test_definition::{TestCase, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
@@ -30,10 +31,11 @@ use variables::prelude::*;
 /// need (`tmp_dir`) rather than the whole config.
 pub struct TestRunConfig<'a> {
     pub reference_dir: &'a Path,
-    /// Read references from here instead of `reference_dir`, and render each
-    /// frame at that reference's own size (`--refs-override`). Compare-mode only,
-    /// and never written to. No fallback to `reference_dir`, on purpose - see
-    /// `152-Model Reference Sets.md`.
+    /// Read references from here instead of `reference_dir`, and render each frame
+    /// at that reference's own size (`--refs-override`). Compare-mode only, and
+    /// never written to. No fallback to `reference_dir`: a frame with no image here
+    /// is simply not part of this comparison, which is what lets an image be dropped
+    /// from the set once we match it - see `152-Model Reference Sets.md`.
     pub refs_override: Option<&'a Path>,
     pub tmp_dir: &'a Path,
     pub run_mode: RunMode,
@@ -120,6 +122,11 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             "  {}: {name}: run with --create-refs to generate it",
             "MISSING REFERENCE".yellow()
         )),
+        // Verbose-only: an override set is *expected* to be partial, so on a big one
+        // these would drown the failures that are the point of the run.
+        TestOutcome::NotInReferenceSet => {
+            verbose.then(|| format!("  {}: {name}", "NOT IN REFERENCE SET".dimmed()))
+        }
         TestOutcome::ReferenceCreated => None,
         TestOutcome::Preview { rendered_size } => verbose.then(|| {
             format!(
@@ -274,18 +281,6 @@ fn run_test(
         });
     }
 
-    // In Compare mode, check for stale reference images that don't match any
-    // current test case/frame - in whichever set we're reading, so an override
-    // folder gets the same protection `refs/` has.
-    if config.run_mode == RunMode::Compare
-        && let Some(stale) = find_stale_references(test, config.reference_dir_to_read())
-    {
-        return fail_early(format!(
-            "Stale reference images found (test cases may have changed). Run with --update-refs to fix. Stale files: {}",
-            stale.join(", ")
-        ));
-    }
-
     let mut results = Vec::new();
     let mut cases = Vec::new();
     for (case_index, test_case) in test_cases.iter().enumerate() {
@@ -376,12 +371,28 @@ fn run_single_test_case(
             continue;
         }
 
-        let Some(render_size) = render_size(config, test_case, &read_path) else {
+        // An override set holds only the frames it still has something to say about,
+        // so one it doesn't cover is skipped *before* rendering - there is nothing to
+        // compare against, and nothing to take a size from.
+        // TODO(Tests): skip the whole test before *compiling* it when the override
+        // set covers none of its frames - `expected_ref_file_names` already gives
+        // that answer in `run_test`. Not worth it while the set is nearly complete,
+        // but as tests graduate out of it a `--folder _extras_with_refs` run will
+        // increasingly pay a model import and codegen (up to 3s each) to then skip.
+        if config.refs_override.is_some() && !read_path.exists() {
             results.push(TestResult {
                 ref_file_name,
-                outcome: TestOutcome::MissingReference, // render_size() can only fail if we are overriding ref dir and reading render size from the ref image size
+                outcome: TestOutcome::NotInReferenceSet,
             });
             continue;
+        }
+
+        let render_size = match render_size(config, test_case, &read_path) {
+            Ok(render_size) => render_size,
+            Err(message) => {
+                results.push(failed(Some(target_frame), message.to_string()));
+                continue;
+            }
         };
 
         let (cpu_image, render_duration) = match render_up_to_target_frame(
@@ -442,21 +453,28 @@ fn run_single_test_case(
     (results, timing)
 }
 
-/// Size to render one frame at. An override run follows the reference it is about
-/// to be compared against, because a foreign set was rendered at its own
-/// resolutions - which is what frees the tests themselves from declaring one (see
-/// `152-Model Reference Sets.md`). Otherwise `--preview` wins when it named a
-/// size, else the case's own.
+/// Size to render one frame at. An override run follows the reference it is about to
+/// be compared against, because a foreign set was rendered at its own resolutions -
+/// which is what frees the tests themselves from declaring one (see
+/// `152-Model Reference Sets.md`). Otherwise `--preview` wins when it named a size,
+/// else the case's own.
 fn render_size(
     config: &TestRunConfig,
     test_case: &TestCase,
     reference_path: &Path,
-) -> Option<ImageSize> {
+) -> Result<ImageSize> {
     if config.refs_override.is_some() {
-        let (width, height) = image::image_dimensions(reference_path).ok()?;
-        return Some(ImageSize { width, height });
+        // The caller has already established that the file exists, so a failure here
+        // is a damaged PNG, not a reference we simply don't have.
+        let (width, height) = image::image_dimensions(reference_path).map_err(|e| {
+            format!(
+                "Failed to read the size of the override reference '{}': {e}",
+                reference_path.display()
+            )
+        })?;
+        return Ok(ImageSize { width, height });
     }
-    Some(match config.run_mode {
+    Ok(match config.run_mode {
         RunMode::Preview(PreviewSize::Resolution(size)) => size,
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
             width: ((test_case.width as f32 * scale).round() as u32).max(1),
@@ -470,43 +488,6 @@ fn render_size(
             height: test_case.height,
         },
     })
-}
-
-/// The `.png` file names every ref this test's cases/frames should produce.
-fn expected_ref_file_names(def: &TestDef) -> HashSet<String> {
-    def.test_cases
-        .iter()
-        .enumerate()
-        .flat_map(|(case_index, test_case)| {
-            test_case
-                .frames
-                .iter()
-                .map(move |&frame| format!("{}.png", def.ref_file_name(case_index, Some(frame))))
-        })
-        .collect()
-}
-
-fn find_stale_references(def: &TestDef, reference_dir: &Path) -> Option<Vec<String>> {
-    if !reference_dir.exists() {
-        return None;
-    }
-
-    let expected = expected_ref_file_names(def);
-
-    let entries = std::fs::read_dir(reference_dir).ok()?;
-    let stale: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
-            if def.is_ref_file(&name) && !expected.contains(&name) {
-                Some(name)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if stale.is_empty() { None } else { Some(stale) }
 }
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
@@ -718,6 +699,10 @@ enum TestOutcome {
     /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
     Failed(String),
     MissingReference,
+    /// Not compared, because `--refs-override` names a set that holds no image for
+    /// this frame. Not a failure: the set is allowed to be partial, and shrinking it
+    /// is how a test graduates once we match its reference exactly.
+    NotInReferenceSet,
     ReferenceCreated,
     /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
     Preview {
@@ -730,6 +715,9 @@ pub struct TestsSummary {
     pub passed: u32,
     pub failed: u32,
     pub missing_references: u32,
+    /// Frames the `--refs-override` set holds no image for. Reported so the run says
+    /// how much of the set it actually covered - the number a graduating test moves.
+    pub not_in_reference_set: u32,
     pub references_created: u32,
 }
 
@@ -739,6 +727,7 @@ impl TestsSummary {
             TestOutcome::Passed { .. } => self.passed += 1,
             TestOutcome::Failed(_) => self.failed += 1,
             TestOutcome::MissingReference => self.missing_references += 1,
+            TestOutcome::NotInReferenceSet => self.not_in_reference_set += 1,
             TestOutcome::ReferenceCreated => self.references_created += 1,
             TestOutcome::Preview { .. } => {}
         }
