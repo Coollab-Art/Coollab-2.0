@@ -1,4 +1,4 @@
-use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+use runtime::operations::prelude::{MipmapMode, SamplerAddressMode, SamplerFilter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,6 +19,8 @@ pub struct TextureInfo {
     pub uv_index: u32,
     pub magnification: SamplerFilter,
     pub mipmap_mode: MipmapMode,
+    pub address_mode_u: SamplerAddressMode,
+    pub address_mode_v: SamplerAddressMode,
 }
 
 /// PBR material properties extracted from a model file.
@@ -103,6 +105,16 @@ fn extract_texture(
 
     let uv_index = tex_ref.uv_index;
 
+    fn map_address_mode(mode: asset_importer::material::TextureMapMode) -> SamplerAddressMode {
+        match mode {
+            asset_importer::material::TextureMapMode::Wrap => SamplerAddressMode::Repeat,
+            asset_importer::material::TextureMapMode::Clamp => SamplerAddressMode::Clamp,
+            asset_importer::material::TextureMapMode::Mirror => SamplerAddressMode::MirrorRepeat,
+            asset_importer::material::TextureMapMode::Decal => SamplerAddressMode::Clamp,
+            _ => SamplerAddressMode::Clamp,
+        }
+    }
+
     // asset-importer doesn't expose minification/magnification filters on
     // TextureInfoRef, so we default to trilinear filtering (linear within a
     // mip level, linear between levels), appropriate for PBR models.
@@ -111,6 +123,8 @@ fn extract_texture(
         uv_index,
         magnification: SamplerFilter::Linear,
         mipmap_mode: MipmapMode::Linear,
+        address_mode_u: map_address_mode(tex_ref.map_modes[0]),
+        address_mode_v: map_address_mode(tex_ref.map_modes[1]),
     })
 }
 

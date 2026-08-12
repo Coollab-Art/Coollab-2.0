@@ -10,7 +10,7 @@ use crate::ir::{
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerFilter,
+    DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerAddressMode, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use utils::Result;
@@ -267,12 +267,21 @@ fn connect_material(
                     texture.magnification,
                     texture.mipmap_mode,
                     MODEL_TEXTURE_ANISOTROPY,
+                    texture.address_mode_u,
+                    texture.address_mode_v,
                 ),
             ),
             None => (
                 flat_fallback_image(graph, render_size, fallback),
                 // A flat fallback is one colour - filtering it is pointless.
-                sampler(graph, SamplerFilter::Nearest, MipmapMode::Off, 1),
+                sampler(
+                    graph,
+                    SamplerFilter::Nearest,
+                    MipmapMode::Off,
+                    1,
+                    SamplerAddressMode::Clamp,
+                    SamplerAddressMode::Clamp,
+                ),
             ),
         };
         pass.input_pin(&format!("t_{name}"))?.connect(image)?;
@@ -313,8 +322,10 @@ fn flat_fallback_image(
 fn sampler(
     graph: &mut IrGraph,
     filter: SamplerFilter,
-    mipmap_mode: MipmapMode,
+    mipmap: MipmapMode,
     anisotropy: u16,
+    address_mode_u: SamplerAddressMode,
+    address_mode_v: SamplerAddressMode,
 ) -> OutputPin<DtySampler> {
     let mut sampler = DtnSampler::new();
     let filter = graph.add_node(DtnConstant::new(filter));
@@ -322,7 +333,9 @@ fn sampler(
     sampler.minification.connect(filter);
     sampler
         .mipmap_mode
-        .connect(graph.add_node(DtnConstant::new(mipmap_mode)));
+        .connect(graph.add_node(DtnConstant::new(mipmap)));
+    sampler.set_address_mode_u(graph.add_node(DtnConstant::new(address_mode_u)));
+    sampler.set_address_mode_v(graph.add_node(DtnConstant::new(address_mode_v)));
     sampler.anisotropy = anisotropy;
     graph.add_node(sampler)
 }
