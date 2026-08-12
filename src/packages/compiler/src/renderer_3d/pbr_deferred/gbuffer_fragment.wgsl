@@ -4,6 +4,7 @@ struct VertexOutput {
     @location(1) uv: vec2<f32>,
     @location(2) tangent: vec3<f32>,
     @location(3) bitangent: vec3<f32>,
+    @location(4) world_position: vec4<f32>,
 };
 
 struct MaterialUniforms {
@@ -27,6 +28,7 @@ struct GBufferOutput {
     @location(0) albedo_metallic: vec4<f32>,
     @location(1) normal_roughness: vec4<f32>,
     @location(2) composite: vec4<f32>, // Emissive writes directly to final
+    @location(3) world_position: vec4<f32>,
 };
 
 @fragment
@@ -48,6 +50,7 @@ fn main(in: VertexOutput) -> GBufferOutput {
     out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
     out.normal_roughness = vec4<f32>(mapped_normal, material.roughness * mr_tex.g);
     out.composite = vec4<f32>(material.emissive.rgb * em_tex.rgb, 1.0);
+    out.world_position = in.world_position;
     
     return out;
 }

@@ -20,6 +20,7 @@ use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const COMPOSITE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const WORLD_POSITION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// What the pre-`DtnSampler` `TextureSampling::Trilinear` used for model
@@ -156,15 +157,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         }
 
         let gbuffer = previous_pass.ok_or("the model has no mesh to render")?;
-        lighting_pass(graph, render_size, &gbuffer)
+        lighting_pass(graph, render_size, &gbuffer, eye_pos)
     }
 }
 
 /// The G-buffer's color targets.
-const TARGETS: [(&str, wgpu::TextureFormat); 3] = [
+const TARGETS: [(&str, wgpu::TextureFormat); 4] = [
     ("albedo_metallic", ALBEDO_FORMAT),
     ("normal_roughness", NORMAL_FORMAT),
     ("composite", COMPOSITE_FORMAT),
+    ("world_position", WORLD_POSITION_FORMAT),
 ];
 
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into
@@ -174,6 +176,7 @@ fn lighting_pass(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer: &OutputPins,
+    eye_pos: OutputPin<DtyVec3>,
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass =
         DtnAllInOneFullscreenPass::new(include_str!("./light_fragment.wgsl"), COMPOSITE_FORMAT)?;
@@ -191,6 +194,9 @@ fn lighting_pass(
         .connect(gbuffer.output_pin_named("albedo_metallic")?)?;
     pass.input_pin("t_normal")?
         .connect(gbuffer.output_pin_named("normal_roughness")?)?;
+    pass.input_pin("t_world_position")?
+        .connect(gbuffer.output_pin_named("world_position")?)?;
+    pass.input_pin("eye_pos")?.connect(eye_pos)?;
 
     let composite = {
         let mut composite = DtnColorAttachment::new();

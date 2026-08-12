@@ -12,6 +12,7 @@ struct VertexOutput {
     @location(1) uv: vec2<f32>,
     @location(2) tangent: vec3<f32>,
     @location(3) bitangent: vec3<f32>,
+    @location(4) world_position: vec4<f32>,
 };
 
 struct Camera {
@@ -28,5 +29,6 @@ fn main(model: VertexInput) -> VertexOutput {
     out.uv = model.uv;
     out.tangent = model.tangent;
     out.bitangent = model.bitangent;
+    out.world_position = vec4<f32>(model.position, 1.0);
     return out;
 }
