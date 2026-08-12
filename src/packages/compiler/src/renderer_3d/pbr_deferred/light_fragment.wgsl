@@ -7,6 +7,15 @@ struct Camera {
 };
 @group(0) @binding(3) var<uniform> camera: Camera;
 
+// ACES filmic tone mapping curve
+fn aces_film(x: vec3<f32>) -> vec3<f32> {
+    let a = 2.51;
+    let b = 0.03;
+    let c = 2.43;
+    let d = 0.59;
+    let e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+}
 
 @fragment
 fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
@@ -34,5 +43,13 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let diffuse = albedo * ndotl;
     let ambient = albedo * 0.1;
     
-    return vec4<f32>(diffuse + ambient, 1.0);
+    let linear_color = diffuse + ambient;
+    
+    // Tone mapping (ACES)
+    let mapped_color = aces_film(linear_color);
+    
+    // Gamma correction
+    let final_color = pow(mapped_color, vec3<f32>(1.0 / 2.2));
+    
+    return vec4<f32>(final_color, 1.0);
 }
