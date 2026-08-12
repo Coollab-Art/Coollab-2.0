@@ -1,11 +1,7 @@
-The model importer behind [[3D Renderer]] - the `asset-importer` crate wrapping assimp, used by `compiler-frontend`'s `renderer_3d/model_parsing.rs`.
+The model importer behind [[3D Renderer]] - the `asset-importer` crate wrapping assimp, used by `compiler`'s `renderer_3d/model_parsing.rs`. How we source and build it is settled in `153-Assimp Build.md`.
 
-### How do we source the assimp binary?
-
-Purely a build-speed vs reproducibility tradeoff, undecided. Currently `build-assimp`, i.e. compiled from source via cmake - the workspace previously pinned the `system` feature, which needs a system assimp through pkg-config/vcpkg and hard-fails without vcpkg installed.
-
-- The cost of the status quo: the cmake build of assimp is a chunk of every iteration, and it dragged the full models suite to 19 minutes.
-- The crate's `prebuilt` feature downloads a `.tar.gz` from the crate author's GitHub releases at build time. Fast and zero setup, but **no checksum verification at all** (nothing in `prebuilt.rs` hashes what it downloads), it needs network access in CI, and it breaks outright if the author hasn't published an archive for a target we build for. => leaning NO on the network path for CI, for the same supply-chain reason we vendor ffmpeg.
-- Vendor a prebuilt assimp into the repo the way `src/packages/ffmpeg-prebuilt` already does (194MB, 164 files, with an `update.py`), and point `ASSET_IMPORTER_PACKAGE_DIR` at it. Reproducible *and* fast, at the cost of repo size. Follows a precedent that already exists here.
-
-Whichever we pick decides whether the 13 Draco-compressed glTF test models can ever load: Draco is a cmake option on assimp, so it depends on how the binary was built. Note also that `build-assimp` is why `[profile.dev.package."*"] debug = false` is load-bearing - see `guidelines/build-ci.md`.
+- Draco is enabled through a `CMAKE_TOOLCHAIN_FILE` hack (`src/.cargo/assimp-draco-toolchain.cmake`) because `asset-importer-sys` hardcodes its cmake defines. PR a `draco` cargo feature to https://github.com/Latias94/asset-importer and delete the file.
+- `src-external/assimp` is pinned to a SHA on Killian's branch. Mirror into `Coollab-Art/assimp` if that branch ever gets force-pushed or deleted, or drop the submodule once the `KHR_mesh_quantization` patch is upstream and `asset-importer` has picked it up.
+- Support `EXT_meshopt_compression` / `KHR_meshopt_compression`. assimp doesn't decode them at all, so `brain_stem`, `dragon_attenuation` and `meshopt_cube_test` stay in `failing/` on `buffer with non-zero length missing the "uri" attribute` - they never reach the quantization code the fork added.
+- `a_beautiful_game`, `anisotropy_barn_lamp` and `car_concept` import fine and fail one step later, in `DecodeImage` - their textures are KTX2/basis-universal and WebP, which `image` doesn't handle. Different problem from the importer, worth its own look.
+- Build our own prebuilt assimp packages if the cold build gets painful - a GH Actions matrix building the fork with Draco per platform, consumed via `ASSET_IMPORTER_PACKAGE_DIR` (a directory of `.tar.gz` extracting to `include/` + `lib/`). The trigger to watch is `release-build.yml`, whose macOS runners bill at 10x. Doesn't have to live in the repo - a downloaded-and-checksummed cache also works, and avoids adding ~200 MB next to the 194 MB of [[FFmpeg]] and 494 MB of model tests.

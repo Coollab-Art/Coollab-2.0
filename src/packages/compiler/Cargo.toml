@@ -10,7 +10,7 @@ utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
 # External
-asset-importer = {workspace = true, features = ["build-assimp"]}
+asset-importer = {workspace = true, features = ["build-assimp", "static-link"]}# assimp is built from `src-external/assimp`, see src/.cargo/config.toml. static-link so there is no assimp DLL to ship next to the executables
 derivative = {workspace = true}
 glam = {workspace = true}
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}

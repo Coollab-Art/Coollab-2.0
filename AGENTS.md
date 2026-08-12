@@ -22,7 +22,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 ## Repo layout
 
 - `src/` - Cargo workspace (all apps and packages). **Run cargo commands from here** (i.e. `cd src` *then* `cargo run -p tests`)
-- `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, etc.). Kept separate to avoid workspace conflicts.
+- `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, assimp, etc.). Kept separate to avoid workspace conflicts.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas.
 - `post-mortems/` - decision logs for hard problems, alternatives considered and why they were rejected, etc.
 - `guidelines/` - the coding rules and gotchas. `GENERAL.md` is auto-loaded into context; the other files are on-demand subsystem deep-dives, read the relevant one before working in that area.

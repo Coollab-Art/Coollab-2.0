@@ -47,7 +47,6 @@
 ### 3D renderer
 
 - merge into main : 
-  - what is the best way to build/include assimp ? (NB: for a while we will need to use killian's fork)
 
 - turn this into a data node: compiler::renderer_3d::compile_scene
 

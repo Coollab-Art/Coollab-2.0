@@ -36,7 +36,7 @@ jobs:
       # Selective init: pull only the submodules the workspace path-deps need.
       # See post-mortems/77-CI Tests and Release Builds.md.
       - name: Init required submodules
-        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
+        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl src-external/assimp
 
       # No caching - plain apt for reliability. See test.yml for the rationale.
       - name: Install system libraries (Linux)
