@@ -8,13 +8,13 @@ use crate::ir::{
     DtnFlatColorImage, DtnLoadFile, DtnSampler, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
-use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
+use crate::renderer_3d::model_parsing::{LightData, MeshData, ModelData, TextureInfo, TextureSource};
 use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerAddressMode, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
+use values::prelude::{ColorValue, FloatValue, PathValue, UintValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -44,13 +44,13 @@ pub struct DtnPbrDeferredRenderer {
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMat4>,
     pub eye_pos: InputPin<DtyVec3>,
-    meshes: Vec<MeshData>,
+    model_data: ModelData,
 }
 
 impl DtnPbrDeferredRenderer {
-    pub fn new(meshes: Vec<MeshData>) -> Self {
+    pub fn new(model_data: ModelData) -> Self {
         Self {
-            meshes,
+            model_data,
             ..Self::default()
         }
     }
@@ -94,7 +94,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
 
         let mut previous_pass: Option<OutputPins> = None;
-        for (i, mesh) in self.meshes.into_iter().enumerate() {
+        for (i, mesh) in self.model_data.meshes.iter().enumerate() {
             let mut pass = pass_template.clone();
             pass.label = Some(format!("GBuffer {i}"));
 
@@ -138,26 +138,26 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
             }
 
-            connect_material(graph, &mut pass, &mesh, render_size)?;
+            connect_material(graph, &mut pass, mesh, render_size)?;
 
             let vertex_count = mesh.vertex_count();
-            pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, mesh.positions)?;
-            pass.add_vertex_buffer(&["normal"], wgpu::VertexStepMode::Vertex, mesh.normals)?;
+            pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, mesh.positions.clone())?;
+            pass.add_vertex_buffer(&["normal"], wgpu::VertexStepMode::Vertex, mesh.normals.clone())?;
             for (attribute, data, components) in [
-                ("uv", mesh.uvs, 2),
-                ("tangent", mesh.tangents, 3),
-                ("bitangent", mesh.bitangents, 3),
+                ("uv", mesh.uvs.clone(), 2),
+                ("tangent", mesh.tangents.clone(), 3),
+                ("bitangent", mesh.bitangents.clone(), 3),
             ] {
                 let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
                 pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
             }
-            pass.indices = mesh.indices;
+            pass.indices = mesh.indices.clone();
 
             previous_pass = Some(graph.add_node(pass)?);
         }
 
         let gbuffer = previous_pass.ok_or("the model has no mesh to render")?;
-        lighting_pass(graph, render_size, &gbuffer, eye_pos)
+        lighting_pass(graph, render_size, &gbuffer, eye_pos, &self.model_data.lights)
     }
 }
 
@@ -177,9 +177,54 @@ fn lighting_pass(
     render_size: OutputPin<DtyImageSize>,
     gbuffer: &OutputPins,
     eye_pos: OutputPin<DtyVec3>,
+    lights: &[LightData],
 ) -> Result<OutputPin<DtyImage>> {
-    let mut pass =
-        DtnAllInOneFullscreenPass::new(include_str!("./light_fragment.wgsl"), COMPOSITE_FORMAT)?;
+    let active_light_count = lights.len();
+
+    // See `post-mortems/154-Dynamic WGSL String Generation.md`
+    // We construct the light bindings and evaluation loops dynamically via string
+    // concatenation to avoid hitting the UBO reflection's lack of Array<Struct> support,
+    // and to perfectly size the shader without artificial limits (like exactly 4 lights).
+    let mut light_fields = String::new();
+    let mut light_evaluations = String::new();
+
+    for i in 0..active_light_count {
+        light_fields.push_str(&format!(
+            "    light_type_{i}: u32,\n    light_pos_{i}: vec4<f32>,\n    light_dir_{i}: vec4<f32>,\n    light_color_{i}: vec4<f32>,\n    light_range_{i}: f32,\n    light_angles_{i}: vec4<f32>,\n"
+        ));
+        
+        light_evaluations.push_str(&format!(
+            r#"
+        if (lights.light_type_{i} != 0u) {{
+            Lo += evaluate_punctual_light(
+                lights.light_type_{i}, 
+                lights.light_pos_{i}.xyz, 
+                lights.light_dir_{i}.xyz, 
+                lights.light_color_{i}.xyz, 
+                lights.light_range_{i}, 
+                lights.light_angles_{i}.xy, 
+                world_pos, 
+                n, V, albedo, metallic, roughness, F0
+            );
+        }}
+"#
+        ));
+    }
+
+    let light_bindings = if active_light_count > 0 {
+        format!(
+            "struct Lights {{\n{light_fields}}};\n@group(0) @binding(4) var<uniform> lights: Lights;"
+        )
+    } else {
+        String::new()
+    };
+
+    let template = include_str!("./light_fragment.wgsl");
+    let shader_source = template
+        .replace("// {LIGHT_BINDINGS}", &light_bindings)
+        .replace("// {LIGHT_EVALUATION}", &light_evaluations);
+
+    let mut pass = DtnAllInOneFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -197,6 +242,29 @@ fn lighting_pass(
     pass.input_pin("t_world_position")?
         .connect(gbuffer.output_pin_named("world_position")?)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
+
+    // Feed lights to the lighting pass
+    for (i, l) in lights.iter().enumerate() {
+        let type_val = UintValue(l.light_type);
+        let pos_val = Vec4Value(glam::Vec4::new(l.position[0], l.position[1], l.position[2], 0.0));
+        let dir_val = Vec4Value(glam::Vec4::new(l.direction[0], l.direction[1], l.direction[2], 0.0));
+        let color_val = Vec4Value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
+        let range_val = FloatValue(l.range);
+        let angles_val = Vec4Value(glam::Vec4::new(l.inner_cone_angle, l.outer_cone_angle, 0.0, 0.0));
+
+        let type_const = graph.add_node(DtnConstant::new(type_val));
+        pass.input_pin(&format!("light_type_{i}"))?.connect(type_const)?;
+        let pos_const = graph.add_node(DtnConstant::new(pos_val));
+        pass.input_pin(&format!("light_pos_{i}"))?.connect(pos_const)?;
+        let dir_const = graph.add_node(DtnConstant::new(dir_val));
+        pass.input_pin(&format!("light_dir_{i}"))?.connect(dir_const)?;
+        let color_const = graph.add_node(DtnConstant::new(color_val));
+        pass.input_pin(&format!("light_color_{i}"))?.connect(color_const)?;
+        let range_const = graph.add_node(DtnConstant::new(range_val));
+        pass.input_pin(&format!("light_range_{i}"))?.connect(range_const)?;
+        let angles_const = graph.add_node(DtnConstant::new(angles_val));
+        pass.input_pin(&format!("light_angles_{i}"))?.connect(angles_const)?;
+    }
 
     let composite = {
         let mut composite = DtnColorAttachment::new();

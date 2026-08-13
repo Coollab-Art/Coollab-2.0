@@ -137,7 +137,24 @@ pub fn importable_model_extensions() -> Vec<String> {
         .collect()
 }
 
-pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
+#[derive(Clone, Debug)]
+pub struct LightData {
+    pub light_type: u32,
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+    pub color: [f32; 3],
+    pub range: f32,
+    pub inner_cone_angle: f32,
+    pub outer_cone_angle: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ModelData {
+    pub meshes: Vec<MeshData>,
+    pub lights: Vec<LightData>,
+}
+
+pub fn parse_model(path: &Path) -> Result<ModelData, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,
         asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
@@ -270,5 +287,50 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
         });
     }
 
-    Ok(parsed_meshes)
+    let mut parsed_lights = Vec::new();
+    for light in scene.lights() {
+        let mut light_data = LightData {
+                light_type: 0,
+                position: [0.0; 3],
+                direction: [0.0; 3],
+                color: [1.0; 3],
+                range: 0.0,
+                inner_cone_angle: 0.0,
+                outer_cone_angle: std::f32::consts::FRAC_PI_4,
+            };
+
+            use asset_importer::light::LightType;
+            light_data.light_type = match light.light_type() {
+                LightType::Directional => 1,
+                LightType::Point => 2,
+                LightType::Spot => 3,
+                _ => 0,
+            };
+
+            let pos = light.position();
+            light_data.position = [pos.x, pos.y, pos.z];
+
+            let dir = light.direction();
+            light_data.direction = [dir.x, dir.y, dir.z];
+
+            let color = light.color_diffuse();
+            light_data.color = [color.x, color.y, color.z];
+
+            let attenuation = light.attenuation_quadratic();
+            light_data.range = if attenuation > 0.0 {
+                (1.0_f32 / attenuation).sqrt()
+            } else {
+                0.0
+            };
+
+            light_data.inner_cone_angle = light.angle_inner_cone();
+            light_data.outer_cone_angle = light.angle_outer_cone();
+
+            parsed_lights.push(light_data);
+    }
+
+    Ok(ModelData {
+        meshes: parsed_meshes,
+        lights: parsed_lights,
+    })
 }

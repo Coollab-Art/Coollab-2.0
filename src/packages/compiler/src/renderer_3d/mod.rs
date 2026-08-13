@@ -20,7 +20,7 @@ pub fn compile_scene(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let render_size = graph.add_node(DtnRenderSize);
 
-    let meshes = parse_model(path)?;
+    let model_data = parse_model(path)?;
 
     let camera = {
         let mut camera = DtnOrbitCamera::new();
@@ -38,7 +38,7 @@ pub fn compile_scene(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let image = {
-        let mut renderer = DtnPbrDeferredRenderer::new(meshes);
+        let mut renderer = DtnPbrDeferredRenderer::new(model_data);
         renderer.render_size.connect(render_size);
         renderer.view_proj.connect(camera.view_proj);
         renderer.eye_pos.connect(camera.eye_pos);
