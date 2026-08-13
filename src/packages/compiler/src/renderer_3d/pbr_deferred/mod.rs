@@ -321,8 +321,13 @@ fn connect_material(
     if material.unlit {
         flags |= 1;
     }
+    if material.is_masked {
+        flags |= 2;
+    }
     pass.input_pin("flags")?
         .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
+    pass.input_pin("alpha_cutoff")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff))))?;
 
     const WHITE: ColorValue = ColorValue {
         r: 1.0,

@@ -13,6 +13,7 @@ struct MaterialUniforms {
     metallic: f32,
     roughness: f32,
     flags: u32,
+    alpha_cutoff: f32,
 };
 
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
@@ -42,6 +43,12 @@ fn main(
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
     let em_tex = textureSample(t_emissive, s_emissive, in.uv);
+
+    let is_masked = (material.flags & 2u) != 0u;
+    let albedo_alpha = material.base_color.a * bc_tex.a;
+    if is_masked && albedo_alpha < material.alpha_cutoff {
+        discard;
+    }
     
     // Tangent space normal mapping
     var t = normalize(in.tangent);

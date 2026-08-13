@@ -38,6 +38,30 @@ pub struct PbrMaterial {
 
     pub unlit: bool,
     pub double_sided: bool,
+    pub is_masked: bool,
+    pub alpha_cutoff: f32,
+}
+
+trait GltfMaterialExt {
+    fn is_masked(&self) -> bool;
+    fn alpha_cutoff(&self) -> f32;
+}
+
+impl GltfMaterialExt for asset_importer::Material {
+    fn is_masked(&self) -> bool {
+        self.get_string_property_str("$mat.gltf.alphaMode")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("MASK")
+    }
+
+    fn alpha_cutoff(&self) -> f32 {
+        self.get_float_property_str("$mat.gltf.alphaCutoff")
+            .ok()
+            .flatten()
+            .unwrap_or(0.5)
+    }
 }
 
 impl Default for PbrMaterial {
@@ -53,6 +77,8 @@ impl Default for PbrMaterial {
             emissive_texture: None,
             unlit: false,
             double_sided: false,
+            is_masked: false,
+            alpha_cutoff: 0.5,
         }
     }
 }
@@ -271,6 +297,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             pbr_mat.unlit = mat.is_unlit() || mat.get_integer_property_str("$mat.gltf.unlit").ok().flatten().unwrap_or(0) != 0;
             
             pbr_mat.double_sided = mat.is_two_sided();
+            pbr_mat.is_masked = mat.is_masked();
+            pbr_mat.alpha_cutoff = mat.alpha_cutoff();
 
             pbr_mat.base_color_texture =
                 extract_texture(&scene, &mat, TextureType::BaseColor, path)
