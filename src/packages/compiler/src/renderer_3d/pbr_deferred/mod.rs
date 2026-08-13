@@ -97,6 +97,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         for (i, mesh) in self.model_data.meshes.iter().enumerate() {
             let mut pass = pass_template.clone();
             pass.label = Some(format!("GBuffer {i}"));
+            
+            let material = &mesh.material;
+            if material.double_sided {
+                pass.primitive_state.cull_mode = None;
+            }
 
             match &previous_pass {
                 // Subsequent passes load the previous pass's targets.

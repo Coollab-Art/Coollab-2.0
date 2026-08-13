@@ -32,7 +32,10 @@ struct GBufferOutput {
     @location(3) world_position: vec4<f32>,
 };
 @fragment
-fn main(in: VertexOutput) -> GBufferOutput {
+fn main(
+    in: VertexOutput,
+    @builtin(front_facing) is_front: bool,
+) -> GBufferOutput {
     var out: GBufferOutput;
     
     let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
@@ -41,9 +44,17 @@ fn main(in: VertexOutput) -> GBufferOutput {
     let em_tex = textureSample(t_emissive, s_emissive, in.uv);
     
     // Tangent space normal mapping
-    let t = normalize(in.tangent);
-    let b = normalize(in.bitangent);
-    let n = normalize(in.normal);
+    var t = normalize(in.tangent);
+    var b = normalize(in.bitangent);
+    var n = normalize(in.normal);
+    
+    // Invert normals for back-facing fragments (double-sided lighting)
+    if !is_front {
+        t = -t;
+        b = -b;
+        n = -n;
+    }
+    
     let tbn = mat3x3<f32>(t, b, n);
     let mapped_normal = normalize(tbn * (nm_tex.xyz * 2.0 - 1.0));
 

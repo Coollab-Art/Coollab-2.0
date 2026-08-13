@@ -37,6 +37,7 @@ pub struct PbrMaterial {
     pub emissive_texture: Option<TextureInfo>,
 
     pub unlit: bool,
+    pub double_sided: bool,
 }
 
 impl Default for PbrMaterial {
@@ -51,6 +52,7 @@ impl Default for PbrMaterial {
             normal_texture: None,
             emissive_texture: None,
             unlit: false,
+            double_sided: false,
         }
     }
 }
@@ -267,6 +269,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
 
             // The standard way is to check the shading model, but we keep the specific glTF key as a fallback.
             pbr_mat.unlit = mat.is_unlit() || mat.get_integer_property_str("$mat.gltf.unlit").ok().flatten().unwrap_or(0) != 0;
+            
+            pbr_mat.double_sided = mat.is_two_sided();
 
             pbr_mat.base_color_texture =
                 extract_texture(&scene, &mat, TextureType::BaseColor, path)
