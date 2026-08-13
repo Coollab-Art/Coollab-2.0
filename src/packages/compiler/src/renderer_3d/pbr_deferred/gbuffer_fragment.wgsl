@@ -12,6 +12,7 @@ struct MaterialUniforms {
     emissive: vec4<f32>,
     metallic: f32,
     roughness: f32,
+    flags: u32,
 };
 
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
@@ -30,7 +31,6 @@ struct GBufferOutput {
     @location(2) composite: vec4<f32>, // Emissive writes directly to final
     @location(3) world_position: vec4<f32>,
 };
-
 @fragment
 fn main(in: VertexOutput) -> GBufferOutput {
     var out: GBufferOutput;
@@ -47,9 +47,21 @@ fn main(in: VertexOutput) -> GBufferOutput {
     let tbn = mat3x3<f32>(t, b, n);
     let mapped_normal = normalize(tbn * (nm_tex.xyz * 2.0 - 1.0));
 
-    out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
-    out.normal_roughness = vec4<f32>(mapped_normal, material.roughness * mr_tex.g);
-    out.composite = vec4<f32>(material.emissive.rgb * em_tex.rgb, 1.0);
+    let is_unlit = (material.flags & 1u) != 0u;
+
+    if is_unlit {
+        out.albedo_metallic = vec4<f32>(0.0);
+        out.normal_roughness = vec4<f32>(0.0);
+        
+        let linear_color = material.base_color.rgb * bc_tex.rgb;
+        let final_color = pow(linear_color, vec3<f32>(1.0 / 2.2));
+        
+        out.composite = vec4<f32>(final_color, 1.0);
+    } else {
+        out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
+        out.normal_roughness = vec4<f32>(mapped_normal, material.roughness * mr_tex.g);
+        out.composite = vec4<f32>(material.emissive.rgb * em_tex.rgb, 1.0);
+    }
     out.world_position = in.world_position;
     
     return out;

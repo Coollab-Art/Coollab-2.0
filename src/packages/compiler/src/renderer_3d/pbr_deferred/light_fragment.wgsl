@@ -160,8 +160,7 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let V = normalize(camera.eye_pos - world_pos);
     let NdotV = max(dot(n, V), 0.0);
 
-    var F0 = vec3<f32>(0.04);
-    F0 = mix(F0, albedo, metallic);
+    let F0 = mix(vec3<f32>(0.04), albedo, metallic);
 
     // Lighting Evaluation
     var Lo = vec3<f32>(0.0);

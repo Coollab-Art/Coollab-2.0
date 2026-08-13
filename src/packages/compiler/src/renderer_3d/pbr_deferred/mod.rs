@@ -232,7 +232,11 @@ fn lighting_pass(
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         },
-        alpha: wgpu::BlendComponent::REPLACE,
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
     });
     pass.render_size.connect(render_size);
     pass.input_pin("t_albedo")?
@@ -307,6 +311,13 @@ fn connect_material(
         .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic))))?;
     pass.input_pin("roughness")?
         .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness))))?;
+
+    let mut flags: u32 = 0;
+    if material.unlit {
+        flags |= 1;
+    }
+    pass.input_pin("flags")?
+        .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
 
     const WHITE: ColorValue = ColorValue {
         r: 1.0,

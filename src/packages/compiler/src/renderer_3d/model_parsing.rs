@@ -35,6 +35,8 @@ pub struct PbrMaterial {
     pub metallic_roughness_texture: Option<TextureInfo>,
     pub normal_texture: Option<TextureInfo>,
     pub emissive_texture: Option<TextureInfo>,
+
+    pub unlit: bool,
 }
 
 impl Default for PbrMaterial {
@@ -48,6 +50,7 @@ impl Default for PbrMaterial {
             metallic_roughness_texture: None,
             normal_texture: None,
             emissive_texture: None,
+            unlit: false,
         }
     }
 }
@@ -261,6 +264,9 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
 
             // Extract textures
             use asset_importer::TextureType;
+
+            // The standard way is to check the shading model, but we keep the specific glTF key as a fallback.
+            pbr_mat.unlit = mat.is_unlit() || mat.get_integer_property_str("$mat.gltf.unlit").ok().flatten().unwrap_or(0) != 0;
 
             pbr_mat.base_color_texture =
                 extract_texture(&scene, &mat, TextureType::BaseColor, path)
