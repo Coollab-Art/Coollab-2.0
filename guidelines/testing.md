@@ -47,7 +47,7 @@ Today that skips the model kind's `_extras_with_refs` / `_extras_with_no_refs`, 
 
 Any test folder can hold a `config.json5` listing cases, each getting its own reference image - every field is documented in [the README](../src/apps/tests/README.md#custom-test-configuration-configjson5). One rule about using it:
 
-**Don't declare `width`/`height` without a reason.** The shared 128x96 default is the right size for almost everything, and a resolution copied from somewhere else (an upstream reference render, say) is not a size *we* chose. When a test genuinely needs one, say why in a comment - `core/metal_rough_spheres` and `atomic/resize_image` are the two that do.
+**Don't declare `width`/`height` without a reason.** The shared 128x96 default is the right size for almost everything, and a resolution copied from somewhere else (an upstream reference render, say) is not a size *we* chose. When a test genuinely needs one, say why in a comment - `core/metal_rough_spheres`, `atomic/resize_image` and `compute/write_gradient` are the ones that do.
 
 ## The loop
 

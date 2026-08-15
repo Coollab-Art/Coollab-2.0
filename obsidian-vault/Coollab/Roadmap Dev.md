@@ -42,7 +42,14 @@
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
-  - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
+  - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
+- aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
+```rust
+/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
+/// arrives through a pin each frame), so it *is* the desc. See
+/// `91-IrNode Unification.md`.
+pub type OpComputePass = OpComputePassDesc;
+```
 
 ### 3D renderer
 

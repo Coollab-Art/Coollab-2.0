@@ -145,14 +145,17 @@ impl OpRenderPassDesc {
                 (None, None, None)
             };
 
-        let vertex_end = resolve_uint(ctx, &self.vertex_end, "vertex_end")?;
-        let vertex_start =
-            resolve_optional_uint(ctx, &self.vertex_start, "vertex_start")?.unwrap_or(0);
+        let vertex_end = ctx.resolve_uint(&self.vertex_end, "vertex_end")?;
+        let vertex_start = ctx
+            .resolve_optional_uint(&self.vertex_start, "vertex_start")?
+            .unwrap_or(0);
         // No pin = the identity range: a single, non-instanced draw.
-        let instance_start =
-            resolve_optional_uint(ctx, &self.instance_start, "instance_start")?.unwrap_or(0);
-        let instance_end =
-            resolve_optional_uint(ctx, &self.instance_end, "instance_end")?.unwrap_or(1);
+        let instance_start = ctx
+            .resolve_optional_uint(&self.instance_start, "instance_start")?
+            .unwrap_or(0);
+        let instance_end = ctx
+            .resolve_optional_uint(&self.instance_end, "instance_end")?
+            .unwrap_or(1);
 
         // Render pass + mipmap generation
         {
@@ -214,24 +217,6 @@ impl OpRenderPassDesc {
             .into_iter()
             .chain(depth_image)
             .collect())
-    }
-}
-
-fn resolve_uint(ctx: &mut GpuContext, pin: &InputPin<DtyUint>, pin_name: &str) -> Result<u32> {
-    match ctx.resolve_value(pin.from)? {
-        Value::Uint(v) => Ok(v.0),
-        other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
-    }
-}
-
-fn resolve_optional_uint(
-    ctx: &mut GpuContext,
-    pin: &Option<InputPin<DtyUint>>,
-    pin_name: &str,
-) -> Result<Option<u32>> {
-    match pin {
-        Some(pin) => resolve_uint(ctx, pin, pin_name).map(Some),
-        None => Ok(None),
     }
 }
 

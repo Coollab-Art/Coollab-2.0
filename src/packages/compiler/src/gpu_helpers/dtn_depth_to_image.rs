@@ -1,5 +1,5 @@
 use crate::data_graph::*;
-use crate::gpu_helpers::DtnFullscreenPass;
+use crate::gpu_helpers::DtnAllInOneFullscreenPass;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyDepth, DtyImage};
@@ -66,7 +66,8 @@ impl TypedDataNode for DtnDepthToImage {
             graph.add_node(color_attachment)
         };
 
-        let mut pass = DtnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass =
+            DtnAllInOneFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
         pass.render_size.connect(depth_size);
         pass.color_attachment.connect(color_attachment);

@@ -324,6 +324,17 @@ impl<'a> GpuContext<'a> {
         })
     }
 
+    /// Resolve a compute-pipeline pin to its linked pipeline (cheap Arc clone).
+    pub fn resolve_compute_pipeline(
+        &self,
+        from: OutputPinRef,
+    ) -> Result<std::sync::Arc<ComputePipelineData>> {
+        self.resolve_operation_data(from, "compute-pipeline", |data| match data {
+            Data::ComputePipeline(pipeline) => Some(pipeline.clone()),
+            _ => None,
+        })
+    }
+
     /// Resolve a bind-group-layout pin to its layout (cheap Arc clone).
     pub fn resolve_bind_group_layout(&self, from: OutputPinRef) -> Result<wgpu::BindGroupLayout> {
         self.resolve_operation_data(from, "bind-group-layout", |data| match data {
@@ -378,6 +389,37 @@ impl<'a> GpuContext<'a> {
             return Ok(Value::ImageSize(ImageSizeValue(self.render_size)));
         }
         self.inputs.resolve_value(from, self.variables)
+    }
+
+    /// `pin_name` names the pin in the compiler-bug error, since a `Uint` pin is
+    /// otherwise indistinguishable from its siblings in the message.
+    pub fn resolve_uint(&self, pin: &InputPin<DtyUint>, pin_name: &str) -> Result<u32> {
+        match self.resolve_value(pin.from)? {
+            Value::Uint(value) => Ok(value.0),
+            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+        }
+    }
+
+    /// `None` for an absent pin - the caller supplies that pin's identity.
+    pub fn resolve_optional_uint(
+        &self,
+        pin: &Option<InputPin<DtyUint>>,
+        pin_name: &str,
+    ) -> Result<Option<u32>> {
+        pin.as_ref()
+            .map(|pin| self.resolve_uint(pin, pin_name))
+            .transpose()
+    }
+
+    pub fn resolve_image_size(
+        &self,
+        pin: &InputPin<DtyImageSize>,
+        pin_name: &str,
+    ) -> Result<ImageSize> {
+        match self.resolve_value(pin.from)? {
+            Value::ImageSize(size) => Ok(size.0),
+            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+        }
     }
 
     /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.

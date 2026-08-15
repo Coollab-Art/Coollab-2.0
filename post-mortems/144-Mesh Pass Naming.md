@@ -4,6 +4,8 @@
 
 *Status: implemented.*
 
+*The `Pass` conclusion below still holds, but both composites were since prefixed - `DtnFullscreenPass` -> `DtnAllInOneFullscreenPass`, `DtnMeshPass` -> `DtnAllInOneMeshPass` - to make room for a compute atomic named `DtnComputePass`. See [155-All-In-One Pass Naming.md](155-All-In-One%20Pass%20Naming.md). The old names below are kept as written.*
+
 `DtnGeometryPass` and `DtnFullscreenPass` are composites that expand into a `DtnRenderPass` *plus* shader modules, bind-group layouts, bind groups, uniform buffers, vertex-buffer layouts and a `DtnRenderPipeline`. Sitting in the same namespace as the atomic `DtnRenderPass`, the shared `Pass` suffix reads as kinship between three nodes when only two are siblings, and the names say nothing about the assembly work. The starting position was that both should be renamed. The conclusion was the opposite: `Pass` was right all along, and only `Geometry` was wrong. `DtnGeometryPass` became `DtnMeshPass`; `DtnFullscreenPass` was left alone.
 
 ## Alternatives considered

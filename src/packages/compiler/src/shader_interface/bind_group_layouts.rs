@@ -6,7 +6,7 @@
 
 use super::bind_group_layout::BindGroupLayout;
 use crate::data_graph::GraphBuilder;
-use crate::ir::{DtnBindGroup, DtnBindGroupLayout, DtnRenderPipeline};
+use crate::ir::{DtnBindGroup, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{BindGroupLayoutDesc, DtyBindGroup, DtyBindGroupLayout};
 use utils::{Result, list_by_similarity};
@@ -14,11 +14,12 @@ use utils::{Result, list_by_similarity};
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no bind group, and
 /// no pipeline link). The single source both the pipeline
-/// (`add_to_pipeline`) and the bind groups (`build_bind_group`) draw from,
-/// so a bind group and the pipeline linking against it share the *same* layout
-/// node by identity. Tracks which groups got a bind group;
-/// `verify_all_bind_groups_created` catches a non-empty group the frontend
-/// forgot to fill.
+/// (`connect_to_render_pipeline` / `connect_to_compute_pipeline`) and the bind
+/// groups (`build_bind_group`) draw from, so a bind group and the pipeline
+/// linking against it share the *same* layout node by identity. Tracks which
+/// groups got a bind group; `verify_all_bind_groups_created` catches a
+/// non-empty group the frontend forgot to fill - including one handed off via
+/// `delegate_group_to_caller`, which counts as satisfied.
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
@@ -67,17 +68,45 @@ impl BindGroupLayouts {
 
     /// Connect every non-empty group's layout into the pipeline at its group
     /// index (an empty group needs no link).
-    pub fn connect_to_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
-        for (group_index, slot) in self.layout_nodes.iter().enumerate() {
-            if let Some(group_layout) = slot {
-                pipeline.add_bind_group_layout(group_index as u32, group_layout.node);
-            }
+    pub fn connect_to_render_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
+        for (group_index, node) in self.layout_pins() {
+            pipeline.add_bind_group_layout(group_index, node);
         }
+    }
+
+    /// The compute twin of `connect_to_render_pipeline`.
+    pub fn connect_to_compute_pipeline(&self, pipeline: &mut DtnComputePipeline) {
+        for (group_index, node) in self.layout_pins() {
+            pipeline.add_bind_group_layout(group_index, node);
+        }
+    }
+
+    fn layout_pins(&self) -> impl Iterator<Item = (u32, OutputPin<DtyBindGroupLayout>)> {
+        self.layout_nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(group_index, slot)| {
+                slot.as_ref()
+                    .map(|group_layout| (group_index as u32, group_layout.node))
+            })
     }
 
     /// Whether the shader declares any binding in this group.
     pub fn has_group(&self, group_index: u32) -> bool {
         matches!(self.layout_nodes.get(group_index as usize), Some(Some(_)))
+    }
+
+    /// Hand a group's layout node to a caller that builds that group's bind
+    /// group itself - `DtnComputePass` does, for the groups holding the storage
+    /// textures it allocates. Marks the group satisfied, so
+    /// `verify_all_bind_groups_created` keeps meaning "nothing was forgotten".
+    pub fn delegate_group_to_caller(
+        &mut self,
+        group_index: u32,
+    ) -> Option<OutputPin<DtyBindGroupLayout>> {
+        let slot = self.layout_nodes.get(group_index as usize)?.as_ref()?;
+        self.built[group_index as usize] = true;
+        Some(slot.node)
     }
 
     /// Add the `DtnBindGroup` for one group index, on that group's shared layout
@@ -276,7 +305,7 @@ mod tests {
             // The pipeline gets a layout pin at groups 0 and 2 (pins named after
             // their group), none at the hole.
             let mut pipeline = DtnRenderPipeline::new();
-            layouts.connect_to_pipeline(&mut pipeline);
+            layouts.connect_to_render_pipeline(&mut pipeline);
             use crate::data_graph::DataNode;
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
             assert!(pin_names.contains(&"bind_group_layout_0"));

@@ -68,7 +68,7 @@ Tell the user, in this order:
 - Invoke the `/code-review` skill on the work done this session.
 - Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
 - **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 4, redo it if things have changed significantly).
-- Once the user says they are done reviewing, and before that final tests + clippy pass, **format every changed Rust file**. Three things this recipe gets right, all easy to break:
+- Once the user says they are done reviewing, and before that final tests + clippy pass, **format every changed Rust file** - this is the *only* point in a session where anything is formatted (`guidelines/GENERAL.md`). Three things this recipe gets right, all easy to break:
   - `--edition 2024` is required - bare `rustfmt` defaults to 2015, which mis-sorts imports and errors on let-chains.
   - **Never** fall back to `cargo fmt --all`: it formats all packages *and their local path-based dependencies*, which reformats the `src-external/` forks. If it happens, revert with `git -C src-external/<fork> checkout -- .`.
   - Run it from the **repo root**, not `src/`: git prints repo-root-relative paths whatever the cwd, so from `src/` none of them would resolve.

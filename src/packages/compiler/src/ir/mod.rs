@@ -39,6 +39,8 @@ use runtime::operations::prelude::*;
 pub enum IrNode {
     // Operations.
     RenderPass(Box<DtnRenderPass>),
+    // Boxed: same reason as `RenderPass` - it carries several fat IR pin vectors.
+    ComputePass(Box<DtnComputePass>),
     FrameHistoryRead(DtnFrameHistoryRead),
     FrameHistoryWrite(DtnFrameHistoryWrite),
     // Boxed: the inline shader source / fat IR pins make them much larger than
@@ -49,6 +51,7 @@ pub enum IrNode {
     // Boxed: 4 fat IR pins make it much larger than the other variants.
     Sampler(Box<DtnSampler>),
     RenderPipeline(Box<DtnRenderPipeline>),
+    ComputePipeline(Box<DtnComputePipeline>),
     FlatColorImage(DtnFlatColorImage),
     UninitializedDepth(DtnUninitializedDepth),
     UninitializedImage(DtnUninitializedImage),
@@ -94,6 +97,7 @@ macro_rules! with_node {
     ($self:expr, $node:ident => $body:expr) => {
         match $self {
             IrNode::RenderPass($node) => $body,
+            IrNode::ComputePass($node) => $body,
             IrNode::FrameHistoryRead($node) => $body,
             IrNode::FrameHistoryWrite($node) => $body,
             IrNode::ShaderModule($node) => $body,
@@ -101,6 +105,7 @@ macro_rules! with_node {
             IrNode::BindGroup($node) => $body,
             IrNode::Sampler($node) => $body,
             IrNode::RenderPipeline($node) => $body,
+            IrNode::ComputePipeline($node) => $body,
             IrNode::FlatColorImage($node) => $body,
             IrNode::UninitializedDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,

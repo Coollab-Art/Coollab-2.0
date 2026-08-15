@@ -1,8 +1,8 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide,
+    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnDepthToImage, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, DtnSideBySide,
 };
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
@@ -58,7 +58,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     let albedo_color_attachment = make_transparent_color_attachment(graph);
     let normal_color_attachment = make_transparent_color_attachment(graph);
 
-    let mut pass = DtnMeshPass::new(
+    let mut pass = DtnAllInOneMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
         include_str!("./gbuffer_fragment.wgsl"),
     )?;
@@ -103,7 +103,7 @@ fn lighting_pass(
         graph.add_node(sampler)
     };
 
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = DtnAllInOneFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
     )?;

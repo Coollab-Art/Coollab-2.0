@@ -195,6 +195,7 @@ impl RtFunction {
 fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
+        OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
@@ -202,6 +203,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::BindGroup(desc) => Box::new(desc.clone()),
         OperationDesc::Sampler(desc) => Box::new(desc.clone()),
         OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
+        OperationDesc::ComputePipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColorImage(desc) => Box::new(desc.clone()),
         OperationDesc::LoadFile(desc) => Box::new(desc.clone()),
         OperationDesc::EmbeddedFile(desc) => Box::new(desc.clone()),

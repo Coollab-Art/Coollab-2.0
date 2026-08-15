@@ -1,6 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnFullscreenPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
+    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment,
 };
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
@@ -33,8 +34,8 @@ const TRANSPARENT: ColorValue = ColorValue {
     a: 0.0,
 };
 
-/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
-/// / composite plus depth, then a single `DtnFullscreenPass` accumulating light
+/// Deferred PBR: one G-buffer `DtnAllInOneMeshPass` per mesh writing albedo / normal
+/// / composite plus depth, then a single `DtnAllInOneFullscreenPass` accumulating light
 /// into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
@@ -76,7 +77,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .ok_or("the 'eye_pos' pin is unplugged")?;
 
         // Everything the meshes share, configured once and cloned per draw.
-        let mut pass_template = DtnMeshPass::new(
+        let mut pass_template = DtnAllInOneMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
         )?;
@@ -174,7 +175,8 @@ fn lighting_pass(
     render_size: OutputPin<DtyImageSize>,
     gbuffer: &OutputPins,
 ) -> Result<OutputPin<DtyImage>> {
-    let mut pass = DtnFullscreenPass::new(include_str!("./light_fragment.wgsl"), COMPOSITE_FORMAT)?;
+    let mut pass =
+        DtnAllInOneFullscreenPass::new(include_str!("./light_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -206,7 +208,7 @@ fn lighting_pass(
 /// pair per PBR map (a flat fallback image where the model has no map).
 fn connect_material(
     graph: &mut IrGraph,
-    pass: &mut DtnMeshPass,
+    pass: &mut DtnAllInOneMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<()> {

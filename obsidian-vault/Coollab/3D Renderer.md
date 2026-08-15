@@ -21,8 +21,8 @@
 
 ### Code
 
-- Make a dedicated node for [[Shadow Map]] generation, the way [[DtnMeshPass]] now covers the G-buffer ?
-	- Narrowed: a depth-only pass (depth attachment, no color target) is expressible on [[DtnMeshPass]] as it stands - see `143-Geometry Pass Everywhere.md`. So the open question is only whether a dedicated node earns its place over configuring one, not whether it can be built.
+- Make a dedicated node for [[Shadow Map]] generation, the way [[DtnAllInOneMeshPass]] now covers the G-buffer ?
+	- Narrowed: a depth-only pass (depth attachment, no color target) is expressible on [[DtnAllInOneMeshPass]] as it stands - see `143-Geometry Pass Everywhere.md`. So the open question is only whether a dedicated node earns its place over configuring one, not whether it can be built.
 - What does LoadModel output ? Several pins with Vertex Buffer, Index Buffer etc ? Or just one Mesh struct ? What about files that have several meshes, each with a different material ? What about materials in general ?
 - Maybe a Model File is like ISF : we generate an IrGraph from it, because the structure of the file will dictate the structure of the irgraph : how many render passes, etc. (And if we ever want hot loading of models at runtime, either we do a special node that does that and then inserts it into the irgraph for the 3D scene, or we just tell people to preload all their models and then enable/disable them, or something else, anyways that use case is not very important i don't think)
 - **About 20 model tests render a blank frame and their refs say so** - every `refs/*-model-*.png` at ~549 bytes is an all-white image. The quantization fix cleared `duck`, `avocado` and `lantern`; the rest are unrelated missing features, and the filenames name them: skinning (`simple_skin`, `recursive_skeletons`), instancing (`simple_instancing`), cameras (`cameras`, `multiple_scenes`), visibility (`cube_visibility`, `light_visibility`), primitive modes (`mesh_primitive_modes`, `primitive_mode_normals_test`). Each is a green test proving nothing until the feature exists. Grep by ref file size to get the current list.

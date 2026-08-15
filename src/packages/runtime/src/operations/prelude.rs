@@ -11,9 +11,9 @@ pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, MipmapMode, OpBindGroupDesc, OpBindGroupLayoutDesc,
-    OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc, OpUniformBufferDesc,
-    OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode, SamplerFilter, UniformDesc,
-    VertexBufferLayoutDesc,
+    OpComputePipelineDesc, OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc,
+    OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode,
+    SamplerFilter, StorageOutputDesc, UniformDesc, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};

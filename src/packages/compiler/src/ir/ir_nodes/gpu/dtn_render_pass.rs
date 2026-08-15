@@ -23,7 +23,7 @@ pub struct DtnRenderPass {
     /// `@location(N)`, and must line up with the connected pipeline's Nth
     /// `color_targets` entry. This node holds no shader to check that against -
     /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
-    /// by hand owns the correspondence. `DtnMeshPass` is the composite that
+    /// by hand owns the correspondence. `DtnAllInOneMeshPass` is the composite that
     /// reflects the fragment stage and resolves attachments by name, and it is
     /// what feeds these in location order. See `147-Color Attachments by Name.md`.
     ///

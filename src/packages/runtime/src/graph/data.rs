@@ -20,6 +20,7 @@ pub enum Data {
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
+    ComputePipeline(Arc<ComputePipelineData>),
     BindGroupLayout(BindGroupLayoutData),
     BindGroup(BindGroupData),
     Sampler(wgpu::Sampler),
@@ -74,6 +75,12 @@ pub struct CompiledShader {
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
+}
+
+/// A linked compute pipeline produced by `OpComputePipeline`.
+#[derive(Clone, Debug)]
+pub struct ComputePipelineData {
+    pub pipeline: wgpu::ComputePipeline,
 }
 
 #[derive(Clone, Debug)]

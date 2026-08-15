@@ -1,11 +1,11 @@
-//! The baseline `DtnMeshPass`: one interleaved position+normal vertex buffer, an
+//! The baseline `DtnAllInOneMeshPass`: one interleaved position+normal vertex buffer, an
 //! index buffer, and a single color target - no depth, no second pass. A shaded
 //! cube on a transparent background; the simplest thing that proves the mesh
 //! path works, so a failure here means a failure everywhere downstream.
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::wgpu;
 use values::prelude::*;
@@ -26,7 +26,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let mesh_pass = {
         let (vertices, indices) = cube_mesh();
-        let mut pass = DtnMeshPass::new(
+        let mut pass = DtnAllInOneMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;

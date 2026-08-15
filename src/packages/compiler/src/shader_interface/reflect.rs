@@ -1,8 +1,9 @@
 //! Reflects a shader module's declared interface - the shader is the source of
 //! truth for it. Three outputs: the bind-group layouts
 //! (`reflect_bind_group_layouts`), a uniform block's std140 field/offset layout
-//! (`reflect_ubo_layout`), and a vertex stage's `@location` inputs
-//! (`reflect_vertex_attributes`). See `110-Bind Groups from Shader Reflection.md`
+//! (`reflect_ubo_layout`), a vertex stage's `@location` inputs
+//! (`reflect_vertex_attributes`), and a compute stage's `@workgroup_size`
+//! (`reflect_compute_workgroup_size`). See `110-Bind Groups from Shader Reflection.md`
 //! and `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
@@ -377,6 +378,105 @@ fn reflect_field_data_type(
     })
 }
 
+/// A storage texture we allocate is freshly pooled, so its contents are
+/// undefined - reading it back is never what the author meant. Only pure
+/// `write` is accepted.
+fn storage_access(
+    access: naga::ir::StorageAccess,
+    name: &str,
+) -> Result<wgpu::StorageTextureAccess> {
+    if access == naga::ir::StorageAccess::STORE {
+        Ok(wgpu::StorageTextureAccess::WriteOnly)
+    } else {
+        Err(format!(
+            "storage texture '{name}' is declared '{}', but only 'write' is supported - a compute pass allocates a fresh texture, so there is nothing to read back",
+            if access.contains(naga::ir::StorageAccess::STORE) { "read_write" } else { "read" }
+        )
+        .into())
+    }
+}
+
+/// naga's `StorageFormat` and wgpu's `TextureFormat` are two unrelated enums
+/// here (the workspace naga fork is a different version from the one wgpu
+/// bundles - see `guidelines/glsl.md`), so the mapping is spelled out. The names
+/// match one-for-one, both being the WebGPU spec's, hence the macro.
+macro_rules! map_storage_formats {
+    ($($variant:ident),* $(,)?) => {
+        fn storage_format_to_wgpu(format: naga::ir::StorageFormat) -> wgpu::TextureFormat {
+            match format {
+                $(naga::ir::StorageFormat::$variant => wgpu::TextureFormat::$variant,)*
+            }
+        }
+    };
+}
+map_storage_formats!(
+    R8Unorm,
+    R8Snorm,
+    R8Uint,
+    R8Sint,
+    R16Uint,
+    R16Sint,
+    R16Float,
+    Rg8Unorm,
+    Rg8Snorm,
+    Rg8Uint,
+    Rg8Sint,
+    R32Uint,
+    R32Sint,
+    R32Float,
+    Rg16Uint,
+    Rg16Sint,
+    Rg16Float,
+    Rgba8Unorm,
+    Rgba8Snorm,
+    Rgba8Uint,
+    Rgba8Sint,
+    Bgra8Unorm,
+    Rgb10a2Uint,
+    Rgb10a2Unorm,
+    Rg11b10Ufloat,
+    R64Uint,
+    Rg32Uint,
+    Rg32Sint,
+    Rg32Float,
+    Rgba16Uint,
+    Rgba16Sint,
+    Rgba16Float,
+    Rgba32Uint,
+    Rgba32Sint,
+    Rgba32Float,
+    R16Unorm,
+    R16Snorm,
+    Rg16Unorm,
+    Rg16Snorm,
+    Rgba16Unorm,
+    Rgba16Snorm,
+);
+
+/// The `@workgroup_size` of the module's single `@compute` entry point - what a
+/// dispatch's workgroup counts must be derived from.
+pub fn reflect_compute_workgroup_size(module: &naga::Module) -> Result<[u32; 3]> {
+    let compute_entry_points: Vec<_> = module
+        .entry_points
+        .iter()
+        .filter(|entry_point| entry_point.stage == naga::ShaderStage::Compute)
+        .collect();
+    match compute_entry_points.as_slice() {
+        [entry_point] => Ok(entry_point.workgroup_size),
+        [] => Err("the compute shader declares no @compute entry point".into()),
+        several => Err(format!(
+            "the compute shader declares {} @compute entry points, but a pass dispatches one: {}",
+            several.len(),
+            several
+                .iter()
+                .map(|entry_point| entry_point.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into()),
+    }
+}
+
 fn reflect_global(
     module: &naga::Module,
     global: &naga::GlobalVariable,
@@ -430,6 +530,18 @@ fn reflect_global(
         (naga::AddressSpace::Handle, naga::ir::TypeInner::Sampler { comparison: false }) => {
             wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
         }
+        (
+            naga::AddressSpace::Handle,
+            naga::ir::TypeInner::Image {
+                dim: naga::ir::ImageDimension::D2,
+                arrayed: false,
+                class: naga::ir::ImageClass::Storage { format, access },
+            },
+        ) => wgpu::BindingType::StorageTexture {
+            access: storage_access(*access, &name)?,
+            format: storage_format_to_wgpu(*format),
+            view_dimension: wgpu::TextureViewDimension::D2,
+        },
         (space, inner) => {
             return Err(format!(
                 "unsupported shader binding '{name}' (address space {space:?}, type {inner:?})"
@@ -839,6 +951,80 @@ void main() { gl_Position = vec4(0.); }
                 (&vertex, wgpu::ShaderStages::VERTEX),
                 (&fragment, wgpu::ShaderStages::FRAGMENT),
             ])
+            .is_err()
+        );
+    }
+
+    const COMPUTE_WITH_STORAGE: &str = r"
+@group(0) @binding(0) var t_source: texture_2d<f32>;
+@group(0) @binding(1) var s_source: sampler;
+@group(1) @binding(0) var output_tex: texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(8, 4, 2)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    textureStore(output_tex, vec2i(id.xy), textureSampleLevel(t_source, s_source, vec2f(0.), 0.));
+}
+";
+
+    /// A `texture_storage_2d` reflects to a `StorageTexture` binding carrying the
+    /// format the shader declared - that format is what the pass allocates with.
+    #[test]
+    fn a_storage_texture_reflects_its_declared_format() {
+        let module = parse_wgsl(COMPUTE_WITH_STORAGE);
+        let layouts =
+            reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)]).unwrap();
+        assert_eq!(
+            layouts[1].entries[0].entry.ty,
+            wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            }
+        );
+    }
+
+    /// A compute pass allocates a fresh (pooled, so garbage-filled) texture, so
+    /// reading one back is never what the author meant.
+    #[test]
+    fn a_readable_storage_texture_errs() {
+        for access in ["read", "read_write"] {
+            let module = parse_wgsl(&format!(
+                r"
+@group(0) @binding(0) var output_tex: texture_storage_2d<r32float, {access}>;
+@compute @workgroup_size(1)
+fn main() {{ _ = textureLoad(output_tex, vec2i(0)); }}
+"
+            ));
+            assert!(reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)]).is_err());
+        }
+    }
+
+    #[test]
+    fn workgroup_size_comes_from_the_compute_entry_point() {
+        let module = parse_wgsl(COMPUTE_WITH_STORAGE);
+        assert_eq!(reflect_compute_workgroup_size(&module).unwrap(), [8, 4, 2]);
+    }
+
+    /// A pass dispatches one entry point, so it can't pick between several - nor
+    /// work with none.
+    #[test]
+    fn a_shader_without_exactly_one_compute_entry_point_errs() {
+        assert!(
+            reflect_compute_workgroup_size(&parse_wgsl(
+                r"
+@fragment
+fn main() -> @location(0) vec4f { return vec4f(1.); }
+"
+            ))
+            .is_err()
+        );
+        assert!(
+            reflect_compute_workgroup_size(&parse_wgsl(
+                r"
+@compute @workgroup_size(1) fn one() {}
+@compute @workgroup_size(2) fn two() {}
+"
+            ))
             .is_err()
         );
     }

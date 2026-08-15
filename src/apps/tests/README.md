@@ -90,7 +90,8 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
 
 1. Pick a group: `atomic/` for tests that exercise one node in
    isolation, `renderer_3d/` for GPU-pipeline features (passes, depth,
-   attachments, instancing, bind groups), `complex/` for tests that combine
+   attachments, instancing, bind groups), `compute/` for compute passes,
+   `complex/` for tests that combine
    several nodes.
 2. Create `src/graph_tests/<group>/<test_name>.rs` (snake_case file
    name - it becomes the test name globally), or

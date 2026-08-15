@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use utils::Result;
 use values::prelude::UintValue;
 
-/// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
+/// The vertex stage every `DtnAllInOneFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
 /// `@location(0) uv: vec2f` spanning `[0, 1]` across the visible area, Y already
 /// flipped to wgpu convention (0 at the top). A fragment that only needs
@@ -51,7 +51,7 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<std::result::Result<naga::Module, Stri
 /// the inherited `DataNode::input_pin(name)`, exactly like an atomic node's pins:
 ///
 /// ```ignore
-/// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+/// let mut pass = DtnAllInOneFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
 /// pass.render_size.connect(render_size);
 /// pass.color_attachment.connect(graph.add_node(color_attachment)?);
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
@@ -60,7 +60,7 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<std::result::Result<naga::Module, Stri
 /// ```
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
-pub struct DtnFullscreenPass {
+pub struct DtnAllInOneFullscreenPass {
     pub label: Option<String>,
     /// The pipeline's color target format - must match the connected
     /// attachment's image format, which is why `new` requires it: the caller
@@ -87,7 +87,7 @@ pub struct DtnFullscreenPass {
     interface: ShaderInterface,
 }
 
-impl DtnFullscreenPass {
+impl DtnAllInOneFullscreenPass {
     /// Reflects `fragment_wgsl`'s whole bind-group interface into named pins:
     /// one per texture binding (`DtyImage`, or depth for `texture_depth_2d`),
     /// sampler binding, and uniform-buffer *field* (typed by the reflected
@@ -107,7 +107,7 @@ impl DtnFullscreenPass {
             Self::DECLARED_PIN_NAMES,
         )?;
 
-        Ok(dtn_fullscreen_pass_with_pins!({
+        Ok(dtn_all_in_one_fullscreen_pass_with_pins!({
             label: None,
             color_format,
             blend: None,
@@ -123,7 +123,7 @@ impl DtnFullscreenPass {
     }
 }
 
-impl TypedDataNode for DtnFullscreenPass {
+impl TypedDataNode for DtnAllInOneFullscreenPass {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends the pass's IR nodes (shader modules, layouts, bind groups, UBOs,
     /// pipeline, render pass) into `graph`, returning the rendered image. All
@@ -137,7 +137,9 @@ impl TypedDataNode for DtnFullscreenPass {
             .unwrap_or("Fullscreen Pass")
             .to_owned();
 
-        let (layouts, bind_groups) =
+        // A render pass writes through attachments, never storage textures, so
+        // the reflected storage list is always empty here.
+        let (layouts, bind_groups, _) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -160,7 +162,7 @@ impl TypedDataNode for DtnFullscreenPass {
                     self.fragment_wgsl,
                     ShaderStage::Fragment,
                 )));
-            layouts.connect_to_pipeline(&mut pipeline);
+            layouts.connect_to_render_pipeline(&mut pipeline);
             graph.add_node(pipeline)
         };
 
@@ -193,7 +195,7 @@ impl TypedDataNode for DtnFullscreenPass {
 /// `color_attachment` pin, one `color_format`, no depth pin at all, and one
 /// `"color"` output. So a shader writing a different number of color outputs
 /// cannot be represented, and saying so here beats a wgpu validation failure at
-/// draw time. Multiple targets, and depth-only passes, are `DtnMeshPass`'s job.
+/// draw time. Multiple targets, and depth-only passes, are `DtnAllInOneMeshPass`'s job.
 // TODO(Compiler) a bufferless pass writing only depth (a fullscreen depth fill)
 // is inexpressible: this node would need a depth-stencil pin and an optional
 // color side before the zero-output case could be allowed through.
@@ -207,10 +209,10 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
         )
         .into()),
         [] => Err(
-            "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnMeshPass for a depth-only pass".into(),
+            "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnAllInOneMeshPass for a depth-only pass".into(),
         ),
         outputs => Err(format!(
-            "the fragment shader writes {} color outputs, but a fullscreen pass renders into a single attachment - use DtnMeshPass for multiple targets",
+            "the fragment shader writes {} color outputs, but a fullscreen pass renders into a single attachment - use DtnAllInOneMeshPass for multiple targets",
             outputs.len()
         )
         .into()),
@@ -243,7 +245,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     #[test]
     fn reflects_bindings_and_ubo_fields_into_typed_pins() {
         let pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            DtnAllInOneFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm)
+                .unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -265,7 +268,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     #[test]
     fn input_pin_with_an_undeclared_name_errs() {
         let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            DtnAllInOneFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm)
+                .unwrap();
         assert!(pass.input_pin("undeclared").is_err());
     }
 
@@ -274,7 +278,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     #[test]
     fn wrongly_typed_producer_errs_at_connect_time() {
         let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            DtnAllInOneFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm)
+                .unwrap();
         let image_producer =
             OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Image);
         assert!(
@@ -290,7 +295,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     #[test]
     fn ubo_field_colliding_with_a_binding_name_errs() {
         assert!(
-            DtnFullscreenPass::new(
+            DtnAllInOneFullscreenPass::new(
                 r"
 struct Params { t_diffuse: f32 };
 @group(0) @binding(0) var<uniform> params: Params;
@@ -331,7 +336,8 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let render_size = graph.add_node(DtnRenderSize);
         let pass = {
             let mut pass =
-                DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+                DtnAllInOneFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm)
+                    .unwrap();
             pass.render_size.connect(render_size);
             let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
             attachment.size.connect(render_size);
@@ -367,7 +373,8 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let mut graph = IrGraph::new();
         let render_size = graph.add_node(DtnRenderSize);
         let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            DtnAllInOneFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm)
+                .unwrap();
         pass.render_size.connect(render_size);
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         attachment.size.connect(render_size);

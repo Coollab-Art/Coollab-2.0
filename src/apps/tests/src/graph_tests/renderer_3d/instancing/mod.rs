@@ -1,11 +1,11 @@
-//! Covers what `DtnMeshPass` cannot get from reflection: a per-instance step
+//! Covers what `DtnAllInOneMeshPass` cannot get from reflection: a per-instance step
 //! mode, and the `instance_start`/`instance_end` pins driven by variables. One
 //! triangle in slot 0 and three per-instance offsets in slot 1 give three
 //! magenta triangles; the sidecar's sub-range overrides hide some of them.
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{prelude::DtyUint, wgpu};
 use values::prelude::*;
@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnAllInOneMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",

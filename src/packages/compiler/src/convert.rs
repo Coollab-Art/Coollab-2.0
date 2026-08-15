@@ -55,6 +55,7 @@ macro_rules! define_convert_to {
                 | DataType::MultiChannelBuffer
                 | DataType::Shader
                 | DataType::RenderPipeline
+                | DataType::ComputePipeline
                 | DataType::BindGroupLayout
                 | DataType::BindGroup
                 | DataType::Sampler

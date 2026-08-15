@@ -188,6 +188,72 @@ impl Codegen {
                     },
                 ))))
             }
+            IrNode::ComputePass(compute_pass) => {
+                let pipeline =
+                    InputPin::new(self.resolve_pin(view, memo, &compute_pass.pipeline)?);
+                let bind_groups = compute_pass
+                    .bind_groups
+                    .iter()
+                    .map(|slot| {
+                        Ok((
+                            slot.group_index,
+                            InputPin::new(self.resolve_pin(view, memo, &slot.bind_group)?),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let storage_group_layouts = compute_pass
+                    .storage_group_layouts
+                    .iter()
+                    .map(|slot| {
+                        Ok((
+                            slot.group_index,
+                            InputPin::new(self.resolve_pin(view, memo, &slot.layout)?),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                self.verify_compute_pass_bind_groups(
+                    &pipeline,
+                    &bind_groups,
+                    &storage_group_layouts,
+                )?;
+                let mut storage_outputs = Vec::with_capacity(compute_pass.storage_outputs.len());
+                for slot in &compute_pass.storage_outputs {
+                    if !storage_group_layouts
+                        .iter()
+                        .any(|(group_index, _)| *group_index == slot.output.group_index)
+                    {
+                        return Err(format!(
+                            "the compute pass writes a storage texture at group {}, but declares no storage group layout there",
+                            slot.output.group_index
+                        )
+                        .into());
+                    }
+                    storage_outputs.push(StorageOutputDesc {
+                        group_index: slot.output.group_index,
+                        binding: slot.output.binding,
+                        format: slot.output.format,
+                        size: InputPin::new(self.resolve_pin(view, memo, &slot.size)?),
+                    });
+                }
+                let workgroup_count_x =
+                    InputPin::new(self.resolve_pin(view, memo, &compute_pass.workgroup_count_x)?);
+                let workgroup_count_y =
+                    self.resolve_optional_pin(view, memo, &compute_pass.workgroup_count_y)?;
+                let workgroup_count_z =
+                    self.resolve_optional_pin(view, memo, &compute_pass.workgroup_count_z)?;
+                op_ref(self.out.add_operation(OperationDesc::ComputePass(Box::new(
+                    OpComputePassDesc {
+                        label: compute_pass.label.clone(),
+                        pipeline,
+                        bind_groups,
+                        storage_group_layouts,
+                        storage_outputs,
+                        workgroup_count_x,
+                        workgroup_count_y,
+                        workgroup_count_z,
+                    },
+                ))))
+            }
             IrNode::FrameHistoryWrite(node) => {
                 let image = self.resolve_pin(view, memo, &node.image)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
@@ -257,26 +323,8 @@ impl Codegen {
             IrNode::RenderPipeline(node) => {
                 let vertex_shader = self.resolve_pin(view, memo, &node.vertex_shader)?;
                 let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
-                // The desc's layout array is positional (index = `@group(N)`, a
-                // wgpu requirement; `None` is an empty group), rebuilt here from
-                // the node's order-independent slot pairs.
-                // See `130-Node Construction API.md`.
-                let mut bind_group_layouts = Vec::new();
-                for slot in &node.bind_group_layouts {
-                    let index = slot.group_index as usize;
-                    if index >= bind_group_layouts.len() {
-                        bind_group_layouts.resize(index + 1, None);
-                    }
-                    if bind_group_layouts[index].is_some() {
-                        return Err(format!(
-                            "the pipeline links two bind group layouts at group {}",
-                            slot.group_index
-                        )
-                        .into());
-                    }
-                    bind_group_layouts[index] =
-                        Some(InputPin::new(self.resolve_pin(view, memo, &slot.layout)?));
-                }
+                let bind_group_layouts =
+                    self.codegen_pipeline_layouts(view, memo, &node.bind_group_layouts)?;
                 op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
                     OpRenderPipelineDesc {
                         label: node.label.clone(),
@@ -287,6 +335,18 @@ impl Codegen {
                         depth_stencil: node.depth_stencil_state.clone(),
                         bind_group_layouts,
                         vertex_buffer_layouts: node.vertex_buffer_layouts.clone(),
+                    },
+                )))
+            }
+            IrNode::ComputePipeline(node) => {
+                let compute_shader = self.resolve_pin(view, memo, &node.compute_shader)?;
+                let bind_group_layouts =
+                    self.codegen_pipeline_layouts(view, memo, &node.bind_group_layouts)?;
+                op_ref(self.out.add_operation(OperationDesc::ComputePipeline(
+                    OpComputePipelineDesc {
+                        label: node.label.clone(),
+                        compute_shader: InputPin::new(compute_shader),
+                        bind_group_layouts,
                     },
                 )))
             }
@@ -835,6 +895,94 @@ impl Codegen {
         })
     }
 
+    /// A pipeline desc's layout array is positional (index = `@group(N)`, a wgpu
+    /// requirement; `None` is an empty group), rebuilt here from the node's
+    /// order-independent slot pairs. Shared by both pipeline kinds.
+    /// See `130-Node Construction API.md`.
+    fn codegen_pipeline_layouts(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        slots: &[BindGroupLayoutSlot],
+    ) -> Result<Vec<Option<InputPin<DtyBindGroupLayout>>>> {
+        let mut layouts = Vec::new();
+        for slot in slots {
+            let index = slot.group_index as usize;
+            if index >= layouts.len() {
+                layouts.resize(index + 1, None);
+            }
+            if layouts[index].is_some() {
+                return Err(format!(
+                    "the pipeline links two bind group layouts at group {}",
+                    slot.group_index
+                )
+                .into());
+            }
+            layouts[index] = Some(InputPin::new(self.resolve_pin(view, memo, &slot.layout)?));
+        }
+        Ok(layouts)
+    }
+
+    /// The compute twin of `verify_render_pass_bind_groups`, with one extra rule:
+    /// a `Some` pipeline slot is covered by *either* a pre-built bind group *or*
+    /// a storage-group layout the pass builds its own group from - exactly one of
+    /// the two, never both.
+    fn verify_compute_pass_bind_groups(
+        &self,
+        pipeline: &InputPin<DtyComputePipeline>,
+        bind_groups: &[(u32, InputPin<DtyBindGroup>)],
+        storage_group_layouts: &[(u32, InputPin<DtyBindGroupLayout>)],
+    ) -> Result<()> {
+        let OutputPinRef::Operation { op, .. } = pipeline.from else {
+            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+        };
+        let OperationDesc::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
+            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+        };
+        let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
+        let mut cover = |group_index: u32, layout_from: OutputPinRef| -> Result<()> {
+            let slot = group_index as usize;
+            let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
+                return Err(format!(
+                    "the compute pass binds group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
+                )
+                .into());
+            };
+            if covered[slot] {
+                return Err(format!("the compute pass binds group {group_index} twice").into());
+            }
+            covered[slot] = true;
+            if layout_from != layout.from {
+                return Err(format!(
+                    "the compute pass's group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the two don't share their layout node"
+                )
+                .into());
+            }
+            Ok(())
+        };
+        for (group_index, bind_group_pin) in bind_groups {
+            let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
+                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+            };
+            let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+            };
+            cover(*group_index, bind_group_desc.layout.from)?;
+        }
+        for (group_index, layout_pin) in storage_group_layouts {
+            cover(*group_index, layout_pin.from)?;
+        }
+        for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
+            if layout.is_some() && !covered[slot] {
+                return Err(format!(
+                    "the pipeline links a bind group layout at group {slot} but the compute pass binds nothing there"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     /// A render pass's bind groups each carry the `@group(N)` they are set at,
     /// but nothing in the runtime checks the bind group was built *for* that
     /// group; error unless group N's bind group sits on the *same* layout op
@@ -909,6 +1057,8 @@ fn is_operation(node: &IrNode) -> bool {
     // Exhaustive (no `_`) so a new node variant forces a deliberate choice here.
     match node {
         IrNode::RenderPass(_)
+        | IrNode::ComputePass(_)
+        | IrNode::ComputePipeline(_)
         | IrNode::FrameHistoryRead(_)
         | IrNode::FrameHistoryWrite(_)
         | IrNode::ShaderModule(_)

@@ -8,7 +8,7 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
+    DtnAllInOneMeshPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
 };
 use compiler::ir::*;
 use compiler::pin::*;
@@ -47,7 +47,8 @@ fn near_yellow_triangle(
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
+    let mut pass =
+        DtnAllInOneMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
     pass.label = Some("Near yellow triangle".into());
     pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
@@ -93,7 +94,8 @@ fn far_blue_quad(
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
+    let mut pass =
+        DtnAllInOneMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
     pass.label = Some("Far blue quad".into());
     pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));

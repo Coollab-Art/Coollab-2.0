@@ -1,11 +1,11 @@
 //! The only test where a **mesh pass samples a texture** - so the only one where
-//! `DtnMeshPass::new` reflects a texture/sampler bind group *and* vertex
+//! `DtnAllInOneMeshPass::new` reflects a texture/sampler bind group *and* vertex
 //! attributes out of the same shader pair.
 
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
@@ -58,7 +58,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnAllInOneMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",

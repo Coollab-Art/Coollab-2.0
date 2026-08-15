@@ -16,4 +16,5 @@ pub enum ShaderLanguage {
 pub enum ShaderStage {
     Vertex,
     Fragment,
+    Compute,
 }

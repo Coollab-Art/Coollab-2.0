@@ -1,8 +1,11 @@
 //! A shader's reflected bind-group interface, flattened into one
-//! name-addressed pin per shader entry - a texture, a sampler, or an individual
-//! field of a uniform-buffer. Shared by the pass composites (`DtnFullscreenPass`,
-//! `DtnMeshPass`) so a pass's pin surface is derived in exactly one place;
-//! see `141-Geometry Pass Node.md`.
+//! name-addressed pin per shader entry it reads - a texture, a sampler, or an
+//! individual field of a uniform-buffer - plus the storage textures it *writes*,
+//! which get no pin because the pass allocates them
+//! (`154-Compute Storage Outputs.md`).
+//! Shared by the pass composites (`DtnAllInOneFullscreenPass`,
+//! `DtnAllInOneMeshPass`, `DtnAllInOneComputePass`) so a pass's pin surface is
+//! derived in exactly one place; see `141-Geometry Pass Node.md`.
 
 use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
@@ -26,6 +29,9 @@ pub(crate) struct ShaderInterface {
     /// One per uniform-buffer binding; `add_to_graph` builds each into a
     /// `DtnUniformBuffer` holding that buffer's field pins.
     ubos: Vec<UboBinding>,
+    /// One per storage-texture binding. These get no input pin: the pass
+    /// *allocates* what it writes, so they are outputs (see `StorageOutputSlot`).
+    storage_textures: Vec<StorageTextureBinding>,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +39,14 @@ struct UboBinding {
     group_index: u32,
     binding_name: String,
     layout: UboLayout,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct StorageTextureBinding {
+    pub group_index: u32,
+    pub binding: u32,
+    pub name: String,
+    pub format: wgpu::TextureFormat,
 }
 
 impl ShaderInterface {
@@ -50,6 +64,7 @@ impl ShaderInterface {
 
         let mut inputs = Vec::new();
         let mut ubos = Vec::new();
+        let mut storage_textures = Vec::new();
         for (group_index, layout) in bind_group_layouts.iter().enumerate() {
             let group_index = group_index as u32;
             for entry in &layout.entries {
@@ -75,6 +90,14 @@ impl ShaderInterface {
                     wgpu::BindingType::Sampler(_) => {
                         inputs.push(InputPin::new_typed(entry.name.clone(), DataType::Sampler));
                     }
+                    wgpu::BindingType::StorageTexture { format, .. } => {
+                        storage_textures.push(StorageTextureBinding {
+                            group_index,
+                            binding: entry.entry.binding,
+                            name: entry.name.clone(),
+                            format,
+                        });
+                    }
                     ref other => {
                         return Err(format!(
                             "unsupported binding type for shader input '{}': {other:?}",
@@ -87,29 +110,43 @@ impl ShaderInterface {
         }
 
         verify_input_names_are_unique(&inputs, reserved_pin_names)?;
+        verify_storage_groups_are_pure(&bind_group_layouts, &storage_textures)?;
 
         Ok((
             Self {
                 bind_group_layouts,
                 ubos,
+                storage_textures,
             },
             inputs,
         ))
     }
 
+    /// The storage textures the shader writes through, in group/binding order -
+    /// the pass's outputs, since it allocates them.
+    pub(crate) fn storage_textures(&self) -> &[StorageTextureBinding] {
+        &self.storage_textures
+    }
+
     /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
     /// uniform block (each `inputs` field pin moves into its buffer), the shared
-    /// layout nodes, and one bind group per non-empty group. Returns the layouts
-    /// (to `connect_to_pipeline`) and the `(group index, bind group)` pairs (to
-    /// add to the pass). Every pin in `inputs` must be connected: their producers are
-    /// forwarded into the bind groups here, so they can't wait for codegen.
-    #[allow(clippy::type_complexity)] // The tuple spells `add_bind_group`'s two arguments; an alias would hide them.
+    /// layout nodes, and one bind group per non-empty group *except* the groups
+    /// holding storage textures, which the pass builds itself. Returns the
+    /// layouts (to connect to the pipeline), the `(group index, bind group)`
+    /// pairs to add to the pass, and the storage textures it must allocate.
+    /// Every pin in `inputs` must be connected: their producers are forwarded
+    /// into the bind groups here, so they can't wait for codegen.
+    #[allow(clippy::type_complexity)] // The tuple spells the pass's three wiring steps; an alias would hide them.
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,
         inputs: Vec<InputPin<TypedAtConstruction>>,
         label_prefix: &str,
-    ) -> Result<(BindGroupLayouts, Vec<(u32, OutputPin<DtyBindGroup>)>)> {
+    ) -> Result<(
+        BindGroupLayouts,
+        Vec<(u32, OutputPin<DtyBindGroup>)>,
+        Vec<StorageTextureBinding>,
+    )> {
         let (mut entries_per_group, mut ubo_field_pins) =
             sort_inputs_to_destinations(inputs, &self.bind_group_layouts, &self.ubos)?;
 
@@ -131,10 +168,15 @@ impl ShaderInterface {
 
         let mut layouts =
             BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, label_prefix);
+        for storage_texture in &self.storage_textures {
+            layouts.delegate_group_to_caller(storage_texture.group_index);
+        }
         let mut bind_groups = Vec::new();
         for (group_index, entries) in entries_per_group.into_iter().enumerate() {
             if entries.is_empty() {
-                continue; // An empty group has no layout node and needs no bind group.
+                // An empty group has no layout node and needs no bind group; a
+                // storage group has no entries here either, and is the pass's.
+                continue;
             }
             bind_groups.push(layouts.build_bind_group(
                 graph,
@@ -145,8 +187,31 @@ impl ShaderInterface {
         }
         layouts.verify_all_bind_groups_created()?;
 
-        Ok((layouts, bind_groups))
+        Ok((layouts, bind_groups, self.storage_textures))
     }
+}
+
+/// A group holding a storage texture is built by the pass (it owns the
+/// textures), so it cannot also hold bindings the pass knows nothing about.
+/// Mixed groups are a later relaxation; today the shader author splits them.
+fn verify_storage_groups_are_pure(
+    bind_group_layouts: &[BindGroupLayout],
+    storage_textures: &[StorageTextureBinding],
+) -> Result<()> {
+    for storage_texture in storage_textures {
+        let entries = &bind_group_layouts[storage_texture.group_index as usize].entries;
+        if let Some(offender) = entries
+            .iter()
+            .find(|entry| !matches!(entry.entry.ty, wgpu::BindingType::StorageTexture { .. }))
+        {
+            return Err(format!(
+                "@group({}) holds the storage texture '{}' alongside '{}' - a group with storage textures may hold nothing else, since the pass builds it. Move '{}' to another @group",
+                storage_texture.group_index, storage_texture.name, offender.name, offender.name
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 /// The block may be declared in any stage (a camera block in the vertex shader,
