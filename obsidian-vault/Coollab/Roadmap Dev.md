@@ -8,8 +8,6 @@
 
 - ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
 
-- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?). Maybe always create a folder if we have a json5 ?
-
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
 
@@ -54,8 +52,6 @@ pub type OpComputePass = OpComputePassDesc;
 ### 3D renderer
 
 - merge into main : 
-
-- turn this into a data node: compiler::renderer_3d::compile_scene
 
 - **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
 	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.

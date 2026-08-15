@@ -20,6 +20,10 @@ use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests};
 use crate::test_kind::Kind;
+use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::ir::DtnRenderSize;
+use compiler::plug_unwired_value_inputs_with_variables;
+use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
 use std::path::Path;
 
@@ -42,8 +46,22 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
         folder: test.folder,
         kind: Kind::Model,
         test_cases,
-        build_node: Box::new(move || {
-            compiler::renderer_3d::compile_scene(&path).map_err(Into::into)
-        }),
+        build_node: Box::new(move || build_scene_graph(&path)),
     })
+}
+
+/// The scene's camera pins become blackboard variables, so each case's
+/// `config.json5` frames the model by overriding `orbit` / `target`.
+fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+    let mut parent = DataGraph::new();
+    let render_size = parent.add_node(DtnRenderSize);
+
+    let mut scene = DtnScene::new(path);
+    scene.render_size.connect(render_size);
+    plug_unwired_value_inputs_with_variables(&mut parent, &mut scene)?;
+
+    let image = parent.add_node(scene);
+    parent.set_output(image);
+
+    Ok(Box::new(parent))
 }
