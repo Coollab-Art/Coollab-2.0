@@ -136,7 +136,7 @@ fn translate(
 }
 
 impl DataGraph {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()

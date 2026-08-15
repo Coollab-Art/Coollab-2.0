@@ -19,7 +19,7 @@
 
 use crate::data_graph::DataNode;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::{Result, list_by_similarity};
+use utils::{Error, Result, list_by_similarity};
 use values::prelude::ValueMetadata;
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -306,6 +306,14 @@ impl<K: StaticPinKind> InputPin<K> {
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)
     }
+
+    /// `producer()` for a pin the node cannot expand without. Prefer it over
+    /// spelling the message by hand: the pin already knows its name, so a
+    /// hand-written one is a copy that can drift from the field identifier the
+    /// derive named it after. See `157-Shared Compiler Helpers.md`.
+    pub fn require_producer(&self) -> Result<OutputPin<K>> {
+        self.producer().ok_or_else(|| unplugged(&self.name))
+    }
 }
 
 impl InputPin<TypedAtConstruction> {
@@ -314,6 +322,11 @@ impl InputPin<TypedAtConstruction> {
     pub fn producer(&self) -> Option<OutputPin<TypedAtConstruction>> {
         self.from
             .map(|address| OutputPin::new_typed(address, self.data_type()))
+    }
+
+    /// The runtime-typed counterpart of the statically-typed `require_producer`.
+    pub fn require_producer(&self) -> Result<OutputPin<TypedAtConstruction>> {
+        self.producer().ok_or_else(|| unplugged(&self.name))
     }
 
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
@@ -339,6 +352,13 @@ impl InputPin<TypedAtConstruction> {
         pin.from = Some(producer.address);
         pin
     }
+}
+
+/// An `Option` pin spells absence as `None`, so a pin that exists and is
+/// unplugged is a forgotten connection rather than a default - hence the fix the
+/// message proposes. See `guidelines/ir-architecture.md`.
+fn unplugged(pin_name: &str) -> Error {
+    format!("the '{pin_name}' pin is unplugged - connect it before expanding the node").into()
 }
 
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the

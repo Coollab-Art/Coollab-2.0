@@ -48,7 +48,7 @@ impl DtnScene {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -57,18 +57,9 @@ impl DtnScene {
 impl TypedDataNode for DtnScene {
     type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let render_size = self
-            .render_size
-            .producer()
-            .ok_or("the 'render_size' pin is unplugged")?;
-        let orbit = self
-            .orbit
-            .producer()
-            .ok_or("the 'orbit' pin is unplugged")?;
-        let target = self
-            .target
-            .producer()
-            .ok_or("the 'target' pin is unplugged")?;
+        let render_size = self.render_size.require_producer()?;
+        let orbit = self.orbit.require_producer()?;
+        let target = self.target.require_producer()?;
 
         let camera = {
             let mut camera = DtnOrbitCamera::new();

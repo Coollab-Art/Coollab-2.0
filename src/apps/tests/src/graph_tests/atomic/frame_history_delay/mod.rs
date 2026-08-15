@@ -6,6 +6,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::image::flat_color_fallback;
 use compiler::ir::*;
 use compiler::shadertoy::DtnShadertoy;
 use runtime::operations::prelude::FrameHistoryId;
@@ -31,7 +32,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
     let delayed_image = {
-        let mut delayed_image = DtnFrameHistoryRead::new(history_id, magenta_fallback());
+        let mut delayed_image = DtnFrameHistoryRead::new(
+            history_id,
+            flat_color_fallback(ColorValue::new(1., 0., 1., 1.)),
+        );
         delayed_image
             .frames_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO))));
@@ -40,20 +44,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     graph.set_output(delayed_image);
     Ok(Box::new(graph))
-}
-
-fn magenta_fallback() -> DataGraph {
-    let mut graph = DataGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
-    let size = graph.add_node(DtnRenderSize);
-    let flat_color = {
-        let mut flat_color = DtnFlatColorImage::new();
-        flat_color.color.connect(color);
-        flat_color.size.connect(size);
-        graph.add_node(flat_color)
-    };
-    graph.set_output(flat_color);
-    graph
 }
 
 const FRAMES_AGO: i32 = 10;

@@ -5,7 +5,7 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::{ImageSizeComponent, MipmapMode, SamplerFilter};
@@ -23,16 +23,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(image)
     };
 
-    let sampler = {
-        let mut sampler = DtnSampler::new();
-        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
-        sampler.magnification.connect(linear);
-        sampler.minification.connect(linear);
-        sampler
-            .mipmap_mode
-            .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
-        graph.add_node(sampler)
-    };
+    let sampler = graph.add_node(DtnConstantSampler::new(
+        SamplerFilter::Linear,
+        MipmapMode::Linear,
+        NO_ANISOTROPY,
+    ));
 
     let dimension = |graph: &mut DataGraph, component| {
         let mut extract = DtnImageSizeComponent::new(component);

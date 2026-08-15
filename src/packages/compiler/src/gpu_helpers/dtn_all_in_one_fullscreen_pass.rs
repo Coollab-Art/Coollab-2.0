@@ -117,7 +117,7 @@ impl DtnAllInOneFullscreenPass {
         }))
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", DataType::Image)]
     }
@@ -171,10 +171,7 @@ impl TypedDataNode for DtnAllInOneFullscreenPass {
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
             render_pass.render_size = self.render_size;
-            let color_attachment = self
-                .color_attachment
-                .producer()
-                .ok_or("the 'color_attachment' pin is unplugged - connect it before expand_into")?;
+            let color_attachment = self.color_attachment.require_producer()?;
             render_pass.add_color_attachment("color", color_attachment);
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass

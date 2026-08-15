@@ -1,21 +1,16 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{
-    DtnConstant, DtnConvertTimeToFloat, DtnRenderPass, DtnRenderPipeline, DtnRenderSize,
-    DtnShaderModule, DtnUniformBuffer, DtnVariable, IrGraph, UniformProducers,
+    DtnConstant, DtnConvertTimeToFloat, DtnRenderSize, DtnVariable, IrGraph, UniformProducers,
 };
 use crate::pin::{IntoOutputPin, OutputPin, OutputPinSpec};
 use runtime::operations::{
-    prelude::{
-        DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, DtyUniformBuffer, ShaderStage,
-        TimeComponent, TimeUnit,
-    },
+    prelude::{DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, TimeComponent, TimeUnit},
     wgpu,
 };
-use std::sync::LazyLock;
 use utils::{Error, Result, contains_keyword};
 use values::prelude::{
-    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, UintValue,
-    ValueWithMetadata, Vec4Value,
+    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata,
+    Vec4Value,
 };
 use variables::prelude::{NamedVariable, VariableId};
 
@@ -24,27 +19,19 @@ use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, data_type_of_glsl_type,
     glsl_to_naga_module, naga_module_to_wgsl,
 };
-use crate::gpu_helpers::DtnInitialColorAttachment;
-use crate::shader_interface::BindGroupLayouts;
-use crate::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
+use crate::gpu_helpers::{DtnAllInOneFullscreenPass, DtnInitialColorAttachment};
 
-/// The uniform block the Shadertoy codegen declares - emitted into the GLSL and
-/// reflected back by that name (`reflect_ubo_layout`).
+/// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
+/// reflected back out of the compiled fragment by `DtnAllInOneFullscreenPass`,
+/// which turns each field into a pin the uniform producers connect to by name.
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
 
 // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
 // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
 // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-const VERTEX_WGSL: &str = include_str!("./vertex.wgsl");
-
-/// [`VERTEX_WGSL`] parsed once for the process rather than once per Shadertoy -
-/// the source is a constant, so every parse would produce the same module.
-static VERTEX_MODULE: LazyLock<std::result::Result<naga::Module, String>> = LazyLock::new(|| {
-    naga::front::wgsl::parse_str(VERTEX_WGSL)
-        .map_err(|error| format!("failed to parse the Shadertoy vertex shader: {error}"))
-});
-
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
@@ -62,7 +49,7 @@ impl DtnShadertoy {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -329,89 +316,9 @@ void main()
     }
 }
 
-fn create_ubo_node(
-    isf_name: &str,
-    uniforms: UniformProducers,
-    fragment_module: &naga::Module,
-    graph: &mut IrGraph,
-) -> Result<OutputPin<DtyUniformBuffer>> {
-    let layout = reflect_ubo_layout(fragment_module, UBO_NAME)?;
-    let mut ubo = DtnUniformBuffer::new(layout);
-    ubo.label = Some(format!("Uniforms ({isf_name})"));
-    ubo.connect_uniforms(uniforms)?;
-    Ok(graph.add_node(ubo))
-}
-
-pub(super) fn create_render_pass_node(
-    isf_name: &str,
-    fragment_module: &naga::Module,
-    ubo: OutputPin<DtyUniformBuffer>,
-    graph: &mut IrGraph,
-) -> Result<OutputPin<DtyImage>> {
-    // Create the shader node
-    let label = format!("'{isf_name}'");
-
-    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(VERTEX_WGSL, ShaderStage::Vertex));
-    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
-        naga_module_to_wgsl(fragment_module)?,
-        ShaderStage::Fragment,
-    ));
-    let vertex_module = VERTEX_MODULE.as_ref().map_err(String::clone)?;
-    let reflected_layouts = reflect_bind_group_layouts(&[
-        (vertex_module, wgpu::ShaderStages::VERTEX),
-        (fragment_module, wgpu::ShaderStages::FRAGMENT),
-    ])?;
-    let mut layouts = BindGroupLayouts::add_to_graph(graph, reflected_layouts, &label);
-    let (group_index, bind_group) = layouts.build_bind_group(
-        graph,
-        BIND_GROUP_INDEX,
-        Some(format!("{label} bind group")),
-        vec![(UBO_NAME.to_owned(), ubo.into_output_pin())],
-    )?;
-    layouts.verify_all_bind_groups_created()?;
-    let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
-        pipeline.label = Some(format!("{label} pipeline"));
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-        pipeline.vertex_shader.connect(vertex_shader);
-        pipeline.fragment_shader.connect(fragment_shader);
-        layouts.connect_to_render_pipeline(&mut pipeline);
-        graph.add_node(pipeline)
-    };
-
-    let render_size = graph.add_node(DtnRenderSize);
-
-    let color_attachment = {
-        let mut color_attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-        color_attachment.size.connect(render_size);
-        color_attachment
-            .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-        graph.add_node(color_attachment)?
-    };
-
-    let render_pass = {
-        let mut render_pass = DtnRenderPass::new();
-        render_pass.label = Some(label);
-        render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
-        // Bufferless fullscreen triangle.
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
-        render_pass.add_bind_group(group_index, bind_group);
-        render_pass.add_color_attachment("color", color_attachment);
-        graph.add_node(render_pass)
-    };
-    render_pass
-        .output_pin_named("color")?
-        .try_typed::<DtyImage>()
-}
-
 impl TypedDataNode for DtnShadertoy {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the shader's whole pass (UBO, pipeline, render pass) into
-    /// `graph`, returning the rendered image.
+    /// Compiles the Shadertoy GLSL and appends the fullscreen pass rendering it.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
         // image-dependent passes (image-call expansion, sampler aliasing) run later in
@@ -439,10 +346,27 @@ impl TypedDataNode for DtnShadertoy {
             naga::ShaderStage::Fragment,
             Default::default(),
         )?;
-        let ubo = create_ubo_node(isf_name, uniforms, &fragment_module, graph)?;
-
         // TODO(ISF) debug option to print the graph and surface the output
 
-        create_render_pass_node(isf_name, &fragment_module, ubo, graph)
+        // The composite reflects the same UBO block out of the fragment WGSL and
+        // builds it, so each `uniforms` producer connects to its field by name.
+        let mut pass =
+            DtnAllInOneFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
+        pass.label = Some(format!("'{isf_name}'"));
+        let render_size = graph.add_node(DtnRenderSize);
+        pass.render_size.connect(render_size);
+        let color_attachment = {
+            let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+            attachment.size.connect(render_size);
+            attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+            graph.add_node(attachment)?
+        };
+        pass.color_attachment.connect(color_attachment);
+        for (field, producer) in uniforms {
+            pass.input_pin(&field)?.connect(producer)?;
+        }
+        graph.add_node(pass)
     }
 }

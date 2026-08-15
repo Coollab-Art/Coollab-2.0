@@ -266,12 +266,7 @@ fn sort_inputs_to_destinations(
     let mut ubo_field_pins = UboFieldPins::new();
     for pin in inputs {
         if let Some(group_index) = binding_group_of(&pin.name) {
-            let producer = pin.producer().ok_or_else(|| {
-                format!(
-                    "the '{}' input is unplugged - connect it before expanding the pass",
-                    pin.name
-                )
-            })?;
+            let producer = pin.require_producer()?;
             entries_per_group[group_index as usize].push((pin.name, producer));
         } else if let Some(ubo) = ubos
             .iter()

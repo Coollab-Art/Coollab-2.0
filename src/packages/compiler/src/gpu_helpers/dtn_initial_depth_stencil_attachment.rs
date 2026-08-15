@@ -34,7 +34,7 @@ impl DtnInitialDepthStencilAttachment {
         })
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new(
             "attachment",
@@ -46,14 +46,9 @@ impl DtnInitialDepthStencilAttachment {
 impl TypedDataNode for DtnInitialDepthStencilAttachment {
     type Outputs = Result<OutputPin<DtyDepthStencilAttachment>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let size = self
-            .size
-            .producer()
-            .ok_or("the 'size' pin is unplugged - connect it before expand_into")?;
+        let size = self.size.require_producer()?;
         let clear_depth = match &self.clear_depth {
-            Some(pin) => pin
-                .producer()
-                .ok_or("the 'clear_depth' pin is unplugged - connect it before expand_into")?,
+            Some(pin) => pin.require_producer()?,
             None => graph.add_node(DtnConstant::new(FloatValue(FAR_PLANE))),
         };
 

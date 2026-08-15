@@ -81,7 +81,7 @@ impl DtnAllInOneComputePass {
         }))
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.interface
             .storage_textures()
@@ -127,22 +127,24 @@ impl TypedDataNode for DtnAllInOneComputePass {
                 &mut pass,
                 &mut layouts,
                 &storage_textures,
-                required(&self.output_size)?,
+                self.output_size.require_producer()?,
             )?;
 
             let count_x = workgroup_count_for(
                 graph,
-                required(&self.invocation_count_x)?,
+                self.invocation_count_x.require_producer()?,
                 self.workgroup_size[0],
             )?;
             pass.workgroup_count_x.connect(count_x);
             // Absent = one invocation = one workgroup, so no nodes at all.
             if let Some(pin) = &self.invocation_count_y {
-                let count = workgroup_count_for(graph, required(pin)?, self.workgroup_size[1])?;
+                let count =
+                    workgroup_count_for(graph, pin.require_producer()?, self.workgroup_size[1])?;
                 pass.set_workgroup_count_y(count);
             }
             if let Some(pin) = &self.invocation_count_z {
-                let count = workgroup_count_for(graph, required(pin)?, self.workgroup_size[2])?;
+                let count =
+                    workgroup_count_for(graph, pin.require_producer()?, self.workgroup_size[2])?;
                 pass.set_workgroup_count_z(count);
             }
             graph.add_node(pass)
@@ -178,18 +180,6 @@ fn add_storage_outputs(
                 format!("the shader declares no bindings in group {group_index} (compiler bug)")
                     .into()
             })
-    })
-}
-
-/// A pin must be connected before the node is inserted - for an `Option` pin,
-/// absence is spelled `None`, so an unplugged one is a forgotten connection.
-fn required<K: StaticPinKind>(pin: &InputPin<K>) -> Result<OutputPin<K>> {
-    pin.producer().ok_or_else(|| {
-        format!(
-            "the '{}' pin is unplugged - connect it before expand_into",
-            pin.name
-        )
-        .into()
     })
 }
 

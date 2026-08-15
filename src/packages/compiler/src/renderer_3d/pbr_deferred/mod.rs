@@ -1,16 +1,16 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment,
+    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnConstantSampler, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, NO_ANISOTROPY,
 };
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
-    DtnFlatColorImage, DtnLoadFile, DtnSampler, IrGraph, default_depth_stencil_state,
+    DtnFlatColorImage, DtnLoadFile, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::{MeshData, TextureInfo, TextureSource};
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyImageSize, DtyMat4, DtySampler, DtyVec3, MipmapMode, SamplerFilter,
+    DataType, DtyImage, DtyImageSize, DtyMat4, DtyVec3, MipmapMode, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use utils::Result;
@@ -27,12 +27,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// rendered with.
 const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
 
-const TRANSPARENT: ColorValue = ColorValue {
-    r: 0.0,
-    g: 0.0,
-    b: 0.0,
-    a: 0.0,
-};
+const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
 
 /// Deferred PBR: one G-buffer `DtnAllInOneMeshPass` per mesh writing albedo / normal
 /// / composite plus depth, then a single `DtnAllInOneFullscreenPass` accumulating light
@@ -54,7 +49,7 @@ impl DtnPbrDeferredRenderer {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -63,18 +58,9 @@ impl DtnPbrDeferredRenderer {
 impl TypedDataNode for DtnPbrDeferredRenderer {
     type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let render_size = self
-            .render_size
-            .producer()
-            .ok_or("the 'render_size' pin is unplugged")?;
-        let view_proj = self
-            .view_proj
-            .producer()
-            .ok_or("the 'view_proj' pin is unplugged")?;
-        let eye_pos = self
-            .eye_pos
-            .producer()
-            .ok_or("the 'eye_pos' pin is unplugged")?;
+        let render_size = self.render_size.require_producer()?;
+        let view_proj = self.view_proj.require_producer()?;
+        let eye_pos = self.eye_pos.require_producer()?;
 
         // Everything the meshes share, configured once and cloned per draw.
         let mut pass_template = DtnAllInOneMeshPass::new(
@@ -234,19 +220,9 @@ fn connect_material(
     pass.input_pin("roughness")?
         .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness))))?;
 
-    const WHITE: ColorValue = ColorValue {
-        r: 1.0,
-        g: 1.0,
-        b: 1.0,
-        a: 1.0,
-    };
+    const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
-    const FLAT_NORMAL: ColorValue = ColorValue {
-        r: 0.5,
-        g: 0.5,
-        b: 1.0,
-        a: 1.0,
-    };
+    const FLAT_NORMAL: ColorValue = ColorValue::new(0.5, 0.5, 1.0, 1.0);
     for (name, texture, fallback) in [
         ("base_color", &material.base_color_texture, WHITE),
         (
@@ -262,17 +238,20 @@ fn connect_material(
                 texture_image(graph, texture),
                 // A model texture is minified across a whole mesh, so it wants
                 // the mip chain and anisotropy at grazing angles.
-                sampler(
-                    graph,
+                graph.add_node(DtnConstantSampler::new(
                     texture.magnification,
                     texture.mipmap_mode,
                     MODEL_TEXTURE_ANISOTROPY,
-                ),
+                )),
             ),
             None => (
                 flat_fallback_image(graph, render_size, fallback),
                 // A flat fallback is one colour - filtering it is pointless.
-                sampler(graph, SamplerFilter::Nearest, MipmapMode::Off, 1),
+                graph.add_node(DtnConstantSampler::new(
+                    SamplerFilter::Nearest,
+                    MipmapMode::Off,
+                    NO_ANISOTROPY,
+                )),
             ),
         };
         pass.input_pin(&format!("t_{name}"))?.connect(image)?;
@@ -308,21 +287,4 @@ fn flat_fallback_image(
     flat.color.connect(graph.add_node(DtnConstant::new(color)));
     flat.size.connect(render_size);
     graph.add_node(flat)
-}
-
-fn sampler(
-    graph: &mut IrGraph,
-    filter: SamplerFilter,
-    mipmap_mode: MipmapMode,
-    anisotropy: u16,
-) -> OutputPin<DtySampler> {
-    let mut sampler = DtnSampler::new();
-    let filter = graph.add_node(DtnConstant::new(filter));
-    sampler.magnification.connect(filter);
-    sampler.minification.connect(filter);
-    sampler
-        .mipmap_mode
-        .connect(graph.add_node(DtnConstant::new(mipmap_mode)));
-    sampler.anisotropy = anisotropy;
-    graph.add_node(sampler)
 }

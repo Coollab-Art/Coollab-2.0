@@ -9,6 +9,7 @@
 mod dtn_all_in_one_compute_pass;
 mod dtn_all_in_one_fullscreen_pass;
 mod dtn_all_in_one_mesh_pass;
+mod dtn_constant_sampler;
 mod dtn_depth_to_image;
 mod dtn_initial_color_attachment;
 mod dtn_initial_depth_stencil_attachment;
@@ -17,6 +18,7 @@ mod dtn_side_by_side;
 pub use dtn_all_in_one_compute_pass::*;
 pub use dtn_all_in_one_fullscreen_pass::*;
 pub use dtn_all_in_one_mesh_pass::*;
+pub use dtn_constant_sampler::*;
 pub use dtn_depth_to_image::*;
 pub use dtn_initial_color_attachment::*;
 pub use dtn_initial_depth_stencil_attachment::*;

@@ -38,7 +38,7 @@ impl DtnWireframeRenderer {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -47,18 +47,9 @@ impl DtnWireframeRenderer {
 impl TypedDataNode for DtnWireframeRenderer {
     type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let render_size = self
-            .render_size
-            .producer()
-            .ok_or("the 'render_size' pin is unplugged")?;
-        let view_proj = self
-            .view_proj
-            .producer()
-            .ok_or("the 'view_proj' pin is unplugged")?;
-        let eye_pos = self
-            .eye_pos
-            .producer()
-            .ok_or("the 'eye_pos' pin is unplugged")?;
+        let render_size = self.render_size.require_producer()?;
+        let view_proj = self.view_proj.require_producer()?;
+        let eye_pos = self.eye_pos.require_producer()?;
 
         // Everything the meshes share, configured once and cloned per draw.
         let mut pass_template = DtnAllInOneMeshPass::new(

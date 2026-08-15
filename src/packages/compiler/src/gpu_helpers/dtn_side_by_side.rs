@@ -31,7 +31,7 @@ impl DtnSideBySide {
 }
 
 impl DtnSideBySide {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -80,15 +80,9 @@ void main() {{
 
         let mut isf_node = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
         for (i, image) in self.images.into_iter().enumerate() {
-            let producer = image.producer().ok_or_else(|| {
-                format!(
-                    "the '{}' pin is unplugged - connect it before expand_into",
-                    image.name
-                )
-            })?;
             isf_node
                 .input_pin(&format!("image_{i}"))?
-                .connect(producer)?;
+                .connect(image.require_producer()?)?;
         }
         graph.add_node(isf_node)
     }

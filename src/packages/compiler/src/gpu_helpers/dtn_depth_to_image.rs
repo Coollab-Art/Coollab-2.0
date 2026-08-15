@@ -24,7 +24,7 @@ impl DtnDepthToImage {
 }
 
 impl DtnDepthToImage {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -47,10 +47,7 @@ impl TypedDataNode for DtnDepthToImage {
     /// Appends the visualization's IR nodes into `graph`, returning the
     /// grayscale image. The `depth` pin must be connected first.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let depth = self
-            .depth
-            .producer()
-            .ok_or("the 'depth' pin is unplugged - connect it before expand_into")?;
+        let depth = self.depth.require_producer()?;
         let depth_size = graph.add_node(DtnImageSize::new(depth));
 
         // No clear color: the fullscreen pass overwrites every pixel anyway, so

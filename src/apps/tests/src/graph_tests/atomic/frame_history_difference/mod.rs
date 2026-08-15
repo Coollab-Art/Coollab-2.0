@@ -9,6 +9,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::image::flat_color_fallback;
 use compiler::ir::*;
 use compiler::isf::DtnIsf;
 use compiler::shadertoy::DtnShadertoy;
@@ -40,7 +41,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // Read last frame; transparent before the ring has anything (frame 0).
     let previous_frame = {
-        let mut previous_frame = DtnFrameHistoryRead::new(history_id, transparent_fallback());
+        let mut previous_frame = DtnFrameHistoryRead::new(
+            history_id,
+            flat_color_fallback(ColorValue::new(0., 0., 0., 0.)),
+        );
         previous_frame
             .frames_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(1))));
@@ -72,18 +76,4 @@ void main() {
 
     graph.set_output(difference);
     Ok(Box::new(graph))
-}
-
-fn transparent_fallback() -> DataGraph {
-    let mut graph = DataGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
-    let size = graph.add_node(DtnRenderSize);
-    let flat_color = {
-        let mut flat_color = DtnFlatColorImage::new();
-        flat_color.color.connect(color);
-        flat_color.size.connect(size);
-        graph.add_node(flat_color)
-    };
-    graph.set_output(flat_color);
-    graph
 }

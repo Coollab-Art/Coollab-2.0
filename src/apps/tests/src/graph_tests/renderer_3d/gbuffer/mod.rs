@@ -1,8 +1,8 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnDepthToImage, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnSideBySide,
+    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnConstantSampler, DtnDepthToImage,
+    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnSideBySide, NO_ANISOTROPY,
 };
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
@@ -91,17 +91,12 @@ fn lighting_pass(
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyImage>> {
-    let sampler = {
-        // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
-        let mut sampler = DtnSampler::new();
-        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
-        sampler.magnification.connect(linear);
-        sampler.minification.connect(linear);
-        sampler
-            .mipmap_mode
-            .connect(graph.add_node(DtnConstant::new(MipmapMode::Off)));
-        graph.add_node(sampler)
-    };
+    // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
+    let sampler = graph.add_node(DtnConstantSampler::new(
+        SamplerFilter::Linear,
+        MipmapMode::Off,
+        NO_ANISOTROPY,
+    ));
 
     let mut pass = DtnAllInOneFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),

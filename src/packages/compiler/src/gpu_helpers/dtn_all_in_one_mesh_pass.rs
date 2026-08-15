@@ -234,7 +234,7 @@ impl DtnAllInOneMeshPass {
         Ok(())
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     /// In `@location` order, matching what the expanded render pass outputs.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         let mut pins: Vec<OutputPinSpec> = self
@@ -339,19 +339,10 @@ impl TypedDataNode for DtnAllInOneMeshPass {
             render_pass.render_size = self.render_size;
             for index in color_order {
                 let pin = &self.color_targets[index].attachment;
-                let producer = pin.producer().ok_or_else(|| {
-                    format!(
-                        "the '{}' color attachment is unplugged - connect it before expanding the pass",
-                        pin.name
-                    )
-                })?;
-                render_pass.add_color_attachment(pin.name.clone(), producer);
+                render_pass.add_color_attachment(pin.name.clone(), pin.require_producer()?);
             }
             if let Some(pin) = self.depth_stencil_attachment {
-                let producer = pin.producer().ok_or(
-                    "the depth attachment is unplugged - connect it before expanding the pass",
-                )?;
-                render_pass.set_depth_stencil_attachment(producer);
+                render_pass.set_depth_stencil_attachment(pin.require_producer()?);
             }
             for (group_index, bind_group) in bind_groups {
                 render_pass.add_bind_group(group_index, bind_group);
@@ -373,18 +364,18 @@ impl TypedDataNode for DtnAllInOneMeshPass {
             }
 
             if let Some(pin) = self.vertex_start {
-                render_pass.set_vertex_start(required_producer(pin, "vertex_start")?);
+                render_pass.set_vertex_start(draw_range_producer(&pin)?);
             }
             render_pass.vertex_end.connect(match self.vertex_end {
-                Some(pin) => required_producer(pin, "vertex_end")?,
+                Some(pin) => draw_range_producer(&pin)?,
                 None => graph.add_node(DtnConstant::new(UintValue(element_count))),
             });
             if let Some(pin) = self.instance_start {
-                render_pass.set_instance_start(required_producer(pin, "instance_start")?);
+                render_pass.set_instance_start(draw_range_producer(&pin)?);
             }
             match (self.instance_end, counts.instances) {
                 (Some(pin), _) => {
-                    render_pass.set_instance_end(required_producer(pin, "instance_end")?);
+                    render_pass.set_instance_end(draw_range_producer(&pin)?);
                 }
                 (None, Some(instances)) => {
                     render_pass
@@ -404,9 +395,13 @@ impl TypedDataNode for DtnAllInOneMeshPass {
 /// The producer wired into an optional draw-range pin. Absent (`None`) is how the
 /// caller says "draw everything", so a pin that exists and is unplugged is a
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
-fn required_producer(pin: InputPin<DtyUint>, name: &str) -> Result<OutputPin<DtyUint>> {
+fn draw_range_producer(pin: &InputPin<DtyUint>) -> Result<OutputPin<DtyUint>> {
     pin.producer().ok_or_else(|| {
-        format!("the '{name}' pin was added but left unplugged - connect it, or drop it to draw everything").into()
+        format!(
+            "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",
+            pin.name
+        )
+        .into()
     })
 }
 

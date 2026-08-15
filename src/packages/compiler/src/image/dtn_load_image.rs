@@ -18,7 +18,7 @@ impl DtnLoadImage {
         Self::default()
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", DataType::Image)]
     }
@@ -27,10 +27,7 @@ impl DtnLoadImage {
 impl TypedDataNode for DtnLoadImage {
     type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let path = self
-            .path
-            .producer()
-            .ok_or("the 'path' pin is unplugged - connect it before expand_into")?;
+        let path = self.path.require_producer()?;
         let file = {
             let mut file = DtnLoadFile::new();
             file.is_hot_reloaded = self.is_hot_reloaded;
