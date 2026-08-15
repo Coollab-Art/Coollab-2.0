@@ -39,11 +39,13 @@ pub struct PbrMaterial {
     pub unlit: bool,
     pub double_sided: bool,
     pub is_masked: bool,
+    pub is_transparent: bool,
     pub alpha_cutoff: f32,
 }
 
 trait GltfMaterialExt {
     fn is_masked(&self) -> bool;
+    fn is_transparent(&self) -> bool;
     fn alpha_cutoff(&self) -> f32;
 }
 
@@ -54,6 +56,14 @@ impl GltfMaterialExt for asset_importer::Material {
             .flatten()
             .as_deref()
             == Some("MASK")
+    }
+
+    fn is_transparent(&self) -> bool {
+        self.get_string_property_str("$mat.gltf.alphaMode")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("BLEND")
     }
 
     fn alpha_cutoff(&self) -> f32 {
@@ -78,6 +88,7 @@ impl Default for PbrMaterial {
             unlit: false,
             double_sided: false,
             is_masked: false,
+            is_transparent: false,
             alpha_cutoff: 0.5,
         }
     }
@@ -294,10 +305,17 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             use asset_importer::TextureType;
 
             // The standard way is to check the shading model, but we keep the specific glTF key as a fallback.
-            pbr_mat.unlit = mat.is_unlit() || mat.get_integer_property_str("$mat.gltf.unlit").ok().flatten().unwrap_or(0) != 0;
-            
+            pbr_mat.unlit = mat.is_unlit()
+                || mat
+                    .get_integer_property_str("$mat.gltf.unlit")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0)
+                    != 0;
+
             pbr_mat.double_sided = mat.is_two_sided();
             pbr_mat.is_masked = mat.is_masked();
+            pbr_mat.is_transparent = mat.is_transparent();
             pbr_mat.alpha_cutoff = mat.alpha_cutoff();
 
             pbr_mat.base_color_texture =
@@ -328,43 +346,43 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
     let mut parsed_lights = Vec::new();
     for light in scene.lights() {
         let mut light_data = LightData {
-                light_type: 0,
-                position: [0.0; 3],
-                direction: [0.0; 3],
-                color: [1.0; 3],
-                range: 0.0,
-                inner_cone_angle: 0.0,
-                outer_cone_angle: std::f32::consts::FRAC_PI_4,
-            };
+            light_type: 0,
+            position: [0.0; 3],
+            direction: [0.0; 3],
+            color: [1.0; 3],
+            range: 0.0,
+            inner_cone_angle: 0.0,
+            outer_cone_angle: std::f32::consts::FRAC_PI_4,
+        };
 
-            use asset_importer::light::LightType;
-            light_data.light_type = match light.light_type() {
-                LightType::Directional => 1,
-                LightType::Point => 2,
-                LightType::Spot => 3,
-                _ => 0,
-            };
+        use asset_importer::light::LightType;
+        light_data.light_type = match light.light_type() {
+            LightType::Directional => 1,
+            LightType::Point => 2,
+            LightType::Spot => 3,
+            _ => 0,
+        };
 
-            let pos = light.position();
-            light_data.position = [pos.x, pos.y, pos.z];
+        let pos = light.position();
+        light_data.position = [pos.x, pos.y, pos.z];
 
-            let dir = light.direction();
-            light_data.direction = [dir.x, dir.y, dir.z];
+        let dir = light.direction();
+        light_data.direction = [dir.x, dir.y, dir.z];
 
-            let color = light.color_diffuse();
-            light_data.color = [color.x, color.y, color.z];
+        let color = light.color_diffuse();
+        light_data.color = [color.x, color.y, color.z];
 
-            let attenuation = light.attenuation_quadratic();
-            light_data.range = if attenuation > 0.0 {
-                (1.0_f32 / attenuation).sqrt()
-            } else {
-                0.0
-            };
+        let attenuation = light.attenuation_quadratic();
+        light_data.range = if attenuation > 0.0 {
+            (1.0_f32 / attenuation).sqrt()
+        } else {
+            0.0
+        };
 
-            light_data.inner_cone_angle = light.angle_inner_cone();
-            light_data.outer_cone_angle = light.angle_outer_cone();
+        light_data.inner_cone_angle = light.angle_inner_cone();
+        light_data.outer_cone_angle = light.angle_outer_cone();
 
-            parsed_lights.push(light_data);
+        parsed_lights.push(light_data);
     }
 
     Ok(ModelData {
