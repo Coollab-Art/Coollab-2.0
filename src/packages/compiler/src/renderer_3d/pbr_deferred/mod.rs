@@ -245,7 +245,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 let depth_attachment = {
                     let mut d = DtnDepthStencilAttachment::new();
-                    d.depth.connect(depth_buffer.clone())?;
+                    d.depth.connect(depth_buffer)?;
                     graph.add_node(d)
                 };
                 pass.set_depth_stencil_attachment(depth_attachment);
@@ -332,7 +332,6 @@ const TARGETS: [(&str, wgpu::TextureFormat); 4] = [
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into
 /// its composite target, so it blends additively into that image rather than
 /// clearing a fresh one.
-
 fn generate_light_bindings(active_light_count: usize) -> (String, String) {
     let mut light_fields = String::new();
     let mut light_evaluations = String::new();
@@ -392,7 +391,7 @@ fn tonemapping_pass(
     };
     pass.color_attachment.connect(composite);
 
-    Ok(graph.add_node(pass)?)
+    graph.add_node(pass)
 }
 
 fn lighting_pass(
@@ -487,7 +486,7 @@ fn lighting_pass(
     };
     pass.color_attachment.connect(composite);
 
-    Ok(graph.add_node(pass)?)
+    graph.add_node(pass)
 }
 
 fn connect_material(

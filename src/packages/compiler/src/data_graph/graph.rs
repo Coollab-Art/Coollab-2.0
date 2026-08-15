@@ -42,6 +42,10 @@ impl DataGraph {
         &self.nodes
     }
 
+    pub fn into_nodes(self) -> Vec<Box<dyn ErasedDataNode>> {
+        self.nodes
+    }
+
     pub fn outputs(&self) -> &[(String, OutputPin<TypedAtConstruction>)] {
         &self.outputs
     }

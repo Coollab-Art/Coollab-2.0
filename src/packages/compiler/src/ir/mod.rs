@@ -250,6 +250,24 @@ pub struct GraphOutput {
     pub data_type: DataType,
 }
 
+/// A trait for intercepting the node expansion lifecycle, allowing external tools
+/// (like `apps/tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
+/// composite `TypedDataNode`s. This keeps test-only visualization state out of
+/// the compiler's production `IrGraph`.
+pub trait IrGraphDebugger: std::any::Any {
+    fn push_group(&mut self, name: String, label: Option<String>, start_index: usize);
+    fn pop_group(&mut self, end_index: usize);
+
+    // Allow downcasting if needed.
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+
+impl std::fmt::Debug for dyn IrGraphDebugger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "IrGraphDebugger")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct IrGraph {
     /// Every node - operations and sources alike, undistinguished (that is
@@ -267,6 +285,10 @@ pub struct IrGraph {
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Shown as the node's label when this graph is used as a node.
     pub label: Option<String>,
+
+    /// Optional hook to track composite node expansion boundaries (used by `tests`
+    /// for graph visualization).
+    pub debugger: Option<std::rc::Rc<std::cell::RefCell<dyn IrGraphDebugger>>>,
 }
 
 impl DataNode for IrGraph {
@@ -322,7 +344,24 @@ impl IrGraph {
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
-        node.expand_into(self)
+        let name = std::any::type_name::<N>()
+            .split("::")
+            .last()
+            .unwrap_or("Unknown");
+        // Do not wrap atomic IrNodes in their own groups.
+        let is_atomic = name == "IrNode";
+
+        let label = node.label().map(String::from);
+        if !is_atomic && let Some(ref dbg) = self.debugger {
+            dbg.borrow_mut().push_group(name.to_string(), label, self.nodes.len());
+        }
+
+        let res = node.expand_into(self);
+
+        if !is_atomic && let Some(ref dbg) = self.debugger {
+            dbg.borrow_mut().pop_group(self.nodes.len());
+        }
+        res
     }
 
     /// Append one already-erased node, returning where it landed. The primitive
