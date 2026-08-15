@@ -24,12 +24,12 @@ struct Camera {
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
 @group(0) @binding(1) var t_base_color: texture_2d<f32>;
 @group(0) @binding(2) var s_base_color: sampler;
-@group(0) @binding(3) var t_metallic_roughness: texture_2d<f32>;
-@group(0) @binding(4) var s_metallic_roughness: sampler;
-@group(0) @binding(5) var t_normal: texture_2d<f32>;
-@group(0) @binding(6) var s_normal: sampler;
-@group(0) @binding(7) var t_emissive: texture_2d<f32>;
-@group(0) @binding(8) var s_emissive: sampler;
+@group(0) @binding(5) var t_metallic_roughness: texture_2d<f32>;
+@group(0) @binding(6) var s_metallic_roughness: sampler;
+@group(0) @binding(7) var t_normal: texture_2d<f32>;
+@group(0) @binding(8) var s_normal: sampler;
+@group(0) @binding(9) var t_emissive: texture_2d<f32>;
+@group(0) @binding(10) var s_emissive: sampler;
 
 // We match gbuffer_vertex.wgsl for the camera
 @group(1) @binding(0) var<uniform> camera: Camera;
