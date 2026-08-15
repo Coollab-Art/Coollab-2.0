@@ -8,8 +8,8 @@ use crate::operations::prelude::*;
 
 pub use super::audio::OpPerChannelDesc;
 pub use super::gpu::{
-    OpColorAttachmentDesc, OpDepthStencilAttachmentDesc, OpIndexBufferDesc, OpRenderPassDesc,
-    OpUninitializedDepthDesc, OpUninitializedImageDesc, OpVertexBufferDesc,
+    OpColorAttachmentDesc, OpComputePassDesc, OpDepthStencilAttachmentDesc, OpIndexBufferDesc,
+    OpRenderPassDesc, OpUninitializedDepthDesc, OpUninitializedImageDesc, OpVertexBufferDesc,
 };
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
@@ -22,6 +22,7 @@ pub use super::value::OpMathExpressionDesc;
 pub enum OperationDesc {
     // Boxed because OpRenderPassDesc is much larger than the other variants.
     RenderPass(Box<OpRenderPassDesc>),
+    ComputePass(Box<OpComputePassDesc>),
     FrameHistoryRead(OpFrameHistoryReadDesc),
     FrameHistoryWrite(OpFrameHistoryWriteDesc),
     ShaderModule(OpShaderModuleDesc),
@@ -29,10 +30,13 @@ pub enum OperationDesc {
     BindGroup(OpBindGroupDesc),
     Sampler(OpSamplerDesc),
     RenderPipeline(OpRenderPipelineDesc),
+    ComputePipeline(OpComputePipelineDesc),
     FlatColorImage(OpFlatColorImageDesc),
     UninitializedDepth(OpUninitializedDepthDesc),
     UninitializedImage(OpUninitializedImageDesc),
-    LoadImage(OpLoadImageDesc),
+    LoadFile(OpLoadFileDesc),
+    EmbeddedFile(OpEmbeddedFileDesc),
+    DecodeImage(OpDecodeImageDesc),
     VertexBuffer(OpVertexBufferDesc),
     IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
@@ -48,6 +52,7 @@ pub enum OperationDesc {
     ConvertTimeToFloat(OpConvertTimeToFloatDesc),
     ConvertFloatToUint(OpConvertFloatToUintDesc),
     Switcher(OpSwitcherDesc),
+    OrbitCamera(OpOrbitCameraDesc),
     AudioInput(OpAudioInputDesc),
     Fft(OpFftDesc),
     AudioVolume(OpAudioVolumeDesc),
@@ -59,6 +64,7 @@ impl OperationDesc {
     pub fn label(&self) -> Option<&str> {
         match self {
             OperationDesc::RenderPass(desc) => desc.label.as_deref(),
+            OperationDesc::ComputePass(desc) => desc.label.as_deref(),
             OperationDesc::FrameHistoryRead(_) => None,
             OperationDesc::FrameHistoryWrite(_) => None,
             OperationDesc::ShaderModule(desc) => desc.label.as_deref(),
@@ -66,10 +72,13 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.label.as_deref(),
             OperationDesc::Sampler(desc) => desc.label.as_deref(),
             OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
+            OperationDesc::ComputePipeline(desc) => desc.label.as_deref(),
             OperationDesc::FlatColorImage(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
             OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
-            OperationDesc::LoadImage(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFile(desc) => desc.label.as_deref(),
+            OperationDesc::EmbeddedFile(desc) => desc.label.as_deref(),
+            OperationDesc::DecodeImage(desc) => desc.label.as_deref(),
             OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
@@ -85,6 +94,7 @@ impl OperationDesc {
             OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
             OperationDesc::ConvertFloatToUint(desc) => desc.label.as_deref(),
             OperationDesc::Switcher(desc) => desc.label.as_deref(),
+            OperationDesc::OrbitCamera(desc) => desc.label.as_deref(),
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
             OperationDesc::Fft(desc) => desc.label.as_deref(),
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
@@ -101,16 +111,20 @@ impl OperationDesc {
             OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
             OperationDesc::PerChannel(desc) => vec![&desc.inner],
             OperationDesc::RenderPass(_)
+            | OperationDesc::ComputePass(_)
             | OperationDesc::FrameHistoryWrite(_)
             | OperationDesc::ShaderModule(_)
             | OperationDesc::BindGroupLayout(_)
             | OperationDesc::BindGroup(_)
             | OperationDesc::Sampler(_)
             | OperationDesc::RenderPipeline(_)
+            | OperationDesc::ComputePipeline(_)
             | OperationDesc::FlatColorImage(_)
             | OperationDesc::UninitializedDepth(_)
             | OperationDesc::UninitializedImage(_)
-            | OperationDesc::LoadImage(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
             | OperationDesc::VertexBuffer(_)
             | OperationDesc::IndexBuffer(_)
             | OperationDesc::UniformBuffer(_)
@@ -125,6 +139,7 @@ impl OperationDesc {
             | OperationDesc::Convert(_)
             | OperationDesc::ConvertTimeToFloat(_)
             | OperationDesc::ConvertFloatToUint(_)
+            | OperationDesc::OrbitCamera(_)
             | OperationDesc::AudioInput(_)
             | OperationDesc::Fft(_)
             | OperationDesc::AudioVolume(_)
@@ -140,6 +155,7 @@ impl OperationDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         match self {
             OperationDesc::RenderPass(desc) => desc.inputs(),
+            OperationDesc::ComputePass(desc) => desc.inputs(),
             OperationDesc::FrameHistoryRead(desc) => desc.inputs(),
             OperationDesc::FrameHistoryWrite(desc) => desc.inputs(),
             OperationDesc::ShaderModule(desc) => desc.inputs(),
@@ -147,10 +163,13 @@ impl OperationDesc {
             OperationDesc::BindGroup(desc) => desc.inputs(),
             OperationDesc::Sampler(desc) => desc.inputs(),
             OperationDesc::RenderPipeline(desc) => desc.inputs(),
+            OperationDesc::ComputePipeline(desc) => desc.inputs(),
             OperationDesc::FlatColorImage(op) => op.inputs(),
             OperationDesc::UninitializedDepth(op) => op.inputs(),
             OperationDesc::UninitializedImage(op) => op.inputs(),
-            OperationDesc::LoadImage(desc) => desc.inputs(),
+            OperationDesc::LoadFile(desc) => desc.inputs(),
+            OperationDesc::EmbeddedFile(desc) => desc.inputs(),
+            OperationDesc::DecodeImage(desc) => desc.inputs(),
             OperationDesc::VertexBuffer(desc) => desc.inputs(),
             OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
@@ -166,6 +185,7 @@ impl OperationDesc {
             OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
             OperationDesc::ConvertFloatToUint(desc) => desc.inputs(),
             OperationDesc::Switcher(desc) => desc.inputs(),
+            OperationDesc::OrbitCamera(desc) => desc.inputs(),
             OperationDesc::AudioInput(desc) => desc.inputs(),
             OperationDesc::Fft(desc) => desc.inputs(),
             OperationDesc::AudioVolume(desc) => desc.inputs(),

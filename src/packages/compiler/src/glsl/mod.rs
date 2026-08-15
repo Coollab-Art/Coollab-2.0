@@ -1,5 +1,6 @@
-//! Generic GLSL plumbing shared across the compiler. Anything in this module
-//! is safe to use on GLSL from any source. The exception is
+//! Generic GLSL plumbing shared across the compiler: parsing to an AST,
+//! compat fixes, and lowering to a `naga::Module`.
+//! Anything in this module is safe to use on GLSL from any source. The exception is
 //! [`apply_foreign_glsl_fixes`] in `foreign_glsl_fixes`: it applies leniency
 //! that we deliberately only enable for shaders we don't author (ISF imports,
 //! future Shadertoy imports). Coollab-authored GLSL must NOT route through it

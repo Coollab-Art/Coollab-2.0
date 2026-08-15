@@ -1,0 +1,31 @@
+use crate::data_graph::{DataNode, StaticOutputs};
+use crate::ir::impl_ir_node;
+use crate::pin::{InputPin, OutputPin};
+use runtime::operations::prelude::*;
+
+/// A view-projection matrix and world-space eye position, from spherical orbit
+/// parameters (distance, azimuth, elevation) around a look-at target.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnOrbitCamera {
+    pub label: Option<String>,
+    pub orbit: InputPin<DtyVec3>,
+    pub target: InputPin<DtyVec3>,
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl DtnOrbitCamera {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Both outputs are statically typed and always present - the output *set* is
+/// not build-time-variable - so `add_node` hands them back as named fields
+/// rather than an `OutputPins` the caller has to look names up in.
+#[derive(StaticOutputs)]
+pub struct OrbitCameraOutputs {
+    pub view_proj: OutputPin<DtyMat4>,
+    pub eye_pos: OutputPin<DtyVec3>,
+}
+
+impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);

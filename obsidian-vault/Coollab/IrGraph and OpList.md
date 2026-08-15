@@ -27,7 +27,8 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Typed operation pins follow-ups (see `87-Typed Operation Pins.md`)
 - Flatten `ResizeImage`'s Desc - drop the `behaviour: ResizeBehaviourDesc` nesting and put `placement`/`filter` directly on `OpResizeImageDesc` - so it becomes same-shape and `GenerateDesc`-able (currently hand-written). Pairs with the `ResizeTarget`-as-value-pin cleanup above.
 - The "every pin must be plugged or it's a lowering error" invariant (settled 2026 June 14, see `85-IrGraph and OpList.md`) has one latent exception: the inner `Fft`/`AudioVolume` op wrapped inside a `PerChannel` decorator has its `audio` pin left unplugged (`InputPin::new("audio")` in `isf/inputs.rs`). It "compiles" only because `build_per_channel_inner` in `ir/lower.rs` special-cases it - never calling `resolve_pin` on that pin, re-deriving the audio source from a fresh `GraphInput` slot fed each iteration. So the inner pin violates the invariant but never errors. Left as-is for now. Revisit if the invariant is ever made strict at *construction* time (not just at lower time): maybe model the inner op's audio pin as not-a-real-pin, or make the `PerChannel` inner a distinct template type that carries no normal input pin.
-## Construction-model redesign shipped (2026 July 1, see `105-Graph as Node and Ir Wrapper.md`)
+
+## Construction-model redesign follow-ups (see `105-Graph as Node and Ir Wrapper.md`)
 
 - Typed `.output::<T>("name")` accessor on the graph-node handle (rather than `output_pin_named(name)?.try_typed()?`); only matters once multi-output graph *consumption* exists.
 - `wgsl_shader`/`uniform_buffer().field()` authoring helpers: still unbuilt. Fluent/builder-style APIs are now off the table (`130-Node Construction API.md` - can't propagate `connect`'s `Result`), so if these land they must be plain functions/methods, not chained builders.

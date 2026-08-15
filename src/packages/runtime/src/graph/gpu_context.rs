@@ -22,7 +22,7 @@ pub struct SharedContext<'a> {
     pub render_size: ImageSize,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     pub texture_pool: &'a mut TexturePool,
-    pub image_library: &'a mut ImageLibrary,
+    pub flat_colors: &'a mut FlatColorLibrary,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
@@ -37,43 +37,11 @@ impl<'a> SharedContext<'a> {
             render_size: self.render_size,
             encoder: self.encoder,
             texture_pool: self.texture_pool,
-            image_library: self.image_library,
+            flat_colors: self.flat_colors,
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
         }
-    }
-}
-
-/// Ambient state for `Operation::preload`: enough to resolve a node's input pins
-/// and load its resources before the first frame, minus frame-execution state
-/// (`render_size`, `encoder`), which preload must not depend on - it runs once at
-/// graph-set time, while those vary per frame. Pin resolution goes through
-/// `inputs`, swapped per op via `with_inputs`. Grow the field set when a node
-/// needs more to preload (e.g. GPU resources). See `90-LoadImage Path Pin and
-/// Preload Context.md` and `60-Lock Contention and Image Preloading.md`.
-pub struct PreloadContext<'a> {
-    pub variables: &'a dyn VariableStore,
-    pub image_library: &'a mut ImageLibrary,
-    pub inputs: OpInputs<'a>,
-}
-
-impl<'a> PreloadContext<'a> {
-    /// Reborrow for one operation's `inputs`. Preload has no operation outputs
-    /// yet, so an op's inputs is just its sequence's source pool.
-    pub fn with_inputs<'b>(&'b mut self, inputs: OpInputs<'b>) -> PreloadContext<'b> {
-        PreloadContext {
-            variables: self.variables,
-            image_library: self.image_library,
-            inputs,
-        }
-    }
-
-    /// Resolve a value pin against this op's inputs (a constant or a variable;
-    /// returns `Err` for a pin fed by an operation output, which can't be
-    /// resolved before any op has executed).
-    pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
-        self.inputs.resolve_value(from, self.variables)
     }
 }
 
@@ -130,7 +98,7 @@ impl<'a> OpInputs<'a> {
 
     /// Resolve a value pin to its current `Value` (a producing op's output, a
     /// constant, or a variable's current value). Needs only `variables`, no GPU
-    /// state, so it's shared by both `GpuContext` and `PreloadContext`.
+    /// state.
     pub fn resolve_value(
         &self,
         from: OutputPinRef,
@@ -168,7 +136,7 @@ pub struct GpuContext<'a> {
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     /// Ops must acquire textures from here, never `device.create_texture()`.
     pub texture_pool: &'a mut TexturePool,
-    pub image_library: &'a mut ImageLibrary,
+    pub flat_colors: &'a mut FlatColorLibrary,
     pub frame_histories: &'a mut FrameHistoryStore,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
@@ -188,7 +156,7 @@ impl<'a> GpuContext<'a> {
             render_size: shared.render_size,
             encoder: shared.encoder,
             texture_pool: shared.texture_pool,
-            image_library: shared.image_library,
+            flat_colors: shared.flat_colors,
             mipmap_generator: shared.mipmap_generator,
             blitter_cache: shared.blitter_cache,
             frame_histories,
@@ -243,7 +211,7 @@ impl<'a> GpuContext<'a> {
             render_size: self.render_size,
             encoder: self.encoder,
             texture_pool: self.texture_pool,
-            image_library: self.image_library,
+            flat_colors: self.flat_colors,
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
@@ -329,6 +297,14 @@ impl<'a> GpuContext<'a> {
         })
     }
 
+    /// Resolve a bytes pin to its file contents (cheap Arc clone).
+    pub fn resolve_bytes(&self, from: OutputPinRef) -> Result<Arc<Vec<u8>>> {
+        self.resolve_operation_data(from, "bytes", |data| match data {
+            Data::Bytes(bytes) => Some(bytes.0.clone()),
+            _ => None,
+        })
+    }
+
     /// Resolve a shader pin to its compiled module (cheap Arc clone).
     pub fn resolve_shader(&self, from: OutputPinRef) -> Result<std::sync::Arc<CompiledShader>> {
         self.resolve_operation_data(from, "shader", |data| match data {
@@ -344,6 +320,17 @@ impl<'a> GpuContext<'a> {
     ) -> Result<std::sync::Arc<RenderPipelineData>> {
         self.resolve_operation_data(from, "render-pipeline", |data| match data {
             Data::RenderPipeline(pipeline) => Some(pipeline.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a compute-pipeline pin to its linked pipeline (cheap Arc clone).
+    pub fn resolve_compute_pipeline(
+        &self,
+        from: OutputPinRef,
+    ) -> Result<std::sync::Arc<ComputePipelineData>> {
+        self.resolve_operation_data(from, "compute-pipeline", |data| match data {
+            Data::ComputePipeline(pipeline) => Some(pipeline.clone()),
             _ => None,
         })
     }
@@ -393,8 +380,8 @@ impl<'a> GpuContext<'a> {
 
     /// Resolve a value pin to its current `Value`.
     pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
-        // `RenderSize` needs the ambient render size, which lives here and not in
-        // the shared `OpInputs` path (preload has no render size). Resolve it here.
+        // `RenderSize` needs the ambient render size, which lives here and not on
+        // `OpInputs`. Resolve it here.
         // See `97-ImageSize Value and Conversions.md`.
         if let OutputPinRef::Source(index) = from
             && let Source::RenderSize = self.inputs.source(index)?
@@ -402,6 +389,37 @@ impl<'a> GpuContext<'a> {
             return Ok(Value::ImageSize(ImageSizeValue(self.render_size)));
         }
         self.inputs.resolve_value(from, self.variables)
+    }
+
+    /// `pin_name` names the pin in the compiler-bug error, since a `Uint` pin is
+    /// otherwise indistinguishable from its siblings in the message.
+    pub fn resolve_uint(&self, pin: &InputPin<DtyUint>, pin_name: &str) -> Result<u32> {
+        match self.resolve_value(pin.from)? {
+            Value::Uint(value) => Ok(value.0),
+            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+        }
+    }
+
+    /// `None` for an absent pin - the caller supplies that pin's identity.
+    pub fn resolve_optional_uint(
+        &self,
+        pin: &Option<InputPin<DtyUint>>,
+        pin_name: &str,
+    ) -> Result<Option<u32>> {
+        pin.as_ref()
+            .map(|pin| self.resolve_uint(pin, pin_name))
+            .transpose()
+    }
+
+    pub fn resolve_image_size(
+        &self,
+        pin: &InputPin<DtyImageSize>,
+        pin_name: &str,
+    ) -> Result<ImageSize> {
+        match self.resolve_value(pin.from)? {
+            Value::ImageSize(size) => Ok(size.0),
+            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+        }
     }
 
     /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.

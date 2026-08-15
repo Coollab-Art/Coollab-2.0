@@ -26,7 +26,7 @@ impl DtnInitialColorAttachment {
         })
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("attachment", DataType::ColorAttachment)]
     }
@@ -35,14 +35,8 @@ impl DtnInitialColorAttachment {
 impl TypedDataNode for DtnInitialColorAttachment {
     type Outputs = Result<OutputPin<DtyColorAttachment>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let size = self
-            .size
-            .producer()
-            .ok_or("the 'size' pin is unplugged - connect it before expand_into")?;
-        let clear_color = self
-            .clear_color
-            .producer()
-            .ok_or("the 'clear_color' pin is unplugged - connect it before expand_into")?;
+        let size = self.size.require_producer()?;
+        let clear_color = self.clear_color.require_producer()?;
 
         let image = {
             let mut image = DtnUninitializedImage::new(self.format);

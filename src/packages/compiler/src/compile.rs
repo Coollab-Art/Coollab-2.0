@@ -15,10 +15,18 @@ use utils::Result;
 /// like any other.
 /// See `135-Dtn Nodes and Compiler Phases.md` and `85-IrGraph and OpList.md`.
 pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<RtFunctionDesc> {
+    codegen(&expand(node)?)
+}
+
+/// The **expand** phase on its own: `node` into a fresh `IrGraph`, its output
+/// wired to the graph's. Callers that only want `compile` should use it instead;
+/// this exists for tooling that inspects the graph between the phases (the test
+/// runner's `--graph` dump).
+pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     graph.set_output(outputs.output_pin()?);
-    codegen(&graph)
+    Ok(graph)
 }
 
 /// Verify a gated container's body against the signature the container needs:

@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescenceDielectricSpheres
+[
+  {
+    "variables": {
+      "target": [0, -3, 0], // [x, y, z]
+      "orbit": [50, 45, 65] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

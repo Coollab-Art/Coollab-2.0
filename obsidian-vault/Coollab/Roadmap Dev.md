@@ -2,7 +2,11 @@
 
 - sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
 
-- when an irgraph test is a folder with a mod.rs, the json should be inside that folder too (how do we name it and find it?)
+- rename --file as --test and --folder as --group
+- stop saying sidecar, say config
+- terminology : the json defines Variants of a test
+
+- ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
@@ -23,6 +27,8 @@
 
 ### Cleanups
 
+- remove the Boundary port term, its just a normal input pin no ?
+
 - should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
 
 - only pass texture size if the ISF shader actually needs it?
@@ -34,35 +40,26 @@
 - One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
-  - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)
+  - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
+- aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
+```rust
+/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
+/// arrives through a pin each frame), so it *is* the desc. See
+/// `91-IrNode Unification.md`.
+pub type OpComputePass = OpComputePassDesc;
+```
 
 ### 3D renderer
 
-- all TODOs in gbuffer/mod.rs
-- KILLIAN: names fields instead of constructor args :
-let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
-    2 * 4,
-    wgpu::VertexStepMode::Vertex,
-    vec![wgpu::VertexAttribute {
-        format: wgpu::VertexFormat::Float32x2,
-        offset: 0,
-        shader_location: 0,
-    }],
-));
-- KILLIAN: and use the scope syntax to create nodes
-- KILLIAN: avoid abbreviations like v_buffer
-- JULES: reflect vertex buffer layout from shader code, and we should only have to specify the StepMode manually
-- KILLIAN: index_buffer test not necessary (and others) since so many other tests already do the same thing ?
-- KILLIAN: make test as minimalist as possible, just the thing required to test in feature in question
-  - KILLIAN: depth_write_off: only 2 triangles, no need to specify blending, make helper functions to make the main logic more readable ?
-
-- during lowering do some checks to ensure the vertex buffer matches the vertex buffer layout
-	- Narrowed: nothing hand-builds a vertex buffer layout anymore (every one is reflected off the shader, and a buffer whose float count doesn't divide by its attributes errors at graph-build time - `143-Geometry Pass Everywhere.md`), so the normal path can't produce a mismatch. What's still unchecked is a hand-assembled [[IrGraph]] - project load, a future editor, an external frontend - pairing a `DtnVertexBuffer` with a `DtnRenderPipeline.vertex_buffer_layouts` entry that doesn't describe it (the layout is pipeline config since `146-Vertex Buffer Layout as Config.md`, not a node of its own).
-
 - merge into main : 
-  - tests must pass (put failing ones in ignore)
-  - assimp build slows us down ? What is the best way to do it?
-  - or maybe its running the tests that is slow ? Loading the models ? Or just because we render at hight resolution ? Maybe only render the full model suite when necessary, and have just a few of each kind to get good coverage without slowing us down too much
+
+- really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
+
+- **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
+	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.
+
+- the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
+  - maybe it to setup proper profiling / benchmarking setup?
 
 ### Pin semantic
 
@@ -126,6 +123,7 @@ let vertex_buffer_layout = graph.add_node(IrnVertexBufferLayout::new(
 
 ## Profiling / Benchmark
 
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
 - Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
   - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
@@ -199,6 +197,10 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
+
+## Editor
+
+- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
 
 ##
 

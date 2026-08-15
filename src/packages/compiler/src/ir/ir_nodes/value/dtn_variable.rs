@@ -53,7 +53,7 @@ impl DtnVariableDyn {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.data_type)]
     }
@@ -110,7 +110,7 @@ impl<T: WithDataType> DtnVariable<T> {
 /// A source: no inputs, one output typed by `T` - the same `T::DATA_TYPE`
 /// `into_node` bakes into the erased payload.
 impl<T: WithDataType> DtnVariable<T> {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", T::DATA_TYPE)]
     }

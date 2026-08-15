@@ -8,8 +8,10 @@ use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 /// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
 /// once per `Runtime` and threaded through every GPU node. Sets up custom
 /// error handlers so device-loss and uncaptured wgpu errors surface as
-/// `Result`s instead of panicking — see `27-Wgpu Error
-/// Handling.md` and `32-Device Loss Check in render().md`.
+/// `Result`s instead of panicking, and owns `submit()`, the single flush point
+/// where deferred command-encoder errors are captured - see `27-Wgpu Error
+/// Handling.md`, `150-Encoder Submit Error Scope.md` and
+/// `32-Device Loss Check in render().md`.
 // TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
 #[derive(Debug)]
 pub struct WgpuContext {
@@ -30,7 +32,8 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
         label: Some("Device"),
         experimental_features: ExperimentalFeatures::disabled(),
         memory_hints: MemoryHints::Performance,
-        required_features: wgpu::Features::FLOAT32_FILTERABLE, // ISF buffers might want Rgba32f
+        required_features: wgpu::Features::FLOAT32_FILTERABLE // ISF buffers might want Rgba32f
+            | wgpu::Features::POLYGON_MODE_LINE, // TODO: remove (used for 3D tests using wireframe renderer)
         required_limits: adapter.limits(),
         trace: Trace::Off,
     }
@@ -167,6 +170,49 @@ impl WgpuContext {
 
     pub fn take_uncaptured_error(&self) -> Option<String> {
         self.uncaptured_error.lock().ok()?.take()
+    }
+
+    /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as
+    /// "GPU failed to {what_failed}". wgpu reports most GPU failures out-of-band
+    /// rather than returning them, so any call that can fail asynchronously
+    /// (resource creation, command submission) belongs inside one of these.
+    /// See `27-Wgpu Error Handling.md`.
+    pub fn catch_errors<T>(&self, what_failed: &str, callback: impl FnOnce() -> T) -> Result<T> {
+        // A scope captures only its own kind of error and lets the others through to
+        // the uncaptured handler, so being exhaustive means one scope per kind. They
+        // are thread-local and must be popped in reverse order, hence pushing and
+        // popping in this one function; the pops resolve without polling the device.
+        let error_scopes = [
+            wgpu::ErrorFilter::OutOfMemory,
+            wgpu::ErrorFilter::Validation,
+            wgpu::ErrorFilter::Internal,
+        ]
+        .map(|filter| self.device.push_error_scope(filter));
+
+        let value = callback();
+
+        // Pop every scope even once one has reported, otherwise the stack is unbalanced
+        // and the next `pop` panics.
+        let mut first_error = None;
+        for error_scope in error_scopes.into_iter().rev() {
+            if let Some(error) = pollster::block_on(error_scope.pop()) {
+                first_error = first_error.or(Some(error));
+            }
+        }
+        match first_error {
+            Some(error) => Err(format!("GPU failed to {what_failed}: {error}").into()),
+            None => Ok(value),
+        }
+    }
+
+    /// The only place render-pass validation errors can be caught: wgpu defers them
+    /// (draw calls, bind-group compatibility, vertex-buffer limits) to `finish()`, so
+    /// a scope around the render pass itself catches nothing. Always flush through
+    /// here rather than `queue.submit([encoder.finish()])`.
+    /// See `150-Encoder Submit Error Scope.md`.
+    pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Result<()> {
+        self.catch_errors("record commands", || self.queue.submit([encoder.finish()]))?;
+        Ok(())
     }
 
     pub fn resize(&mut self, size: ImageSize) {

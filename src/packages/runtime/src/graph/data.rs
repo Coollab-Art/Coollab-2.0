@@ -13,12 +13,14 @@ use values::prelude::Value;
 #[derive(Clone, Debug)]
 pub enum Data {
     Value(Value),
+    Bytes(BytesData),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
     Buffer(Arc<Vec<f32>>), // TODO rename as AudioBuffer ?
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
+    ComputePipeline(Arc<ComputePipelineData>),
     BindGroupLayout(BindGroupLayoutData),
     BindGroup(BindGroupData),
     Sampler(wgpu::Sampler),
@@ -26,6 +28,21 @@ pub enum Data {
     IndexBuffer(IndexBufferData),
     ColorAttachment(ColorAttachmentData),
     DepthStencilAttachment(DepthStencilAttachmentData),
+}
+
+/// The raw contents of a file, before anything has interpreted them. Not a
+/// `Value` kind, so it never reaches a project file or the blackboard; see
+/// `148-Load Image Split.md`.
+#[derive(Clone)]
+pub struct BytesData(pub Arc<Vec<u8>>);
+
+/// Prints the length rather than the contents: these blobs reach `{:?}` through
+/// pin-mismatch error messages and `#[instrument]` spans, and a whole PNG in a
+/// log line helps nobody.
+impl std::fmt::Debug for BytesData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "BytesData({} bytes)", self.0.len())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +75,12 @@ pub struct CompiledShader {
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
+}
+
+/// A linked compute pipeline produced by `OpComputePipeline`.
+#[derive(Clone, Debug)]
+pub struct ComputePipelineData {
+    pub pipeline: wgpu::ComputePipeline,
 }
 
 #[derive(Clone, Debug)]

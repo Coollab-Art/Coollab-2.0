@@ -1,10 +1,10 @@
 use crate::audio::AudioCapture;
 use crate::audio::AudioDeviceInfo;
+use crate::flat_color_library::FlatColorLibrary;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::graph::*;
 use crate::image_data::ImageData;
-use crate::image_library::ImageLibrary;
 use crate::output::*;
 use crate::prelude::*;
 use derivative::Derivative;
@@ -22,7 +22,7 @@ pub struct Runtime {
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     texture_pool: TexturePool,
-    image_library: ImageLibrary,
+    flat_colors: FlatColorLibrary,
     mipmap_generator: MipmapGenerator,
     blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
@@ -68,7 +68,7 @@ impl Runtime {
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
-            image_library: ImageLibrary::default(),
+            flat_colors: FlatColorLibrary::default(),
             mipmap_generator: MipmapGenerator::default(),
             blitter_cache: BlitterCache::default(),
             audio_capture: None,
@@ -78,7 +78,7 @@ impl Runtime {
     }
 
     /// Reuses the existing wgpu context. If `reset_gpu_caches` is true, also drops the texture
-    /// pool and image library, for fair benchmarking.
+    /// pool and the other GPU-tied caches, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None
@@ -92,16 +92,16 @@ impl Runtime {
     /// (because the device was lost, or because we're starting fresh).
     /// When adding a new GPU-tied cache field on Runtime, add it here too.
     ///
-    /// `image_library` is included on purpose: even though it primarily
-    /// caches input images, `ImageData::gpu_cache` holds uploaded textures
-    /// that would otherwise survive across benchmark runs. Keeping them
-    /// alive makes the first test to use each image pay the upload cost
-    /// while later tests don't, contaminating cross-test comparisons.
+    /// `flat_colors` is included on purpose: its cached `ImageData`s hold
+    /// uploaded textures (`ImageData::gpu_cache`) that would otherwise survive
+    /// across benchmark runs. Keeping them alive makes the first test to use
+    /// each one pay the upload cost while later tests don't, contaminating
+    /// cross-test comparisons.
     /// Cold caches per test keeps every benchmark run apples-to-apples.
     /// See `72-Benchmark Cache Reset.md`.
     fn clear_gpu_caches(&mut self) {
         self.texture_pool.clear();
-        self.image_library = ImageLibrary::default();
+        self.flat_colors = FlatColorLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
         self.blitter_cache = BlitterCache::default();
     }
@@ -182,32 +182,12 @@ impl Runtime {
         self.blitter_cache.get_or_create(&self.wgpu.device, format)
     }
 
-    #[instrument(skip(variables))]
-    pub fn set_rt_function(
-        &mut self,
-        desc: &RtFunctionDesc,
-        variables: &dyn VariableStore,
-    ) -> Result<()> {
+    #[instrument]
+    pub fn set_rt_function(&mut self, desc: &RtFunctionDesc) -> Result<()> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
         // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
         // See `85-IrGraph and OpList.md`.
-        let mut graph = RtFunction::new(&self.wgpu, desc)?;
-        // Preload resources before the first frame. Each op resolves its own
-        // input pins against the source pool + variables; a pin it can't resolve
-        // yet (e.g. a not-yet-set variable) is simply skipped and loads lazily.
-        // No `render_size`/`encoder` here - those are frame-execution state.
-        let no_operation_outputs = HashMap::new();
-        let mut preload_ctx = PreloadContext {
-            variables,
-            image_library: &mut self.image_library,
-            inputs: OpInputs {
-                operation_outputs: &no_operation_outputs,
-                sources: &[],
-                graph_inputs: &[],
-            },
-        };
-        graph.preload(&mut preload_ctx);
-        self.sequence = graph;
+        self.sequence = RtFunction::new(&self.wgpu, desc)?;
         self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new op sequence requires less/different textures than the old one. It's okay to recreate some textures during op sequence creation time, since it should't happen live during a show anyways.
 
         // Lazy audio activation: open the mic only if the graph needs it.
@@ -284,9 +264,7 @@ impl Runtime {
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
-            None => Ok(self
-                .image_library
-                .get_flat_color(0., 0., 0., 0., render_size)),
+            None => Ok(self.flat_colors.get(0., 0., 0., 0., render_size)),
         }
     }
 
@@ -313,7 +291,7 @@ impl Runtime {
             render_size,
             encoder: &mut encoder,
             texture_pool: &mut self.texture_pool,
-            image_library: &mut self.image_library,
+            flat_colors: &mut self.flat_colors,
             mipmap_generator: &mut self.mipmap_generator,
             blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
@@ -322,11 +300,11 @@ impl Runtime {
         self.sequence.execute(&[], &mut shared)?;
 
         // Flush any remaining GPU work
-        if let Some(enc) = encoder {
-            self.wgpu.queue.submit([enc.finish()]);
+        if let Some(encoder) = encoder {
+            self.wgpu.submit(encoder)?;
         }
 
-        self.image_library.maybe_cleanup();
+        self.flat_colors.maybe_cleanup();
 
         Ok(self.sequence.output_data())
     }
@@ -457,17 +435,21 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         OperationDesc::FrameHistoryRead(read) => max_audio_input_duration(&read.fallback),
         OperationDesc::FrameHistoryWrite(_)
         | OperationDesc::RenderPass(_)
+        | OperationDesc::ComputePass(_)
         | OperationDesc::ShaderModule(_)
         | OperationDesc::BindGroupLayout(_)
         | OperationDesc::BindGroup(_)
         | OperationDesc::Sampler(_)
         | OperationDesc::RenderPipeline(_)
+        | OperationDesc::ComputePipeline(_)
         | OperationDesc::FlatColorImage(_)
         | OperationDesc::UninitializedDepth(_)
         | OperationDesc::UninitializedImage(_)
         | OperationDesc::ColorAttachment(_)
         | OperationDesc::DepthStencilAttachment(_)
-        | OperationDesc::LoadImage(_)
+        | OperationDesc::LoadFile(_)
+        | OperationDesc::EmbeddedFile(_)
+        | OperationDesc::DecodeImage(_)
         | OperationDesc::VertexBuffer(_)
         | OperationDesc::IndexBuffer(_)
         | OperationDesc::UniformBuffer(_)
@@ -480,6 +462,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::Convert(_)
         | OperationDesc::ConvertTimeToFloat(_)
         | OperationDesc::ConvertFloatToUint(_)
+        | OperationDesc::OrbitCamera(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
         | OperationDesc::VideoPlayer(_) => None,

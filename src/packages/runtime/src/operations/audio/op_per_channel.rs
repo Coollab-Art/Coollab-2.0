@@ -46,10 +46,6 @@ impl Operation for OpPerChannel {
         &self.label
     }
 
-    fn preload(&mut self, ctx: &mut PreloadContext) {
-        self.inner.preload(ctx);
-    }
-
     fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         self.inner.on_before_frame(variables);
     }

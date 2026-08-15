@@ -8,10 +8,7 @@ use super::inputs::{
     add_isf_variable_inputs, input_pin_of_isf_input,
 };
 use super::parse as isf;
-use super::pass_nodes::{
-    SHARED_UBO_NAME, compute_render_size_fields, create_pass_nodes, create_render_size_expressions,
-    create_shared_ubo_node,
-};
+use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
 use crate::data_graph::*;
 use crate::glsl::{
     ForeignGlslFixes, GLSL_VERSION, VaryingRewrite, apply_foreign_glsl_fixes, ast,
@@ -19,7 +16,6 @@ use crate::glsl::{
 };
 use crate::ir::*;
 use crate::pin::*;
-use crate::uniforms::UniformProducers;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
@@ -91,7 +87,7 @@ impl DtnIsf {
 }
 
 impl DtnIsf {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -250,7 +246,6 @@ struct ShaderCodeBuildOutput {
     value_input_producers: HashMap<String, OutputPin<TypedAtConstruction>>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_shader_code(
     isf: &isf::Isf,
     combined_code: &str,
@@ -797,33 +792,28 @@ impl TypedDataNode for DtnIsf {
             passes.len(),
             &render_size_fields.per_pass_field,
         )?;
-        let render_size_expressions =
-            create_render_size_expressions(isf_name, &passes, &value_input_producers, graph)?;
+        let mut expansion = IsfExpansion::new(
+            isf_name,
+            &passes,
+            &shared_image_entries,
+            &value_input_producers,
+            graph,
+        )?;
 
         // Built after the render-size expressions: the shared UBO's size fields reuse them.
-        let shared_ubo = create_shared_ubo_node(
-            isf_name,
+        let shared_ubo = expansion.shared_ubo(
             uniforms,
-            &shared_image_entries,
-            &passes,
             &render_size_fields.output_fields,
-            &render_size_expressions,
             &compiled_passes.fragment_modules[0],
-            graph,
         )?;
 
         // TODO(ISF) debug option to print the graph and surface the output
 
-        create_pass_nodes(
-            isf_name,
-            &passes,
+        expansion.pass_nodes(
             compiled_passes,
             shader_code.vertex_count,
             &named_buffers,
-            &shared_image_entries,
             shared_ubo,
-            &render_size_expressions,
-            graph,
         )
     }
 }

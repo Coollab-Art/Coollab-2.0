@@ -16,3 +16,9 @@ src/apps/editor-dioxus/dist
 src/apps/tests/tmp
 .claude/local
 **/node_modules/
+**/references/
+**/screenshot/
+**/metadata.json
+**/README.md
+**/README.body.md
+.antigravityignore

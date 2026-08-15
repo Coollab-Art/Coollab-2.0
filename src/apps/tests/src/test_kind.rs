@@ -8,6 +8,8 @@ pub enum Kind {
     Isf,
     #[strum(serialize = "shadertoy")]
     Shadertoy,
+    #[strum(serialize = "model")]
+    Model,
     #[strum(serialize = "graph")]
     Graph,
 }
@@ -15,8 +17,9 @@ pub enum Kind {
 impl Kind {
     pub fn tests(self) -> Result<Vec<TestDef>> {
         match self {
-            Kind::Isf => Ok(crate::isf_tests::tests()),
-            Kind::Shadertoy => Ok(crate::shadertoy_tests::tests()),
+            Kind::Isf => crate::isf_tests::tests(),
+            Kind::Shadertoy => crate::shadertoy_tests::tests(),
+            Kind::Model => crate::model_tests::tests(),
             Kind::Graph => crate::graph_tests::tests(),
         }
     }

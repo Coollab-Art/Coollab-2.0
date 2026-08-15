@@ -1,7 +1,8 @@
 //! Coollab's frontend to the `compiler` crate: it turns the state the user
 //! authored in the UI - the node library, node graphs, layers, switchers - into
-//! the `compiler::ir::DataGraph` that `compiler` compiles. Everything here is
-//! Coollab-specific by definition; anything app-agnostic belongs in `compiler`.
+//! the `compiler::data_graph::DataGraph` that `compiler` compiles. Everything
+//! here is Coollab-specific by definition; anything app-agnostic belongs in
+//! `compiler`.
 //!
 //! Today that is the node library (`nodeslib`) plus the disabled layer stack.
 

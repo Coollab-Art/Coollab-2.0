@@ -1,4 +1,4 @@
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler::gpu_helpers::nodeslib::NodesLibrary;
 use dioxus::prelude::*;
 use std::path::Path;
 

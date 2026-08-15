@@ -17,22 +17,27 @@ git submodule update --init --recursive
 
 ## Dependencies
 
+### Everywhere
+
+**CMake 3.12 or newer**, on `PATH`. assimp is compiled from source, and Draco — the mesh compression we enable — is silently disabled by assimp below 3.12. A C++ compiler is needed too, which you already have on Linux/macOS and get with the "Desktop development with C++" workload of Visual Studio on Windows.
+
 ### On Linux/macOS
 
 Install via your package manager:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install pkg-config \
+sudo apt install cmake pkg-config \
     libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev \
     libasound2-dev \
     libblas3
 
 # macOS
-brew install ffmpeg pkg-config
+brew install ffmpeg pkg-config cmake
 ```
 
 What each piece is for:
+- `cmake` — builds assimp (the 3D model importer) from source.
 - `pkg-config` — used by Rust build scripts to locate system libraries.
 - `libav*-dev` / `ffmpeg` — video and audio decoding (consumed by `ffmpeg-sys-the-third`).
 - `libasound2-dev` — ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.

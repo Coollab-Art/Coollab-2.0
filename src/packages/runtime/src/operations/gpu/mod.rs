@@ -1,6 +1,8 @@
 mod op_bind_group;
 mod op_bind_group_layout;
 mod op_color_attachment;
+mod op_compute_pass;
+mod op_compute_pipeline;
 mod op_depth_stencil_attachment;
 mod op_index_buffer;
 mod op_render_pass;
@@ -16,6 +18,8 @@ pub(crate) mod shader;
 pub use op_bind_group::*;
 pub use op_bind_group_layout::*;
 pub use op_color_attachment::*;
+pub use op_compute_pass::*;
+pub use op_compute_pipeline::*;
 pub use op_depth_stencil_attachment::*;
 pub use op_index_buffer::*;
 pub use op_render_pass::*;

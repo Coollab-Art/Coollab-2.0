@@ -18,25 +18,17 @@ pub struct DtnShaderModule {
 }
 
 impl DtnShaderModule {
-    pub fn new(
-        code: impl Into<String>,
-        language: ShaderLanguage,
-        stage: ShaderStage,
-        entry_point: impl Into<String>,
-    ) -> Self {
+    /// A WGSL module with the `main` entry point - what the GLSL -> naga -> WGSL
+    /// pipeline emits. Another language or entry point is a struct literal away;
+    /// there is deliberately no general constructor.
+    pub fn wgsl(code: impl Into<String>, stage: ShaderStage) -> Self {
         Self {
             label: None,
             code: code.into(),
-            language,
+            language: ShaderLanguage::Wgsl,
             stage,
-            entry_point: entry_point.into(),
+            entry_point: "main".to_owned(),
         }
-    }
-
-    /// A WGSL module with the `main` entry point - what the GLSL -> naga -> WGSL
-    /// pipeline emits.
-    pub fn wgsl(code: impl Into<String>, stage: ShaderStage) -> Self {
-        Self::new(code, ShaderLanguage::Wgsl, stage, "main")
     }
 }
 

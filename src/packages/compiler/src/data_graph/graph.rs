@@ -38,6 +38,18 @@ impl DataGraph {
         Self::default()
     }
 
+    pub fn nodes(&self) -> &[Box<dyn ErasedDataNode>] {
+        &self.nodes
+    }
+
+    pub fn into_nodes(self) -> Vec<Box<dyn ErasedDataNode>> {
+        self.nodes
+    }
+
+    pub fn outputs(&self) -> &[(String, OutputPin<TypedAtConstruction>)] {
+        &self.outputs
+    }
+
     /// Add a node, returning its outputs *in this graph's address space* - the
     /// same typed handle `IrGraph::add_node` gives, rebuilt from the address the
     /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.
@@ -136,7 +148,7 @@ fn translate(
 }
 
 impl DataGraph {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
@@ -214,5 +226,42 @@ mod tests {
         graph.set_output(outputs.output_pin().unwrap());
         assert_eq!(graph.nodes.len(), 3, "no nesting survives expansion");
         assert!(codegen(&graph).is_ok());
+    }
+
+    #[test]
+    fn pins_nested_in_vec_elements_enumerate() {
+        use runtime::operations::prelude::DtyImage;
+
+        #[derive(Debug, Clone)]
+        struct Slot {
+            _group: u32,
+            pin: InputPin<DtyImage>,
+        }
+        #[derive(Debug, Clone, DataNode)]
+        struct DtnNestedPins {
+            #[data_node(pin_in = "pin")]
+            slots: Vec<Slot>,
+        }
+        impl DtnNestedPins {
+            fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+                Vec::new()
+            }
+        }
+
+        let mut node = DtnNestedPins {
+            slots: vec![
+                Slot {
+                    _group: 0,
+                    pin: InputPin::new("first"),
+                },
+                Slot {
+                    _group: 2,
+                    pin: InputPin::new("second"),
+                },
+            ],
+        };
+        let names: Vec<&str> = node.input_pins().iter().map(|pin| pin.name()).collect();
+        assert_eq!(names, ["first", "second"]);
+        assert_eq!(node.input_pins_mut().len(), 2);
     }
 }

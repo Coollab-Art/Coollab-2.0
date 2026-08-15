@@ -21,7 +21,7 @@ pub fn load_test_cases(json_path: &Path) -> Result<Vec<TestCase>> {
     // snake_case rule as test names (enforced in `discovery`).
     for case in &cases {
         if let Some(name) = &case.name
-            && !is_snake_case(name)
+            && (name.is_empty() || !is_snake_case(name))
         {
             return Err(format!(
                 "Test case name '{name}' in '{}' is not snake_case. Use lowercase letters, digits and single underscores (e.g. 'horizontal_fit_x'), just like test names.",

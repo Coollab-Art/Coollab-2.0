@@ -42,7 +42,7 @@ impl DtnIsfRenderSizeExpression {
         }
     }
 
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("size", DataType::ImageSize)]
     }
@@ -71,11 +71,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
                                 .iter()
                                 .find(|pin| pin.name == name)
                                 .ok_or_else(|| format!("no input named '${name}'"))?;
-                            pin.producer().ok_or_else(|| {
-                                format!(
-                                    "the '{name}' pin is unplugged - connect it before expand_into"
-                                )
-                            })?
+                            pin.require_producer()?
                         }
                     };
                     math.input_pin(&name)?.connect(producer)?;

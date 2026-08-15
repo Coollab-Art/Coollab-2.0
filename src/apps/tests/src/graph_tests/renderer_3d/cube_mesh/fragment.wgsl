@@ -1,43 +1,14 @@
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
-    @location(0) world_position: vec3f,
-    @location(1) normal: vec3f,
+    @location(0) normal: vec3f,
 };
 
 @fragment
 fn main(in: VertexOutput) -> @location(0) vec4f {
-    // BASIC BLINN PHONG
-
-    // Hardcoded Material & Light Properties
-    let object_color = vec3f(1.0, 1.0, 0.0); // White
-    let light_pos    = vec3f(2.0, 4.0, -3.0);  // Light source position
-    let view_pos     = vec3f(0.0, 0.0, 5.0);  // Camera/Eye position
-    
-    let ambient_strength  = 0.1;
-    let shininess         = 32.0;
-
-    // Derive Vectors
-    let normal = normalize(in.normal); 
-    
-    let light_dir = normalize(light_pos - in.world_position);
-    let view_dir  = normalize(view_pos - in.world_position);
-    
-    // Blinn-Phong Halfway Vector
-    let halfway_dir = normalize(light_dir + view_dir);
-
-    // Ambient Component
-    let ambient = ambient_strength * object_color;
-
-    // Diffuse Component (Lambertian)
-    let diff = max(dot(normal, light_dir), 0.0);
-    let diffuse = diff * object_color;
-
-    // Specular Component (Blinn-Phong)
-    let spec = pow(max(dot(normal, halfway_dir), 0.0), shininess);
-    let specular = vec3f(spec); // White specular highlights
-
-    // Combine parts into final color
-    let final_color = ambient + diffuse + specular;
-    
-    return vec4f(final_color, 1.0);
+    // Flat diffuse shading: each face gets its own brightness, so the picture
+    // shows that the per-vertex normals arrived alongside the positions.
+    let object_color = vec3f(1.0, 1.0, 0.0);
+    let light_dir = normalize(vec3f(0.4, 1.0, -0.6));
+    let diff = max(dot(normalize(in.normal), light_dir), 0.0);
+    return vec4f(object_color * (0.2 + 0.8 * diff), 1.0);
 }

@@ -3,6 +3,7 @@
 pub use crate::operations::audio::{
     OpAudioInputDesc, OpAudioVolumeDesc, OpFftDesc, OpMultiChannelBufferToImageDesc,
 };
+pub use crate::operations::file::{OpEmbeddedFileDesc, OpLoadFileDesc};
 pub use crate::operations::frame_history::{
     FrameHistoryId, OpFrameHistoryReadDesc, OpFrameHistoryWriteDesc,
 };
@@ -10,12 +11,12 @@ pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, MipmapMode, OpBindGroupDesc, OpBindGroupLayoutDesc,
-    OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc, OpUniformBufferDesc,
-    OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode, SamplerFilter, UniformDesc,
-    VertexBufferLayoutDesc,
+    OpComputePipelineDesc, OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc,
+    OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode,
+    SamplerAddressModes, SamplerFilter, StorageOutputDesc, UniformDesc, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
-pub use crate::operations::image::{OpFlatColorImageDesc, OpImageSizeDesc, OpLoadImageDesc};
+pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};
 pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;
@@ -26,7 +27,8 @@ pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
     ImageSizeComponent, MathExpressionInput, OpConvertDesc, OpConvertFloatToUintDesc,
     OpConvertTimeToFloatDesc, OpImageSizeComponentDesc, OpImageSizeFromComponentsDesc,
-    OpMathExpressionDesc, RoundingMode, TimeComponent, TimeUnit, convert_value, is_convertible,
+    OpMathExpressionDesc, OpOrbitCameraDesc, RoundingMode, TimeComponent, TimeUnit, convert_value,
+    is_convertible,
 };
 pub use runtime_derive::EnumDataType;
 pub use std::path::PathBuf;

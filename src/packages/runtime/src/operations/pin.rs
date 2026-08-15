@@ -81,17 +81,21 @@ macro_rules! define_pin_data_types {
         // carries it as `Data::Image` (the format distinguishes it). See
         // `127-Depth Texture Type.md`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepth;
+        // The raw contents of a file. Deliberately not a `Value` kind: a `Value`
+        // is serialized into project files and hashed every frame, which a
+        // multi-megabyte blob has no business being.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyComputePipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroupLayout;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroup;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtySampler;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyIndexBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBuffer;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBufferLayout;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyColorAttachment;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthStencilAttachment;
         // One marker per `Value` kind.
@@ -105,17 +109,18 @@ macro_rules! define_pin_data_types {
         pub enum DataType {
             Image,
             Depth,
+            Bytes,
             UniformBuffer,
             Buffer,
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
+            ComputePipeline,
             BindGroupLayout,
             BindGroup,
             Sampler,
             IndexBuffer,
             VertexBuffer,
-            VertexBufferLayout,
             ColorAttachment,
             DepthStencilAttachment,
             $( $variant, )*
@@ -126,7 +131,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, VertexBufferLayout, ColorAttachment, DepthStencilAttachment);
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {

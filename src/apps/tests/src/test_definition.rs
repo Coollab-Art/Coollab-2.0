@@ -12,7 +12,8 @@ pub struct TestDef {
     /// File for `--file` / `--ignore-file`
     /// This is NOT the name to use for the output reference image. Use ref_file_name() instead.
     pub file: String,
-    /// Folder for `--folder` / `--ignore-folder`, "/"-separated.
+    /// The group the test lives in, for `--folder` / `--ignore-folder`. Always a
+    /// single path segment: tests are exactly `<kind>_tests/<group>/<test>` deep.
     pub folder: String,
     /// Test kind for the `--kind` filter.
     pub kind: Kind,
@@ -73,8 +74,18 @@ impl Default for TestCase {
 }
 
 impl TestDef {
-    pub fn is_in_failing_folder(&self) -> bool {
-        self.folder.split('/').any(|segment| segment == "failing")
+    pub fn is_in_failing_group(&self) -> bool {
+        self.folder == "failing"
+    }
+
+    /// How to name this test in output: `<test>-<kind>-<group>`, i.e. its whole
+    /// identity. The bare `file` is only unique by luck - two kinds or two groups
+    /// may hold a test of the same name - so anything a reader has to tell apart
+    /// uses this. It is deliberately the same shape as `ref_file_name` (which adds
+    /// the case and frame in the middle), so a line in the output and a file in
+    /// `refs/` read as obviously the same test.
+    pub fn label(&self) -> String {
+        format!("{}-{}-{}", self.file, self.kind, self.folder)
     }
 
     pub fn ref_file_name(&self, test_case_index: usize, frame: Option<u32>) -> String {

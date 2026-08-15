@@ -31,7 +31,7 @@ impl DtnSideBySide {
 }
 
 impl DtnSideBySide {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
@@ -41,7 +41,7 @@ impl TypedDataNode for DtnSideBySide {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends the compositing pass into `graph`, returning the combined image.
     /// All image pins must be connected (`add_image` connects on the spot).
-    // TODO(Compiler) reimplement over `DtnFullscreenPass` with N WGSL texture
+    // TODO(Compiler) reimplement over `DtnAllInOneFullscreenPass` with N WGSL texture
     // bindings. Generating ISF is the only reason a `gpu_helpers` node reaches
     // into `isf`, and it drags the whole ISF pipeline into a debug helper.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
@@ -80,15 +80,9 @@ void main() {{
 
         let mut isf_node = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
         for (i, image) in self.images.into_iter().enumerate() {
-            let producer = image.producer().ok_or_else(|| {
-                format!(
-                    "the '{}' pin is unplugged - connect it before expand_into",
-                    image.name
-                )
-            })?;
             isf_node
                 .input_pin(&format!("image_{i}"))?
-                .connect(producer)?;
+                .connect(image.require_producer()?)?;
         }
         graph.add_node(isf_node)
     }

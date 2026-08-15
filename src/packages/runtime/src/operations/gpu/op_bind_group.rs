@@ -12,17 +12,19 @@ pub struct BindGroupEntryDesc {
 pub enum BindingResourceDesc {
     UniformBuffer(InputPin<DtyUniformBuffer>),
     Texture(InputPin<DtyImage>),
+    DepthTexture(InputPin<DtyDepth>),
     Sampler(InputPin<DtySampler>),
 }
 
 /// Builds a `wgpu::BindGroup` against the layout arriving through the `layout`
 /// pin (the same layout object the pipeline linked against - shared by
 /// identity), resolving each entry's producer and binding it at the entry's
-/// baked binding number. Name->binding resolution and kind validation happened
-/// at graph build (codegen `DtnBindGroup`); none here. The group flows out as
+/// baked binding number. Name->binding resolution happened at graph build and
+/// kind/coverage validation at codegen; none here. The group flows out as
 /// `Data::BindGroup` for `OpRenderPass` to set. See
-/// `115-Bind Groups and Layouts as IR Nodes.md` and
-/// `114-Positional Runtime Bind Groups.md`.
+/// `115-Bind Groups and Layouts as IR Nodes.md`,
+/// `114-Positional Runtime Bind Groups.md` and
+/// `149-Bind Group Slots on Pins.md`.
 #[derive(Debug, Clone)]
 pub struct OpBindGroupDesc {
     pub label: Option<String>,
@@ -37,6 +39,7 @@ impl OpBindGroupDesc {
             match &entry.resource {
                 BindingResourceDesc::UniformBuffer(pin) => inputs.push(pin.from),
                 BindingResourceDesc::Texture(pin) => inputs.push(pin.from),
+                BindingResourceDesc::DepthTexture(pin) => inputs.push(pin.from),
                 BindingResourceDesc::Sampler(pin) => inputs.push(pin.from),
             }
         }
@@ -68,6 +71,12 @@ impl Operation for OpBindGroup {
                     Resolved::UniformBuffer(ctx.resolve_uniform_buffer(pin.from)?)
                 }
                 BindingResourceDesc::Texture(pin) => {
+                    let texture = ctx.resolve_image(pin.from)?;
+                    Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+                }
+                // Identical to `Texture` on purpose: the split exists for
+                // graph-build validation, not for execution.
+                BindingResourceDesc::DepthTexture(pin) => {
                     let texture = ctx.resolve_image(pin.from)?;
                     Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
                 }

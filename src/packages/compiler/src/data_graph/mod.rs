@@ -7,7 +7,7 @@
 //!
 //! Deliberately not under `ir`: an `IrGraph` is one *result* of expanding these,
 //! and a composite implements all of this while having no IR form at all. See
-//! `141-Compiler Crate Merge.md`.
+//! `145-Compiler Crate Merge.md`.
 
 mod graph;
 mod node;

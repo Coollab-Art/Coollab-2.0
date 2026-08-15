@@ -43,6 +43,7 @@
           oneOf: [
             { type: "number", description: "Float or Enum value" },
             { type: "boolean", description: "Bool value" },
+            { type: "string", description: "String value, a file path, or an Enum variant by name (e.g. \"Fit\")" },
             {
               type: "array",
               items: { type: "number" },

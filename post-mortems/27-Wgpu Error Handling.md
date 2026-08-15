@@ -21,9 +21,11 @@ wgpu error scopes (`push_error_scope` / `pop_error_scope`) capture errors before
 
 This is the primary fix - it turns a panic into a `Result::Err` that propagates through the existing error chain: `RtnRenderPass::new()` -> `RuntimeGraph::new()` -> `set_runtime_graph()` -> UI `LogMessage`.
 
+Resource creation is not the only thing that needs a scope: wgpu defers *render-pass* validation (draw calls, bind-group compatibility, vertex-buffer limits) to `CommandEncoder::finish()`, so a scope around a render pass catches nothing. `WgpuContext::submit()` wraps the finish+submit flush for that reason - see `150-Encoder Submit Error Scope.md`.
+
 ### 2. Custom uncaptured error handler
 
-Replace wgpu's default panic handler with `tracing::error!`. This is a safety net for any wgpu errors not wrapped in explicit error scopes.
+~~Replace wgpu's default panic handler with `tracing::error!`.~~ Replace wgpu's default panic handler with one that *stores* the message, which `Executor::render` picks up via `take_uncaptured_error()` and returns as an `Err` (packages must not report errors through `tracing` - see `guidelines/GENERAL.md`). This is a safety net for any wgpu errors not wrapped in explicit error scopes. Note the store is a single `Option<String>`, so a second error overwrites the first - one more reason to scope errors at their source.
 
 ### 3. Device lost callback + auto-recovery
 

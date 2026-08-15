@@ -8,7 +8,7 @@ use crate::pin::{
     PinConnector, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, PinKind};
-use utils::Result;
+use utils::{Result, list_by_similarity};
 
 /// Derives everything a node needs beyond its own `expand_into`: this trait's
 /// whole impl, plus the pin constructors. Re-exported here so `use data_graph::DataNode`
@@ -30,13 +30,24 @@ pub trait DataNode: std::fmt::Debug {
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
 
     fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
+        // Collected up front so the error can list them: `input_pins_mut`
+        // borrows `self` mutably, so the names can't be gathered afterwards.
+        let names: Vec<String> = self
+            .input_pins()
+            .iter()
+            .map(|pin| pin.name().to_owned())
+            .collect();
         let pin = self
             .input_pins_mut()
             .into_iter()
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(PinConnector { pin }),
-            None => Err(format!("input_pin: no pin named '{name}'").into()),
+            None => Err(format!(
+                "no input pin named '{name}'. This node has: {}",
+                list_by_similarity(name, names.iter().map(String::as_str))
+            )
+            .into()),
         }
     }
 }
@@ -70,6 +81,7 @@ pub trait ErasedDataNode: DataNode {
     /// `Debug` supertrait on `DataNode`). The alternative, `Arc`, would give up
     /// mutation. Provided by the blanket impl; no node writes it.
     fn clone_box(&self) -> Box<dyn ErasedDataNode>;
+    fn as_any(&self) -> &dyn std::any::Any;
 }
 
 impl<N> ErasedDataNode for N
@@ -78,10 +90,13 @@ where
     N::Outputs: ErasedOutputs,
 {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins> {
-        (*self).expand_into(graph).erase()
+        graph.add_node(*self).erase()
     }
     fn clone_box(&self) -> Box<dyn ErasedDataNode> {
         Box::new(self.clone())
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
     }
 }
 
@@ -140,6 +155,28 @@ impl<T: ErasedOutputs> ErasedOutputs for Result<T> {
         self?.erase()
     }
 }
+
+/// A node's outputs when the output *set* is fixed at compile time: a struct of
+/// named `OutputPin<Dty*>` fields, so a consumer writes `outputs.view_proj`
+/// instead of `output_pin_named("view_proj")?.try_typed()?`. `descriptors()` is
+/// an associated fn because `output_pin_specs()` must answer *before* expansion,
+/// when no `Outputs` value exists yet.
+///
+/// **Never implemented by hand** - `#[derive(StaticOutputs)]` derives it from the
+/// fields, along with `ErasedOutputs` and `AddressedOutputs`, so a name, a data
+/// type and an output slot are each declared exactly once (the field's
+/// identifier, its type, its position). That is what makes "one producer per
+/// declared output" structural rather than a convention. A node then reaches
+/// these through `impl_ir_node!`'s multi-output form.
+/// See `142-Typed Multi-Output Nodes.md`.
+pub trait StaticOutputs: ErasedOutputs + Sized {
+    fn descriptors() -> Vec<OutputPinSpec>;
+    fn at_node(node: NodeIndex) -> Self;
+}
+
+/// Re-exported beside the trait so `use data_graph::StaticOutputs` brings in both
+/// (they live in separate namespaces), as with `DataNode` above.
+pub use ir_derive::StaticOutputs;
 
 /// The node-insertion surface `IrGraph` and `DataGraph` share: adding a node
 /// whose output is a single statically-typed pin - all a helper that only builds

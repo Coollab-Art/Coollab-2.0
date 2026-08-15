@@ -3,11 +3,12 @@
 
 use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
+use crate::convert::convert_to_if_needed;
 use crate::data_graph::*;
-use crate::glsl::{glsl_type, ubo_type_override};
+use crate::glsl::{data_type_of_glsl_type, glsl_type, ubo_type_override};
+use crate::image::DtnLoadImage;
 use crate::ir::*;
 use crate::pin::*;
-use crate::uniforms::{UniformProducers, producer_for_field};
 use runtime::operations::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
@@ -119,7 +120,7 @@ fn add_builtin_uniform(
     graph: &mut IrGraph,
 ) -> Result<()> {
     code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let producer = producer_for_field(graph, producer, glsl_type)?;
+    let producer = convert_to_if_needed(graph, producer, data_type_of_glsl_type(glsl_type)?)?;
     uniforms.push((isf_name.to_owned(), producer));
     Ok(())
 }
@@ -245,7 +246,7 @@ pub(super) fn add_imported_images(
             abs_path,
             shared_image_entries,
             graph_desc,
-        );
+        )?;
     }
     Ok(())
 }
@@ -258,19 +259,20 @@ fn add_image_node(
     path: std::path::PathBuf,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
-) {
+) -> Result<()> {
     let path_source = graph.add_node(DtnConstant::new(PathValue::new(path)));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);
     load_image.path.connect(path_source);
-    let node = graph.add_node(load_image);
+    let node = graph.add_node(load_image)?;
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node,
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -422,7 +424,8 @@ fn add_value_input(
 
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    let field_producer = producer_for_field(graph, producer, ubo_glsl_type)?;
+    let field_producer =
+        convert_to_if_needed(graph, producer, data_type_of_glsl_type(ubo_glsl_type)?)?;
     uniforms.push((ubo_field_name, field_producer));
 
     Ok(input.NAME.clone())

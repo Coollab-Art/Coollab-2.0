@@ -19,7 +19,7 @@
 
 use crate::data_graph::DataNode;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::Result;
+use utils::{Error, Result, list_by_similarity};
 use values::prelude::ValueMetadata;
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -119,6 +119,24 @@ impl OutputPin<TypedAtConstruction> {
     }
 }
 
+/// An output pin whose data type is a compile-time fact - what the fields of a
+/// `StaticOutputs` struct are made of. Lets the `StaticOutputs` derive work from
+/// a whole field *type*, so it never parses inside the generics nor maps a
+/// data-type identifier by string.
+pub trait StaticOutputPin: Sized {
+    const DATA_TYPE: DataType;
+    fn at(address: OutputPinAddress) -> Self;
+}
+
+/// Every `Dty*` marker qualifies (each implements `WithDataType`);
+/// `TypedAtConstruction` deliberately does not - it has no static data type.
+impl<K: StaticPinKind + WithDataType> StaticOutputPin for OutputPin<K> {
+    const DATA_TYPE: DataType = K::DATA_TYPE;
+    fn at(address: OutputPinAddress) -> Self {
+        OutputPin::new(address)
+    }
+}
+
 /// Anything convertible into a runtime-typed `OutputPin<TypedAtConstruction>` -
 /// the erased handle the *pin-less* APIs need (they have no pin to connect
 /// into): `set_output` stores its address, `new_connected` builds a
@@ -171,6 +189,27 @@ impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
     type Output = Result<()>;
     fn connect_into(self, pin: &mut InputPin<K>) -> Result<()> {
         connect_checked(pin, self.address, self.data_type())
+    }
+}
+
+/// Collapses a `ConnectInto::Output` into a plain `Result`, for an `add_*`/`set_*`
+/// that can fail for a reason of its own (a name to resolve against the shader, a
+/// slot to claim) and would otherwise hand back `Result<Result<()>>`. A statically
+/// typed producer's `()` is always `Ok`. An `add_*` with no failure of its own
+/// still returns `P::Output`. See `147-Color Attachments by Name.md`.
+pub trait IntoConnectResult {
+    fn into_connect_result(self) -> Result<()>;
+}
+
+impl IntoConnectResult for () {
+    fn into_connect_result(self) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl IntoConnectResult for Result<()> {
+    fn into_connect_result(self) -> Result<()> {
+        self
     }
 }
 
@@ -267,6 +306,14 @@ impl<K: StaticPinKind> InputPin<K> {
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)
     }
+
+    /// `producer()` for a pin the node cannot expand without. Prefer it over
+    /// spelling the message by hand: the pin already knows its name, so a
+    /// hand-written one is a copy that can drift from the field identifier the
+    /// derive named it after. See `157-Shared Compiler Helpers.md`.
+    pub fn require_producer(&self) -> Result<OutputPin<K>> {
+        self.producer().ok_or_else(|| unplugged(&self.name))
+    }
 }
 
 impl InputPin<TypedAtConstruction> {
@@ -275,6 +322,11 @@ impl InputPin<TypedAtConstruction> {
     pub fn producer(&self) -> Option<OutputPin<TypedAtConstruction>> {
         self.from
             .map(|address| OutputPin::new_typed(address, self.data_type()))
+    }
+
+    /// The runtime-typed counterpart of the statically-typed `require_producer`.
+    pub fn require_producer(&self) -> Result<OutputPin<TypedAtConstruction>> {
+        self.producer().ok_or_else(|| unplugged(&self.name))
     }
 
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
@@ -300,6 +352,13 @@ impl InputPin<TypedAtConstruction> {
         pin.from = Some(producer.address);
         pin
     }
+}
+
+/// An `Option` pin spells absence as `None`, so a pin that exists and is
+/// unplugged is a forgotten connection rather than a default - hence the fix the
+/// message proposes. See `guidelines/ir-architecture.md`.
+fn unplugged(pin_name: &str) -> Error {
+    format!("the '{pin_name}' pin is unplugged - connect it before expanding the node").into()
 }
 
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
@@ -373,6 +432,8 @@ impl<K: PinKind> InputPinView for InputPin<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data_graph::DataNode;
+    use runtime::operations::prelude::DtyFloat;
 
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
     #[test]
@@ -418,6 +479,40 @@ mod tests {
                 .metadata
                 .is_none()
         );
+    }
+
+    /// One of each pin shape, so the derive's handling of all three is observable.
+    #[derive(Debug, DataNode)]
+    struct DtnPinShapes {
+        plain: InputPin<DtyFloat>,
+        optional: Option<InputPin<DtyFloat>>,
+        many: Vec<InputPin<DtyFloat>>,
+    }
+
+    impl DtnPinShapes {
+        fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+            Vec::new()
+        }
+    }
+
+    /// What lets a node reflecting a shader hand `DECLARED_PIN_NAMES` to the
+    /// reflection as its reserved-name list: it holds the pins named after a field
+    /// and *only* those. A `Vec` pin's names come from data the shader supplies, so
+    /// reserving one would reject an input that legitimately bears that name; an
+    /// optional pin is still field-named, so omitting it would let a shader input
+    /// shadow the pin.
+    #[test]
+    fn declared_pin_names_holds_the_field_named_pins_and_not_the_data_named_ones() {
+        assert_eq!(DtnPinShapes::DECLARED_PIN_NAMES, ["plain", "optional"]);
+    }
+
+    /// `_with_pins!` supplies every field-named pin, so a constructor only writes
+    /// the fields the derive can't know - a `Vec` pin's contents included.
+    #[test]
+    fn with_pins_supplies_the_plain_and_optional_pins() {
+        let node = dtn_pin_shapes_with_pins!({ many: Vec::new() });
+        assert_eq!(node.plain.name, "plain");
+        assert!(node.optional.is_none());
     }
 }
 
@@ -494,7 +589,16 @@ impl OutputPins {
             .iter()
             .find(|(output_name, _)| output_name == name)
             .map(|(_, producer)| *producer)
-            .ok_or_else(|| format!("no output named '{name}'").into())
+            .ok_or_else(|| {
+                format!(
+                    "no output named '{name}'. This node has: {}",
+                    list_by_similarity(
+                        name,
+                        self.0.iter().map(|(output_name, _)| output_name.as_str())
+                    )
+                )
+                .into()
+            })
     }
 
     /// The output at slot `index` (the order `output_pin_specs()` declares).

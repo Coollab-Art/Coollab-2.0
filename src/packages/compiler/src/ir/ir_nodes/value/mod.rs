@@ -7,6 +7,7 @@ mod dtn_graph_input;
 mod dtn_image_size_component;
 mod dtn_image_size_from_components;
 mod dtn_math_expression;
+mod dtn_orbit_camera;
 mod dtn_render_size;
 mod dtn_variable;
 
@@ -19,5 +20,6 @@ pub use dtn_graph_input::*;
 pub use dtn_image_size_component::*;
 pub use dtn_image_size_from_components::*;
 pub use dtn_math_expression::*;
+pub use dtn_orbit_camera::*;
 pub use dtn_render_size::*;
 pub use dtn_variable::*;

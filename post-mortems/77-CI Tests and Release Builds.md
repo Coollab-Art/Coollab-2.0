@@ -45,7 +45,7 @@ Inline comment in [src/apps/tests/src/compare_images.rs](../src/apps/tests/src/c
 
 ### Evolution: ignore-list → sparse override references (`refs-ci/`)
 
-*Superseded by the "Evolution: override references -> deterministic renders + per-case SSIM" section below. The `refs-ci/` folder, `--refs-override`, `--refs`, and global `--ssim` no longer exist. The three subsections here (sparse override references, manual curation, and the `--refs-override` write-mode hard error) are kept for history.*
+*Superseded by the "Evolution: override references -> deterministic renders + per-case SSIM" section below. ~~The `refs-ci/` folder, `--refs-override`, `--refs`, and global `--ssim` no longer exist.~~ The `refs-ci/` folder, `--refs` and the global `--ssim` no longer exist. **`--refs-override` was reintroduced in `152-Model Reference Sets.md` for a different job** - comparing the model tests against the upstream Khronos renders in `refs-gltf/` - and deliberately without the fallback-to-primary described below, since it is now a complete alternative set rather than a sparse overlay. The write-mode hard error below survived and was widened (it now also refuses `--preview`). The three subsections here are kept for history.*
 
 Initial SSIM ship: `--min-ssim 0.85` + 13 `--ignore-file <stem>` entries for shaders that drift dramatically on lavapipe. Worked but the ignore-list was a smell — 13 shaders had zero CI coverage on the most important axis (visual output).
 

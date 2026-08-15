@@ -21,13 +21,23 @@
 
 ### Code
 
-- Make dedicated IR nodes ? For eg Generate GBuffer, maybe even Generate Shadow Map ?
+- Make a dedicated node for [[Shadow Map]] generation, the way [[DtnAllInOneMeshPass]] now covers the G-buffer ?
+	- Narrowed: a depth-only pass (depth attachment, no color target) is expressible on [[DtnAllInOneMeshPass]] as it stands - see `143-Geometry Pass Everywhere.md`. So the open question is only whether a dedicated node earns its place over configuring one, not whether it can be built.
 - What does LoadModel output ? Several pins with Vertex Buffer, Index Buffer etc ? Or just one Mesh struct ? What about files that have several meshes, each with a different material ? What about materials in general ?
 - Maybe a Model File is like ISF : we generate an IrGraph from it, because the structure of the file will dictate the structure of the irgraph : how many render passes, etc. (And if we ever want hot loading of models at runtime, either we do a special node that does that and then inserts it into the irgraph for the 3D scene, or we just tell people to preload all their models and then enable/disable them, or something else, anyways that use case is not very important i don't think)
-- When loading two models, how do we join them together into one scene ? Both renderings need to share a color buffer and a depth buffer. What about transparents? How to order them across different models ? Maybe the function that generates the IrGraph needs to be given all the models at once ?
+- **About 20 model tests render a blank frame and their refs say so** - every `refs/*-model-*.png` at ~549 bytes is an all-white image. The quantization fix cleared `duck`, `avocado` and `lantern`; the rest are unrelated missing features, and the filenames name them: skinning (`simple_skin`, `recursive_skeletons`), instancing (`simple_instancing`), cameras (`cameras`, `multiple_scenes`), visibility (`cube_visibility`, `light_visibility`), primitive modes (`mesh_primitive_modes`, `primitive_mode_normals_test`). Each is a green test proving nothing until the feature exists. Grep by ref file size to get the current list.
+- Whatever LoadModel outputs has to be **bakeable into the project file**, because the [[Player]] can never call [[Assimp]] : it's C++ and only builds for wasm through emscripten, so it can't link into the `wasm32-unknown-unknown` target a wgpu/winit web build uses. Import happens in the editor, the player replays baked `MeshData`. That also sidesteps the 223ms-per-import cost at playback.
+- When loading two models, how do we join them together into one scene ? Both renderings need to share a color buffer and a depth buffer. What about transparents? How to order them across different models ? Maybe `DtnScene` needs to be given all the models at once ?
 
-### Tests
-- Use the official gltf models in the test suite
+
+- [[Skybox]] : `pbr_deferred/skybox_vertex.wgsl` and `skybox_fragment.wgsl` exist but `DtnPbrDeferredRenderer` never builds the pass. The old `compile_scene` registered `renderSkybox` (Bool) and `lighting` (Path) as variables nothing read; since a declaration now rides on the node that reads it (see [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)), an unread variable cannot be declared at all - so the 9 test configs overriding `renderSkybox` fail with "does not match any registered variable". Either drop those overrides (the knob controls nothing today) or implement the pass so the variable is genuinely consumed. Left as-is for now, it's work in progress.
+
+### Performance
+
+- **Rendering a model costs far more than importing it, and it isn't the pixels.** `cargo run -p tests -- --benchmark` on `flight_helmet`: 223ms to import 47 MB through [[Assimp]], then **13 s** to render a single 128x96 frame. `mosquito_in_amber` 11.5s, `antique_camera` 3.4s, against ~45ms for `triangle`. So the cost tracks the model's mesh/material count, not its file size and not the render size - it's building a pipeline and compiling its shaders per pass.
+	- Which suggests the lever is fewer/cheaper pipelines rather than faster import: can passes sharing a material variant share a pipeline? Is anything recompiling WGSL that a [[Caching]] layer could keep? See [[Benchmarking]].
+	- This is what makes `model_tests/_extras*` add ~4 minutes to the test suite, and it will hit any user opening a many-material model, not just tests.
+	- It gets worse than linear at the top end: upstream's `NodePerformanceTest` (a deliberate high-node-count glTF, not kept in the suite - too slow to ever be worth running) burned 13+ minutes of CPU and 1.4 GB resident without producing one 128x96 frame. Re-download it from [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) if a fix needs something to measure against.
 
 ### Use cases
 

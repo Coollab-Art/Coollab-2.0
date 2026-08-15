@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/TextureLinearInterpolationTest
+[
+  {
+    "variables": {
+      "target": [0, 0.5, 0], // [x, y, z]
+      "orbit": [6.6, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

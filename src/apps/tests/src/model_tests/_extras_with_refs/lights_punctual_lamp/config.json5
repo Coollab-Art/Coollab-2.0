@@ -1,0 +1,11 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/LightsPunctualLamp
+[
+  {
+    "variables": {
+      "target": [0.25, 0.85, 0], // [x, y, z]
+      "orbit": [2.75, -155, 90], // [radius, theta_degrees, phi_degrees]
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true
+    }
+  }
+]

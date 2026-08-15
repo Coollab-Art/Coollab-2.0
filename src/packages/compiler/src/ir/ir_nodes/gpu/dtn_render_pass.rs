@@ -3,16 +3,30 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
 
+#[derive(Debug, Clone)]
+pub struct BindGroupSlot {
+    pub group_index: u32,
+    pub bind_group: InputPin<DtyBindGroup>,
+}
+
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
     pub render_size: InputPin<DtyImageSize>,
-    /// Order-independent; each bind group's `@group(N)` index is derived at
-    /// codegen from the `DtnBindGroupLayout` it was built on. An empty group
-    /// simply has no entry.
-    pub(crate) bind_groups: Vec<InputPin<DtyBindGroup>>,
+    /// Order-independent; each bind group carries the `@group(N)` it is set at.
+    /// An empty group simply has no entry.
+    #[data_node(pin_in = "bind_group")]
+    pub(crate) bind_groups: Vec<BindGroupSlot>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
+    /// Order-*dependent*, unlike `bind_groups`: slot N is the fragment shader's
+    /// `@location(N)`, and must line up with the connected pipeline's Nth
+    /// `color_targets` entry. This node holds no shader to check that against -
+    /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
+    /// by hand owns the correspondence. `DtnAllInOneMeshPass` is the composite that
+    /// reflects the fragment stage and resolves attachments by name, and it is
+    /// what feeds these in location order. See `147-Color Attachments by Name.md`.
+    ///
     /// Each attachment's name becomes the matching output pin's name.
     pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
@@ -31,13 +45,19 @@ impl DtnRenderPass {
         Self::default()
     }
 
-    /// Set a bind group (auto-named `bind_group_N`). Its `@group(N)` index is
-    /// derived from the `DtnBindGroupLayout` it was built on. Order-independent;
-    /// an empty group simply has no entry.
-    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(&mut self, producer: P) -> P::Output {
-        let (pin, result) =
-            connected_pin(format!("bind_group_{}", self.bind_groups.len()), producer);
-        self.bind_groups.push(pin);
+    /// Set a bind group at `@group(N)` (pin named `bind_group_N` after it).
+    /// Order-independent; an empty group simply has no entry. Codegen errors on
+    /// a group the pipeline's layout doesn't declare, or set twice.
+    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(
+        &mut self,
+        group_index: u32,
+        producer: P,
+    ) -> P::Output {
+        let (pin, result) = connected_pin(format!("bind_group_{group_index}"), producer);
+        self.bind_groups.push(BindGroupSlot {
+            group_index,
+            bind_group: pin,
+        });
         result
     }
 
@@ -67,7 +87,7 @@ impl DtnRenderPass {
 }
 
 impl DtnRenderPass {
-    /// Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         let mut pins: Vec<OutputPinSpec> = self
             .color_attachments

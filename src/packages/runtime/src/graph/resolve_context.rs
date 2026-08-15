@@ -6,13 +6,12 @@ use variables::prelude::{VariableIdRef, VariableStore};
 
 /// Ambient state + this operation's resolved inputs, passed to
 /// `Operation::version`. A pure op hashes its pins via `version_from_inputs`;
-/// an impure op adds extra state on top (e.g. `LoadImage` folds the
-/// image-library version). See `85-IrGraph and OpList.md` and
+/// an impure op adds the external state it reads on top (e.g. `OpAudioInput`).
+/// See `85-IrGraph and OpList.md` and
 /// `98-Pure Operations and Derived Versioning.md`.
 pub struct ResolveContext<'a> {
     pub render_size: ImageSize,
     pub variables: &'a dyn VariableStore,
-    pub image_library: &'a ImageLibrary,
     pub frame_histories: &'a FrameHistoryStore,
     pub inputs: OpInputs<'a>,
 }
@@ -24,7 +23,6 @@ impl<'a> ResolveContext<'a> {
         Self {
             render_size: ctx.render_size,
             variables: ctx.variables,
-            image_library: ctx.image_library,
             frame_histories: ctx.frame_histories,
             inputs: ctx.inputs,
         }
@@ -78,9 +76,5 @@ impl<'a> ResolveContext<'a> {
         let mut hasher = DefaultHasher::new();
         self.hash_inputs(inputs, &mut hasher)?;
         Ok(OpVersion::DependsOn(hasher.finish()))
-    }
-
-    pub fn image_library_version(&self, canonical_path: &CanonicalizedPath) -> u64 {
-        self.image_library.version(canonical_path)
     }
 }

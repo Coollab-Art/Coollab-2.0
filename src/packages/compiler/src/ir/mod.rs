@@ -17,11 +17,9 @@
 //! `DtnVariable` nodes that read them, and land on its `RtFunctionDesc`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
-mod bind_group_layout;
 mod codegen;
 mod ir_nodes;
 mod ubo_layout;
-pub use bind_group_layout::*;
 pub use codegen::codegen;
 pub use ir_nodes::*;
 pub use ubo_layout::*;
@@ -41,6 +39,8 @@ use runtime::operations::prelude::*;
 pub enum IrNode {
     // Operations.
     RenderPass(Box<DtnRenderPass>),
+    // Boxed: same reason as `RenderPass` - it carries several fat IR pin vectors.
+    ComputePass(Box<DtnComputePass>),
     FrameHistoryRead(DtnFrameHistoryRead),
     FrameHistoryWrite(DtnFrameHistoryWrite),
     // Boxed: the inline shader source / fat IR pins make them much larger than
@@ -51,14 +51,16 @@ pub enum IrNode {
     // Boxed: 4 fat IR pins make it much larger than the other variants.
     Sampler(Box<DtnSampler>),
     RenderPipeline(Box<DtnRenderPipeline>),
+    ComputePipeline(Box<DtnComputePipeline>),
     FlatColorImage(DtnFlatColorImage),
     UninitializedDepth(DtnUninitializedDepth),
     UninitializedImage(DtnUninitializedImage),
     ColorAttachment(DtnColorAttachment),
     DepthStencilAttachment(DtnDepthStencilAttachment),
-    LoadImage(DtnLoadImage),
+    LoadFile(DtnLoadFile),
+    EmbeddedFile(DtnEmbeddedFile),
+    DecodeImage(DtnDecodeImage),
     VertexBuffer(DtnVertexBuffer),
-    VertexBufferLayout(DtnVertexBufferLayout),
     IndexBuffer(DtnIndexBuffer),
     UniformBuffer(DtnUniformBuffer),
     MathExpression(DtnMathExpression),
@@ -72,6 +74,8 @@ pub enum IrNode {
     ConvertTimeToFloat(DtnConvertTimeToFloat),
     ConvertFloatToUint(DtnConvertFloatToUint),
     Switcher(DtnSwitcher),
+    // Boxed: 3 fat IR pins make it much larger than the other variants.
+    OrbitCamera(Box<DtnOrbitCamera>),
     AudioInput(DtnAudioInput),
     Fft(DtnFft),
     AudioVolume(DtnAudioVolume),
@@ -93,6 +97,7 @@ macro_rules! with_node {
     ($self:expr, $node:ident => $body:expr) => {
         match $self {
             IrNode::RenderPass($node) => $body,
+            IrNode::ComputePass($node) => $body,
             IrNode::FrameHistoryRead($node) => $body,
             IrNode::FrameHistoryWrite($node) => $body,
             IrNode::ShaderModule($node) => $body,
@@ -100,14 +105,16 @@ macro_rules! with_node {
             IrNode::BindGroup($node) => $body,
             IrNode::Sampler($node) => $body,
             IrNode::RenderPipeline($node) => $body,
+            IrNode::ComputePipeline($node) => $body,
             IrNode::FlatColorImage($node) => $body,
             IrNode::UninitializedDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,
             IrNode::ColorAttachment($node) => $body,
             IrNode::DepthStencilAttachment($node) => $body,
-            IrNode::LoadImage($node) => $body,
+            IrNode::LoadFile($node) => $body,
+            IrNode::EmbeddedFile($node) => $body,
+            IrNode::DecodeImage($node) => $body,
             IrNode::VertexBuffer($node) => $body,
-            IrNode::VertexBufferLayout($node) => $body,
             IrNode::IndexBuffer($node) => $body,
             IrNode::UniformBuffer($node) => $body,
             IrNode::MathExpression($node) => $body,
@@ -120,6 +127,7 @@ macro_rules! with_node {
             IrNode::ConvertTimeToFloat($node) => $body,
             IrNode::ConvertFloatToUint($node) => $body,
             IrNode::Switcher($node) => $body,
+            IrNode::OrbitCamera($node) => $body,
             IrNode::AudioInput($node) => $body,
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
@@ -156,15 +164,52 @@ pub trait IntoIrNode {
     fn into_node(self) -> IrNode;
 }
 
-/// For a single-output atomic node: implements `IntoIrNode` (its `IrNode` enum
-/// variant), `TypedDataNode` (the typed `add_node` handle) *and* the node's
-/// `output_pin_specs` descriptor, all from one output-type token - so the data type is
-/// declared once, in the node's own file. `boxed` wraps the enum payload in a
-/// `Box`. Invoke it next to the struct, iff the type is an atomic node: that
-/// invocation *is* the atomic/composite distinction. A node whose output shape
-/// isn't a single fixed token (`DtnConvertTo`, `DtnRenderPass`, `IrGraph`)
-/// hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+/// For an atomic node: implements `IntoIrNode` (its `IrNode` enum variant),
+/// `TypedDataNode` (the typed `add_node` handle) *and* the node's
+/// `output_pin_specs` descriptors, all from one output declaration - so the data
+/// types are declared once, in the node's own file. `boxed` wraps the enum
+/// payload in a `Box`. Invoke it next to the struct, iff the type is an atomic
+/// node: that invocation *is* the atomic/composite distinction.
+///
+/// Two forms, by output shape:
+/// - single output, from one data-type token:
+///   `impl_ir_node!(DtnImageSize => ImageSize, ImageSize);`
+/// - several outputs, all statically typed and always present, from a
+///   `#[derive(StaticOutputs)]` struct:
+///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
+///
+/// A node whose output *set* varies with its config (`DtnRenderPass`) or whose
+/// output type is only known at runtime (`DtnConvertTo`, `IrGraph`) hand-writes
+/// these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
+    ($ty:ident => outputs $outputs:ty, $variant:ident) => {
+        impl_ir_node!(@multi $ty => $outputs, $variant, self => $crate::ir::IrNode::$variant(self));
+    };
+    (boxed $ty:ident => outputs $outputs:ty, $variant:ident) => {
+        impl_ir_node!(@multi $ty => $outputs, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
+    };
+    (@multi $ty:ident => $outputs:ty, $variant:ident, $self:ident => $into:expr) => {
+        impl $crate::ir::IntoIrNode for $ty {
+            fn into_node($self) -> $crate::ir::IrNode {
+                $into
+            }
+        }
+        impl $crate::data_graph::TypedDataNode for $ty {
+            type Outputs = $outputs;
+            fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
+                let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                <$outputs as $crate::data_graph::StaticOutputs>::at_node(index)
+            }
+        }
+        impl $ty {
+            /// The node's output pin descriptors, straight off its `Outputs`
+            /// struct (feeds `DataNode::output_pin_specs`) - so the descriptors
+            /// and the typed handle cannot disagree.
+            pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
+                <$outputs as $crate::data_graph::StaticOutputs>::descriptors()
+            }
+        }
+    };
     ($ty:ident => $data_type:ident, $variant:ident) => {
         impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
     };
@@ -205,6 +250,24 @@ pub struct GraphOutput {
     pub data_type: DataType,
 }
 
+/// A trait for intercepting the node expansion lifecycle, allowing external tools
+/// (like `apps/tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
+/// composite `TypedDataNode`s. This keeps test-only visualization state out of
+/// the compiler's production `IrGraph`.
+pub trait IrGraphDebugger: std::any::Any {
+    fn push_group(&mut self, name: String, label: Option<String>, start_index: usize);
+    fn pop_group(&mut self, end_index: usize);
+
+    // Allow downcasting if needed.
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+
+impl std::fmt::Debug for dyn IrGraphDebugger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "IrGraphDebugger")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct IrGraph {
     /// Every node - operations and sources alike, undistinguished (that is
@@ -222,6 +285,10 @@ pub struct IrGraph {
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Shown as the node's label when this graph is used as a node.
     pub label: Option<String>,
+
+    /// Optional hook to track composite node expansion boundaries (used by `tests`
+    /// for graph visualization).
+    pub debugger: Option<std::rc::Rc<std::cell::RefCell<dyn IrGraphDebugger>>>,
 }
 
 impl DataNode for IrGraph {
@@ -277,7 +344,25 @@ impl IrGraph {
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
-        node.expand_into(self)
+        let name = std::any::type_name::<N>()
+            .split("::")
+            .last()
+            .unwrap_or("Unknown");
+        // Do not wrap atomic IrNodes in their own groups.
+        let is_atomic = name == "IrNode";
+
+        let label = node.label().map(String::from);
+        if !is_atomic && let Some(ref dbg) = self.debugger {
+            dbg.borrow_mut()
+                .push_group(name.to_string(), label, self.nodes.len());
+        }
+
+        let res = node.expand_into(self);
+
+        if !is_atomic && let Some(ref dbg) = self.debugger {
+            dbg.borrow_mut().pop_group(self.nodes.len());
+        }
+        res
     }
 
     /// Append one already-erased node, returning where it landed. The primitive

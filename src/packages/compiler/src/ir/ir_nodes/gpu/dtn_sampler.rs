@@ -14,7 +14,7 @@ pub struct DtnSampler {
     pub minification: InputPin<DtySamplerFilter>,
     pub mipmap_mode: InputPin<DtyMipmapMode>,
     /// Per-axis wrapping, each set independently (or all at once via
-    /// `set_address_mode`); unset clamps to the edge.
+    /// `set_address_mode`); unset falls back to `SamplerAddressModes::default()`.
     pub(crate) address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
     pub(crate) address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
     pub(crate) address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
@@ -28,9 +28,6 @@ impl Default for DtnSampler {
     fn default() -> Self {
         dtn_sampler_with_pins!({
             label: None,
-            address_mode_u: None,
-            address_mode_v: None,
-            address_mode_w: None,
             anisotropy: 1, // off
         })
     }
@@ -42,7 +39,7 @@ impl DtnSampler {
     }
 
     /// Wrap all three axes with `producer`'s mode - the common case. Unset, an
-    /// axis clamps to the edge. Deliberately restricted to a producer that
+    /// axis takes its `SamplerAddressModes::default()`. Deliberately restricted to a producer that
     /// connects infallibly (a statically-typed one), so there is no per-axis
     /// `Result` for this to swallow; a runtime-typed producer goes through
     /// `set_address_mode_u`/`_v`/`_w`, which each hand their check back.

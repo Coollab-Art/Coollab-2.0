@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox
+[
+  {
+    "variables": {
+      "target": [-35, 37, 25], // [x, y, z]
+      "orbit": [124, -60, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

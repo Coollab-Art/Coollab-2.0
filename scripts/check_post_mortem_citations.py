@@ -25,7 +25,6 @@ def files_that_cite():
     yield from (ROOT / "guidelines").glob("*.md")
     yield from (ROOT / "post-mortems").glob("*.md")
     yield ROOT / "AGENTS.md"
-    yield ROOT / "TDD.md"
 
 
 def main() -> int:

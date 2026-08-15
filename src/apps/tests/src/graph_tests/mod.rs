@@ -6,6 +6,7 @@
 
 mod atomic;
 mod complex;
+mod compute;
 mod failing;
 mod renderer_3d;
 
@@ -23,6 +24,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(atomic::tests());
     all.extend(complex::tests());
+    all.extend(compute::tests());
     all.extend(failing::tests());
     all.extend(renderer_3d::tests());
     verify_all_files_registered(&all)?;
@@ -49,14 +51,15 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     Ok(())
 }
 
-/// Declare every graph test under a folder in one go. Each listed
-/// `$module` is a `.rs` file beside the invoking `mod.rs`, expected to expose a
-/// builder with the fixed signature
-/// `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each spec's `file`/`folder` is
-/// derived from the file's compile-time module path. If a `<test_name>.json5`
-/// sits next to the source file, it's loaded as the test cases (same convention
-/// as ISF); cases vary purely by the variable overrides they apply, so the
-/// graph is built once and reused for all of them.
+/// Declare every graph test under a group in one go. Each listed `$module` is a
+/// `.rs` file beside the invoking `mod.rs` - or a folder holding a `mod.rs`, once
+/// the test needs a second file - expected to expose a builder with the fixed
+/// signature `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each test's
+/// `file`/`folder` is derived from the compile-time module path, which is the same
+/// either way. A folder-form test's `config.json5` is loaded as its test cases
+/// (the same layout every other kind uses, see `test_discovery`); cases vary
+/// purely by the variable overrides they apply, so the graph is built once and
+/// reused for all of them.
 ///
 /// ```ignore
 /// // atomic/mod.rs
@@ -76,7 +79,7 @@ macro_rules! graph_tests {
         pub fn tests() -> Vec<$crate::test_definition::TestDef> {
             vec![
                 $(
-                    $crate::graph_tests::graph_test_spec(
+                    $crate::graph_tests::test_def(
                         concat!(module_path!(), "::", stringify!($module)),
                         $module::test,
                     ),
@@ -86,14 +89,14 @@ macro_rules! graph_tests {
     };
 }
 
-/// Build the converged `Test` for one graph test, deriving `file` and
+/// Build the `TestDef` for one graph test, deriving `file` and
 /// `folder` from `module_path!()` at the call site. For a test in
 /// `graph_tests::atomic::load_image`, this gives `file = "load_image"` and
 /// `folder = "atomic"` - the source layout is the single source of truth for
 /// test identity, no per-test duplication. The crate name and the kind module
 /// (`graph_tests`) are dropped, leaving an in-kind folder symmetric with
 /// ISF's so `--folder failing` matches both kinds uniformly.
-pub fn graph_test_spec(
+pub fn test_def(
     module_path: &'static str,
     build: fn() -> Result<Box<dyn ErasedDataNode>>,
 ) -> TestDef {
@@ -107,12 +110,11 @@ pub fn graph_test_spec(
     }
     let folder = segments.join("/");
 
-    // Optional sidecar config next to the source file, e.g.
-    //   src/graph_tests/atomic/load_image.json5
-    // mirrors the ISF convention of `foo.fs` + `foo.json5`.
+    // A test with cases has two files, so it is a folder holding `mod.rs` and
+    // `config.json5` - the same shape every other kind uses (`test_discovery`).
     // `load_test_cases` returns the default single case if the file is
     // absent; only a malformed file panics.
-    let json5_path = sidecar_json5_path(module_path);
+    let json5_path = config_json5_path(module_path);
     let test_cases = load_test_cases(&json5_path).unwrap_or_else(|e| {
         panic!(
             "Failed to load sidecar config '{}': {e}",
@@ -129,12 +131,13 @@ pub fn graph_test_spec(
     }
 }
 
-/// Path to the sidecar JSON5 config for a test, derived from its
-/// `module_path!()`. Convention: file modules under `src/` map 1:1 to the
-/// module path, so `tests::graph_tests::atomic::load_image` lives at
-/// `<crate-root>/src/graph_tests/atomic/load_image.rs` and its
-/// sidecar is `load_image.json5` in the same folder.
-fn sidecar_json5_path(module_path: &str) -> PathBuf {
+/// Path to a test's `config.json5`, derived from its `module_path!()`. File
+/// modules under `src/` map 1:1 to the module path, so
+/// `tests::graph_tests::atomic::resize_image` is the folder
+/// `<crate-root>/src/graph_tests/atomic/resize_image/` (holding `mod.rs`) and its
+/// config is `config.json5` inside it. A single-file test has no folder, so the
+/// path simply doesn't exist and the default case applies.
+fn config_json5_path(module_path: &str) -> PathBuf {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     if !segments.is_empty() {
         segments.remove(0); // drop crate name
@@ -143,20 +146,20 @@ fn sidecar_json5_path(module_path: &str) -> PathBuf {
     for segment in &segments {
         path.push(segment);
     }
-    path.set_extension("json5");
-    path
+    path.join("config.json5")
 }
 
 /// Path to the 16:9 procedurally-generated test pattern. Regenerate
 /// via `cargo run -p test-pattern-generator` from `src/`. Tests that select an
-/// image through a `source` variable name it by relative path in their sidecar
-/// json5 instead (the runner pins the crate root as the working directory).
+/// image through a `source` variable name it by relative path in their
+/// `config.json5` instead (the runner pins the crate root as the working
+/// directory).
 pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
 
 /// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
-/// against the registered specs to catch a test file that was never added to an
+/// against the registered tests to catch a test file that was never added to an
 /// `graph_tests!` list.
 fn all_source_file_stems() -> Vec<String> {
     let mut stems = Vec::new();

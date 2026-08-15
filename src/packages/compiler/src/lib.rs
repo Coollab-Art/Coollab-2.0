@@ -23,13 +23,20 @@
 //! Nodes come in three families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
 //!   `runtime`'s `operations`. These *are* the IR.
-//! - `gpu_helpers` - composites standing for a piece of GPU rendering plumbing
-//!   (`DtnFullscreenPass`, `DtnInitialColorAttachment`, ...). They expand away.
-//! - `isf` / `shadertoy` - composites importing a whole shader in a foreign
-//!   format. They expand away too; most of those modules is parsing.
+//! - `gpu_helpers` / `image` - composites standing for a piece of GPU rendering
+//!   plumbing (`DtnAllInOneFullscreenPass`, `DtnAllInOneMeshPass`, `DtnInitialColorAttachment`,
+//!   ...) or for an image-domain operation (`DtnLoadImage`,
+//!   `DtnSquareRenderSize`). They expand away.
+//! - `isf` / `shadertoy` / `renderer_3d` - composites standing for a whole
+//!   renderer or an imported shader format. They expand away too; most of those
+//!   modules is parsing and shader authoring.
+//!
+//! `shader_interface` is what connects the two halves: it reflects a
+//! `naga::Module`'s declared interface and turns it into the IR nodes a pass
+//! needs, so the pass helpers never hard-code a binding.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
-//! `135-Dtn Nodes and Compiler Phases.md`, and `141-Compiler Crate Merge.md`
+//! `135-Dtn Nodes and Compiler Phases.md`, and `145-Compiler Crate Merge.md`
 //! (why one crate, and why the module tree is shaped this way).
 
 // So the absolute `::compiler::ir::*` paths the `DataNode` derive emits
@@ -38,20 +45,21 @@ extern crate self as compiler;
 
 mod color_spaces;
 mod compile;
+mod convert;
 mod convgraph;
 mod glsl;
 mod parsing;
 mod plug_inputs;
-mod shader_reflection;
-mod uniforms;
 
 pub mod data_graph;
 pub mod gpu_helpers;
+pub mod image;
 pub mod ir;
 pub mod isf;
 pub mod pin;
+pub mod renderer_3d;
+pub mod shader_interface;
 pub mod shadertoy;
 
-pub use compile::{compile, verify_signature};
+pub use compile::{compile, expand, verify_signature};
 pub use plug_inputs::*;
-pub use shader_reflection::{reflect_bind_group_layouts, reflect_ubo_layout};

@@ -1,10 +1,8 @@
 use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
-use rapidfuzz::fuzz::ratio;
-use std::cmp::Ordering;
 use strum::IntoEnumIterator;
-use utils::is_snake_case;
+use utils::{is_snake_case, similarity, sorted_by_similarity};
 
 /// Above this `similarity` (a 0..=1 score), a candidate file name is close enough
 /// to a typo'd `--file` filter to be worth suggesting instead of listing every
@@ -25,14 +23,14 @@ pub struct Filters {
 impl Filters {
     /// True iff `test` passes every filter.
     fn keep(&self, test: &TestDef) -> bool {
-        let relative_dir = test.folder.as_str();
+        let group = test.folder.as_str();
         let file = test.file.as_str();
 
         if !self.folders.is_empty()
-            && !self.folders.iter().any(|folder| {
-                let normalized = folder.replace('\\', "/");
-                folder_matches(&normalized, relative_dir)
-            })
+            && !self
+                .folders
+                .iter()
+                .any(|filter| matches_wildcard(filter, group))
         {
             return false;
         }
@@ -54,10 +52,11 @@ impl Filters {
             return false;
         }
 
-        if self.ignore_folders.iter().any(|folder| {
-            let normalized = folder.replace('\\', "/");
-            folder_matches(&normalized, relative_dir)
-        }) {
+        if self
+            .ignore_folders
+            .iter()
+            .any(|skip| matches_wildcard(skip, group))
+        {
             return false;
         }
 
@@ -69,29 +68,34 @@ impl Filters {
             return false;
         }
 
-        // Skip the "failing" folder unless filters explicitly target something
+        // Skip the "failing" group unless filters explicitly target something
         // inside it. `--folder` and `--file` unlock failing tests (the user
         // asked for a specific path or file); `--kind` does NOT unlock (you
         // can ask for "all graph tests" without that meaning "include the
         // broken ones").
         let has_failing_unlock = !self.folders.is_empty() || !self.files.is_empty();
-        if test.is_in_failing_folder() && !has_failing_unlock {
+        if test.is_in_failing_group() && !has_failing_unlock {
             return false;
         }
 
         true
     }
 
+    /// Only the *inclusive* filters are validated. A `--folder`/`--file` that
+    /// matches nothing means the run does nothing, so the user has to be told;
+    /// an `--ignore-*` that matches nothing is a no-op, and the habitual
+    /// exclusion `--ignore-folder "_extras*"` has to survive kinds that have no
+    /// such group at all.
+    /// See `151-Test Folder Layout.md`.
     pub fn errors_for_filters_not_corresponding_to_an_actual_file_or_folder(
         &self,
         all_tests: &[TestDef],
     ) -> Vec<String> {
         let mut errors = Vec::new();
         let folder_does_not_match = |pattern: &str| {
-            let normalized = pattern.replace('\\', "/");
             !all_tests
                 .iter()
-                .any(|test| folder_matches(&normalized, &test.folder))
+                .any(|test| matches_wildcard(pattern, &test.folder))
         };
         let file_does_not_match = |pattern: &str| {
             !all_tests
@@ -99,14 +103,9 @@ impl Filters {
                 .any(|test| matches_wildcard(pattern, &test.file))
         };
 
-        // Folders drop the empty top-level one; both sets are deduped when listed.
+        // Both sets are deduped when listed back to the user.
         let file_candidates = || all_tests.iter().map(|test| test.file.as_str());
-        let folder_candidates = || {
-            all_tests
-                .iter()
-                .map(|test| test.folder.as_str())
-                .filter(|folder| !folder.is_empty())
-        };
+        let folder_candidates = || all_tests.iter().map(|test| test.folder.as_str());
 
         for filter in &self.folders {
             if folder_does_not_match(filter) {
@@ -117,42 +116,26 @@ impl Filters {
                 ));
             }
         }
-        for filter in &self.ignore_folders {
-            if folder_does_not_match(filter) {
-                errors.push(folder_no_match_error(
-                    "--ignore-folder",
-                    filter,
-                    folder_candidates(),
-                ));
-            }
-        }
         for filter in &self.files {
             if file_does_not_match(filter) {
                 errors.push(file_no_match_error("--file", filter, file_candidates()));
-            }
-        }
-        for filter in &self.ignore_files {
-            if file_does_not_match(filter) {
-                errors.push(file_no_match_error(
-                    "--ignore-file",
-                    filter,
-                    file_candidates(),
-                ));
             }
         }
         errors
     }
 }
 
-/// Discover and filter every test kind's specs. The "failing" folder holds
-/// tests that are known to fail (e.g. unsupported features, driver bugs) - they
-/// are skipped unless `filters.folders` / `filters.files` explicitly target
-/// them. `filters.ignore_folders` / `filters.ignore_files` let the caller drop
-/// specific folders or tests by pattern, useful for skipping tests that are
-/// known broken on the current machine.
-pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
-    let mut all_tests = all_tests()?;
-
+/// Narrow every discovered test down to the ones this run should execute. The
+/// "failing" folder holds tests that are known to fail (e.g. unsupported features,
+/// driver bugs) - they are skipped unless `filters.folders` / `filters.files`
+/// explicitly target them. `filters.ignore_folders` / `filters.ignore_files` let the
+/// caller drop specific folders or tests by pattern, useful for skipping tests that
+/// are known broken on the current machine.
+///
+/// Takes the whole set rather than discovering it, because `main` needs the
+/// unfiltered list too - `verify_no_orphan_references` can only tell an orphaned
+/// reference from one belonging to a test this run skipped if it sees every test.
+pub fn tests_to_run(mut all_tests: Vec<TestDef>, filters: &Filters) -> Result<Vec<TestDef>> {
     let filter_errors =
         filters.errors_for_filters_not_corresponding_to_an_actual_file_or_folder(&all_tests);
     if !filter_errors.is_empty() {
@@ -174,12 +157,51 @@ pub fn all_tests_to_run(filters: &Filters) -> Result<Vec<TestDef>> {
 /// that builds (and self-validates) its own specs; the variant -> `tests()`
 /// mapping lives on `Kind` itself, so adding a kind is a `Kind` variant (plus a
 /// `mod` line in `main`). See `99-Self-Contained Test Kinds.md`.
-fn all_tests() -> Result<Vec<TestDef>> {
+pub fn all_tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     for kind in Kind::iter() {
         all.extend(kind.tests()?);
     }
+    verify_groups_are_snake_case(&all)?;
     Ok(all)
+}
+
+/// A group name has to survive two things at once, and snake_case is what covers
+/// both:
+///
+/// - It is **one path component**. The layout is `<kind>_tests/<group>/<test>` and
+///   nothing deeper (see `test_discovery`), and `--folder` matching relies on it -
+///   a group is compared as a single wildcard pattern, with no path handling. So
+///   `/` is out (the only way to get one is `graph_tests` joining a nested
+///   `module_path!()`; the file-based kinds take a single directory name and can't
+///   express it) and so is `\`, legal in a Unix directory name.
+/// - It is **embedded verbatim in every reference filename**
+///   (`<test>-<kind>-<group>.png`), so it cannot contain `-`, which `is_ref_file`
+///   splits those names on - the same reason test names are snake_case.
+///
+/// Checked over every kind at once, and before filtering, because the filtering is
+/// one of the things relying on it.
+fn verify_groups_are_snake_case(tests: &[TestDef]) -> Result<()> {
+    let bad: Vec<String> = tests
+        .iter()
+        .filter(|test| !is_snake_case(&test.folder))
+        .map(|test| {
+            format!(
+                "  {:?} test '{}' in group '{}'",
+                test.kind, test.file, test.folder
+            )
+        })
+        .collect();
+    if !bad.is_empty() {
+        return Err(format!(
+            "A test's group must be a single snake_case folder: tests are exactly \
+             <kind>_tests/<group>/<test> deep, and the group goes into every reference \
+             filename. Fix these:\n{}",
+            bad.join("\n")
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
@@ -204,22 +226,6 @@ fn verify_files_are_snake_case(tests: &[TestDef]) -> Result<()> {
         .into());
     }
     Ok(())
-}
-
-/// Checks if a file's relative directory starts with the given folder filter.
-/// Both the filter and dir should use `/` as separator.
-/// The filter supports `*` wildcards on each path component.
-/// E.g. filter `atom*` matches dir `atomic` and `atomic/sub`.
-fn folder_matches(filter: &str, dir: &str) -> bool {
-    let filter_parts: Vec<&str> = filter.split('/').collect();
-    let dir_parts: Vec<&str> = dir.split('/').collect();
-    if filter_parts.len() > dir_parts.len() {
-        return false;
-    }
-    filter_parts
-        .iter()
-        .zip(dir_parts.iter())
-        .all(|(pattern, actual)| matches_wildcard(pattern, actual))
 }
 
 /// Matches `text` against a `pattern` that may contain `*` wildcards.
@@ -301,78 +307,42 @@ fn file_no_match_error<'a>(
     format!("{arg} '{filter}' does not match any test file. {body}")
 }
 
-/// Unique `candidates` reordered best-first by similarity to `filter` (a typo'd
-/// name). A `*` in `filter` means it's an intended wildcard, not a typo, so
-/// similarity ranking is meaningless - fall back to alphabetical order.
-fn sorted_by_similarity<'a>(
-    filter: &str,
-    candidates: impl Iterator<Item = &'a str>,
-) -> Vec<&'a str> {
-    let mut unique: Vec<&str> = candidates.collect();
-    unique.sort_unstable();
-    unique.dedup();
-    if !filter.contains('*') {
-        // Stable sort keeps the alphabetical order among equally-similar names.
-        unique.sort_by(|a, b| {
-            similarity(filter, b)
-                .partial_cmp(&similarity(filter, a))
-                .unwrap_or(Ordering::Equal)
-        });
-    }
-    unique
-}
-
-/// How close `candidate` is to a typo'd `filter`, as a 0..=1 score (higher is
-/// better). This is fuzzywuzzy's "partial ratio": the filter is scored (via
-/// `rapidfuzz`'s edit-distance `ratio`) against the best-matching *window* of the
-/// candidate rather than the whole thing. Scoring the region the filter actually
-/// resembles is what lets it catch fragments (`strobe` -> `xmas_strobe`), typos
-/// (`blurr` -> `blur`), and both at once (`strbe` -> `xmas_strobe`).
-/// Case-insensitive.
-fn similarity(filter: &str, candidate: &str) -> f64 {
-    let filter: Vec<char> = filter.to_lowercase().chars().collect();
-    let candidate: Vec<char> = candidate.to_lowercase().chars().collect();
-    if filter.is_empty() || candidate.is_empty() {
-        return 0.0;
-    }
-    if filter.len() >= candidate.len() {
-        return ratio(filter.iter().copied(), candidate.iter().copied());
-    }
-    candidate
-        .windows(filter.len())
-        .map(|window| ratio(filter.iter().copied(), window.iter().copied()))
-        .fold(0.0, f64::max)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn similarity_ranks_close_typo_first() {
-        let ranked = sorted_by_similarity(
-            "blurr",
-            ["voronoi", "blur", "box_blur", "gradient"].into_iter(),
-        );
-        assert_eq!(ranked[0], "blur");
+    fn the_extras_idiom_covers_every_group_form_and_nothing_else() {
+        // The everyday loop is `--ignore-folder "_extras*"`, so this single
+        // pattern is what keeps the slow groups out of it.
+        let ignored = |group: &str| matches_wildcard("_extras*", group);
+
+        assert!(ignored("_extras")); // bare - the common case for most kinds
+        assert!(ignored("_extras_with_refs")); // subdivided
+        assert!(ignored("_extras_with_no_refs"));
+        assert!(!ignored("core"));
+        assert!(!ignored("atomic"));
+        // Not a loose match on the word: a group has to opt in with the `_`.
+        assert!(!ignored("extras"));
+        assert!(!ignored("extraspecial"));
     }
 
     #[test]
-    fn a_fragment_beats_a_shared_prefix() {
-        // `strobe` is a fragment of `xmas_strobe`, which is what the user meant -
-        // it must outrank `starnest` (a mere shared `st` prefix).
-        let ranked =
-            sorted_by_similarity("strobe", ["starnest", "xmas_strobe", "blur"].into_iter());
-        assert_eq!(ranked[0], "xmas_strobe");
+    fn a_wildcard_is_allowed_to_match_nothing() {
+        // `*` matches the empty sequence - it is not "one or more characters" -
+        // so `audio*` covers a bare `audio` group as well as its subdivisions.
+        // This is what makes the single `_extras*` pattern above cover `_extras`.
+        assert!(matches_wildcard("audio*", "audio"));
+        assert!(matches_wildcard("audio*", "audio_playback"));
+        assert!(matches_wildcard("*", ""));
+        assert!(matches_wildcard("a*b", "ab"));
     }
 
     #[test]
     fn a_fragment_with_a_typo_still_matches() {
         // `strbe` is `strobe` with a dropped letter, inside `xmas_strobe` - a typo
-        // and a fragment at once. Neither a plain substring test nor prefix-based
-        // scoring would catch it, but window-based fuzzy matching does.
-        let ranked = sorted_by_similarity("strbe", ["starnest", "xmas_strobe", "blur"].into_iter());
-        assert_eq!(ranked[0], "xmas_strobe");
+        // and a fragment at once. `utils`'s window-based fuzzy matching catches it;
+        // here we only check the error message carries the suggestion through.
         let error = file_no_match_error("--file", "strbe", ["starnest", "xmas_strobe"].into_iter());
         assert!(error.contains("xmas_strobe"));
     }
@@ -401,11 +371,5 @@ mod tests {
         assert!(error.contains("voronoi"));
         assert!(error.contains("blur"));
         assert!(error.contains("gradient"));
-    }
-
-    #[test]
-    fn wildcard_filter_falls_back_to_alphabetical_order() {
-        let ranked = sorted_by_similarity("bl*", ["voronoi", "gradient", "blur"].into_iter());
-        assert_eq!(ranked, vec!["blur", "gradient", "voronoi"]);
     }
 }

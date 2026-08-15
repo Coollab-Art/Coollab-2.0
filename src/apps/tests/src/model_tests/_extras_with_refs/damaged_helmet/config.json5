@@ -1,0 +1,9 @@
+// More info on this test case and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DamagedHelmet
+[
+  {
+    "variables": {
+      "orbit": [3, 0, 90], // [radius, theta, phi]
+      // "lighting": "src/model_tests/aircraft_workshop_01_1k.hdr"
+    }
+  }
+]

@@ -1,7 +1,7 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpLoadImage, OpMathExpression, OpPerChannel,
-    OpResizeImage, OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpMathExpression, OpPerChannel, OpResizeImage,
+    OpSwitcher, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -76,20 +76,6 @@ impl RtFunction {
         })
     }
 
-    pub fn preload(&mut self, ctx: &mut PreloadContext) {
-        // Nothing has executed yet, so an op's only inputs are this sequence's
-        // source pool (no operation outputs, no graph inputs).
-        let no_operation_outputs = HashMap::new();
-        for &node_idx in &self.execution_order {
-            let inputs = OpInputs {
-                operation_outputs: &no_operation_outputs,
-                sources: &self.sources,
-                graph_inputs: &[],
-            };
-            self.graph[node_idx].preload(&mut ctx.with_inputs(inputs));
-        }
-    }
-
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         for &node_idx in &self.execution_order {
             self.graph[node_idx].on_before_frame(variables);
@@ -137,7 +123,6 @@ impl RtFunction {
                 let resolve_ctx = ResolveContext {
                     variables: shared.variables,
                     render_size: shared.render_size,
-                    image_library: shared.image_library,
                     frame_histories: &self.frame_histories,
                     inputs: op_inputs,
                 };
@@ -162,11 +147,8 @@ impl RtFunction {
 
             let label = self.graph[node_idx].label().to_owned();
 
-            if needs_flush {
-                shared
-                    .wgpu
-                    .queue
-                    .submit([shared.encoder.take().unwrap().finish()]);
+            if needs_flush && let Some(encoder) = shared.encoder.take() {
+                shared.wgpu.submit(encoder)?;
             }
             if node_kind == OpKind::Gpu && shared.encoder.is_none() {
                 *shared.encoder = Some(shared.wgpu.device.create_command_encoder(
@@ -213,6 +195,7 @@ impl RtFunction {
 fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
+        OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
@@ -220,8 +203,11 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::BindGroup(desc) => Box::new(desc.clone()),
         OperationDesc::Sampler(desc) => Box::new(desc.clone()),
         OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
+        OperationDesc::ComputePipeline(desc) => Box::new(desc.clone()),
         OperationDesc::FlatColorImage(desc) => Box::new(desc.clone()),
-        OperationDesc::LoadImage(desc) => Box::new(OpLoadImage::new(desc)),
+        OperationDesc::LoadFile(desc) => Box::new(desc.clone()),
+        OperationDesc::EmbeddedFile(desc) => Box::new(desc.clone()),
+        OperationDesc::DecodeImage(desc) => Box::new(desc.clone()),
         OperationDesc::VertexBuffer(desc) => Box::new(OpVertexBuffer::new(desc)),
         OperationDesc::IndexBuffer(desc) => Box::new(OpIndexBuffer::new(desc)),
         OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),
@@ -234,6 +220,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::Convert(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
         OperationDesc::ConvertFloatToUint(desc) => Box::new(desc.clone()),
+        OperationDesc::OrbitCamera(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedDepth(desc) => Box::new(desc.clone()),
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),

@@ -26,9 +26,9 @@ pub enum OpVersion {
 /// the operation sequence in topological order calling `version()` (cache
 /// check), then `execute()` if needed. Each op resolves its own typed input
 /// pins via the context (`ctx.resolve_*` / `ctx.hash_input`). `kind()` controls
-/// encoder batching; `preload()` runs once at graph creation; `on_before_frame()`
-/// runs each frame before `execute()`. New op kinds need a corresponding variant
-/// in `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
+/// encoder batching; `on_before_frame()` runs each frame before `execute()`.
+/// New op kinds need a corresponding variant in
+/// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
 pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
@@ -47,11 +47,6 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Hash of everything affecting this op's output: each input pin (via
     /// `ctx.hash_input`) plus variable versions, render size, etc.
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion>;
-
-    /// Preload resources (images, etc.) so they're ready before first execute.
-    /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.
-    /// See `60-Lock Contention and Image Preloading.md`.
-    fn preload(&mut self, _ctx: &mut PreloadContext) {}
 
     /// Called once per frame before execute(), with mutable variable access.
     fn on_before_frame(&mut self, _variables: &mut dyn VariableStore) {}

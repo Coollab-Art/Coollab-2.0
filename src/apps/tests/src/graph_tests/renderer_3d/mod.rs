@@ -5,19 +5,17 @@
 use crate::graph_tests;
 
 graph_tests!(
+    blending,
     cube_mesh,
     depth_buffer,
     depth_only,
     gbuffer,
     instancing,
-    shared_depth_buffer,
-    vertex_buffer,
-    vertex_range,
-    multiple_vertex_buffers,
-    bind_group_uniform,
-    bind_group_texture,
-    sampler_address_mode,
-    blending,
-    depth_write_off,
     line_topology,
+    multiple_vertex_buffers,
+    sampler_address_mode,
+    shared_depth_buffer,
+    textured_quad,
+    uniform_buffer,
+    vertex_range,
 );
