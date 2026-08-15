@@ -90,7 +90,7 @@ where
     N::Outputs: ErasedOutputs,
 {
     fn expand_into_dyn(self: Box<Self>, graph: &mut IrGraph) -> Result<OutputPins> {
-        (*self).expand_into(graph).erase()
+        graph.add_node(*self).erase()
     }
     fn clone_box(&self) -> Box<dyn ErasedDataNode> {
         Box::new(self.clone())

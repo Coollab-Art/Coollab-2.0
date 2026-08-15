@@ -48,8 +48,8 @@ struct Cli {
     #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
     graph: Option<usize>,
 
-    /// Node names to ignore when dumping the graph, without their `Dtn` prefix
-    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, VariableDyn", value_delimiter = ',', num_args = 0..)]
+    /// Ignore nodes by name when dumping the graph
+    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, Variable, RenderSize, OrbitCamera", value_delimiter = ',', num_args = 0..)]
     graph_ignore: Vec<String>,
 
     /// Overwrite all reference images with current output
