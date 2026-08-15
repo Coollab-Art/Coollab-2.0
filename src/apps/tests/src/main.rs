@@ -173,6 +173,7 @@ fn run() -> Result<ExitCode> {
         verbose: args.verbose,
         benchmark: args.benchmark,
         graph_dump: args.graph_dump,
+        graph_ignore: &args.graph_ignore,
     };
     let (summary, tmp_files_created) = run_tests(&tests, &config);
 

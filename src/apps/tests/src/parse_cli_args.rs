@@ -9,7 +9,8 @@ pub struct Args {
     pub refs_override: Option<PathBuf>,
     pub verbose: bool,
     pub benchmark: bool,
-    pub graph_dump: Option<crate::graph_dump::GraphDumpFormat>,
+    pub graph_dump: Option<usize>,
+    pub graph_ignore: Vec<String>,
 }
 
 /// Snapshot-test runner. Run every test, or filter down to a kind/folder/file.
@@ -43,9 +44,13 @@ struct Cli {
     #[arg(long, value_name = "PATTERN")]
     ignore_file: Vec<String>,
 
-    /// Dump the IR graph in the specified format (e.g. mermaid)
-    #[arg(long, value_name = "FORMAT")]
-    graph: Option<crate::graph_dump::GraphDumpFormat>,
+    /// Dump the graph with the specified nesting depth
+    #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
+    graph: Option<usize>,
+
+    /// Node names to ignore when dumping the graph
+    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, Variable", value_delimiter = ',', num_args = 0..)]
+    graph_ignore: Vec<String>,
 
     /// Overwrite all reference images with current output
     #[arg(long)]
@@ -119,6 +124,11 @@ pub fn parse_cli_args() -> Result<Args> {
         verbose: cli.verbose,
         benchmark: cli.benchmark,
         graph_dump: cli.graph,
+        graph_ignore: cli
+            .graph_ignore
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .collect(),
     };
 
     Ok(args)

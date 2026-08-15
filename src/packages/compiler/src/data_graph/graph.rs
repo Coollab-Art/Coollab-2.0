@@ -38,6 +38,14 @@ impl DataGraph {
         Self::default()
     }
 
+    pub fn nodes(&self) -> &[Box<dyn ErasedDataNode>] {
+        &self.nodes
+    }
+
+    pub fn outputs(&self) -> &[(String, OutputPin<TypedAtConstruction>)] {
+        &self.outputs
+    }
+
     /// Add a node, returning its outputs *in this graph's address space* - the
     /// same typed handle `IrGraph::add_node` gives, rebuilt from the address the
     /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.

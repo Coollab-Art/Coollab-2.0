@@ -81,6 +81,7 @@ pub trait ErasedDataNode: DataNode {
     /// `Debug` supertrait on `DataNode`). The alternative, `Arc`, would give up
     /// mutation. Provided by the blanket impl; no node writes it.
     fn clone_box(&self) -> Box<dyn ErasedDataNode>;
+    fn as_any(&self) -> &dyn std::any::Any;
 }
 
 impl<N> ErasedDataNode for N
@@ -93,6 +94,9 @@ where
     }
     fn clone_box(&self) -> Box<dyn ErasedDataNode> {
         Box::new(self.clone())
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
     }
 }
 
