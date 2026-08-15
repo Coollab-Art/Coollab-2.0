@@ -470,7 +470,12 @@ impl IsfExpansion<'_> {
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
 fn isf_sampler(filter: SamplerFilter) -> DtnConstantSampler {
-    DtnConstantSampler::new(filter, MipmapMode::Off, NO_ANISOTROPY)
+    DtnConstantSampler::new(
+        filter,
+        MipmapMode::Off,
+        NO_ANISOTROPY,
+        SamplerAddressModes::default(),
+    )
 }
 
 #[cfg(test)]

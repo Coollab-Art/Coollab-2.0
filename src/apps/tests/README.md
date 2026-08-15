@@ -37,8 +37,12 @@ cargo run -p tests -- --refs-override refs-gltf --folder core
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
 
-# Dump the IR graph in a specific format (e.g., mermaid)
-cargo run -p tests -- --graph mermaid
+# Dump the data graph as mermaid (written to tmp/<ref name>.mermaid). The optional
+# depth expands nested graphs that many levels deep (0 = top level only).
+# --graph-ignore drops nodes by name minus their `Dtn` prefix, and defaults to
+# "Constant, VariableDyn" - pass it empty to keep them.
+cargo run -p tests -- --file box_textured --graph
+cargo run -p tests -- --file box_textured --graph 2 --graph-ignore Constant
 ```
 
 ## Directory Structure

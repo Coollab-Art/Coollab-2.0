@@ -8,7 +8,9 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use runtime::operations::prelude::{ImageSizeComponent, MipmapMode, SamplerFilter};
+use runtime::operations::prelude::{
+    ImageSizeComponent, MipmapMode, SamplerAddressModes, SamplerFilter,
+};
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -27,6 +29,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         SamplerFilter::Linear,
         MipmapMode::Linear,
         NO_ANISOTROPY,
+        SamplerAddressModes::default(),
     ));
 
     let dimension = |graph: &mut DataGraph, component| {

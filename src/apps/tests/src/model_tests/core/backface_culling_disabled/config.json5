@@ -1,0 +1,10 @@
+// This tests doubleSided material handling. We place the camera inside the box (`radius = 0.1`). 
+// Because the box's geometry only faces outward, the camera would normally see nothing due to backface culling.
+// The `doubleSided: true` property in `model.gltf` disables backface culling, making the inside visible.
+[
+  {
+    "variables": {
+      "orbit": [0.1, 30, 60] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

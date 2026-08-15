@@ -13,7 +13,7 @@ pub use crate::operations::gpu::{
     DtySamplerAddressMode, DtySamplerFilter, MipmapMode, OpBindGroupDesc, OpBindGroupLayoutDesc,
     OpComputePipelineDesc, OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc,
     OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode,
-    SamplerFilter, StorageOutputDesc, UniformDesc, VertexBufferLayoutDesc,
+    SamplerAddressModes, SamplerFilter, StorageOutputDesc, UniformDesc, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};

@@ -41,7 +41,8 @@ pub struct TestRunConfig<'a> {
     pub run_mode: RunMode,
     pub verbose: bool,
     pub benchmark: bool,
-    pub graph_dump: Option<crate::graph_dump::GraphDumpFormat>,
+    pub graph_dump: Option<usize>,
+    pub graph_ignore: &'a [String],
 }
 
 impl TestRunConfig<'_> {
@@ -227,34 +228,40 @@ fn run_test(
     // The test's node is built and compiled once, and the desc reused for every
     // case; cases differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
-    // dump the expanded graph on the way to the desc.
+    // dump the pre-expansion DataGraph before compilation proceeds.
     let compile_start = config.benchmark.then(Instant::now);
-    let graph = match (test.build_node)().and_then(|node| expand(node).map_err(Into::into)) {
+    let data_node_result = (test.build_node)();
+
+    if let Some(depth) = config.graph_dump {
+        let dump_str = if let Ok(node) = &data_node_result {
+            crate::graph_dump::dump_graph(&**node, depth, config.graph_ignore)
+        } else {
+            String::new()
+        };
+
+        if !dump_str.is_empty() {
+            let file_name = format!("{}.mermaid", test.ref_file_name(0, None));
+            let file_path = config.tmp_dir.join(&file_name);
+            if let Err(e) = std::fs::write(&file_path, dump_str) {
+                eprintln!(
+                    "Failed to write graph dump to {}: {}",
+                    file_path.display(),
+                    e
+                );
+            } else {
+                tmp_files_created.insert(file_name.into());
+            }
+        }
+    }
+
+    let graph = match data_node_result.and_then(|node| expand(node).map_err(Into::into)) {
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
 
-    // Paused around the graph dump below: that's a debug side-effect, not part of
+    // Paused around the graph dump above: that's a debug side-effect, not part of
     // what compiling a test costs.
     let build_and_expand_duration = compile_start.map(|start| start.elapsed());
-
-    if let Some(format) = &config.graph_dump {
-        let dump_str = crate::graph_dump::dump_graph(&graph, format);
-        let ext = match format {
-            crate::graph_dump::GraphDumpFormat::Mermaid => "mermaid",
-        };
-        let file_name = format!("{}.{}", test.ref_file_name(0, None), ext);
-        let file_path = config.tmp_dir.join(&file_name);
-        if let Err(e) = std::fs::write(&file_path, dump_str) {
-            eprintln!(
-                "Failed to write graph dump to {}: {}",
-                file_path.display(),
-                e
-            );
-        } else {
-            tmp_files_created.insert(file_name.into());
-        }
-    }
 
     let codegen_start = config.benchmark.then(Instant::now);
     let desc = match codegen(&graph) {

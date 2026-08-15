@@ -7,7 +7,9 @@ use compiler::gpu_helpers::{
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
-use runtime::operations::prelude::{DtyImage, DtyImageSize, MipmapMode, SamplerFilter};
+use runtime::operations::prelude::{
+    DtyImage, DtyImageSize, MipmapMode, SamplerAddressModes, SamplerFilter,
+};
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -96,6 +98,7 @@ fn lighting_pass(
         SamplerFilter::Linear,
         MipmapMode::Off,
         NO_ANISOTROPY,
+        SamplerAddressModes::default(),
     ));
 
     let mut pass = DtnAllInOneFullscreenPass::new(

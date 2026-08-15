@@ -1,4 +1,4 @@
-use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+use runtime::operations::prelude::{MipmapMode, SamplerAddressMode, SamplerFilter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,6 +19,8 @@ pub struct TextureInfo {
     pub uv_index: u32,
     pub magnification: SamplerFilter,
     pub mipmap_mode: MipmapMode,
+    pub address_mode_u: SamplerAddressMode,
+    pub address_mode_v: SamplerAddressMode,
 }
 
 /// PBR material properties extracted from a model file.
@@ -33,6 +35,43 @@ pub struct PbrMaterial {
     pub metallic_roughness_texture: Option<TextureInfo>,
     pub normal_texture: Option<TextureInfo>,
     pub emissive_texture: Option<TextureInfo>,
+
+    pub unlit: bool,
+    pub double_sided: bool,
+    pub is_masked: bool,
+    pub is_transparent: bool,
+    pub alpha_cutoff: f32,
+}
+
+trait GltfMaterialExt {
+    fn is_masked(&self) -> bool;
+    fn is_transparent(&self) -> bool;
+    fn alpha_cutoff(&self) -> f32;
+}
+
+impl GltfMaterialExt for asset_importer::Material {
+    fn is_masked(&self) -> bool {
+        self.get_string_property_str("$mat.gltf.alphaMode")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("MASK")
+    }
+
+    fn is_transparent(&self) -> bool {
+        self.get_string_property_str("$mat.gltf.alphaMode")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("BLEND")
+    }
+
+    fn alpha_cutoff(&self) -> f32 {
+        self.get_float_property_str("$mat.gltf.alphaCutoff")
+            .ok()
+            .flatten()
+            .unwrap_or(0.5)
+    }
 }
 
 impl Default for PbrMaterial {
@@ -46,6 +85,11 @@ impl Default for PbrMaterial {
             metallic_roughness_texture: None,
             normal_texture: None,
             emissive_texture: None,
+            unlit: false,
+            double_sided: false,
+            is_masked: false,
+            is_transparent: false,
+            alpha_cutoff: 0.5,
         }
     }
 }
@@ -103,6 +147,16 @@ fn extract_texture(
 
     let uv_index = tex_ref.uv_index;
 
+    fn map_address_mode(mode: asset_importer::material::TextureMapMode) -> SamplerAddressMode {
+        match mode {
+            asset_importer::material::TextureMapMode::Wrap => SamplerAddressMode::Repeat,
+            asset_importer::material::TextureMapMode::Clamp => SamplerAddressMode::Clamp,
+            asset_importer::material::TextureMapMode::Mirror => SamplerAddressMode::MirrorRepeat,
+            asset_importer::material::TextureMapMode::Decal => SamplerAddressMode::Clamp,
+            _ => SamplerAddressMode::Clamp,
+        }
+    }
+
     // asset-importer doesn't expose minification/magnification filters on
     // TextureInfoRef, so we default to trilinear filtering (linear within a
     // mip level, linear between levels), appropriate for PBR models.
@@ -111,6 +165,8 @@ fn extract_texture(
         uv_index,
         magnification: SamplerFilter::Linear,
         mipmap_mode: MipmapMode::Linear,
+        address_mode_u: map_address_mode(tex_ref.map_modes[0]),
+        address_mode_v: map_address_mode(tex_ref.map_modes[1]),
     })
 }
 
@@ -123,7 +179,24 @@ pub fn importable_model_extensions() -> Vec<String> {
         .collect()
 }
 
-pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
+#[derive(Clone, Debug)]
+pub struct LightData {
+    pub light_type: u32,
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+    pub color: [f32; 3],
+    pub range: f32,
+    pub inner_cone_angle: f32,
+    pub outer_cone_angle: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ModelData {
+    pub meshes: Vec<MeshData>,
+    pub lights: Vec<LightData>,
+}
+
+pub fn parse_model(path: &Path) -> Result<ModelData, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,
         asset_importer::postprocess::PostProcessSteps::CALC_TANGENT_SPACE
@@ -231,6 +304,20 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
             // Extract textures
             use asset_importer::TextureType;
 
+            // The standard way is to check the shading model, but we keep the specific glTF key as a fallback.
+            pbr_mat.unlit = mat.is_unlit()
+                || mat
+                    .get_integer_property_str("$mat.gltf.unlit")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0)
+                    != 0;
+
+            pbr_mat.double_sided = mat.is_two_sided();
+            pbr_mat.is_masked = mat.is_masked();
+            pbr_mat.is_transparent = mat.is_transparent();
+            pbr_mat.alpha_cutoff = mat.alpha_cutoff();
+
             pbr_mat.base_color_texture =
                 extract_texture(&scene, &mat, TextureType::BaseColor, path)
                     .or_else(|| extract_texture(&scene, &mat, TextureType::Diffuse, path));
@@ -256,5 +343,50 @@ pub fn parse_model(path: &Path) -> Result<Vec<MeshData>, String> {
         });
     }
 
-    Ok(parsed_meshes)
+    let mut parsed_lights = Vec::new();
+    for light in scene.lights() {
+        let mut light_data = LightData {
+            light_type: 0,
+            position: [0.0; 3],
+            direction: [0.0; 3],
+            color: [1.0; 3],
+            range: 0.0,
+            inner_cone_angle: 0.0,
+            outer_cone_angle: std::f32::consts::FRAC_PI_4,
+        };
+
+        use asset_importer::light::LightType;
+        light_data.light_type = match light.light_type() {
+            LightType::Directional => 1,
+            LightType::Point => 2,
+            LightType::Spot => 3,
+            _ => 0,
+        };
+
+        let pos = light.position();
+        light_data.position = [pos.x, pos.y, pos.z];
+
+        let dir = light.direction();
+        light_data.direction = [dir.x, dir.y, dir.z];
+
+        let color = light.color_diffuse();
+        light_data.color = [color.x, color.y, color.z];
+
+        let attenuation = light.attenuation_quadratic();
+        light_data.range = if attenuation > 0.0 {
+            (1.0_f32 / attenuation).sqrt()
+        } else {
+            0.0
+        };
+
+        light_data.inner_cone_angle = light.angle_inner_cone();
+        light_data.outer_cone_angle = light.angle_outer_cone();
+
+        parsed_lights.push(light_data);
+    }
+
+    Ok(ModelData {
+        meshes: parsed_meshes,
+        lights: parsed_lights,
+    })
 }

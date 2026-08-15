@@ -71,6 +71,27 @@ impl SamplerAddressMode {
     }
 }
 
+/// One wrapping mode per texture axis, for callers that bake all three at once
+/// rather than driving them from pins. Its `Default` is also what an unset
+/// `OpSamplerDesc` axis resolves to, so the two can't drift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SamplerAddressModes {
+    pub u: SamplerAddressMode,
+    pub v: SamplerAddressMode,
+    pub w: SamplerAddressMode,
+}
+
+impl Default for SamplerAddressModes {
+    fn default() -> Self {
+        // Clamping is what a texture that isn't meant to tile wants.
+        Self {
+            u: SamplerAddressMode::Clamp,
+            v: SamplerAddressMode::Clamp,
+            w: SamplerAddressMode::Clamp,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct OpSamplerDesc {
     pub label: Option<String>,
@@ -79,7 +100,7 @@ pub struct OpSamplerDesc {
     /// Filtering within a mip level when a fragment covers more than one texel.
     pub minification: InputPin<DtySamplerFilter>,
     pub mipmap_mode: InputPin<DtyMipmapMode>,
-    /// Per-axis wrapping; each `None` clamps to the edge.
+    /// Per-axis wrapping; each `None` falls back to `SamplerAddressModes::default()`.
     pub address_mode_u: Option<InputPin<DtySamplerAddressMode>>,
     pub address_mode_v: Option<InputPin<DtySamplerAddressMode>>,
     pub address_mode_w: Option<InputPin<DtySamplerAddressMode>>,
@@ -120,16 +141,18 @@ impl Operation for OpSampler {
         let magnification: SamplerFilter = ctx.resolve_enum(self.magnification.from)?;
         let minification: SamplerFilter = ctx.resolve_enum(self.minification.from)?;
         let mipmap_mode: MipmapMode = ctx.resolve_enum(self.mipmap_mode.from)?;
-        let address_mode =
-            |pin: &Option<InputPin<DtySamplerAddressMode>>| -> Result<wgpu::AddressMode> {
-                match pin {
-                    Some(pin) => Ok(ctx.resolve_enum::<SamplerAddressMode>(pin.from)?.to_wgpu()),
-                    None => Ok(SamplerAddressMode::Clamp.to_wgpu()),
-                }
-            };
-        let address_mode_u = address_mode(&self.address_mode_u)?;
-        let address_mode_v = address_mode(&self.address_mode_v)?;
-        let address_mode_w = address_mode(&self.address_mode_w)?;
+        let defaults = SamplerAddressModes::default();
+        let address_mode = |pin: &Option<InputPin<DtySamplerAddressMode>>,
+                            unset: SamplerAddressMode|
+         -> Result<wgpu::AddressMode> {
+            match pin {
+                Some(pin) => Ok(ctx.resolve_enum::<SamplerAddressMode>(pin.from)?.to_wgpu()),
+                None => Ok(unset.to_wgpu()),
+            }
+        };
+        let address_mode_u = address_mode(&self.address_mode_u, defaults.u)?;
+        let address_mode_v = address_mode(&self.address_mode_v, defaults.v)?;
+        let address_mode_w = address_mode(&self.address_mode_w, defaults.w)?;
         let (mipmap_filter, lod_max_clamp) = mipmap_mode.to_wgpu();
         // wgpu requires every filter mode to be linear for `anisotropy_clamp > 1`.
         // The filters arrive through pins, so only their resolved values can tell
