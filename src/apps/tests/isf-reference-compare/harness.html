@@ -81,7 +81,7 @@ function loadImage(dataUrl) {
 // Returns { frames: {frameNumber: base64RawRGBA}, log: [...] } - rows already
 // flipped to top-down order by the caller (we return GL bottom-up rows as-is
 // and let node flip while encoding the PNG).
-// One shared canvas + context for every case: browsers cap the number of live
+// One shared canvas + context for every variant: browsers cap the number of live
 // WebGL contexts (~16) and silently lose the oldest beyond that.
 const sharedCanvas = document.createElement('canvas');
 const sharedGl = sharedCanvas.getContext('webgl', {
@@ -107,7 +107,7 @@ sharedGl.getExtension('WEBGL_color_buffer_float');
   };
 }
 
-window.renderIsfCase = async function renderIsfCase(payload) {
+window.renderIsfVariant = async function renderIsfVariant(payload) {
   const log = [];
   const canvas = sharedCanvas;
   canvas.width = payload.width;

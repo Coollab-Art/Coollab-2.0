@@ -19,7 +19,7 @@ node drive.mjs sample slit_scan  # or just a few, by test name
 Then compare, by temporarily standing the reference renders in for ours. There is deliberately no `--refs` flag - `refs/` is the single source of truth (see `77-CI Tests and Release Builds.md`) - so the comparison borrows `refs/` and then puts our own renders back:
 
 ```bash
-cp out/*.png ../refs/
+cp -r out/isf ../refs/                         # out/ mirrors refs/' isf/<group>/ layout
 cd ../../..                                    # to src/
 cargo run -p tests -- --kind isf               # every SSIM is now us vs the reference
 cargo run -p tests -- --kind isf --update-refs # restore our renders
@@ -33,7 +33,7 @@ Rendering uses headless Chromium via puppeteer with SwiftShader (a conformant so
 
 ## Read the results carefully
 
-The web implementation is **not** authoritative. Known bugs are documented in `guidelines/0-main-guidelines.md` (under the ISF snapshot-tests rule) and `132-Texture Sampling and VVISF Parity.md`. The most important one is fixed *inside this tool*: the library expands ISF image macros with a lazy regex plus a comma split, which silently mangles `IMG_PIXEL(img, vec2(a, b))`, so `harness.html` pre-expands those macros with balanced-paren parsing before the library sees them. Several other library defects are worked around there too (missing float-texture extensions, a `bindTexture(null)` that clobbers input bindings, uninitialised pass buffers on frame 0, a never-cleared canvas), each with a comment saying why.
+The web implementation is **not** authoritative. Known bugs are documented in `guidelines/testing.md` (under the ISF snapshot-tests rule) and `132-Texture Sampling and VVISF Parity.md`. The most important one is fixed *inside this tool*: the library expands ISF image macros with a lazy regex plus a comma split, which silently mangles `IMG_PIXEL(img, vec2(a, b))`, so `harness.html` pre-expands those macros with balanced-paren parsing before the library sees them. Several other library defects are worked around there too (missing float-texture extensions, a `bindTexture(null)` that clobbers input bindings, uninitialised pass buffers on frame 0, a never-cleared canvas), each with a comment saying why.
 
 So a divergence means "look into this", not "we are wrong". When the two disagree and the cause isn't obvious, check the desktop implementation's source ([VVISF-GL](https://github.com/mrRay/vvisf-gl)) - it is the canonical one, and reading `ISFDoc.cpp` / `ISFScene.cpp` has settled every question so far without building anything.
 

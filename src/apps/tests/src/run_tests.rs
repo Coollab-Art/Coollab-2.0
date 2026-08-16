@@ -1,4 +1,4 @@
-//! Executes discovered tests: builds each graph once, renders every case's
+//! Executes discovered tests: builds each graph once, renders every variant's
 //! frames headlessly, and either compares against a reference, writes one, or
 //! dumps a preview to `tmp/` (per `RunMode`). The test vocabulary it operates on
 //! lives in `test_definition`.
@@ -6,9 +6,8 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
-use crate::fs::remove_files_if;
-use crate::reference_files::expected_ref_file_names;
-use crate::test_definition::{TestCase, TestDef};
+use crate::reference_files::remove_stale_references;
+use crate::test_definition::{Variant, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler::expand;
@@ -27,7 +26,7 @@ use variables::prelude::*;
 
 /// Configuration shared by every layer of a test run. Built once in `main` and
 /// threaded by reference through `run_tests` -> `run_test` ->
-/// `run_single_test_case`. Leaf comparison helpers take only the fields they
+/// `run_single_variant`. Leaf comparison helpers take only the fields they
 /// need (`tmp_dir`) rather than the whole config.
 pub struct TestRunConfig<'a> {
     pub reference_dir: &'a Path,
@@ -65,9 +64,9 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, Ha
     let total = tests
         .iter()
         .map(|def| {
-            def.test_cases
+            def.variants
                 .iter()
-                .map(|case| case.frames.len())
+                .map(|variant| variant.frames.len())
                 .sum::<usize>()
         })
         .sum::<usize>();
@@ -113,7 +112,7 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, Ha
 }
 
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
-    let name = result.ref_file_name.bold();
+    let name = result.display_name.bold();
     match &result.outcome {
         TestOutcome::Passed { ssim } => {
             verbose.then(|| format!("  {}: {name} (SSIM {ssim:.3})", "SUCCESS".green()))
@@ -131,9 +130,8 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
         TestOutcome::ReferenceCreated => None,
         TestOutcome::Preview { rendered_size } => verbose.then(|| {
             format!(
-                "  {}: {name} -> tmp/{}.png ({}x{})",
+                "  {}: {name} ({}x{})",
                 "PREVIEW".cyan(),
-                result.ref_file_name,
                 rendered_size.width,
                 rendered_size.height,
             )
@@ -155,33 +153,34 @@ fn print_benchmark_results(timings: &[TestTiming]) {
         );
     }
 
-    let mut cases: Vec<&CaseTiming> = timings.iter().flat_map(|timing| &timing.cases).collect();
-    cases.sort_by_key(|case| std::cmp::Reverse(case.render_per_frame()));
-    println!("  Render per case (average per frame):");
-    for case in &cases {
+    let mut variant_timings: Vec<&VariantTiming> =
+        timings.iter().flat_map(|timing| &timing.variants).collect();
+    variant_timings.sort_by_key(|variant| std::cmp::Reverse(variant.render_per_frame()));
+    println!("  Render per variant (average per frame):");
+    for variant in &variant_timings {
         // The breakdown only earns its place when there is more than one frame to
         // break down.
-        let across_frames = if case.frame_renders.len() > 1 {
+        let across_frames = if variant.frame_renders.len() > 1 {
             format!(
                 ", {} frames, {:.2}ms total",
-                case.frame_renders.len(),
-                case.render_total().as_secs_f64() * 1000.0,
+                variant.frame_renders.len(),
+                variant.render_total().as_secs_f64() * 1000.0,
             )
         } else {
             String::new()
         };
         println!(
             "  {:>10.2}ms  {}  (instantiate {:.2}ms{across_frames})",
-            case.render_per_frame().as_secs_f64() * 1000.0,
-            case.label,
-            case.instantiate.as_secs_f64() * 1000.0,
+            variant.render_per_frame().as_secs_f64() * 1000.0,
+            variant.label,
+            variant.instantiate.as_secs_f64() * 1000.0,
         );
     }
 
-    let all_cases = || timings.iter().flat_map(|timing| &timing.cases);
+    let all_variants = || timings.iter().flat_map(|timing| &timing.variants);
     let compile_total: Duration = timings.iter().map(|timing| timing.compile).sum();
-    let instantiate_total: Duration = all_cases().map(|case| case.instantiate).sum();
-    let render_total: Duration = all_cases().map(CaseTiming::render_total).sum();
+    let instantiate_total: Duration = all_variants().map(|variant| variant.instantiate).sum();
+    let render_total: Duration = all_variants().map(VariantTiming::render_total).sum();
     println!(
         "  Total compile time:     {:.2}s",
         compile_total.as_secs_f64()
@@ -216,17 +215,15 @@ fn run_test(
     let fail_early = |message: String| -> (Vec<TestResult>, Option<TestTiming>) {
         (
             vec![TestResult {
-                ref_file_name: label.clone(),
+                display_name: label.clone(),
                 outcome: TestOutcome::Failed(message),
             }],
             None,
         )
     };
 
-    let test_cases = &test.test_cases;
-
     // The test's node is built and compiled once, and the desc reused for every
-    // case; cases differ only by the variable overrides applied to the
+    // variant; variants differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let compile_start = config.benchmark.then(Instant::now);
@@ -240,7 +237,8 @@ fn run_test(
         };
 
         if !dump_str.is_empty() {
-            let file_name = format!("{}.mermaid", test.ref_file_name(0, None));
+            // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
+            let file_name = format!("{}.mermaid", test.tmp_label());
             let file_path = config.tmp_dir.join(&file_name);
             if let Err(e) = std::fs::write(&file_path, dump_str) {
                 eprintln!(
@@ -272,68 +270,63 @@ fn run_test(
         build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
     });
 
-    // In write modes, wipe stale refs (ones whose test case/frame no longer
-    // exists) so removed cases don't linger. Valid refs are kept: UpdateRefs
-    // overwrites them anyway, CreateMissingRefs deliberately leaves them.
-    // (Stale tmp diffs are handled by the post-run cleanup in `main`.)
+    // In write modes, wipe stale refs so removed variants don't linger. Valid
+    // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
+    // deliberately leaves them. (Stale tmp diffs are handled by the post-run
+    // cleanup in `main`.)
     if matches!(
         config.run_mode,
         RunMode::UpdateRefs | RunMode::CreateMissingRefs
     ) {
-        let expected = expected_ref_file_names(test);
-        remove_files_if(config.reference_dir, |file_name| {
-            file_name.to_str().is_some_and(|file_name| {
-                test.is_ref_file(file_name) && !expected.contains(file_name)
-            })
-        });
+        remove_stale_references(test, config.reference_dir);
     }
 
     let mut results = Vec::new();
-    let mut cases = Vec::new();
-    for (case_index, test_case) in test_cases.iter().enumerate() {
-        let calc_ref_file_name = |frame: Option<u32>| test.ref_file_name(case_index, frame);
-        let (case_results, case_timing) = run_single_test_case(
+    let mut variant_timings = Vec::new();
+    for variant_index in 0..test.variants.len() {
+        let (variant_results, variant_timing) = run_single_variant(
             runtime,
             &desc,
-            test_case,
-            calc_ref_file_name,
+            test,
+            variant_index,
             config,
             progress_bar,
             tmp_files_created,
         );
-        results.extend(case_results);
-        cases.push(case_timing);
+        results.extend(variant_results);
+        variant_timings.push(variant_timing);
     }
 
     let timing = compile_duration.map(|compile| TestTiming {
         label,
         compile,
-        cases,
+        variants: variant_timings,
     });
     (results, timing)
 }
 
-/// Returns its frame results and what the case cost. The timing is only populated
+/// Returns its frame results and what the variant cost. The timing is only populated
 /// in benchmark mode; outside it every duration stays `ZERO` and the caller drops
 /// the whole `TestTiming`.
-fn run_single_test_case(
+fn run_single_variant(
     runtime: &mut Runtime,
     desc: &RtFunctionDesc,
-    test_case: &TestCase,
-    calc_ref_file_name: impl Fn(Option<u32>) -> String,
+    test: &TestDef,
+    variant_index: usize,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> (Vec<TestResult>, CaseTiming) {
+) -> (Vec<TestResult>, VariantTiming) {
+    let variant = &test.variants[variant_index];
     let mut results = Vec::new();
-    let mut timing = CaseTiming {
-        label: calc_ref_file_name(None),
+    let mut timing = VariantTiming {
+        label: test.display_name(variant_index, None),
         instantiate: Duration::ZERO,
         frame_renders: Vec::new(),
     };
 
     let failed = |frame: Option<u32>, message: String| TestResult {
-        ref_file_name: calc_ref_file_name(frame),
+        display_name: test.display_name(variant_index, frame),
         outcome: TestOutcome::Failed(message),
     };
 
@@ -343,7 +336,7 @@ fn run_single_test_case(
 
     let instantiate_start = config.benchmark.then(Instant::now);
 
-    let mut blackboard = match build_test_blackboard(desc, test_case) {
+    let mut blackboard = match build_test_blackboard(desc, variant) {
         Ok(b) => b,
         Err(e) => {
             results.push(failed(None, e.to_string()));
@@ -359,20 +352,20 @@ fn run_single_test_case(
     timing.instantiate = instantiate_start.map_or(Duration::ZERO, |start| start.elapsed());
 
     // Sort frames so we can render them in order, only advancing forward.
-    let mut sorted_frames = test_case.frames.clone();
+    let mut sorted_frames = variant.frames.clone();
     sorted_frames.sort();
 
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let ref_file_name = calc_ref_file_name(Some(target_frame));
+        let display_name = test.display_name(variant_index, Some(target_frame));
         if let Some(progress_bar) = &progress_bar {
             progress_bar.set_position(progress_bar.position() + 1);
-            progress_bar.set_message(ref_file_name.clone());
+            progress_bar.set_message(display_name.clone());
         }
-        let reference_image_name = format!("{ref_file_name}.png");
-        let read_path = config.reference_dir_to_read().join(&reference_image_name);
-        let write_path = config.reference_dir.join(&reference_image_name);
+        let reference_path = test.ref_file_path(variant_index, Some(target_frame));
+        let read_path = config.reference_dir_to_read().join(&reference_path);
+        let write_path = config.reference_dir.join(&reference_path);
 
         if config.run_mode == RunMode::CreateMissingRefs && write_path.exists() {
             continue;
@@ -384,17 +377,17 @@ fn run_single_test_case(
         // TODO(Tests): skip the whole test before *compiling* it when the override
         // set covers none of its frames - `expected_ref_file_names` already gives
         // that answer in `run_test`. Not worth it while the set is nearly complete,
-        // but as tests graduate out of it a `--folder _extras_with_refs` run will
+        // but as tests graduate out of it a `--group _extras_with_refs` run will
         // increasingly pay a model import and codegen (up to 3s each) to then skip.
         if config.refs_override.is_some() && !read_path.exists() {
             results.push(TestResult {
-                ref_file_name,
+                display_name,
                 outcome: TestOutcome::NotInReferenceSet,
             });
             continue;
         }
 
-        let render_size = match render_size(config, test_case, &read_path) {
+        let render_size = match render_size(config, variant, &read_path) {
             Ok(render_size) => render_size,
             Err(message) => {
                 results.push(failed(Some(target_frame), message.to_string()));
@@ -422,24 +415,19 @@ fn run_single_test_case(
                 &cpu_image,
                 &read_path,
                 config.tmp_dir,
-                &ref_file_name,
-                test_case.ssim.unwrap_or(DEFAULT_SSIM),
+                &test.tmp_file_stem(variant_index, Some(target_frame)),
+                variant.ssim.unwrap_or(DEFAULT_SSIM),
                 tmp_files_created,
             ),
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
-                save_reference(
-                    &cpu_image,
-                    config.reference_dir,
-                    &write_path,
-                    config.verbose,
-                );
+                save_reference(&cpu_image, &write_path, config.verbose);
                 TestOutcome::ReferenceCreated
             }
             RunMode::Preview(_) => {
                 save_preview(
                     &cpu_image,
                     config.tmp_dir,
-                    &ref_file_name,
+                    &test.tmp_file_stem(variant_index, Some(target_frame)),
                     tmp_files_created,
                 );
                 TestOutcome::Preview {
@@ -449,7 +437,7 @@ fn run_single_test_case(
         };
 
         results.push(TestResult {
-            ref_file_name,
+            display_name,
             outcome,
         });
         timing.frame_renders.extend(render_duration);
@@ -464,10 +452,10 @@ fn run_single_test_case(
 /// be compared against, because a foreign set was rendered at its own resolutions -
 /// which is what frees the tests themselves from declaring one (see
 /// `152-Model Reference Sets.md`). Otherwise `--preview` wins when it named a size,
-/// else the case's own.
+/// else the variant's own.
 fn render_size(
     config: &TestRunConfig,
-    test_case: &TestCase,
+    variant: &Variant,
     reference_path: &Path,
 ) -> Result<ImageSize> {
     if config.refs_override.is_some() {
@@ -484,22 +472,22 @@ fn render_size(
     Ok(match config.run_mode {
         RunMode::Preview(PreviewSize::Resolution(size)) => size,
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
-            width: ((test_case.width as f32 * scale).round() as u32).max(1),
-            height: ((test_case.height as f32 * scale).round() as u32).max(1),
+            width: ((variant.width as f32 * scale).round() as u32).max(1),
+            height: ((variant.height as f32 * scale).round() as u32).max(1),
         },
         RunMode::Preview(PreviewSize::Unspecified)
         | RunMode::Compare
         | RunMode::UpdateRefs
         | RunMode::CreateMissingRefs => ImageSize {
-            width: test_case.width,
-            height: test_case.height,
+            width: variant.width,
+            height: variant.height,
         },
     })
 }
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
-/// the test case's variable overrides.
-fn build_test_blackboard(desc: &RtFunctionDesc, test_case: &TestCase) -> Result<Blackboard> {
+/// the variant's variable overrides.
+fn build_test_blackboard(desc: &RtFunctionDesc, variant: &Variant) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
     register_system_variables(&mut blackboard);
@@ -522,8 +510,8 @@ fn build_test_blackboard(desc: &RtFunctionDesc, test_case: &TestCase) -> Result<
         }
     });
 
-    if !test_case.variables.is_empty() {
-        apply_variable_overrides(&mut blackboard, &test_case.variables)
+    if !variant.variables.is_empty() {
+        apply_variable_overrides(&mut blackboard, &variant.variables)
             .map_err(|e| format!("Failed to apply variable overrides: {e}"))?;
     }
 
@@ -563,14 +551,12 @@ fn render_up_to_target_frame(
     Ok((cpu_image, render_duration))
 }
 
-fn save_reference(
-    cpu_image: &image::RgbaImage,
-    reference_folder: &Path,
-    reference_path: &Path,
-    verbose: bool,
-) {
-    std::fs::create_dir_all(reference_folder)
-        .unwrap_or_else(|err| panic!("Failed to create folders '{reference_folder:?}': {err}"));
+fn save_reference(cpu_image: &image::RgbaImage, reference_path: &Path, verbose: bool) {
+    if let Some(reference_folder) = reference_path.parent() {
+        std::fs::create_dir_all(reference_folder).unwrap_or_else(|err| {
+            panic!("Failed to create folders '{reference_folder:?}': {err}")
+        });
+    }
     cpu_image.save(reference_path).unwrap_or_else(|err| {
         panic!(
             "Failed to save reference image '{}': {err}",
@@ -587,10 +573,10 @@ fn save_reference(
 fn save_preview(
     cpu_image: &image::RgbaImage,
     tmp_dir: &Path,
-    frame_name: &str,
+    tmp_file_stem: &str,
     tmp_files_created: &mut HashSet<OsString>,
 ) {
-    let file_name = format!("{frame_name}.png");
+    let file_name = format!("{tmp_file_stem}.png");
     let preview_path = tmp_dir.join(&file_name);
     cpu_image.save(&preview_path).unwrap_or_else(|err| {
         panic!(
@@ -605,7 +591,7 @@ fn compare_with_reference(
     cpu_image: &image::RgbaImage,
     reference_path: &Path,
     tmp_dir: &Path,
-    full_test_case_name: &str,
+    tmp_file_stem: &str,
     min_ssim: f64,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
@@ -628,8 +614,8 @@ fn compare_with_reference(
         }
     } else {
         // Save failed image and copy reference for easy comparison
-        let new_name = format!("{full_test_case_name}-new.png");
-        let reference_copy_name = format!("{full_test_case_name}-reference.png");
+        let new_name = format!("{tmp_file_stem}-new.png");
+        let reference_copy_name = format!("{tmp_file_stem}-reference.png");
         let new_path = tmp_dir.join(&new_name);
         let reference_copy_path = tmp_dir.join(&reference_copy_name);
 
@@ -652,13 +638,13 @@ fn compare_with_reference(
 }
 
 struct TestResult {
-    ref_file_name: String,
+    display_name: String,
     outcome: TestOutcome,
 }
 
-/// What one test cost, in benchmark mode only. Split along the test/case boundary
+/// What one test cost, in benchmark mode only. Split along the test/variant boundary
 /// because that is where the costs actually live: compiling happens once for the
-/// whole test, everything after it happens per case.
+/// whole test, everything after it happens per variant.
 struct TestTiming {
     /// `TestDef::label` - the name plus kind and group, since a bare test name is
     /// not unique and these rows are there to be compared against each other.
@@ -666,29 +652,29 @@ struct TestTiming {
     /// `build_node` + `expand` + `codegen`. Paid once, and for the model kind it is
     /// where the mesh and its textures are read off disk.
     compile: Duration,
-    cases: Vec<CaseTiming>,
+    variants: Vec<VariantTiming>,
 }
 
-/// What one test case cost. Its own row in the report, since cases of the same test
+/// What one test variant cost. Its own row in the report, since variants of the same test
 /// can differ wildly - a variable override can swap in a bigger image, more
 /// iterations, or a heavier code path.
-struct CaseTiming {
-    /// `TestDef::ref_file_name` with no frame: the test's label when it declares a
-    /// single case, `<test>-<case>-<kind>-<group>` when it declares several. Same
-    /// spelling as the case's reference images, minus the frame.
+struct VariantTiming {
+    /// `TestDef::display_name` with no frame: the test's label when it declares a
+    /// single variant, `<kind>/<group>/<test>-<variant>` when it declares several.
+    /// Same spelling as the variant's reference images, minus the frame.
     label: String,
     /// Blackboard + `set_rt_function`.
     instantiate: Duration,
-    /// One entry per frame this case rendered.
+    /// One entry per frame this variant rendered.
     frame_renders: Vec<Duration>,
 }
 
-impl CaseTiming {
+impl VariantTiming {
     fn render_total(&self) -> Duration {
         self.frame_renders.iter().sum()
     }
 
-    /// What one frame of this case costs - the number that says how expensive it is,
+    /// What one frame of this variant costs - the number that says how expensive it is,
     /// as opposed to how many frames it happens to declare. `ZERO` when it rendered
     /// nothing (it failed before getting there).
     fn render_per_frame(&self) -> Duration {

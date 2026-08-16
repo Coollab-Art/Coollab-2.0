@@ -1,6 +1,6 @@
 //! Ranking candidate names against a mistyped one, so an error can list what the
 //! caller could have written instead, likeliest first. Used by the test runner's
-//! `--file`/`--folder` filters and by every by-name lookup in the compiler
+//! `--test`/`--group` filters and by every by-name lookup in the compiler
 //! (pins, shader outputs, vertex attributes, bindings).
 
 use rapidfuzz::fuzz::ratio;

@@ -66,5 +66,5 @@ fn path_variable(name: &str, path: &str) -> DtnVariable<DtyPath> {
 }
 
 /// Relative to the crate root, which the runner pins as the working directory -
-/// the sidecar overrides `source` by relative path the same way.
+/// the config overrides `source` by relative path the same way.
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";

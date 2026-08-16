@@ -7,7 +7,7 @@ use compiler::shadertoy::DtnShadertoy;
 use std::path::Path;
 
 /// A single-file Shadertoy test is `<group>/<name>.frag`; one that also needs a
-/// sidecar becomes `<group>/<name>/shader.frag` + `config.json5`. See
+/// config becomes `<group>/<name>/shader.frag` + `config.json5`. See
 /// `test_discovery`.
 pub fn tests() -> Result<Vec<TestDef>> {
     discover_tests(&KindLayout {
@@ -21,13 +21,13 @@ pub fn tests() -> Result<Vec<TestDef>> {
 }
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
-    let test_cases = test.load_test_cases()?;
+    let variants = test.load_variants()?;
     let path = test.entry;
     Ok(TestDef {
-        file: test.name,
-        folder: test.folder,
+        name: test.name,
+        group: test.group,
         kind: Kind::Shadertoy,
-        test_cases,
+        variants,
         build_node: Box::new(move || build_shadertoy_node(&path)),
     })
 }

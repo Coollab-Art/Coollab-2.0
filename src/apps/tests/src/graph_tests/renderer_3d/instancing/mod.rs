@@ -1,7 +1,7 @@
 //! Covers what `DtnAllInOneMeshPass` cannot get from reflection: a per-instance step
 //! mode, and the `instance_start`/`instance_end` pins driven by variables. One
 //! triangle in slot 0 and three per-instance offsets in slot 1 give three
-//! magenta triangles; the sidecar's sub-range overrides hide some of them.
+//! magenta triangles; the config's sub-range overrides hide some of them.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -59,7 +59,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// The json5 sidecar overrides these per case to render a sub-range.
+/// The json5 config overrides these per variant to render a sub-range.
 fn uint_variable(name: &str, default: u32) -> DtnVariable<DtyUint> {
     DtnVariable::<DtyUint>::new(
         VariableId(name.to_owned()),

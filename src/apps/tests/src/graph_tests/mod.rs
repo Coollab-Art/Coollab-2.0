@@ -11,7 +11,7 @@ mod failing;
 mod renderer_3d;
 
 use crate::Result;
-use crate::load_test_cases::load_test_cases;
+use crate::load_variants::load_variants;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
@@ -36,7 +36,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
 /// unregistered one (missing from its `graph_tests!` list) never runs.
 fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
     let registered: std::collections::HashSet<&str> =
-        tests.iter().map(|test| test.file.as_str()).collect();
+        tests.iter().map(|test| test.name.as_str()).collect();
     let unregistered: Vec<String> = all_source_file_stems()
         .into_iter()
         .filter(|stem| !registered.contains(stem.as_str()))
@@ -55,9 +55,9 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// `.rs` file beside the invoking `mod.rs` - or a folder holding a `mod.rs`, once
 /// the test needs a second file - expected to expose a builder with the fixed
 /// signature `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each test's
-/// `file`/`folder` is derived from the compile-time module path, which is the same
-/// either way. A folder-form test's `config.json5` is loaded as its test cases
-/// (the same layout every other kind uses, see `test_discovery`); cases vary
+/// `name`/`group` is derived from the compile-time module path, which is the same
+/// either way. A folder-form test's `config.json5` is loaded as its variants
+/// (the same layout every other kind uses, see `test_discovery`); variants vary
 /// purely by the variable overrides they apply, so the graph is built once and
 /// reused for all of them.
 ///
@@ -89,44 +89,44 @@ macro_rules! graph_tests {
     };
 }
 
-/// Build the `TestDef` for one graph test, deriving `file` and
-/// `folder` from `module_path!()` at the call site. For a test in
-/// `graph_tests::atomic::load_image`, this gives `file = "load_image"` and
-/// `folder = "atomic"` - the source layout is the single source of truth for
+/// Build the `TestDef` for one graph test, deriving `name` and
+/// `group` from `module_path!()` at the call site. For a test in
+/// `graph_tests::atomic::load_image`, this gives `name = "load_image"` and
+/// `group = "atomic"` - the source layout is the single source of truth for
 /// test identity, no per-test duplication. The crate name and the kind module
-/// (`graph_tests`) are dropped, leaving an in-kind folder symmetric with
-/// ISF's so `--folder failing` matches both kinds uniformly.
+/// (`graph_tests`) are dropped, leaving an in-kind group symmetric with
+/// ISF's so `--group failing` matches both kinds uniformly.
 pub fn test_def(
     module_path: &'static str,
     build: fn() -> Result<Box<dyn ErasedDataNode>>,
 ) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
-    let file = segments.pop().unwrap_or(module_path).to_owned();
+    let name = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
         segments.remove(0); // drop the crate name (e.g. "tests")
     }
     if !segments.is_empty() {
         segments.remove(0); // drop the kind module (e.g. "graph_tests")
     }
-    let folder = segments.join("/");
+    let group = segments.join("/");
 
-    // A test with cases has two files, so it is a folder holding `mod.rs` and
+    // A test with variants has two files, so it is a folder holding `mod.rs` and
     // `config.json5` - the same shape every other kind uses (`test_discovery`).
-    // `load_test_cases` returns the default single case if the file is
+    // `load_variants` returns the default single variant if the file is
     // absent; only a malformed file panics.
     let json5_path = config_json5_path(module_path);
-    let test_cases = load_test_cases(&json5_path).unwrap_or_else(|e| {
+    let variants = load_variants(&json5_path).unwrap_or_else(|e| {
         panic!(
-            "Failed to load sidecar config '{}': {e}",
+            "Failed to load test config '{}': {e}",
             json5_path.display()
         )
     });
 
     TestDef {
-        file,
-        folder,
+        name,
+        group,
         kind: Kind::Graph,
-        test_cases,
+        variants,
         build_node: Box::new(build),
     }
 }
@@ -136,7 +136,7 @@ pub fn test_def(
 /// `tests::graph_tests::atomic::resize_image` is the folder
 /// `<crate-root>/src/graph_tests/atomic/resize_image/` (holding `mod.rs`) and its
 /// config is `config.json5` inside it. A single-file test has no folder, so the
-/// path simply doesn't exist and the default case applies.
+/// path simply doesn't exist and the default variant applies.
 fn config_json5_path(module_path: &str) -> PathBuf {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     if !segments.is_empty() {

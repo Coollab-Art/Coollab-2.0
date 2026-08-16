@@ -1,9 +1,9 @@
 use crate::Result;
 use image::RgbaImage;
 
-/// Minimum SSIM a case must reach to pass, unless it sets its own `ssim` in its
-/// sidecar JSON5. High by default because renders are expected to be
-/// deterministic across platforms; a handful of tests loosen it per-case.
+/// Minimum SSIM a variant must reach to pass, unless it sets its own `ssim` in its
+/// config JSON5. High by default because renders are expected to be
+/// deterministic across platforms; a handful of tests loosen it per-variant.
 /// See `post-mortems/77-CI Tests and Release Builds.md`.
 pub const DEFAULT_SSIM: f64 = 0.98;
 

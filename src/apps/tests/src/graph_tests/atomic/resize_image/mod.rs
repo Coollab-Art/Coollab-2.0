@@ -1,6 +1,6 @@
 //! `DtnResizeImage` targeting the render size, across the placement x filter
-//! matrix (the sidecar drives all three of `source`, `placement` and `filter` as
-//! variables). Each case shows the test pattern fitted/filled/stretched into the
+//! matrix (the config drives all three of `source`, `placement` and `filter` as
+//! variables). Each variant shows the test pattern fitted/filled/stretched into the
 //! render size with the chosen interpolation.
 
 use crate::Result;
@@ -61,5 +61,5 @@ fn path_variable(name: &str, path: &str) -> DtnVariable<DtyPath> {
 }
 
 /// Relative to the crate root, which the runner pins as the working directory -
-/// the sidecar overrides `source` by relative path the same way.
+/// the config overrides `source` by relative path the same way.
 const SOURCE_HORIZONTAL: &str = "test-images/test_pattern_horizontal.png";

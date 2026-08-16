@@ -2,7 +2,7 @@
 //! (data files for ISF / Shadertoy / models, sharing the layout `test_discovery`
 //! enforces; Rust builders for `graph_tests`), renders them headlessly and
 //! compares the output against a reference image via SSIM. Run via
-//! `cargo run -p tests` from `src/`. Filter with `--file Name` or `--folder dir`;
+//! `cargo run -p tests` from `src/`. Filter with `--test Name` or `--group dir`;
 //! see `--help` for the full flag list. Design rationale in
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
@@ -14,7 +14,7 @@ mod fs;
 mod graph_dump;
 mod graph_tests;
 mod isf_tests;
-mod load_test_cases;
+mod load_variants;
 mod model_tests;
 mod parse_cli_args;
 mod reference_files;
@@ -137,18 +137,18 @@ fn run() -> Result<ExitCode> {
 
     let tests = tests_to_run(all_tests, &args.filters)?;
     if tests.is_empty() {
-        println!("No test files found.");
+        println!("No tests found.");
         return Ok(ExitCode::SUCCESS);
     }
 
     let plural = if tests.len() == 1 { "" } else { "s" };
     let preview_count = 5;
-    let files: Vec<&str> = tests
+    let names: Vec<&str> = tests
         .iter()
         .take(preview_count)
-        .map(|test| test.file.as_str())
+        .map(|test| test.name.as_str())
         .collect();
-    let preview = files.join(", ");
+    let preview = names.join(", ");
     if tests.len() <= preview_count {
         println!("Running {} test{plural}: {preview}", tests.len());
     } else {
