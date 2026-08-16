@@ -19,7 +19,7 @@ node drive.mjs sample slit_scan  # or just a few, by test name
 Then compare, by temporarily standing the reference renders in for ours. There is deliberately no `--refs` flag - `refs/` is the single source of truth (see `77-CI Tests and Release Builds.md`) - so the comparison borrows `refs/` and then puts our own renders back:
 
 ```bash
-cp out/*.png ../refs/
+cp -r out/isf ../refs/                         # out/ mirrors refs/' isf/<group>/ layout
 cd ../../..                                    # to src/
 cargo run -p tests -- --kind isf               # every SSIM is now us vs the reference
 cargo run -p tests -- --kind isf --update-refs # restore our renders

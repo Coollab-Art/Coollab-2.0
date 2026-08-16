@@ -6,8 +6,7 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
-use crate::fs::remove_files_if;
-use crate::reference_files::expected_ref_file_names;
+use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Variant, TestDef};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
@@ -113,7 +112,7 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, Ha
 }
 
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
-    let name = result.ref_file_name.bold();
+    let name = result.display_name.bold();
     match &result.outcome {
         TestOutcome::Passed { ssim } => {
             verbose.then(|| format!("  {}: {name} (SSIM {ssim:.3})", "SUCCESS".green()))
@@ -131,9 +130,8 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
         TestOutcome::ReferenceCreated => None,
         TestOutcome::Preview { rendered_size } => verbose.then(|| {
             format!(
-                "  {}: {name} -> tmp/{}.png ({}x{})",
+                "  {}: {name} ({}x{})",
                 "PREVIEW".cyan(),
-                result.ref_file_name,
                 rendered_size.width,
                 rendered_size.height,
             )
@@ -217,7 +215,7 @@ fn run_test(
     let fail_early = |message: String| -> (Vec<TestResult>, Option<TestTiming>) {
         (
             vec![TestResult {
-                ref_file_name: label.clone(),
+                display_name: label.clone(),
                 outcome: TestOutcome::Failed(message),
             }],
             None,
@@ -239,7 +237,8 @@ fn run_test(
         };
 
         if !dump_str.is_empty() {
-            let file_name = format!("{}.mermaid", test.ref_file_name(0, None));
+            // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
+            let file_name = format!("{}.mermaid", test.tmp_label());
             let file_path = config.tmp_dir.join(&file_name);
             if let Err(e) = std::fs::write(&file_path, dump_str) {
                 eprintln!(
@@ -271,31 +270,25 @@ fn run_test(
         build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
     });
 
-    // In write modes, wipe stale refs (ones whose test variant/frame no longer
-    // exists) so removed variants don't linger. Valid refs are kept: UpdateRefs
-    // overwrites them anyway, CreateMissingRefs deliberately leaves them.
-    // (Stale tmp diffs are handled by the post-run cleanup in `main`.)
+    // In write modes, wipe stale refs so removed variants don't linger. Valid
+    // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
+    // deliberately leaves them. (Stale tmp diffs are handled by the post-run
+    // cleanup in `main`.)
     if matches!(
         config.run_mode,
         RunMode::UpdateRefs | RunMode::CreateMissingRefs
     ) {
-        let expected = expected_ref_file_names(test);
-        remove_files_if(config.reference_dir, |file_name| {
-            file_name.to_str().is_some_and(|file_name| {
-                test.is_ref_file(file_name) && !expected.contains(file_name)
-            })
-        });
+        remove_stale_references(test, config.reference_dir);
     }
 
     let mut results = Vec::new();
     let mut variant_timings = Vec::new();
-    for (variant_index, variant) in test.variants.iter().enumerate() {
-        let calc_ref_file_name = |frame: Option<u32>| test.ref_file_name(variant_index, frame);
+    for variant_index in 0..test.variants.len() {
         let (variant_results, variant_timing) = run_single_variant(
             runtime,
             &desc,
-            variant,
-            calc_ref_file_name,
+            test,
+            variant_index,
             config,
             progress_bar,
             tmp_files_created,
@@ -318,21 +311,22 @@ fn run_test(
 fn run_single_variant(
     runtime: &mut Runtime,
     desc: &RtFunctionDesc,
-    variant: &Variant,
-    calc_ref_file_name: impl Fn(Option<u32>) -> String,
+    test: &TestDef,
+    variant_index: usize,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> (Vec<TestResult>, VariantTiming) {
+    let variant = &test.variants[variant_index];
     let mut results = Vec::new();
     let mut timing = VariantTiming {
-        label: calc_ref_file_name(None),
+        label: test.display_name(variant_index, None),
         instantiate: Duration::ZERO,
         frame_renders: Vec::new(),
     };
 
     let failed = |frame: Option<u32>, message: String| TestResult {
-        ref_file_name: calc_ref_file_name(frame),
+        display_name: test.display_name(variant_index, frame),
         outcome: TestOutcome::Failed(message),
     };
 
@@ -364,14 +358,14 @@ fn run_single_variant(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let ref_file_name = calc_ref_file_name(Some(target_frame));
+        let display_name = test.display_name(variant_index, Some(target_frame));
         if let Some(progress_bar) = &progress_bar {
             progress_bar.set_position(progress_bar.position() + 1);
-            progress_bar.set_message(ref_file_name.clone());
+            progress_bar.set_message(display_name.clone());
         }
-        let reference_image_name = format!("{ref_file_name}.png");
-        let read_path = config.reference_dir_to_read().join(&reference_image_name);
-        let write_path = config.reference_dir.join(&reference_image_name);
+        let reference_path = test.ref_file_path(variant_index, Some(target_frame));
+        let read_path = config.reference_dir_to_read().join(&reference_path);
+        let write_path = config.reference_dir.join(&reference_path);
 
         if config.run_mode == RunMode::CreateMissingRefs && write_path.exists() {
             continue;
@@ -387,7 +381,7 @@ fn run_single_variant(
         // increasingly pay a model import and codegen (up to 3s each) to then skip.
         if config.refs_override.is_some() && !read_path.exists() {
             results.push(TestResult {
-                ref_file_name,
+                display_name,
                 outcome: TestOutcome::NotInReferenceSet,
             });
             continue;
@@ -421,24 +415,19 @@ fn run_single_variant(
                 &cpu_image,
                 &read_path,
                 config.tmp_dir,
-                &ref_file_name,
+                &test.tmp_file_stem(variant_index, Some(target_frame)),
                 variant.ssim.unwrap_or(DEFAULT_SSIM),
                 tmp_files_created,
             ),
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
-                save_reference(
-                    &cpu_image,
-                    config.reference_dir,
-                    &write_path,
-                    config.verbose,
-                );
+                save_reference(&cpu_image, &write_path, config.verbose);
                 TestOutcome::ReferenceCreated
             }
             RunMode::Preview(_) => {
                 save_preview(
                     &cpu_image,
                     config.tmp_dir,
-                    &ref_file_name,
+                    &test.tmp_file_stem(variant_index, Some(target_frame)),
                     tmp_files_created,
                 );
                 TestOutcome::Preview {
@@ -448,7 +437,7 @@ fn run_single_variant(
         };
 
         results.push(TestResult {
-            ref_file_name,
+            display_name,
             outcome,
         });
         timing.frame_renders.extend(render_duration);
@@ -562,14 +551,12 @@ fn render_up_to_target_frame(
     Ok((cpu_image, render_duration))
 }
 
-fn save_reference(
-    cpu_image: &image::RgbaImage,
-    reference_folder: &Path,
-    reference_path: &Path,
-    verbose: bool,
-) {
-    std::fs::create_dir_all(reference_folder)
-        .unwrap_or_else(|err| panic!("Failed to create folders '{reference_folder:?}': {err}"));
+fn save_reference(cpu_image: &image::RgbaImage, reference_path: &Path, verbose: bool) {
+    if let Some(reference_folder) = reference_path.parent() {
+        std::fs::create_dir_all(reference_folder).unwrap_or_else(|err| {
+            panic!("Failed to create folders '{reference_folder:?}': {err}")
+        });
+    }
     cpu_image.save(reference_path).unwrap_or_else(|err| {
         panic!(
             "Failed to save reference image '{}': {err}",
@@ -586,10 +573,10 @@ fn save_reference(
 fn save_preview(
     cpu_image: &image::RgbaImage,
     tmp_dir: &Path,
-    frame_name: &str,
+    tmp_file_stem: &str,
     tmp_files_created: &mut HashSet<OsString>,
 ) {
-    let file_name = format!("{frame_name}.png");
+    let file_name = format!("{tmp_file_stem}.png");
     let preview_path = tmp_dir.join(&file_name);
     cpu_image.save(&preview_path).unwrap_or_else(|err| {
         panic!(
@@ -604,7 +591,7 @@ fn compare_with_reference(
     cpu_image: &image::RgbaImage,
     reference_path: &Path,
     tmp_dir: &Path,
-    ref_file_name: &str,
+    tmp_file_stem: &str,
     min_ssim: f64,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
@@ -627,8 +614,8 @@ fn compare_with_reference(
         }
     } else {
         // Save failed image and copy reference for easy comparison
-        let new_name = format!("{ref_file_name}-new.png");
-        let reference_copy_name = format!("{ref_file_name}-reference.png");
+        let new_name = format!("{tmp_file_stem}-new.png");
+        let reference_copy_name = format!("{tmp_file_stem}-reference.png");
         let new_path = tmp_dir.join(&new_name);
         let reference_copy_path = tmp_dir.join(&reference_copy_name);
 
@@ -651,7 +638,7 @@ fn compare_with_reference(
 }
 
 struct TestResult {
-    ref_file_name: String,
+    display_name: String,
     outcome: TestOutcome,
 }
 
@@ -672,9 +659,9 @@ struct TestTiming {
 /// can differ wildly - a variable override can swap in a bigger image, more
 /// iterations, or a heavier code path.
 struct VariantTiming {
-    /// `TestDef::ref_file_name` with no frame: the test's label when it declares a
-    /// single variant, `<test>-<variant>-<kind>-<group>` when it declares several. Same
-    /// spelling as the variant's reference images, minus the frame.
+    /// `TestDef::display_name` with no frame: the test's label when it declares a
+    /// single variant, `<kind>/<group>/<test>-<variant>` when it declares several.
+    /// Same spelling as the variant's reference images, minus the frame.
     label: String,
     /// Blackboard + `set_rt_function`.
     instantiate: Duration,

@@ -1,14 +1,10 @@
 ## Tests
 
-- ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
-
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
 
-- we would like a model test with the same model exported in many formats, and it would be nice if they could share a single ref. Also usable in other cases, eg embeddedFile and LoadFile should both always have the same output (maybe that should simply be done via the test taking a variable and changing stuff based on that ? But maybe that new concept makes everything much simpler and is worth doing ?)
-
 - test Transitions (will make good images for the ISF article)
-- test the Switcher 
+- test the Switcher
 
 - setup tests for all the new features
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly

@@ -25,6 +25,7 @@
 //! subfolders instead of ignoring them.
 
 use crate::Result;
+use crate::fs::{display_relative_path, extension, has_extension, sorted_dir_entries};
 use crate::load_variants::load_variants;
 use crate::test_definition::Variant;
 use std::path::{Path, PathBuf};
@@ -210,34 +211,6 @@ fn collect_entry_files(
     Ok(())
 }
 
-/// Sorted so discovery order - and therefore any error we report - doesn't
-/// depend on the filesystem's whim.
-fn sorted_dir_entries(dir: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|e| format!("Failed to read '{}': {e}", display_relative_path(dir)))?;
-    let mut paths = Vec::new();
-    for entry in entries {
-        let entry =
-            entry.map_err(|e| format!("Failed to read '{}': {e}", display_relative_path(dir)))?;
-        // Skip .DS_Store and friends.
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        paths.push(entry.path());
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn has_extension(path: &Path, extensions: &[impl AsRef<str>]) -> bool {
-    extension(path).is_some_and(|ext| extensions.iter().any(|allowed| allowed.as_ref() == ext))
-}
-
-fn extension(path: &Path) -> Option<String> {
-    path.extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase())
-}
-
 fn dir_name(dir: &Path) -> Result<String> {
     dir.file_name()
         .and_then(|name| name.to_str())
@@ -262,15 +235,4 @@ fn file_stem(path: &Path) -> Result<String> {
             )
             .into()
         })
-}
-
-/// Path as shown in an error message: relative to the crate root when possible,
-/// with `/` separators, so a message reads the way the docs write these paths
-/// rather than quoting an absolute one with Windows' backslashes mixed in.
-fn display_relative_path(path: &Path) -> String {
-    path.strip_prefix(env!("CARGO_MANIFEST_DIR"))
-        .unwrap_or(path)
-        .display()
-        .to_string()
-        .replace('\\', "/")
 }

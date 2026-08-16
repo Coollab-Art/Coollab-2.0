@@ -132,7 +132,8 @@ pub fn tests_to_run(mut all_tests: Vec<TestDef>, filters: &Filters) -> Result<Ve
     }
 
     all_tests.retain(|test| filters.keep(test));
-    all_tests.sort_by(|a, b| a.name.cmp(&b.name));
+    // Same order as the `refs/` tree: kind, then group, then test.
+    all_tests.sort_by_key(|test| (test.kind.to_string(), test.group.clone(), test.name.clone()));
 
     // Run only on filtered tests: when adding several with non-snake_case names
     // at once but running just one for now, we don't want every other unformatted
@@ -164,9 +165,10 @@ pub fn all_tests() -> Result<Vec<TestDef>> {
 ///   `/` is out (the only way to get one is `graph_tests` joining a nested
 ///   `module_path!()`; the file-based kinds take a single directory name and can't
 ///   express it) and so is `\`, legal in a Unix directory name.
-/// - It is **embedded verbatim in every reference filename**
-///   (`<test>-<kind>-<group>.png`), so it cannot contain `-`, which `is_ref_file`
-///   splits those names on - the same reason test names are snake_case.
+/// - It is **a directory level of `refs/`** (`refs/<kind>/<group>/<test>.png`) and
+///   is **embedded verbatim in every `tmp/` filename** (`<kind>-<group>-<test>.png`,
+///   since tmp is flat), so it should not contain `-`, the separator those flat
+///   names use - the same reason test names are snake_case.
 ///
 /// Checked over every kind at once, and before filtering, because the filtering is
 /// one of the things relying on it.
@@ -184,8 +186,8 @@ fn verify_groups_are_snake_case(tests: &[TestDef]) -> Result<()> {
     if !bad.is_empty() {
         return Err(format!(
             "A test's group must be a single snake_case folder: tests are exactly \
-             <kind>_tests/<group>/<test> deep, and the group goes into every reference \
-             filename. Fix these:\n{}",
+             <kind>_tests/<group>/<test> deep, and the group is a folder level of refs/ \
+             and part of every tmp/ filename. Fix these:\n{}",
             bad.join("\n")
         )
         .into());

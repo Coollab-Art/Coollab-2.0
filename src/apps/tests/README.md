@@ -207,38 +207,44 @@ All fields are optional:
 
 ## Reference Image Naming
 
-Reference images use the convention
-`{test_name}[-{variant_id}][-frame{n}]-{kind}-{group}.png`, where:
+Reference images mirror the tests' own layout:
+`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].png`, where:
 
+- `{kind}` is the `Kind`'s `#[strum(serialize = "...")]` string and `{group}`
+  the test's group folder, so renaming either - or moving a test between
+  groups - is a `git mv` of the matching refs folder (or files). The runner
+  reports the un-moved ones as orphans rather than failing silently.
 - `-{variant_id}` is the variant's `name` (if set) or `variant{idx}` (if not), and is
   OMITTED when the test has exactly one variant AND that variant is unnamed.
 - `-frame{n}` is OMITTED when the variant's `frames` is `[0]` (the implicit
   single-frame default).
-- `{kind}` is the `Kind`'s `#[strum(serialize = "...")]` string and `{group}`
-  the test's group folder, so renaming either - or moving a test between
-  groups - renames every ref on disk. The runner reports the un-renamed ones as
-  stale rather than failing silently.
 
 Whether a test is a file or a folder makes no difference here: a folder named
 after its test contributes neither the name nor the group.
 
 Examples:
 
-- `load_image-graph-atomic.png` - single unnamed variant, single default frame.
-- `resize_image-imghorizontal_fit_x-graph-atomic.png` - named variant, single default frame.
-- `weird_worms-frame021-isf-complex.png` - single unnamed variant, multi-frame.
-- `bool-variant0-isf-atomic.png`, `bool-variant1-isf-atomic.png` - multi-variant unnamed.
+- `refs/graph/atomic/load_image.png` - single unnamed variant, single default frame.
+- `refs/graph/atomic/resize_image-imghorizontal_fit_x.png` - named variant, single default frame.
+- `refs/isf/complex/weird_worms-frame021.png` - single unnamed variant, multi-frame.
+- `refs/isf/atomic/bool-variant0.png`, `refs/isf/atomic/bool-variant1.png` - multi-variant unnamed.
 
-All references live in a flat `refs/` folder, and every `.png` in it must be one
-some test asks for. A file that isn't - left behind by a renamed or deleted test,
-group or variant - is an **error** that stops the run, listing the offenders:
+Output lines print the same path form, minus the `.png`:
+`isf/complex/weird_worms-frame021`. `tmp/` is deliberately **flat** for easy
+browsing, so its files fold the kind and group into the name instead - up front,
+so the directory sorts by kind and group:
+`{kind}-{group}-{test_name}[-{variant_id}][-frame{n}][-new|-reference].png`.
+
+Every `.png` under `refs/` must be one some test asks for. A file that isn't -
+left behind by a renamed or deleted test, group or variant - is an **error** that
+stops the run, listing the offenders:
 
 ```
 ERROR: '...\refs' holds 1 reference image(s) that no test asks for. [...]
-  index_buffer-graph-renderer_3d.png
+  graph/renderer_3d/index_buffer.png
 ```
 
-Delete it, or `git mv` it to the name the test now expects. The check runs in
+Delete it, or `git mv` it to the path the test now expects. The check runs in
 Compare mode only, since the write modes are how you repair a reference set, and
 it is checked against **every** test rather than the filtered ones - so
 `--group core` doesn't call every other group's references orphaned. Under
@@ -297,7 +303,7 @@ settled it. See `151-Test Folder Layout.md`.
 
 `--refs-override <DIR>` measures each frame against `DIR`'s image instead of
 `refs/`. Its one use today is measuring how close the 3D renderer is to the
-upstream Khronos renders in [refs-gltf/](refs-gltf/README.md):
+upstream Khronos renders in [refs-gltf/](refs-gltf/) (see `152-Model Reference Sets.md`):
 
 ```bash
 cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_with_refs --verbose

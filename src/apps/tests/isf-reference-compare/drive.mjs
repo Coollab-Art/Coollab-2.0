@@ -32,9 +32,11 @@ function loadConfig(configPath) {
   return variants.length ? variants : [{}];
 }
 
-// Mirrors `TestDef::ref_file_name` in the Rust runner - the two must produce
-// identical names or the comparison silently misses files.
-function refFileName(testName, group, variantName, variantIndex, variantCount, frame, frames) {
+// Mirrors `TestDef::ref_file_stem` in the Rust runner - the two must produce
+// identical names or the comparison silently misses files. The kind and group
+// are directory levels (`isf/<group>/<stem>.png`, mirroring `TestDef::ref_dir`),
+// not part of the name.
+function refFileName(testName, variantName, variantIndex, variantCount, frame, frames) {
   let res = testName;
   if (variantName) res += `-${variantName}`;
   else if (variantCount > 1) res += `-variant${variantIndex}`;
@@ -43,7 +45,6 @@ function refFileName(testName, group, variantName, variantIndex, variantCount, f
     const digits = String(Math.max(...frames)).length;
     res += `-frame${String(frame).padStart(digits, '0')}`;
   }
-  res += `-isf-${group}`;
   return res;
 }
 
@@ -156,6 +157,9 @@ const failed = [];
 
 for (const { group, testName, fsPath, vsPath, configPath } of shaderFiles) {
   if (only.length && !only.includes(testName)) continue;
+  // Same layout as `refs/`, so `cp -r out/isf ../refs/` stands the set in.
+  const groupDir = path.join(outDir, 'isf', group);
+  fs.mkdirSync(groupDir, { recursive: true });
   let fsSource = fs.readFileSync(fsPath, 'utf8');
   const vsSource = fs.existsSync(vsPath) ? fs.readFileSync(vsPath, 'utf8') : undefined;
 
@@ -210,10 +214,10 @@ for (const { group, testName, fsPath, vsPath, configPath } of shaderFiles) {
       );
       for (const [frame, base64] of Object.entries(result.frames)) {
         const name = refFileName(
-          testName, group, variant.name, variantIndex, variants.length, Number(frame), frames);
-        savePng(path.join(outDir, `${name}.png`), base64,
+          testName, variant.name, variantIndex, variants.length, Number(frame), frames);
+        savePng(path.join(groupDir, `${name}.png`), base64,
           variant.width || WIDTH, variant.height || HEIGHT);
-        rendered.push(name);
+        rendered.push(`isf/${group}/${name}`);
       }
       for (const line of result.log) console.log(`  [${testName}] ${line}`);
     } catch (e) {
