@@ -12,9 +12,17 @@
 # TODO(Compiler) Delete this once `asset-importer-sys` grows a `draco` cargo feature. That
 # is where it belongs; https://github.com/Latias94/asset-importer is the place to propose it.
 #
+# `ASSIMP_BUILD_DRACO_STATIC` is not an optional extra: outside MSVC/WIN32, assimp names
+# the draco target `draco_shared` unless it is set, and draco only defines that target when
+# `BUILD_SHARED_LIBS` is ON - which `asset-importer-sys` forces OFF. Without it, cmake
+# configure fails on Linux/macOS with "Can not find target to add properties to:
+# draco_shared". With it, the target is `draco_static`, whose output is `libdraco.a` - what
+# `compiler`'s `build.rs` links.
+#
 # Caveat: CMAKE_TOOLCHAIN_FILE is not scoped to one crate, so this applies to every
 # cmake-crate build script in the workspace. Only `asset-importer-sys` uses one today.
 #
 # See `153-Assimp Build.md`.
 
 set(ASSIMP_BUILD_DRACO ON CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_DRACO_STATIC ON CACHE BOOL "" FORCE)
