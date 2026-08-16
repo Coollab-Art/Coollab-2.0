@@ -1,13 +1,13 @@
-//! Executes discovered tests: builds each graph once, renders every variant's
-//! frames headlessly, and either compares against a reference, writes one, or
-//! dumps a preview to `tmp/` (per `RunMode`). The test vocabulary it operates on
-//! lives in `test_definition`.
+//! Executes discovered tests: compiles each of a test's sources once, renders
+//! every variant's frames headlessly with it, and either compares against a
+//! reference, writes one, or dumps a preview to `tmp/` (per `RunMode`). The test
+//! vocabulary it operates on lives in `test_definition`.
 
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
 use crate::reference_files::remove_stale_references;
-use crate::test_definition::{TestDef, Variant};
+use crate::test_definition::{Source, TestDef, Variant};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler::expand;
@@ -54,20 +54,25 @@ impl TestRunConfig<'_> {
 
 /// Runs every test and returns the results, plus the set of file names written
 /// into `tmp/` (tmp is flat) so the caller can delete stale leftovers.
-pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, HashSet<OsString>) {
+pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, HashSet<OsString>) {
     let mut summary = TestsSummary::default();
     let mut all_results: Vec<TestResult> = Vec::new();
     let mut all_timings: Vec<TestTiming> = Vec::new();
     let mut runtime = Runtime::new_headless();
     let mut tmp_files_created: HashSet<OsString> = HashSet::new();
 
+    // Every source renders every variant and every one of its frames, so the
+    // source count is the one uniform multiplier - frame counts already vary from
+    // variant to variant.
     let total = tests
         .iter()
         .map(|def| {
-            def.variants
-                .iter()
-                .map(|variant| variant.frames.len())
-                .sum::<usize>()
+            def.sources.len()
+                * def
+                    .variants
+                    .iter()
+                    .map(|variant| variant.frames.len())
+                    .sum::<usize>()
         })
         .sum::<usize>();
 
@@ -80,14 +85,14 @@ pub fn run_tests(tests: &[TestDef], config: &TestRunConfig) -> (TestsSummary, Ha
         .then(|| make_progress_bar(total as u64));
 
     for test in tests {
-        let (results, timing) = run_test(
+        let (results, timings) = run_test(
             &mut runtime,
             test,
             config,
             &progress_bar,
             &mut tmp_files_created,
         );
-        all_timings.extend(timing);
+        all_timings.extend(timings);
 
         for result in &results {
             summary.record(result);
@@ -144,7 +149,7 @@ fn print_benchmark_results(timings: &[TestTiming]) {
 
     let mut by_compile_time: Vec<&TestTiming> = timings.iter().collect();
     by_compile_time.sort_by_key(|timing| std::cmp::Reverse(timing.compile));
-    println!("  Compile (once per test):");
+    println!("  Compile (once per source):");
     for timing in &by_compile_time {
         println!(
             "  {:>10.2}ms  {}",
@@ -206,12 +211,80 @@ fn make_progress_bar(total: u64) -> ProgressBar {
 
 fn run_test(
     runtime: &mut Runtime,
+    mut test: TestDef,
+    config: &TestRunConfig,
+    progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
+) -> (Vec<TestResult>, Vec<TestTiming>) {
+    // In write modes, wipe stale refs so removed variants don't linger. Valid
+    // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
+    // deliberately leaves them. (Stale tmp diffs are handled by the post-run
+    // cleanup in `main`.) Done before compiling anything, so a source that fails
+    // to compile doesn't leave them behind.
+    if matches!(
+        config.run_mode,
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs
+    ) {
+        remove_stale_references(&test, config.reference_dir);
+    }
+
+    // Moved out so each source's `FnOnce` builder can be consumed while the rest
+    // of the `TestDef` stays borrowable for the naming calls. Nothing reads
+    // `test.sources` afterwards - a source is told apart by its own `name`, which
+    // its constructor already resolved.
+    let sources = std::mem::take(&mut test.sources);
+
+    let mut results = Vec::new();
+    let mut timings = Vec::new();
+    for (source_index, source) in sources.into_iter().enumerate() {
+        // Only the first source writes the shared reference; see `ReferenceRole`.
+        let role = if source_index == 0 {
+            ReferenceRole::Writer
+        } else {
+            ReferenceRole::Reader
+        };
+        let (source_results, timing) = run_single_source(
+            runtime,
+            &test,
+            source,
+            role,
+            config,
+            progress_bar,
+            tmp_files_created,
+        );
+        results.extend(source_results);
+        timings.extend(timing);
+    }
+    (results, timings)
+}
+
+/// Which side of the shared reference a source sits on, in the write modes. All
+/// of a test's sources are compared against one image, so letting each of them
+/// write it would silently keep whichever ran last. The first source writes it
+/// and the others are compared against what it just wrote, so `--update-refs`
+/// reports a disagreement between sources immediately rather than hiding it
+/// until the next compare run. Which source comes first is arbitrary (the entry
+/// files are walked in sorted order), only deterministic. Why not "only the first
+/// source runs at all": `158-Test Sources.md`.
+#[derive(Clone, Copy)]
+enum ReferenceRole {
+    Writer,
+    Reader,
+}
+
+/// Compiles one source and renders every variant with it. Returns its frame
+/// results and what it cost (benchmark mode only, see `run_single_variant`).
+fn run_single_source(
+    runtime: &mut Runtime,
     test: &TestDef,
+    source: Source,
+    role: ReferenceRole,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> (Vec<TestResult>, Option<TestTiming>) {
-    let label = test.label();
+    let source_name = source.name;
+    let label = test.label(source_name.as_deref());
     let fail_early = |message: String| -> (Vec<TestResult>, Option<TestTiming>) {
         (
             vec![TestResult {
@@ -222,12 +295,12 @@ fn run_test(
         )
     };
 
-    // The test's node is built and compiled once, and the desc reused for every
+    // The source's node is built and compiled once, and the desc reused for every
     // variant; variants differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let compile_start = config.benchmark.then(Instant::now);
-    let data_node_result = (test.build_node)();
+    let data_node_result = (source.build_node)();
 
     if let Some(depth) = config.graph_dump {
         let dump_str = if let Ok(node) = &data_node_result {
@@ -238,7 +311,7 @@ fn run_test(
 
         if !dump_str.is_empty() {
             // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
-            let file_name = format!("{}.mermaid", test.tmp_label());
+            let file_name = format!("{}.mermaid", test.tmp_label(source_name.as_deref()));
             let file_path = config.tmp_dir.join(&file_name);
             if let Err(e) = std::fs::write(&file_path, dump_str) {
                 eprintln!(
@@ -270,24 +343,19 @@ fn run_test(
         build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
     });
 
-    // In write modes, wipe stale refs so removed variants don't linger. Valid
-    // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
-    // deliberately leaves them. (Stale tmp diffs are handled by the post-run
-    // cleanup in `main`.)
-    if matches!(
-        config.run_mode,
-        RunMode::UpdateRefs | RunMode::CreateMissingRefs
-    ) {
-        remove_stale_references(test, config.reference_dir);
-    }
+    let source_run = SourceRun {
+        test,
+        desc: &desc,
+        name: source_name.as_deref(),
+        role,
+    };
 
     let mut results = Vec::new();
     let mut variant_timings = Vec::new();
     for variant_index in 0..test.variants.len() {
         let (variant_results, variant_timing) = run_single_variant(
             runtime,
-            &desc,
-            test,
+            &source_run,
             variant_index,
             config,
             progress_bar,
@@ -305,29 +373,56 @@ fn run_test(
     (results, timing)
 }
 
+/// One compiled source, mid-run: the four things that stay fixed while it works
+/// through the test's variants. `desc` is what it compiled to, `name` what tells
+/// it apart in the output, `role` whether it may write the shared reference - all
+/// resolved once by `run_single_source` and read, never rebuilt, per variant.
+struct SourceRun<'a> {
+    test: &'a TestDef,
+    desc: &'a RtFunctionDesc,
+    name: Option<&'a str>,
+    role: ReferenceRole,
+}
+
 /// Returns its frame results and what the variant cost. The timing is only populated
 /// in benchmark mode; outside it every duration stays `ZERO` and the caller drops
 /// the whole `TestTiming`.
 fn run_single_variant(
     runtime: &mut Runtime,
-    desc: &RtFunctionDesc,
-    test: &TestDef,
+    source_run: &SourceRun,
     variant_index: usize,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> (Vec<TestResult>, VariantTiming) {
+    let SourceRun {
+        test,
+        desc,
+        name: source,
+        role,
+    } = *source_run;
+
     let variant = &test.variants[variant_index];
     let mut results = Vec::new();
     let mut timing = VariantTiming {
-        label: test.display_name(variant_index, None),
+        label: test.display_name(source, variant_index, None),
         instantiate: Duration::ZERO,
         frame_renders: Vec::new(),
     };
 
     let failed = |frame: Option<u32>, message: String| TestResult {
-        display_name: test.display_name(variant_index, frame),
+        display_name: test.display_name(source, variant_index, frame),
         outcome: TestOutcome::Failed(message),
+    };
+
+    // Writing the shared reference is the first source's job alone, so for every
+    // other one a write mode becomes a comparison against what it wrote.
+    let run_mode = match role {
+        ReferenceRole::Writer => config.run_mode,
+        ReferenceRole::Reader => match config.run_mode {
+            RunMode::UpdateRefs | RunMode::CreateMissingRefs => RunMode::Compare,
+            RunMode::Compare | RunMode::Preview(_) => config.run_mode,
+        },
     };
 
     // Reset the runtime, preserving the expensive wgpu context.
@@ -358,7 +453,7 @@ fn run_single_variant(
     let mut current_frame: u32 = 0;
 
     for &target_frame in &sorted_frames {
-        let display_name = test.display_name(variant_index, Some(target_frame));
+        let display_name = test.display_name(source, variant_index, Some(target_frame));
         if let Some(progress_bar) = &progress_bar {
             progress_bar.set_position(progress_bar.position() + 1);
             progress_bar.set_message(display_name.clone());
@@ -367,7 +462,7 @@ fn run_single_variant(
         let read_path = config.reference_dir_to_read().join(&reference_path);
         let write_path = config.reference_dir.join(&reference_path);
 
-        if config.run_mode == RunMode::CreateMissingRefs && write_path.exists() {
+        if run_mode == RunMode::CreateMissingRefs && write_path.exists() {
             continue;
         }
 
@@ -410,12 +505,12 @@ fn run_single_variant(
             }
         };
 
-        let outcome = match config.run_mode {
+        let outcome = match run_mode {
             RunMode::Compare => compare_with_reference(
                 &cpu_image,
                 &read_path,
                 config.tmp_dir,
-                &test.tmp_file_stem(variant_index, Some(target_frame)),
+                &test.tmp_file_stem(source, variant_index, Some(target_frame)),
                 variant.ssim.unwrap_or(DEFAULT_SSIM),
                 tmp_files_created,
             ),
@@ -427,7 +522,7 @@ fn run_single_variant(
                 save_preview(
                     &cpu_image,
                     config.tmp_dir,
-                    &test.tmp_file_stem(variant_index, Some(target_frame)),
+                    &test.tmp_file_stem(source, variant_index, Some(target_frame)),
                     tmp_files_created,
                 );
                 TestOutcome::Preview {
@@ -641,15 +736,17 @@ struct TestResult {
     outcome: TestOutcome,
 }
 
-/// What one test cost, in benchmark mode only. Split along the test/variant boundary
-/// because that is where the costs actually live: compiling happens once for the
-/// whole test, everything after it happens per variant.
+/// What one source of a test cost, in benchmark mode only. Split along the
+/// source/variant boundary because that is where the costs actually live:
+/// compiling happens once per source, everything after it happens per variant.
 struct TestTiming {
-    /// `TestDef::label` - the name plus kind and group, since a bare test name is
-    /// not unique and these rows are there to be compared against each other.
+    /// `TestDef::label` - the name plus kind and group (and the source, for a test
+    /// with several), since a bare test name is not unique and these rows are
+    /// there to be compared against each other.
     label: String,
-    /// `build_node` + `expand` + `codegen`. Paid once, and for the model kind it is
-    /// where the mesh and its textures are read off disk.
+    /// Building the source's node + `expand` + `codegen`. Paid once per source,
+    /// and for the model kind it is where the mesh and its textures are read off
+    /// disk - so a multi-source model test legitimately pays it N times.
     compile: Duration,
     variants: Vec<VariantTiming>,
 }

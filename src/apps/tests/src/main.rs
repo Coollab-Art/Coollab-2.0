@@ -175,7 +175,7 @@ fn run() -> Result<ExitCode> {
         graph_dump: args.graph_dump,
         graph_ignore: &args.graph_ignore,
     };
-    let (summary, tmp_files_created) = run_tests(&tests, &config);
+    let (summary, tmp_files_created) = run_tests(tests, &config);
 
     // Clean the tmp directory *after* the run, keeping only the files this run
     // created: a file that gets recreated every run keeps existing on disk

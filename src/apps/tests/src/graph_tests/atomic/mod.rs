@@ -7,12 +7,14 @@ use crate::graph_tests;
 
 graph_tests!(
     aliased_image_copy,
-    decode_image,
     flat_color_image,
     frame_history_delay,
     frame_history_difference,
-    load_image,
-    load_image_from_variable,
+    load_image {
+        test_load_file,
+        test_embedded_file,
+        test_from_variable,
+    },
     resize_image,
     resize_image_fixed,
 );

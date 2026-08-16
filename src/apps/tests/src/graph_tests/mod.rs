@@ -3,6 +3,10 @@
 //! `ir::compile` as one compilation unit, so a test's pins and outputs are its
 //! signature. Design rationale and rejected alternatives in
 //! `80-Runtime Graph Snapshot Tests.md`.
+//!
+//! A test may expose several such functions instead of one, when the graphs they
+//! build must all render the same image - see `graph_tests!`'s braced form and
+//! `test_definition::Source`.
 
 mod atomic;
 mod complex;
@@ -12,9 +16,8 @@ mod renderer_3d;
 
 use crate::Result;
 use crate::load_variants::load_variants;
-use crate::test_definition::TestDef;
+use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
-use compiler::data_graph::ErasedDataNode;
 use std::path::{Path, PathBuf};
 
 /// The graph kind's whole public surface: concatenates each submodule's
@@ -61,18 +64,28 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// purely by the variable overrides they apply, so the graph is built once and
 /// reused for all of them.
 ///
+/// A braced list declares several *sources* instead: graphs built differently
+/// that must render the same image, checked against one shared reference (see
+/// `Source`). Their builders are named `test_<source>` rather than `test`, which
+/// keeps every graph-test entry point findable by one pattern, and the source
+/// name is that suffix.
+///
 /// ```ignore
 /// // atomic/mod.rs
-/// graph_tests!(load_image, resize_image);
+/// graph_tests!(resize_image, load_image { test_load_file, test_embedded_file });
 ///
-/// // atomic/load_image.rs
+/// // atomic/resize_image.rs
 /// pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 ///     // build the graph
 /// }
+///
+/// // atomic/load_image/mod.rs
+/// pub fn test_load_file() -> Result<Box<dyn ErasedDataNode>> { ... }
+/// pub fn test_embedded_file() -> Result<Box<dyn ErasedDataNode>> { ... }
 /// ```
 #[macro_export]
 macro_rules! graph_tests {
-    ($($module:ident),* $(,)?) => {
+    ($($module:ident $({ $($source:ident),* $(,)? })?),* $(,)?) => {
         $(
             mod $module;
         )*
@@ -81,11 +94,34 @@ macro_rules! graph_tests {
                 $(
                     $crate::graph_tests::test_def(
                         concat!(module_path!(), "::", stringify!($module)),
-                        $module::test,
+                        // Without braces the module exposes the single `test`;
+                        // with them, one builder per source.
+                        $crate::graph_tests_sources!($module $({ $($source),* })?),
                     ),
                 )*
             ]
         }
+    };
+}
+
+/// The `sources` argument `graph_tests!` builds for one of its entries. Split out
+/// because a `macro_rules!` arm cannot expand an optional group inline into two
+/// different expressions.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! graph_tests_sources {
+    ($module:ident) => {
+        vec![$crate::test_definition::Source::only($module::test)]
+    };
+    ($module:ident { $($source:ident),* }) => {
+        vec![
+            $(
+                $crate::test_definition::Source::named(
+                    $crate::graph_tests::source_name(stringify!($source)),
+                    $module::$source,
+                ),
+            )*
+        ]
     };
 }
 
@@ -96,10 +132,7 @@ macro_rules! graph_tests {
 /// test identity, no per-test duplication. The crate name and the kind module
 /// (`graph_tests`) are dropped, leaving an in-kind group symmetric with
 /// ISF's so `--group failing` matches both kinds uniformly.
-pub fn test_def(
-    module_path: &'static str,
-    build: fn() -> Result<Box<dyn ErasedDataNode>>,
-) -> TestDef {
+pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let name = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
@@ -115,20 +148,29 @@ pub fn test_def(
     // `load_variants` returns the default single variant if the file is
     // absent; only a malformed file panics.
     let json5_path = config_json5_path(module_path);
-    let variants = load_variants(&json5_path).unwrap_or_else(|e| {
-        panic!(
-            "Failed to load test config '{}': {e}",
-            json5_path.display()
-        )
-    });
+    let variants = load_variants(&json5_path)
+        .unwrap_or_else(|e| panic!("Failed to load test config '{}': {e}", json5_path.display()));
 
     TestDef {
         name,
         group,
         kind: Kind::Graph,
+        sources,
         variants,
-        build_node: Box::new(build),
     }
+}
+
+/// A source's name, from the `test_`-prefixed builder that produces it. The
+/// prefix is what makes every graph-test entry point greppable as one family, so
+/// a builder that forgot it is a hard error rather than a source named after the
+/// whole function.
+pub fn source_name(builder_name: &str) -> &str {
+    builder_name.strip_prefix("test_").unwrap_or_else(|| {
+        panic!(
+            "graph test source builder '{builder_name}' must be named 'test_<source>' - the \
+             source is that suffix"
+        )
+    })
 }
 
 /// Path to a test's `config.json5`, derived from its `module_path!()`. File

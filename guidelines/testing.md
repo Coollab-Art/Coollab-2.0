@@ -25,7 +25,16 @@ Everything else - filtering, the `failing/` convention, config JSON5 variants, r
 
 ## Where a test's files go
 
-**One file, or a folder named after the test**, exactly `src/<kind>_tests/<group>/<test>` - three levels, no deeper - with **fixed** names inside the folder (`shader.fs`, `model.gltf`, `mod.rs`, `config.json5`), so renaming a test is renaming one directory. The per-kind table and what counts as a companion asset are in [the app's README](../src/apps/tests/README.md#directory-structure); `test_discovery` errors on a violation rather than silently skipping the test.
+**One file, or a folder named after the test**, exactly `src/<kind>_tests/<group>/<test>` - three levels, no deeper - with **fixed** names inside the folder (`shader.fs`, `model.gltf`, `mod.rs`, `config.json5`), so renaming a test is renaming one directory. Several entry files in one folder are several *sources* of that test, not several tests (see below). The per-kind table and what counts as a companion asset are in [the app's README](../src/apps/tests/README.md#directory-structure); `test_discovery` errors on a violation rather than silently skipping the test.
+
+## Sources: things that must render identically
+
+A test's *variants* must differ (each gets its own reference); its *sources* must agree (they share one). Reach for sources whenever a doc comment is about to claim two things produce the same picture - the same model exported to several formats, one image reached through `DtnLoadFile` and through `DtnEmbeddedFile`. Several entry files in a test folder, or a braced list in `graph_tests!`; the mechanics are in [the README](../src/apps/tests/README.md#sources-several-inputs-one-reference).
+
+- **No looser tolerance for a source that nearly matches.** Sharing the reference *is* the assertion, so there is deliberately no per-source `ssim`.
+- **A source that can't agree isn't dropped, it moves down a rung.** Give it a sibling test whose subject is narrowed to what it can express, so the format keeps its coverage. `model/core/unit_cube` (geometry: glTF, PLY, STL) and `unit_cube_material` (colored: OBJ and glTF, the two that carry a material) are that ladder.
+- **Don't author around an importer bug to make a source agree - keep the input, in `failing/`.** When a source disagrees, first ask whether the input is really the problem. OBJ renders darker at the geometry level because assimp fabricates a grey material for a file that declares none; an `mtl` saying "white" turns the test green and buries that. Deleting the OBJ buries it just as well, only quietly - so it became `model/failing/unit_cube_obj`, the same cube framed the same way, its reference holding the wrong-but-current darker render. It *passes*, and that's fine: for the model kind a reference is a regression baseline, not a correctness claim, and `failing/` is what records that we know it isn't right yet. Done means it renders like `core/unit_cube`'s reference, which is a comparison by eye, not a red line.
+- **Every key a variant overrides must exist in every source** - a source ignoring one would render two variants identically against two different references. A variable a single source declares privately is fine, as long as no config names it.
 
 ## Groups, and keeping the slow ones out of the loop
 

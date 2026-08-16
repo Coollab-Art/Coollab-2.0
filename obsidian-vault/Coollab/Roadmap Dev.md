@@ -1,8 +1,5 @@
 ## Tests
 
-- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
-- test the math expression node with a test that outputs text
-
 - test Transitions (will make good images for the ISF article)
 - test the Switcher
 
@@ -38,6 +35,16 @@
 /// `91-IrNode Unification.md`.
 pub type OpComputePass = OpComputePassDesc;
 ```
+
+- To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
+- Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
+- Compiler frontend should basically never use IrnVariable.
+- And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
+
+- We might still need some ordering between side effects, eg if a node writes a variable and another reads it
+
+- For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
+Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
 
 ### 3D renderer
 
@@ -108,6 +115,8 @@ pub type OpComputePass = OpComputePassDesc;
 - Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
   - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
   - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
 
 ## Profiling / Benchmark
 

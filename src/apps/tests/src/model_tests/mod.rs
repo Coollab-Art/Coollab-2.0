@@ -5,6 +5,11 @@
 //! `--ignore-group "_extras*"`. The shared environment maps sit flat at this
 //! folder's root.
 //!
+//! A folder holding several `model.<ext>` files is still one test: the same mesh
+//! in several formats, sharing one reference so the importer has to land on the
+//! same thing whichever it read (`core/unit_cube`, and `core/unit_cube_material`
+//! one rung up for the formats that carry a material).
+//!
 //! What makes them slow is *not* reading the assets: `--benchmark` puts
 //! `flight_helmet` at 223ms to import 47 MB and 13s to render one 128x96 frame.
 //! The cost is inside `render()` and scales with the model's mesh/material count
@@ -18,7 +23,7 @@
 
 use crate::Result;
 use crate::test_definition::TestDef;
-use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests};
+use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::ir::DtnRenderSize;
@@ -40,13 +45,12 @@ pub fn tests() -> Result<Vec<TestDef>> {
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     let variants = test.load_variants()?;
-    let path = test.entry;
     Ok(TestDef {
         name: test.name,
         group: test.group,
         kind: Kind::Model,
+        sources: sources_from_entries(test.entries, build_scene_graph),
         variants,
-        build_node: Box::new(move || build_scene_graph(&path)),
     })
 }
 
