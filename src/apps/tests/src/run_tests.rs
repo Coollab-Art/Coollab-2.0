@@ -7,7 +7,7 @@ use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
 use crate::reference_files::remove_stale_references;
-use crate::test_definition::{Variant, TestDef};
+use crate::test_definition::{TestDef, Variant};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
 use compiler::expand;
@@ -553,9 +553,8 @@ fn render_up_to_target_frame(
 
 fn save_reference(cpu_image: &image::RgbaImage, reference_path: &Path, verbose: bool) {
     if let Some(reference_folder) = reference_path.parent() {
-        std::fs::create_dir_all(reference_folder).unwrap_or_else(|err| {
-            panic!("Failed to create folders '{reference_folder:?}': {err}")
-        });
+        std::fs::create_dir_all(reference_folder)
+            .unwrap_or_else(|err| panic!("Failed to create folders '{reference_folder:?}': {err}"));
     }
     cpu_image.save(reference_path).unwrap_or_else(|err| {
         panic!(

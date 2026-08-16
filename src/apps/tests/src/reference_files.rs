@@ -22,7 +22,10 @@ fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
         .iter()
         .enumerate()
         .flat_map(|(variant_index, variant)| {
-            variant.frames.iter().map(move |&frame| (variant_index, frame))
+            variant
+                .frames
+                .iter()
+                .map(move |&frame| (variant_index, frame))
         })
 }
 
