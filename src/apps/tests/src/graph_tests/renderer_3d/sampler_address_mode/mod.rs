@@ -1,4 +1,4 @@
-//! `SamplerAddressMode` (Clamp / Repeat / MirrorRepeat, selected per case by a
+//! `SamplerAddressMode` (Clamp / Repeat / MirrorRepeat, selected per variant by a
 //! variable). The fragment shader remaps the fullscreen `uv` to `[-0.5, 1.5]` so
 //! most of the picture is outside the image, leaving the address mode to decide
 //! what that area shows.

@@ -11,7 +11,7 @@ So the rule is: make the feature work and look right in `tests` first, then wire
 
 ## How to set up the test
 
-Most of the time you'll write a graph test - a Rust `fn test() -> Result<Box<dyn ErasedDataNode>>` in `src/graph_tests/` that builds a `DataGraph` and returns it as the test's root node. The runner puts it through `ir::compile` as one compilation unit and renders the result (per-case variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph; a `DtnVariable` node carries the declaration of the variable it reads, so the runner can seed the blackboard from the compiled desc). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
+Most of the time you'll write a graph test - a Rust `fn test() -> Result<Box<dyn ErasedDataNode>>` in `src/graph_tests/` that builds a `DataGraph` and returns it as the test's root node. The runner puts it through `ir::compile` as one compilation unit and renders the result (per-variant variation comes from the variable overrides applied to the blackboard, not from rebuilding the graph; a `DtnVariable` node carries the declaration of the variable it reads, so the runner can seed the blackboard from the compiled desc). That's the go-to for exercising a node or a few nodes together (`LoadImage`, `ResizeImage`, video / audio / NDI, ...).
 
 Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. The file-based kinds today are ISF (`.fs` in `src/isf_tests/`), Shadertoy (`.frag` in `src/shadertoy_tests/`) and models (`model.gltf` & co in `src/model_tests/`).
 
@@ -21,7 +21,7 @@ Adding a new kind (Lua, Python, ...) is a few small, local steps:
 2. Add `mod <kind>_tests;` in `main.rs`.
 3. Add a `Kind` variant in `test_kind.rs`
 
-Everything else - filtering, the `failing/` convention, sidecar JSON5 cases, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.
+Everything else - filtering, the `failing/` convention, config JSON5 variants, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.
 
 ## Where a test's files go
 
@@ -29,10 +29,10 @@ Everything else - filtering, the `failing/` convention, sidecar JSON5 cases, ref
 
 ## Groups, and keeping the slow ones out of the loop
 
-A group is the single folder level between the kind and the test (`atomic`, `complex`, `renderer_3d`, `core`, ...). Two names carry meaning - `failing` (skipped in code until a `--folder`/`--file` targets it) and `_extras`/`_extras_<something>` (correct but slow, a naming convention with no framework behavior). The README section on [groups](../src/apps/tests/README.md#groups-with-a-meaning-failing-and-_extras) has the reasoning; what matters while working is the habit:
+A group is the single folder level between the kind and the test (`atomic`, `complex`, `renderer_3d`, `core`, ...). Two names carry meaning - `failing` (skipped in code until a `--group`/`--test` targets it) and `_extras`/`_extras_<something>` (correct but slow, a naming convention with no framework behavior). The README section on [groups](../src/apps/tests/README.md#groups-with-a-meaning-failing-and-_extras) has the reasoning; what matters while working is the habit:
 
 ```bash
-cargo run -p tests -- --ignore-folder "_extras*"
+cargo run -p tests -- --ignore-group "_extras*"
 ```
 
 Today that skips the model kind's `_extras_with_refs` / `_extras_with_no_refs`, worth about 4 minutes. CI runs the bare command and covers them.
@@ -45,7 +45,7 @@ Today that skips the model kind's `_extras_with_refs` / `_extras_with_no_refs`, 
 
 ## json parametrization
 
-Any test folder can hold a `config.json5` listing cases, each getting its own reference image - every field is documented in [the README](../src/apps/tests/README.md#custom-test-configuration-configjson5). One rule about using it:
+Any test folder can hold a `config.json5` listing variants, each getting its own reference image - every field is documented in [the README](../src/apps/tests/README.md#custom-test-configuration-configjson5). One rule about using it:
 
 **Don't declare `width`/`height` without a reason.** The shared 128x96 default is the right size for almost everything, and a resolution copied from somewhere else (an upstream reference render, say) is not a size *we* chose. When a test genuinely needs one, say why in a comment - `core/metal_rough_spheres`, `atomic/resize_image` and `compute/write_gradient` are the ones that do.
 
@@ -53,8 +53,8 @@ Any test folder can hold a `config.json5` listing cases, each getting its own re
 
 1. Create the smallest test that exercises the feature (the README's "Adding a Graph Test" walks through it).
 2. Iterate and look at the output. To see it bigger without editing any committed file:
-   - `cargo run -p tests -- --file <name> --preview 1920x1080` renders at an exact size - the usual one.
-   - `cargo run -p tests -- --file <name> --preview *2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ration matters
+   - `cargo run -p tests -- --test <name> --preview 1920x1080` renders at an exact size - the usual one.
+   - `cargo run -p tests -- --test <name> --preview *2.5` to scale up while preserving the aspect ratio, for the few tests where aspect ratio matters
    - Either way the render lands in `tmp/` and nothing gets compared or written to refs. Drop the flag and you're back to normal - nothing to undo.
 3. Once it looks right, run with `--create-refs` to lock in the reference image at the default (low) resolution.
 4. Commit the test and its reference PNG.
@@ -65,7 +65,7 @@ Any test folder can hold a `config.json5` listing cases, each getting its own re
 - **Interpret failures as judgment calls** - when a test breaks, decide whether the change is intended or a regression. Weigh both options seriously. Ask the user whenever there is the slightest doubt before updating reference images.
 - **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
 - **Model refs are ours, and are mostly only a regression baseline.** `refs/` holds what our 3D renderer currently produces, flaws included, so a model test going red means "something moved", not "we got it wrong". The renders we are *aiming* at are the upstream Khronos ones in `refs-gltf/`, compared on demand with `--refs-override` ([how it works](../src/apps/tests/README.md#comparing-against-a-foreign-reference-set)). The exception is a test that has **graduated** - its render matched upstream exactly, so its upstream image was deleted and `refs/` now holds a validated-correct baseline. Nothing marks those in `refs/`; the record is that `refs-gltf/` has no image for a test whose group says upstream ships one.
-- **A green line in a `--refs-override refs-gltf` run is a chore, not just good news.** It means our render now matches that upstream image, so the test graduates - which is two steps, not one: `git rm` the image from `refs-gltf/`, **and** `cargo run -p tests -- --update-refs --file <test>` so `refs/` holds the render that matched rather than the older wrong one it was created from. Skipping the second step leaves a "validated" baseline that was never validated. (`--create-refs` won't do it - it leaves existing files alone.) A frame `refs-gltf/` has no image for is skipped and counted, never failed, so the folder is free to shrink to the work remaining.
+- **A green line in a `--refs-override refs-gltf` run is a chore, not just good news.** It means our render now matches that upstream image, so the test graduates - which is two steps, not one: `git rm` the image from `refs-gltf/`, **and** `cargo run -p tests -- --update-refs --test <test>` so `refs/` holds the render that matched rather than the older wrong one it was created from. Skipping the second step leaves a "validated" baseline that was never validated. (`--create-refs` won't do it - it leaves existing files alone.) A frame `refs-gltf/` has no image for is skipped and counted, never failed, so the folder is free to shrink to the work remaining.
   - **The web ISF implementation (editor.isf.video / interactive-shader-format-js) has known rendering bugs** - don't treat it as authoritative where they apply; desktop VVISF (VDMX / mac ISF Editor app) is the reference of last resort. Known bugs: (1) regex macro expansion truncates `IMG_PIXEL(img, vec2(a, b))` at the inner comma into the broadcast `vec2(a)` - hoist the coord into a variable to compare (`vec2 c = ...; IMG_PIXEL(img, c)`); (2) `IMG_PIXEL` divides the coord by RENDERSIZE instead of the image's own size, wrong for inputs whose size differs from the render (its own `IMG_NORM_PIXEL` path contradicts it); (3) `"FLOAT": true` buffers are silently disabled ("float buffers have a lot of problems in webgl"), so feedback accumulation is quantized to 8 bits there.
 
 ## Don't forget unit tests
@@ -74,7 +74,7 @@ The snapshot proves the whole thing renders right, but it won't tell you which h
 
 ## Gotchas
 
-- **A test `Kind`'s `#[strum(serialize = "...")]` string and a test's group are baked into every reference-image filename** - refs are named `<test>-<case>-<kind>-<group>.png`. So renaming either means `git mv`-ing the matching refs in the same commit; the runner reports the un-renamed ones as stale rather than failing silently. Rename freely - just do the `git mv` sweep. The serialize string is also the `--kind` CLI filter value, so update the docs that quote it. Moving a test between groups (out of `failing`, in or out of an `_extras*`) is the same kind of rename.
+- **A test `Kind`'s `#[strum(serialize = "...")]` string and a test's group are baked into every reference-image filename** - refs are named `<test>-<variant>-<kind>-<group>.png`. So renaming either means `git mv`-ing the matching refs in the same commit; the runner reports the un-renamed ones as stale rather than failing silently. Rename freely - just do the `git mv` sweep. The serialize string is also the `--kind` CLI filter value, so update the docs that quote it. Moving a test between groups (out of `failing`, in or out of an `_extras*`) is the same kind of rename.
 - **A folder test and a flat test produce the same reference filename** - a test's identity is its name and its group, and a self-named folder contributes neither, so `renderer_3d/foo/mod.rs` and `renderer_3d/foo.rs` both give `foo-...-graph-renderer_3d.png`. Turning a test into a folder (or collapsing one back once its `.wgsl` files are trivial enough to inline as consts) therefore needs no ref rename at all.
 - **Test names must be snake_case, and that now means folder names too.** The check runs on the test's name, so a folder like `box _with _spaces` is rejected. Assets inside it are unconstrained - which is where the space / unicode URI coverage of `box_with_spaces` and `unicode_test` actually lives, in the file names the glTF references.
 

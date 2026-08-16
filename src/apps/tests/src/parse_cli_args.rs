@@ -13,7 +13,7 @@ pub struct Args {
     pub graph_ignore: Vec<String>,
 }
 
-/// Snapshot-test runner. Run every test, or filter down to a kind/folder/file.
+/// Snapshot-test runner. Run every test, or filter down to a kind/group/test.
 #[derive(Parser)]
 #[command(
     // --update-refs / --create-refs / --preview each pick a run mode; at most one.
@@ -24,25 +24,25 @@ struct Cli {
     #[arg(long, value_parser = parse_kind)]
     kind: Vec<Kind>,
 
-    /// Run tests in a specific folder (repeatable, supports * wildcards)
+    /// Run tests in a specific group (repeatable, supports * wildcards)
     #[arg(long, value_name = "PATTERN")]
-    folder: Vec<String>,
+    group: Vec<String>,
 
-    /// Run a specific test by name, without extension (repeatable, supports * wildcards)
+    /// Run a specific test by name (repeatable, supports * wildcards)
     #[arg(long, value_name = "PATTERN")]
-    file: Vec<String>,
+    test: Vec<String>,
 
     /// Exclude a kind from the run (repeatable)
     #[arg(long, value_name = "KIND", value_parser = parse_kind)]
     ignore_kind: Vec<Kind>,
 
-    /// Exclude a folder from the run (repeatable, supports * wildcards)
+    /// Exclude a group from the run (repeatable, supports * wildcards)
     #[arg(long, value_name = "PATTERN")]
-    ignore_folder: Vec<String>,
+    ignore_group: Vec<String>,
 
     /// Exclude a test by name (repeatable, supports * wildcards).
     #[arg(long, value_name = "PATTERN")]
-    ignore_file: Vec<String>,
+    ignore_test: Vec<String>,
 
     /// Dump the graph with the specified nesting depth
     #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
@@ -113,11 +113,11 @@ pub fn parse_cli_args() -> Result<Args> {
     let args = Args {
         filters: Filters {
             kinds: cli.kind,
-            folders: cli.folder,
-            files: cli.file,
+            groups: cli.group,
+            tests: cli.test,
             ignore_kinds: cli.ignore_kind,
-            ignore_folders: cli.ignore_folder,
-            ignore_files: cli.ignore_file,
+            ignore_groups: cli.ignore_group,
+            ignore_tests: cli.ignore_test,
         },
         run_mode,
         refs_override,

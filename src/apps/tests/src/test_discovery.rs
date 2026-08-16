@@ -25,11 +25,11 @@
 //! subfolders instead of ignoring them.
 
 use crate::Result;
-use crate::load_test_cases::load_test_cases;
-use crate::test_definition::TestCase;
+use crate::load_variants::load_variants;
+use crate::test_definition::Variant;
 use std::path::{Path, PathBuf};
 
-/// Fixed name of a test folder's sidecar, in every kind.
+/// Fixed name of a test folder's config, in every kind.
 const CONFIG_FILE_NAME: &str = "config.json5";
 
 /// What one kind's files look like, so `discover_tests` can recognise them.
@@ -48,22 +48,22 @@ pub struct DiscoveredTest {
     pub entry: PathBuf,
     /// The test's name: its folder's name, or the file's stem when single-file.
     pub name: String,
-    /// The group it lives in - `TestDef::folder`, and what `--folder` matches.
-    pub folder: String,
-    /// Where this test's cases would be declared. `None` for a single-file test,
+    /// The group it lives in - `TestDef::group`, and what `--group` matches.
+    pub group: String,
+    /// Where this test's variants would be declared. `None` for a single-file test,
     /// which cannot have any.
     config: Option<PathBuf>,
 }
 
 impl DiscoveredTest {
-    /// Cases from the test's `config.json5`, or the single default case when it
-    /// declares none. Loaded eagerly at discovery so a malformed file surfaces
+    /// Variants from the test's `config.json5`, or the single default variant when
+    /// it declares none. Loaded eagerly at discovery so a malformed file surfaces
     /// there rather than mid-run.
-    pub fn load_test_cases(&self) -> Result<Vec<TestCase>> {
+    pub fn load_variants(&self) -> Result<Vec<Variant>> {
         let Some(config) = &self.config else {
-            return Ok(vec![TestCase::default()]);
+            return Ok(vec![Variant::default()]);
         };
-        load_test_cases(config)
+        load_variants(config)
             .map_err(|e| format!("Failed to load '{CONFIG_FILE_NAME}': {e}").into())
     }
 }
@@ -78,8 +78,8 @@ pub fn discover_tests(layout: &KindLayout) -> Result<Vec<DiscoveredTest>> {
     let mut tests = Vec::new();
     for entry in sorted_dir_entries(&layout.root)? {
         if entry.is_dir() {
-            let folder = dir_name(&entry)?;
-            tests.extend(tests_in_group(layout, &entry, &folder)?);
+            let group = dir_name(&entry)?;
+            tests.extend(tests_in_group(layout, &entry, &group)?);
         } else if has_extension(&entry, &layout.entry_extensions) {
             return Err(format!(
                 "'{}' sits directly in '{}'. Every test belongs to a group, so move it into one \
@@ -98,23 +98,23 @@ pub fn discover_tests(layout: &KindLayout) -> Result<Vec<DiscoveredTest>> {
 fn tests_in_group(
     layout: &KindLayout,
     group_dir: &Path,
-    folder: &str,
+    group: &str,
 ) -> Result<Vec<DiscoveredTest>> {
     let mut tests = Vec::new();
     for entry in sorted_dir_entries(group_dir)? {
         if entry.is_dir() {
-            tests.push(test_folder(layout, &entry, folder)?);
+            tests.push(test_folder(layout, &entry, group)?);
         } else if has_extension(&entry, &layout.entry_extensions) {
             tests.push(DiscoveredTest {
                 name: file_stem(&entry)?,
-                folder: folder.to_owned(),
+                group: group.to_owned(),
                 entry,
                 config: None,
             });
         } else if has_extension(&entry, &["json5"]) {
             return Err(format!(
-                "'{}' sits directly in the group '{folder}'. A test's cases live inside its own \
-                 folder as '{CONFIG_FILE_NAME}' - declaring cases gives a test a second file, \
+                "'{}' sits directly in the group '{group}'. A test's variants live inside its own \
+                 folder as '{CONFIG_FILE_NAME}' - declaring variants gives a test a second file, \
                  which makes it a folder named after itself.",
                 display_relative_path(&entry),
             )
@@ -128,7 +128,7 @@ fn tests_in_group(
 /// Why the entry file's name is fixed rather than matching the folder, and why
 /// each violation below is an error rather than a skipped test:
 /// `151-Test Folder Layout.md`.
-fn test_folder(layout: &KindLayout, dir: &Path, folder: &str) -> Result<DiscoveredTest> {
+fn test_folder(layout: &KindLayout, dir: &Path, group: &str) -> Result<DiscoveredTest> {
     let name = dir_name(dir)?;
 
     let mut entry_files = Vec::new();
@@ -180,7 +180,7 @@ fn test_folder(layout: &KindLayout, dir: &Path, folder: &str) -> Result<Discover
     Ok(DiscoveredTest {
         entry: entry.clone(),
         name,
-        folder: folder.to_owned(),
+        group: group.to_owned(),
         config: Some(dir.join(CONFIG_FILE_NAME)),
     })
 }

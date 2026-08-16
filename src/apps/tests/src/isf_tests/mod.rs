@@ -1,5 +1,5 @@
 //! A single-file ISF test is `<group>/<name>.fs`; one that also needs a custom
-//! vertex shader, a sidecar or an image becomes `<group>/<name>/shader.fs` (+
+//! vertex shader, a config or an image becomes `<group>/<name>/shader.fs` (+
 //! `shader.vs`, `config.json5`, assets). See `test_discovery`.
 
 use crate::Result;
@@ -26,13 +26,13 @@ pub fn tests() -> Result<Vec<TestDef>> {
 }
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
-    let test_cases = test.load_test_cases()?;
+    let variants = test.load_variants()?;
     let path = test.entry;
     Ok(TestDef {
-        file: test.name,
-        folder: test.folder,
+        name: test.name,
+        group: test.group,
         kind: Kind::Isf,
-        test_cases,
+        variants,
         build_node: Box::new(move || build_isf_graph(&path)),
     })
 }
@@ -40,8 +40,8 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// Every ISF image input pin is wired to a single shared `DtnLoadImage`
 /// node feeding the same default test image
 /// (matches the official ISF preview website).
-/// Every value input pin becomes a blackboard variable, so the sidecar
-/// json5's per-case overrides apply to it through the Blackboard.
+/// Every value input pin becomes a blackboard variable, so the config
+/// json5's per-variant overrides apply to it through the Blackboard.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path

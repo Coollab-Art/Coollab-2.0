@@ -1,7 +1,7 @@
 //! Draws a sub-range of a vertex buffer holding three triangles, via the
 //! `vertex_start`/`vertex_end` pins (partial-mesh draws; see
 //! `130-Node Construction API.md`). The full range shows three magenta
-//! triangles; the sidecar's overrides narrow it to a subset of them.
+//! triangles; the config's overrides narrow it to a subset of them.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -64,7 +64,7 @@ fn three_triangles() -> Vec<f32> {
     vertices
 }
 
-/// The json5 sidecar overrides these per case to render a sub-range.
+/// The json5 config overrides these per variant to render a sub-range.
 fn uint_variable(name: &str, default: u32) -> DtnVariable<DtyUint> {
     DtnVariable::<DtyUint>::new(
         VariableId(name.to_owned()),

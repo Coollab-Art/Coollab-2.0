@@ -6,23 +6,23 @@ use crate::test_definition::TestDef;
 use std::collections::HashSet;
 use std::path::Path;
 
-/// Every reference file name this test's current cases and frames call for.
+/// Every reference file name this test's current variants and frames call for.
 pub fn expected_ref_file_names(def: &TestDef) -> HashSet<String> {
-    def.test_cases
+    def.variants
         .iter()
         .enumerate()
-        .flat_map(|(case_index, test_case)| {
-            test_case
+        .flat_map(|(variant_index, variant)| {
+            variant
                 .frames
                 .iter()
-                .map(move |&frame| format!("{}.png", def.ref_file_name(case_index, Some(frame))))
+                .map(move |&frame| format!("{}.png", def.ref_file_name(variant_index, Some(frame))))
         })
         .collect()
 }
 
 /// Errors when `reference_dir` holds a `.png` that no test asks for.
 ///
-/// Must be given **every** test, not the filtered set, or a `--folder core` run
+/// Must be given **every** test, not the filtered set, or a `--group core` run
 /// would call every other group's references orphaned.
 ///
 /// This is the only check that catches a reference left behind by a *renamed or
@@ -55,7 +55,7 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
     }
     orphans.sort();
     Err(format!(
-        "'{}' holds {} reference image(s) that no test asks for. A test case, test or group was \
+        "'{}' holds {} reference image(s) that no test asks for. A variant, test or group was \
          renamed or removed without its references following. Delete them (or `git mv` them to \
          the name the test now expects):\n{}",
         reference_dir.display(),

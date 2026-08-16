@@ -1,17 +1,11 @@
 ## Tests
 
-- sampler_address_mode-clamp-graph-renderer_3d reduce ssim to 0.975
-
-- rename --file as --test and --folder as --group
-- stop saying sidecar, say config
-- terminology : the json defines Variants of a test
-
 - ref images should follow the folder structure of the tests (eg isf/atomic/flat_color.png), but in tmp they should all be flat for easy browsing 
 
 - to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
 - test the math expression node with a test that outputs text
 
-- we would like a model test with the same model exported in many formats, and it would be nice if they could share a single ref. Also usable in other cases, eg embeddedFile and LoadFile should both always have the same output
+- we would like a model test with the same model exported in many formats, and it would be nice if they could share a single ref. Also usable in other cases, eg embeddedFile and LoadFile should both always have the same output (maybe that should simply be done via the test taking a variable and changing stuff based on that ? But maybe that new concept makes everything much simpler and is worth doing ?)
 
 - test Transitions (will make good images for the ISF article)
 - test the Switcher 
@@ -50,8 +44,6 @@ pub type OpComputePass = OpComputePassDesc;
 ```
 
 ### 3D renderer
-
-- merge into main : 
 
 - really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
 

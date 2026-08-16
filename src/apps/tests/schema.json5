@@ -1,7 +1,7 @@
 {
   $schema: "http://json-schema.org/draft-07/schema#",
-  title: "Coollab Test Cases",
-  description: "Array of test cases for snapshot tests",
+  title: "Coollab Test Variants",
+  description: "Array of variants for snapshot tests",
   type: "array",
   items: {
     type: "object",
@@ -9,7 +9,7 @@
     properties: {
       name: {
         type: "string",
-        description: "Case name, used in the reference image filename (must be snake_case)",
+        description: "Variant name, used in the reference image filename (must be snake_case)",
       },
       width: {
         type: "integer",
@@ -34,7 +34,7 @@
         minimum: 0,
         maximum: 1,
         default: 0.98,
-        description: "Minimum SSIM score for this case to pass (default: 0.98). Loosen it for a case whose render legitimately drifts across platforms while staying imperceptible",
+        description: "Minimum SSIM score for this variant to pass (default: 0.98). Loosen it for a variant whose render legitimately drifts across platforms while staying imperceptible",
       },
       variables: {
         type: "object",

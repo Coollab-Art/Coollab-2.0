@@ -2,7 +2,7 @@
 //! `LICENSE.md` and a `config.json5` framing the camera. `core/` holds the dozen
 //! that run in the everyday loop; the `_extras_*` groups hold the rest of the
 //! Khronos glTF sample suite, kept out of it by habit with
-//! `--ignore-folder "_extras*"`. The shared environment maps sit flat at this
+//! `--ignore-group "_extras*"`. The shared environment maps sit flat at this
 //! folder's root.
 //!
 //! What makes them slow is *not* reading the assets: `--benchmark` puts
@@ -39,18 +39,18 @@ pub fn tests() -> Result<Vec<TestDef>> {
 }
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
-    let test_cases = test.load_test_cases()?;
+    let variants = test.load_variants()?;
     let path = test.entry;
     Ok(TestDef {
-        file: test.name,
-        folder: test.folder,
+        name: test.name,
+        group: test.group,
         kind: Kind::Model,
-        test_cases,
+        variants,
         build_node: Box::new(move || build_scene_graph(&path)),
     })
 }
 
-/// The scene's camera pins become blackboard variables, so each case's
+/// The scene's camera pins become blackboard variables, so each variant in
 /// `config.json5` frames the model by overriding `orbit` / `target`.
 fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();

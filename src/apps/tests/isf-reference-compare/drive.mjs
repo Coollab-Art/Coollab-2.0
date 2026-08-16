@@ -1,7 +1,7 @@
 // Renders every Coollab ISF test shader through the reference JS implementation
 // (interactive-shader-format-js, macro expansion fixed in harness.html) and saves
 // PNGs named exactly like Coollab's reference images, so the tests app can compare
-// with `cargo run -p tests -- --kind isf --refs <out dir>`.
+// by temporarily copying them into `refs/` (see README.md for the workflow).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,20 +21,29 @@ const TEST_IMAGE = path.join(isfRoot, 'isf_test_image.png');
 
 fs.mkdirSync(outDir, { recursive: true });
 
-// Sidecars are JSON5; they are trusted local files, so evaluating them is fine.
-function loadSidecar(fsPath) {
-  const sidecarPath = fsPath.replace(/\.fs$/, '.json5');
-  if (!fs.existsSync(sidecarPath)) return [{}];
-  const text = fs.readFileSync(sidecarPath, 'utf8');
-  return new Function(`return (${text});`)();
+// Configs are JSON5; they are trusted local files, so evaluating them is fine.
+// Only a folder-form test has one (`<test>/config.json5`); a single-file test
+// gets the single default variant. Mirrors `load_variants` in the Rust runner,
+// including its empty-array fallback.
+function loadConfig(configPath) {
+  if (!configPath || !fs.existsSync(configPath)) return [{}];
+  const text = fs.readFileSync(configPath, 'utf8');
+  const variants = new Function(`return (${text});`)();
+  return variants.length ? variants : [{}];
 }
 
-function refFileName(file, folder, caseName, caseIndex, caseCount, frame, frames) {
-  let res = file;
-  if (caseName) res += `-${caseName}`;
-  else if (caseCount > 1) res += `-case${caseIndex}`;
-  if (!(frames.length === 1 && frames[0] === 0)) res += `-frame${frame}`;
-  res += `-isf-${folder}`;
+// Mirrors `TestDef::ref_file_name` in the Rust runner - the two must produce
+// identical names or the comparison silently misses files.
+function refFileName(testName, group, variantName, variantIndex, variantCount, frame, frames) {
+  let res = testName;
+  if (variantName) res += `-${variantName}`;
+  else if (variantCount > 1) res += `-variant${variantIndex}`;
+  if (!(frames.length === 1 && frames[0] === 0)) {
+    // Left-padded to the max frame's digit count, like the Rust runner.
+    const digits = String(Math.max(...frames)).length;
+    res += `-frame${String(frame).padStart(digits, '0')}`;
+  }
+  res += `-isf-${group}`;
   return res;
 }
 
@@ -100,10 +109,32 @@ function savePng(outPath, base64Rgba, width, height) {
   fs.writeFileSync(outPath, PNG.sync.write(png));
 }
 
+// Mirrors `test_discovery`'s layout: every directory under the kind root is a
+// group; a single-file test is `<group>/<name>.fs`, a folder-form test is
+// `<group>/<name>/shader.fs` (+ `shader.vs`, `config.json5`).
 const shaderFiles = [];
-for (const folder of ['atomic', 'complex']) {
-  for (const entry of fs.readdirSync(path.join(isfRoot, folder))) {
-    if (entry.endsWith('.fs')) shaderFiles.push({ folder, file: entry.replace(/\.fs$/, '') });
+for (const groupEntry of fs.readdirSync(isfRoot, { withFileTypes: true })) {
+  if (!groupEntry.isDirectory()) continue; // files at the root are shared assets
+  const group = groupEntry.name;
+  for (const entry of fs.readdirSync(path.join(isfRoot, group), { withFileTypes: true })) {
+    const entryPath = path.join(isfRoot, group, entry.name);
+    if (entry.name.endsWith('.fs')) {
+      shaderFiles.push({
+        group,
+        testName: entry.name.replace(/\.fs$/, ''),
+        fsPath: entryPath,
+        vsPath: entryPath.replace(/\.fs$/, '.vs'),
+        configPath: null,
+      });
+    } else if (entry.isDirectory() && fs.existsSync(path.join(entryPath, 'shader.fs'))) {
+      shaderFiles.push({
+        group,
+        testName: entry.name,
+        fsPath: path.join(entryPath, 'shader.fs'),
+        vsPath: path.join(entryPath, 'shader.vs'),
+        configPath: path.join(entryPath, 'config.json5'),
+      });
+    }
   }
 }
 
@@ -123,55 +154,53 @@ const skipped = [];
 const rendered = [];
 const failed = [];
 
-for (const { folder, file } of shaderFiles) {
-  if (only.length && !only.includes(file)) continue;
-  const fsPath = path.join(isfRoot, folder, `${file}.fs`);
-  const vsPath = path.join(isfRoot, folder, `${file}.vs`);
+for (const { group, testName, fsPath, vsPath, configPath } of shaderFiles) {
+  if (only.length && !only.includes(testName)) continue;
   let fsSource = fs.readFileSync(fsPath, 'utf8');
   const vsSource = fs.existsSync(vsPath) ? fs.readFileSync(vsPath, 'utf8') : undefined;
 
-  let cases;
+  let variants;
   let isfJson;
   let images;
   try {
     const incompatible = webgl1Incompatible(fsSource + (vsSource || ''));
     if (incompatible) throw new Error(`skip: ${incompatible}`);
-    cases = loadSidecar(fsPath);
+    variants = loadConfig(configPath);
     isfJson = parseIsfJson(fsSource);
     fsSource = normalizeIsfSource(fsSource, isfJson);
     images = collectImages(fsPath, isfJson);
   } catch (e) {
-    (e.message.startsWith('skip:') ? skipped : failed).push(`${file}: ${e.message}`);
+    (e.message.startsWith('skip:') ? skipped : failed).push(`${testName}: ${e.message}`);
     continue;
   }
 
-  // Sidecar variable keys are labels (or names); the shader uniform wants the NAME.
+  // Config variable keys are labels (or names); the shader uniform wants the NAME.
   const inputNameByKey = {};
   for (const input of isfJson.INPUTS || []) {
     inputNameByKey[input.NAME] = input.NAME;
     if (input.LABEL) inputNameByKey[input.LABEL] = input.NAME;
   }
 
-  for (let caseIndex = 0; caseIndex < cases.length; caseIndex++) {
-    const testCase = cases[caseIndex];
-    const frames = testCase.frames || [0];
+  for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
+    const variant = variants[variantIndex];
+    const frames = variant.frames || [0];
     const variables = {};
-    for (const [key, value] of Object.entries(testCase.variables || {})) {
+    for (const [key, value] of Object.entries(variant.variables || {})) {
       const name = inputNameByKey[key];
       if (!name) {
-        failed.push(`${file} case ${caseIndex}: unknown variable '${key}'`);
+        failed.push(`${testName} variant ${variantIndex}: unknown variable '${key}'`);
         continue;
       }
       variables[name] = value;
     }
     try {
       const result = await page.evaluate(
-        (payload) => window.renderIsfCase(payload),
+        (payload) => window.renderIsfVariant(payload),
         {
           fs: fsSource,
           vs: vsSource,
-          width: testCase.width || WIDTH,
-          height: testCase.height || HEIGHT,
+          width: variant.width || WIDTH,
+          height: variant.height || HEIGHT,
           frames,
           variables,
           images,
@@ -181,14 +210,14 @@ for (const { folder, file } of shaderFiles) {
       );
       for (const [frame, base64] of Object.entries(result.frames)) {
         const name = refFileName(
-          file, folder, testCase.name, caseIndex, cases.length, Number(frame), frames);
+          testName, group, variant.name, variantIndex, variants.length, Number(frame), frames);
         savePng(path.join(outDir, `${name}.png`), base64,
-          testCase.width || WIDTH, testCase.height || HEIGHT);
+          variant.width || WIDTH, variant.height || HEIGHT);
         rendered.push(name);
       }
-      for (const line of result.log) console.log(`  [${file}] ${line}`);
+      for (const line of result.log) console.log(`  [${testName}] ${line}`);
     } catch (e) {
-      failed.push(`${file} case ${caseIndex}: ${e.message.split('\n')[0]}`);
+      failed.push(`${testName} variant ${variantIndex}: ${e.message.split('\n')[0]}`);
     }
   }
 }
