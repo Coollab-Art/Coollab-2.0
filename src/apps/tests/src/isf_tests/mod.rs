@@ -11,7 +11,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use compiler::isf::DtnIsf;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -36,11 +36,9 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// Every ISF image input pin is wired to a single shared `DtnLoadImage`
-/// node feeding the same default test image
-/// (matches the official ISF preview website).
-/// Every value input pin becomes a blackboard variable, so the config
-/// json5's per-variant overrides apply to it through the Blackboard.
+/// Every ISF image input pin is wired to its own `DtnLoadImage` (see
+/// `test_image_for` for which picture); every value input pin becomes a
+/// blackboard variable, so the config json5's per-variant overrides reach it.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path
@@ -55,13 +53,11 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
         .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    plug_unwired_image_inputs_with(&mut parent, &mut node, |parent| {
-        let test_image_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
+    plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();
-        load.label = Some("ISF test image".to_owned());
+        load.label = Some(format!("ISF test image for {pin_name}"));
         load.path
-            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_path))));
+            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_for(pin_name)))));
         parent.add_node(load)
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
@@ -69,4 +65,15 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     parent.set_output(output);
 
     Ok(Box::new(parent))
+}
+
+/// Keyed on the pin name, not the test's group, so that a transition gets two
+/// distinguishable images wherever it is filed - see
+/// `161-ISF Transition Tests.md`. `drive.mjs` mirrors this mapping.
+fn test_image_for(pin_name: &str) -> PathBuf {
+    let tests_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    match pin_name {
+        "endImage" => tests_root.join("test-images/test_pattern_horizontal.png"),
+        _ => tests_root.join("src/isf_tests/isf_test_image.png"),
+    }
 }

@@ -54,13 +54,21 @@ Every test is exactly three levels deep - `src/<kind>_tests/<group>/<test>` - an
 
 ```
 src/isf_tests/
-  isf_test_image.png              shared by every ISF test
+  isf_test_image.png              what every image input is fed
   atomic/
     voronoi.fs                    one file -> stays flat
     img_size/                     several files -> a folder
       shader.fs
       config.json5
+  transition/
+    film_burn/
+      shader.fs
+      config.json5
 ```
+
+An `endImage` pin is the one exception to `isf_test_image.png`: it is fed
+`test-images/test_pattern_horizontal.png` instead, so a transition has two
+distinguishable images to blend. See `test_image_for` in `src/isf_tests/mod.rs`.
 
 A folder may hold **several entry files**, differing only by extension. Those are not several tests - they are several *sources* of the one test, rendered against a single shared reference so that they must agree (see *Sources* below).
 
@@ -98,7 +106,7 @@ Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a 
 
 ## Adding an ISF Test
 
-1. Place your `.fs` file in a group under `src/isf_tests/` (`atomic/` or `complex/`). If it needs a `.vs`, a `config.json5` or its own image, make it a folder named after the test and use the fixed names above.
+1. Place your `.fs` file in a group under `src/isf_tests/`, chosen by what the shader consumes: `atomic/` probes one ISF feature; `generator/` takes no image input; `post_process/` takes one (`inputImage`, `iChannel0`, ...); `transition/` takes the `startImage` + `endImage` + `progress` trio. If it needs a `.vs`, a `config.json5` or its own image, make it a folder named after the test and use the fixed names above.
 2. Run `cargo run -p tests -- --create-refs` to generate its reference image.
 3. Commit the shader and the new reference PNG(s).
 
@@ -284,12 +292,12 @@ Examples:
 
 - `refs/graph/atomic/load_image.png` - single unnamed variant, single default frame.
 - `refs/graph/atomic/resize_image-imghorizontal_fit_x.png` - named variant, single default frame.
-- `refs/isf/complex/weird_worms-frame021.png` - single unnamed variant, multi-frame.
+- `refs/isf/generator/weird_worms-frame021.png` - single unnamed variant, multi-frame.
 - `refs/isf/atomic/bool-variant0.png`, `refs/isf/atomic/bool-variant1.png` - multi-variant unnamed.
 - `refs/graph/math/math_expression-half.txt` - a text snapshot; only the extension differs.
 
 Output lines print the same path form, minus the extension:
-`isf/complex/weird_worms-frame021` - plus `-{source}` after the test name when
+`isf/generator/weird_worms-frame021` - plus `-{source}` after the test name when
 the test has several, since the reference can't say which one produced the
 frame. `tmp/` is deliberately **flat** for easy browsing, so its files fold the
 kind and group into the name instead - up front, so the directory sorts by kind

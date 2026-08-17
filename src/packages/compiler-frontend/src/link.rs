@@ -173,7 +173,7 @@ fn label(layer: &IrNode) -> &str {
 
 /// The magenta debug fallback image: a `FlatColorImage` op the linker wires into a pin
 /// that has no real producer. Returns its output.
-fn add_magenta_fallback(parent: &mut IrGraph) -> OutputPin<DtyImage> {
+fn add_magenta_fallback(parent: &mut IrGraph, _pin_name: &str) -> OutputPin<DtyImage> {
     let color = parent.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
     let mut flat_color = DtnFlatColorImage::new();
     flat_color.color.connect(color);

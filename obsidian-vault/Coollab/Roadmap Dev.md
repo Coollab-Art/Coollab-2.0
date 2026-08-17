@@ -83,8 +83,6 @@ pub type OpComputePass = OpComputePassDesc;
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
 - Replace the graph's boundary-input pins with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
 
-- the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
-
 ### Test IrGraph features, introduce loops
 
 - i think a loop is gonna be an Ir node that takes a subgraph for the body, and a subgraph for the continuation condition (tricky the continuation condition might want state (the index of a for loop) or access to various external info (the size of a given image in JFA)). Or maybe we don't do imperative loops, just map, filter, reduce etc ? And how does it work when JFA wants to keep passing the same image into the loop and mutate it each iteration ?
