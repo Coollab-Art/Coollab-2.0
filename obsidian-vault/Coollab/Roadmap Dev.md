@@ -1,11 +1,11 @@
 ## Tests
 
-- test the Switcher
-
 - setup tests for all the new features
+  - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
-- How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
-- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
+  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
 
 - "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
 
@@ -43,7 +43,7 @@ pub type OpComputePass = OpComputePassDesc;
 - We might still need some ordering between side effects, eg if a node writes a variable and another reads it
 
 - For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
-Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
+- Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
 
 ### 3D renderer
 

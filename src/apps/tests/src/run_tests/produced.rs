@@ -1,0 +1,268 @@
+use super::outcome::TestOutcome;
+use crate::Result;
+use crate::compare_images::compare_images;
+use crate::reference_files::remove_reference_of_other_kind;
+use crate::test_definition::TestOutput;
+use colored::Colorize;
+use runtime::Runtime;
+use runtime::operations::prelude::DataType;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::Path;
+use std::time::{Duration, Instant};
+use utils::ImageSize;
+use values::prelude::*;
+use variables::prelude::*;
+
+/// One frame's worth of output, in whichever form its test produces.
+pub(super) enum Produced {
+    /// Carries the size it was rendered at, so no later step has to pair the
+    /// image back up with a size that may or may not exist.
+    Image {
+        cpu_image: image::RgbaImage,
+        rendered_size: ImageSize,
+    },
+    Text(String),
+}
+
+/// Advance the runtime up to `target_frame` (producing and discarding intermediate
+/// frames), then produce the target frame. `render_size` is `Some` exactly when the
+/// test outputs an image; `None` runs the graph for its value instead. The benchmark
+/// timing only covers the target frame - intermediates are warm-up.
+pub(super) fn produce_up_to_target_frame(
+    runtime: &mut Runtime,
+    blackboard: &mut Blackboard,
+    render_size: Option<ImageSize>,
+    current_frame: &mut u32,
+    target_frame: u32,
+    benchmark: bool,
+) -> Result<(Produced, Option<Duration>)> {
+    let advance = |runtime: &mut Runtime, blackboard: &mut Blackboard| -> Result<()> {
+        runtime.update_variables(blackboard);
+        match render_size {
+            Some(render_size) => {
+                runtime.render(blackboard, render_size)?;
+            }
+            None => {
+                runtime.execute_value(blackboard)?;
+            }
+        }
+        Ok(())
+    };
+
+    while *current_frame < target_frame {
+        advance(runtime, blackboard)
+            .map_err(|e| format!("Failed on intermediate frame {current_frame}: {e}"))?;
+        *current_frame += 1;
+    }
+
+    runtime.update_variables(blackboard);
+    let start = benchmark.then(Instant::now);
+    let produced = match render_size {
+        Some(render_size) => {
+            let image_data = runtime
+                .render(blackboard, render_size)
+                .map_err(|e| format!("Failed to render: {e}"))?;
+            let cpu_image = runtime
+                .to_cpu_image_rgba8(&image_data)
+                .map_err(|e| format!("Failed to get cpu data: {e}"))?;
+            Produced::Image {
+                cpu_image,
+                rendered_size: render_size,
+            }
+        }
+        None => {
+            let value = runtime
+                .execute_value(blackboard)
+                .map_err(|e| format!("Failed to execute: {e}"))?
+                .ok_or("the graph has no output node, so it produced nothing to snapshot")?;
+            let Value::String(text) = value else {
+                return Err(format!(
+                    "expected the graph to output a String, got {:?} (its output pin said String)",
+                    DataType::of_value(&value)
+                )
+                .into());
+            };
+            Produced::Text(text.0)
+        }
+    };
+    Ok((produced, start.map(|s| s.elapsed())))
+}
+
+pub(super) fn save_reference(
+    produced: &Produced,
+    reference_path: &Path,
+    output: TestOutput,
+    verbose: bool,
+) -> Result<()> {
+    if let Some(reference_folder) = reference_path.parent() {
+        std::fs::create_dir_all(reference_folder).map_err(|e| {
+            format!(
+                "Failed to create folders '{}': {e}",
+                reference_folder.display()
+            )
+        })?;
+    }
+    match produced {
+        Produced::Image { cpu_image, .. } => cpu_image.save(reference_path).map_err(|e| {
+            format!(
+                "Failed to save reference image '{}': {e}",
+                reference_path.display()
+            )
+        })?,
+        Produced::Text(text) => std::fs::write(reference_path, text).map_err(|e| {
+            format!(
+                "Failed to save reference text '{}': {e}",
+                reference_path.display()
+            )
+        })?,
+    }
+    // A test that switched between an image and a string leaves the reference it
+    // used to write; this is the first moment we know which one that is.
+    remove_reference_of_other_kind(reference_path, output, verbose)?;
+    if verbose {
+        let link = utils::file_link_in_terminal(reference_path);
+        println!("  Updated reference: {link}");
+    }
+    Ok(())
+}
+
+/// Save a preview into `tmp/` for eyeballing. No comparison, no reference
+/// touched. A short text is *also* printed on the result line (see
+/// `PreviewOutcome`), but it is written here either way so it can be diffed and
+/// so it sits in `tmp/` alongside the image previews.
+pub(super) fn save_preview(
+    produced: &Produced,
+    tmp_dir: &Path,
+    tmp_file_stem: &str,
+    tmp_files_created: &mut HashSet<OsString>,
+) {
+    let file_name = format!("{tmp_file_stem}.{}", produced.extension());
+    let preview_path = tmp_dir.join(&file_name);
+    if let Err(e) = produced.write_to(&preview_path) {
+        eprintln!("{}: {e}", "WARNING".yellow());
+        return;
+    }
+    tmp_files_created.insert(file_name.into());
+}
+
+impl Produced {
+    fn extension(&self) -> &'static str {
+        match self {
+            Produced::Image { .. } => TestOutput::Image.extension(),
+            Produced::Text(_) => TestOutput::Text.extension(),
+        }
+    }
+
+    fn write_to(&self, path: &Path) -> Result<()> {
+        match self {
+            Produced::Image { cpu_image, .. } => cpu_image
+                .save(path)
+                .map_err(|e| format!("Failed to save image '{}': {e}", path.display()))?,
+            Produced::Text(text) => std::fs::write(path, text)
+                .map_err(|e| format!("Failed to save text '{}': {e}", path.display()))?,
+        }
+        Ok(())
+    }
+}
+
+/// A snapshot short enough to read in the run's output, indented so it reads as
+/// part of the line above. `None` for a long one - it lives in `tmp/`, and dumping
+/// it here would bury the failures around it.
+pub(super) fn inline_text(text: &str) -> Option<String> {
+    const MAX_LINES: usize = 5;
+    const MAX_CHARACTERS: usize = 400;
+    (text.lines().count() <= MAX_LINES && text.len() <= MAX_CHARACTERS).then(|| {
+        text.lines()
+            .map(|line| format!("      {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+pub(super) fn compare_with_reference(
+    produced: &Produced,
+    reference_path: &Path,
+    tmp_dir: &Path,
+    tmp_file_stem: &str,
+    min_ssim: f64,
+    tmp_files_created: &mut HashSet<OsString>,
+) -> TestOutcome {
+    let failure = match produced {
+        Produced::Image { cpu_image, .. } => {
+            let reference_image = match image::open(reference_path) {
+                Ok(image) => image,
+                Err(_) => return TestOutcome::MissingReference,
+            };
+            let comparison = match compare_images(cpu_image, &reference_image.to_rgba8(), min_ssim)
+            {
+                Ok(comparison) => comparison,
+                Err(message) => return TestOutcome::Failed(message.to_string()),
+            };
+            if comparison.passed {
+                return TestOutcome::Passed {
+                    ssim: Some(comparison.ssim),
+                };
+            }
+            format!("SSIM {:.3}", comparison.ssim)
+        }
+        Produced::Text(text) => {
+            let Ok(reference_text) = std::fs::read_to_string(reference_path) else {
+                return TestOutcome::MissingReference;
+            };
+            // Exact: text has no tolerance to spend, and a graph that formats its
+            // own output has already made every rounding choice there is to make.
+            if *text == reference_text {
+                return TestOutcome::Passed { ssim: None };
+            }
+            text_difference(text, &reference_text)
+        }
+    };
+
+    // Save what we produced and copy the reference beside it, so the two can be
+    // diffed - and so a failure is findable by browsing `tmp/`.
+    let new_name = format!("{tmp_file_stem}-new.{}", produced.extension());
+    let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
+    let new_path = tmp_dir.join(&new_name);
+    let reference_copy_path = tmp_dir.join(&reference_copy_name);
+
+    if let Err(e) = produced.write_to(&new_path) {
+        return TestOutcome::Failed(e.to_string());
+    }
+    if let Err(e) = std::fs::copy(reference_path, &reference_copy_path) {
+        return TestOutcome::Failed(format!(
+            "Failed to copy the reference to '{}': {e}",
+            reference_copy_path.display()
+        ));
+    }
+
+    tmp_files_created.insert(new_name.into());
+    tmp_files_created.insert(reference_copy_name.into());
+
+    TestOutcome::Failed(failure)
+}
+
+/// How two snapshots differ, spelled for the failure line: both in full when they
+/// are short, otherwise where they part company (the rest is in `tmp/`).
+fn text_difference(produced: &str, reference: &str) -> String {
+    if let Some(produced_inline) = inline_text(produced)
+        && let Some(reference_inline) = inline_text(reference)
+    {
+        return format!(
+            "text differs\n    expected:\n{reference_inline}\n    got:\n{produced_inline}"
+        );
+    }
+    let where_they_part = produced
+        .lines()
+        .zip(reference.lines())
+        .position(|(produced, reference)| produced != reference)
+        .map(|line_index| format!("from line {}", line_index + 1))
+        // Every line they have in common matches, so one simply runs out first -
+        // or, if they are the same length, they differ only in trailing whitespace.
+        .unwrap_or_else(|| "in trailing lines or whitespace".to_owned());
+    format!(
+        "text differs {where_they_part} ({} lines expected, {} produced)",
+        reference.lines().count(),
+        produced.lines().count(),
+    )
+}
