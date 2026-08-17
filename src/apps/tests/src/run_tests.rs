@@ -6,13 +6,15 @@
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::{DEFAULT_SSIM, compare_images};
-use crate::reference_files::remove_stale_references;
-use crate::test_definition::{Source, TestDef, Variant};
+use crate::reference_files::{remove_reference_of_other_kind, remove_stale_references};
+use crate::test_definition::{Source, TestDef, TestOutput, Variant};
 use crate::{PreviewSize, RunMode};
 use colored::Colorize;
+use compiler::data_graph::ErasedDataNode;
 use compiler::expand;
 use compiler::ir::codegen;
 use indicatif::{ProgressBar, ProgressStyle};
+use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
@@ -119,9 +121,13 @@ pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, 
 fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
     let name = result.display_name.bold();
     match &result.outcome {
-        TestOutcome::Passed { ssim } => {
-            verbose.then(|| format!("  {}: {name} (SSIM {ssim:.3})", "SUCCESS".green()))
-        }
+        TestOutcome::Passed { ssim } => verbose.then(|| {
+            let score = match ssim {
+                Some(ssim) => format!(" (SSIM {ssim:.3})"),
+                None => String::new(),
+            };
+            format!("  {}: {name}{score}", "SUCCESS".green())
+        }),
         TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
         TestOutcome::MissingReference => Some(format!(
             "  {}: {name}: run with --create-refs to generate it",
@@ -133,7 +139,10 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             verbose.then(|| format!("  {}: {name}", "NOT IN REFERENCE SET".dimmed()))
         }
         TestOutcome::ReferenceCreated => None,
-        TestOutcome::Preview { rendered_size } => verbose.then(|| {
+        // The image line only reports a size, so it stays out of the way unless
+        // asked for; the text one carries the snapshot itself, which is the whole
+        // thing a preview run was started to look at.
+        TestOutcome::Preview(PreviewOutcome::Image { rendered_size }) => verbose.then(|| {
             format!(
                 "  {}: {name} ({}x{})",
                 "PREVIEW".cyan(),
@@ -141,6 +150,13 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
                 rendered_size.height,
             )
         }),
+        TestOutcome::Preview(PreviewOutcome::Text(text)) => {
+            let line = format!("  {}: {name}", "PREVIEW".cyan());
+            Some(match text {
+                Some(text) => format!("{line}\n{text}"),
+                None => line,
+            })
+        }
     }
 }
 
@@ -300,15 +316,13 @@ fn run_single_source(
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let compile_start = config.benchmark.then(Instant::now);
-    let data_node_result = (source.build_node)();
+    let data_node = match (source.build_node)() {
+        Ok(data_node) => data_node,
+        Err(message) => return fail_early(message.to_string()),
+    };
 
     if let Some(depth) = config.graph_dump {
-        let dump_str = if let Ok(node) = &data_node_result {
-            crate::graph_dump::dump_graph(&**node, depth, config.graph_ignore)
-        } else {
-            String::new()
-        };
-
+        let dump_str = crate::graph_dump::dump_graph(&*data_node, depth, config.graph_ignore);
         if !dump_str.is_empty() {
             // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
             let file_name = format!("{}.mermaid", test.tmp_label(source_name.as_deref()));
@@ -325,7 +339,15 @@ fn run_single_source(
         }
     }
 
-    let graph = match data_node_result.and_then(|node| expand(node).map_err(Into::into)) {
+    let output = match test_output(data_node.as_ref()) {
+        Ok(output) => output,
+        Err(message) => return fail_early(message.to_string()),
+    };
+    if let Err(message) = verify_variants_suit_the_output(test, output) {
+        return fail_early(message.to_string());
+    }
+
+    let graph = match expand(data_node) {
         Ok(graph) => graph,
         Err(message) => return fail_early(message.to_string()),
     };
@@ -348,6 +370,7 @@ fn run_single_source(
         desc: &desc,
         name: source_name.as_deref(),
         role,
+        output,
     };
 
     let mut results = Vec::new();
@@ -373,15 +396,59 @@ fn run_single_source(
     (results, timing)
 }
 
-/// One compiled source, mid-run: the four things that stay fixed while it works
+/// One compiled source, mid-run: the things that stay fixed while it works
 /// through the test's variants. `desc` is what it compiled to, `name` what tells
-/// it apart in the output, `role` whether it may write the shared reference - all
-/// resolved once by `run_single_source` and read, never rebuilt, per variant.
+/// it apart in the output, `role` whether it may write the shared reference,
+/// `output` what it produces and therefore how it is compared - all resolved once
+/// by `run_single_source` and read, never rebuilt, per variant.
 struct SourceRun<'a> {
     test: &'a TestDef,
     desc: &'a RtFunctionDesc,
     name: Option<&'a str>,
     role: ReferenceRole,
+    output: TestOutput,
+}
+
+/// What a test's graph produces, from the data type of its root node's output
+/// pin. Read before expanding, so nothing is compiled to find out.
+fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
+    let data_types: Vec<DataType> = node
+        .output_pin_specs()
+        .iter()
+        .map(|spec| spec.data_type)
+        .collect();
+    match data_types.as_slice() {
+        [DataType::Image] => Ok(TestOutput::Image),
+        [DataType::String] => Ok(TestOutput::Text),
+        _ => Err(format!(
+            "a test's graph must output exactly one Image (snapshotted as a .png) or one String \
+             (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \
+             is neither, format it into text with a conversion node such as DtnFloatToText."
+        )
+        .into()),
+    }
+}
+
+/// A text test has no render size and no SSIM tolerance, so a variant declaring
+/// one is a config error rather than something to ignore.
+fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result<()> {
+    if output != TestOutput::Text {
+        return Ok(());
+    }
+    for (variant_index, variant) in test.variants.iter().enumerate() {
+        let declared = variant.image_only_keys_declared();
+        if declared.is_empty() {
+            continue;
+        }
+        return Err(format!(
+            "variant '{}' declares {} - which only mean something for a test that renders an \
+             image, and this one outputs text. Remove them from its config.json5.",
+            test.display_name(None, variant_index, None),
+            declared.join(", "),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Returns its frame results and what the variant cost. The timing is only populated
@@ -400,6 +467,7 @@ fn run_single_variant(
         desc,
         name: source,
         role,
+        output,
     } = *source_run;
 
     let variant = &test.variants[variant_index];
@@ -458,7 +526,7 @@ fn run_single_variant(
             progress_bar.set_position(progress_bar.position() + 1);
             progress_bar.set_message(display_name.clone());
         }
-        let reference_path = test.ref_file_path(variant_index, Some(target_frame));
+        let reference_path = test.ref_file_path(variant_index, Some(target_frame), output);
         let read_path = config.reference_dir_to_read().join(&reference_path);
         let write_path = config.reference_dir.join(&reference_path);
 
@@ -470,7 +538,7 @@ fn run_single_variant(
         // so one it doesn't cover is skipped *before* rendering - there is nothing to
         // compare against, and nothing to take a size from.
         // TODO(Tests): skip the whole test before *compiling* it when the override
-        // set covers none of its frames - `expected_ref_file_names` already gives
+        // set covers none of its frames - `expected_ref_file_stems` already gives
         // that answer in `run_test`. Not worth it while the set is nearly complete,
         // but as tests graduate out of it a `--group _extras_with_refs` run will
         // increasingly pay a model import and codegen (up to 3s each) to then skip.
@@ -482,15 +550,21 @@ fn run_single_variant(
             continue;
         }
 
-        let render_size = match render_size(config, variant, &read_path) {
-            Ok(render_size) => render_size,
-            Err(message) => {
-                results.push(failed(Some(target_frame), message.to_string()));
-                continue;
-            }
+        // Only an image test has a render size. A text one has none at all, and a
+        // node that reaches for it is an error rather than something handed a
+        // made-up value.
+        let render_size = match output {
+            TestOutput::Image => match render_size(config, variant, &read_path) {
+                Ok(render_size) => Some(render_size),
+                Err(message) => {
+                    results.push(failed(Some(target_frame), message.to_string()));
+                    continue;
+                }
+            },
+            TestOutput::Text => None,
         };
 
-        let (cpu_image, render_duration) = match render_up_to_target_frame(
+        let (produced, render_duration) = match produce_up_to_target_frame(
             runtime,
             &mut blackboard,
             render_size,
@@ -505,29 +579,30 @@ fn run_single_variant(
             }
         };
 
+        let tmp_file_stem = test.tmp_file_stem(source, variant_index, Some(target_frame));
         let outcome = match run_mode {
             RunMode::Compare => compare_with_reference(
-                &cpu_image,
+                &produced,
                 &read_path,
                 config.tmp_dir,
-                &test.tmp_file_stem(source, variant_index, Some(target_frame)),
+                &tmp_file_stem,
                 variant.ssim.unwrap_or(DEFAULT_SSIM),
                 tmp_files_created,
             ),
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
-                save_reference(&cpu_image, &write_path, config.verbose);
-                TestOutcome::ReferenceCreated
+                match save_reference(&produced, &write_path, output, config.verbose) {
+                    Ok(()) => TestOutcome::ReferenceCreated,
+                    Err(message) => TestOutcome::Failed(message.to_string()),
+                }
             }
             RunMode::Preview(_) => {
-                save_preview(
-                    &cpu_image,
-                    config.tmp_dir,
-                    &test.tmp_file_stem(source, variant_index, Some(target_frame)),
-                    tmp_files_created,
-                );
-                TestOutcome::Preview {
-                    rendered_size: render_size,
-                }
+                save_preview(&produced, config.tmp_dir, &tmp_file_stem, tmp_files_created);
+                TestOutcome::Preview(match &produced {
+                    Produced::Image { rendered_size, .. } => PreviewOutcome::Image {
+                        rendered_size: *rendered_size,
+                    },
+                    Produced::Text(text) => PreviewOutcome::Text(inline_text(text)),
+                })
             }
         };
 
@@ -564,19 +639,17 @@ fn render_size(
         })?;
         return Ok(ImageSize { width, height });
     }
+    let declared = variant.render_size();
     Ok(match config.run_mode {
         RunMode::Preview(PreviewSize::Resolution(size)) => size,
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
-            width: ((variant.width as f32 * scale).round() as u32).max(1),
-            height: ((variant.height as f32 * scale).round() as u32).max(1),
+            width: ((declared.width as f32 * scale).round() as u32).max(1),
+            height: ((declared.height as f32 * scale).round() as u32).max(1),
         },
         RunMode::Preview(PreviewSize::Unspecified)
         | RunMode::Compare
         | RunMode::UpdateRefs
-        | RunMode::CreateMissingRefs => ImageSize {
-            width: variant.width,
-            height: variant.height,
-        },
+        | RunMode::CreateMissingRefs => declared,
     })
 }
 
@@ -613,122 +686,257 @@ fn build_test_blackboard(desc: &RtFunctionDesc, variant: &Variant) -> Result<Bla
     Ok(blackboard)
 }
 
-/// Advance the runtime up to `target_frame` (rendering and discarding intermediate frames),
-/// then render and read back the target frame as a CPU image. The benchmark timing only
-/// covers the target render - intermediates are warm-up.
-fn render_up_to_target_frame(
+/// One frame's worth of output, in whichever form its test produces.
+enum Produced {
+    /// Carries the size it was rendered at, so no later step has to pair the
+    /// image back up with a size that may or may not exist.
+    Image {
+        cpu_image: image::RgbaImage,
+        rendered_size: ImageSize,
+    },
+    Text(String),
+}
+
+/// Advance the runtime up to `target_frame` (producing and discarding intermediate
+/// frames), then produce the target frame. `render_size` is `Some` exactly when the
+/// test outputs an image; `None` runs the graph for its value instead. The benchmark
+/// timing only covers the target frame - intermediates are warm-up.
+fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     blackboard: &mut Blackboard,
-    render_size: ImageSize,
+    render_size: Option<ImageSize>,
     current_frame: &mut u32,
     target_frame: u32,
     benchmark: bool,
-) -> Result<(image::RgbaImage, Option<Duration>)> {
-    while *current_frame < target_frame {
+) -> Result<(Produced, Option<Duration>)> {
+    let advance = |runtime: &mut Runtime, blackboard: &mut Blackboard| -> Result<()> {
         runtime.update_variables(blackboard);
-        runtime
-            .render(blackboard, render_size)
-            .map_err(|e| format!("Failed to render intermediate frame {current_frame}: {e}"))?;
+        match render_size {
+            Some(render_size) => {
+                runtime.render(blackboard, render_size)?;
+            }
+            None => {
+                runtime.execute_value(blackboard)?;
+            }
+        }
+        Ok(())
+    };
+
+    while *current_frame < target_frame {
+        advance(runtime, blackboard)
+            .map_err(|e| format!("Failed on intermediate frame {current_frame}: {e}"))?;
         *current_frame += 1;
     }
 
     runtime.update_variables(blackboard);
     let start = benchmark.then(Instant::now);
-    let image_data = runtime
-        .render(blackboard, render_size)
-        .map_err(|e| format!("Failed to render: {e}"))?;
-    let render_duration = start.map(|s| s.elapsed());
-
-    let cpu_image = runtime
-        .to_cpu_image_rgba8(&image_data)
-        .map_err(|e| format!("Failed to get cpu data: {e}"))?;
-
-    Ok((cpu_image, render_duration))
+    let produced = match render_size {
+        Some(render_size) => {
+            let image_data = runtime
+                .render(blackboard, render_size)
+                .map_err(|e| format!("Failed to render: {e}"))?;
+            let cpu_image = runtime
+                .to_cpu_image_rgba8(&image_data)
+                .map_err(|e| format!("Failed to get cpu data: {e}"))?;
+            Produced::Image {
+                cpu_image,
+                rendered_size: render_size,
+            }
+        }
+        None => {
+            let value = runtime
+                .execute_value(blackboard)
+                .map_err(|e| format!("Failed to execute: {e}"))?
+                .ok_or("the graph has no output node, so it produced nothing to snapshot")?;
+            let Value::String(text) = value else {
+                return Err(format!(
+                    "expected the graph to output a String, got {:?} (its output pin said String)",
+                    DataType::of_value(&value)
+                )
+                .into());
+            };
+            Produced::Text(text.0)
+        }
+    };
+    Ok((produced, start.map(|s| s.elapsed())))
 }
 
-fn save_reference(cpu_image: &image::RgbaImage, reference_path: &Path, verbose: bool) {
+fn save_reference(
+    produced: &Produced,
+    reference_path: &Path,
+    output: TestOutput,
+    verbose: bool,
+) -> Result<()> {
     if let Some(reference_folder) = reference_path.parent() {
-        std::fs::create_dir_all(reference_folder)
-            .unwrap_or_else(|err| panic!("Failed to create folders '{reference_folder:?}': {err}"));
+        std::fs::create_dir_all(reference_folder).map_err(|e| {
+            format!(
+                "Failed to create folders '{}': {e}",
+                reference_folder.display()
+            )
+        })?;
     }
-    cpu_image.save(reference_path).unwrap_or_else(|err| {
-        panic!(
-            "Failed to save reference image '{}': {err}",
-            reference_path.display()
-        )
-    });
+    match produced {
+        Produced::Image { cpu_image, .. } => cpu_image.save(reference_path).map_err(|e| {
+            format!(
+                "Failed to save reference image '{}': {e}",
+                reference_path.display()
+            )
+        })?,
+        Produced::Text(text) => std::fs::write(reference_path, text).map_err(|e| {
+            format!(
+                "Failed to save reference text '{}': {e}",
+                reference_path.display()
+            )
+        })?,
+    }
+    // A test that switched between an image and a string leaves the reference it
+    // used to write; this is the first moment we know which one that is.
+    remove_reference_of_other_kind(reference_path, output, verbose)?;
     if verbose {
         let link = utils::file_link_in_terminal(reference_path);
         println!("  Updated reference: {link}");
     }
+    Ok(())
 }
 
-/// Save a preview render into `tmp/` for eyeballing. No comparison, no reference touched.
+/// Save a preview into `tmp/` for eyeballing. No comparison, no reference
+/// touched. A short text is *also* printed on the result line (see
+/// `PreviewOutcome`), but it is written here either way so it can be diffed and
+/// so it sits in `tmp/` alongside the image previews.
 fn save_preview(
-    cpu_image: &image::RgbaImage,
+    produced: &Produced,
     tmp_dir: &Path,
     tmp_file_stem: &str,
     tmp_files_created: &mut HashSet<OsString>,
 ) {
-    let file_name = format!("{tmp_file_stem}.png");
+    let file_name = format!("{tmp_file_stem}.{}", produced.extension());
     let preview_path = tmp_dir.join(&file_name);
-    cpu_image.save(&preview_path).unwrap_or_else(|err| {
-        panic!(
-            "Failed to save preview image '{}': {err}",
-            preview_path.display()
-        )
-    });
+    if let Err(e) = produced.write_to(&preview_path) {
+        eprintln!("{}: {e}", "WARNING".yellow());
+        return;
+    }
     tmp_files_created.insert(file_name.into());
 }
 
+impl Produced {
+    fn extension(&self) -> &'static str {
+        match self {
+            Produced::Image { .. } => TestOutput::Image.extension(),
+            Produced::Text(_) => TestOutput::Text.extension(),
+        }
+    }
+
+    fn write_to(&self, path: &Path) -> Result<()> {
+        match self {
+            Produced::Image { cpu_image, .. } => cpu_image
+                .save(path)
+                .map_err(|e| format!("Failed to save image '{}': {e}", path.display()))?,
+            Produced::Text(text) => std::fs::write(path, text)
+                .map_err(|e| format!("Failed to save text '{}': {e}", path.display()))?,
+        }
+        Ok(())
+    }
+}
+
+/// A snapshot short enough to read in the run's output, indented so it reads as
+/// part of the line above. `None` for a long one - it lives in `tmp/`, and dumping
+/// it here would bury the failures around it.
+fn inline_text(text: &str) -> Option<String> {
+    const MAX_LINES: usize = 5;
+    const MAX_CHARACTERS: usize = 400;
+    (text.lines().count() <= MAX_LINES && text.len() <= MAX_CHARACTERS).then(|| {
+        text.lines()
+            .map(|line| format!("      {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
 fn compare_with_reference(
-    cpu_image: &image::RgbaImage,
+    produced: &Produced,
     reference_path: &Path,
     tmp_dir: &Path,
     tmp_file_stem: &str,
     min_ssim: f64,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
-    let reference_image = match image::open(reference_path) {
-        Ok(img) => img,
-        Err(_) => {
-            return TestOutcome::MissingReference;
+    let failure = match produced {
+        Produced::Image { cpu_image, .. } => {
+            let reference_image = match image::open(reference_path) {
+                Ok(image) => image,
+                Err(_) => return TestOutcome::MissingReference,
+            };
+            let comparison = match compare_images(cpu_image, &reference_image.to_rgba8(), min_ssim)
+            {
+                Ok(comparison) => comparison,
+                Err(message) => return TestOutcome::Failed(message.to_string()),
+            };
+            if comparison.passed {
+                return TestOutcome::Passed {
+                    ssim: Some(comparison.ssim),
+                };
+            }
+            format!("SSIM {:.3}", comparison.ssim)
+        }
+        Produced::Text(text) => {
+            let Ok(reference_text) = std::fs::read_to_string(reference_path) else {
+                return TestOutcome::MissingReference;
+            };
+            // Exact: text has no tolerance to spend, and a graph that formats its
+            // own output has already made every rounding choice there is to make.
+            if *text == reference_text {
+                return TestOutcome::Passed { ssim: None };
+            }
+            text_difference(text, &reference_text)
         }
     };
-    let reference_pixels = reference_image.to_rgba8();
 
-    let comparison = match compare_images(cpu_image, &reference_pixels, min_ssim) {
-        Ok(comparison) => comparison,
-        Err(message) => return TestOutcome::Failed(message.to_string()),
-    };
+    // Save what we produced and copy the reference beside it, so the two can be
+    // diffed - and so a failure is findable by browsing `tmp/`.
+    let new_name = format!("{tmp_file_stem}-new.{}", produced.extension());
+    let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
+    let new_path = tmp_dir.join(&new_name);
+    let reference_copy_path = tmp_dir.join(&reference_copy_name);
 
-    if comparison.passed {
-        TestOutcome::Passed {
-            ssim: comparison.ssim,
-        }
-    } else {
-        // Save failed image and copy reference for easy comparison
-        let new_name = format!("{tmp_file_stem}-new.png");
-        let reference_copy_name = format!("{tmp_file_stem}-reference.png");
-        let new_path = tmp_dir.join(&new_name);
-        let reference_copy_path = tmp_dir.join(&reference_copy_name);
-
-        cpu_image
-            .save(&new_path)
-            .unwrap_or_else(|err| panic!("Failed to save image '{}': {err}", new_path.display()));
-
-        std::fs::copy(reference_path, &reference_copy_path).unwrap_or_else(|err| {
-            panic!(
-                "Failed to copy reference image '{}': {err}",
-                reference_copy_path.display()
-            )
-        });
-
-        tmp_files_created.insert(new_name.into());
-        tmp_files_created.insert(reference_copy_name.into());
-
-        TestOutcome::Failed(format!("SSIM {:.3}", comparison.ssim))
+    if let Err(e) = produced.write_to(&new_path) {
+        return TestOutcome::Failed(e.to_string());
     }
+    if let Err(e) = std::fs::copy(reference_path, &reference_copy_path) {
+        return TestOutcome::Failed(format!(
+            "Failed to copy the reference to '{}': {e}",
+            reference_copy_path.display()
+        ));
+    }
+
+    tmp_files_created.insert(new_name.into());
+    tmp_files_created.insert(reference_copy_name.into());
+
+    TestOutcome::Failed(failure)
+}
+
+/// How two snapshots differ, spelled for the failure line: both in full when they
+/// are short, otherwise where they part company (the rest is in `tmp/`).
+fn text_difference(produced: &str, reference: &str) -> String {
+    if let Some(produced_inline) = inline_text(produced)
+        && let Some(reference_inline) = inline_text(reference)
+    {
+        return format!(
+            "text differs\n    expected:\n{reference_inline}\n    got:\n{produced_inline}"
+        );
+    }
+    let where_they_part = produced
+        .lines()
+        .zip(reference.lines())
+        .position(|(produced, reference)| produced != reference)
+        .map(|line_index| format!("from line {}", line_index + 1))
+        // Every line they have in common matches, so one simply runs out first -
+        // or, if they are the same length, they differ only in trailing whitespace.
+        .unwrap_or_else(|| "in trailing lines or whitespace".to_owned());
+    format!(
+        "text differs {where_they_part} ({} lines expected, {} produced)",
+        reference.lines().count(),
+        produced.lines().count(),
+    )
 }
 
 struct TestResult {
@@ -781,9 +989,11 @@ impl VariantTiming {
 }
 
 enum TestOutcome {
-    /// Comparison ran and met the SSIM threshold.
+    /// Comparison ran and passed. `ssim` is the score an image comparison
+    /// reached; `None` for a text snapshot, which is compared exactly and so has
+    /// no score to report.
     Passed {
-        ssim: f64,
+        ssim: Option<f64>,
     },
     /// Either an SSIM mismatch or any other failure (render/IO/compile error message).
     Failed(String),
@@ -793,10 +1003,20 @@ enum TestOutcome {
     /// is how a test graduates once we match its reference exactly.
     NotInReferenceSet,
     ReferenceCreated,
-    /// Rendered to `tmp/` for eyeballing (preview mode); not compared.
-    Preview {
+    /// Written to `tmp/` for eyeballing (preview mode); not compared.
+    Preview(PreviewOutcome),
+}
+
+/// What one preview produced. An image's line can only report its size - the
+/// picture is in `tmp/` - while a text one can carry the snapshot itself, which
+/// is the whole thing the dev asked to see.
+enum PreviewOutcome {
+    Image {
         rendered_size: ImageSize,
     },
+    /// The snapshot, when it is short enough to read inline; `None` when it is
+    /// long and only `tmp/` has it.
+    Text(Option<String>),
 }
 
 #[derive(Default)]

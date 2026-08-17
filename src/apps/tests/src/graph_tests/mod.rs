@@ -9,10 +9,11 @@
 //! `test_definition::Source`.
 
 mod atomic;
-mod complex;
 mod compute;
 mod failing;
+mod math;
 mod renderer_3d;
+mod text;
 
 use crate::Result;
 use crate::load_variants::load_variants;
@@ -26,10 +27,11 @@ use std::path::{Path, PathBuf};
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(atomic::tests());
-    all.extend(complex::tests());
     all.extend(compute::tests());
     all.extend(failing::tests());
+    all.extend(math::tests());
     all.extend(renderer_3d::tests());
+    all.extend(text::tests());
     verify_all_files_registered(&all)?;
     Ok(all)
 }

@@ -1,6 +1,5 @@
 ## Tests
 
-- test Transitions (will make good images for the ISF article)
 - test the Switcher
 
 - setup tests for all the new features

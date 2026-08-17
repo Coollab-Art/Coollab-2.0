@@ -1,6 +1,6 @@
 # Snapshot Tests
 
-Renders ISF shaders, Shadertoy shaders, 3D models and Rust-defined data graphs, then compares the output images against committed reference images to catch visual regressions.
+Renders ISF shaders, Shadertoy shaders, 3D models and Rust-defined data graphs, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text and compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
 
 For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../../guidelines/testing.md).
 
@@ -117,9 +117,11 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
 
 1. Pick a group: `atomic/` for tests that exercise one node in
    isolation, `renderer_3d/` for GPU-pipeline features (passes, depth,
-   attachments, instancing, bind groups), `compute/` for compute passes,
-   `complex/` for tests that combine
-   several nodes.
+   attachments, instancing, bind groups), `compute/` for compute passes. A
+   group named for a *subject area* (`text/`, `math/`) is the shape to prefer
+   for a new one: it holds both the isolated tests and the combined ones, so
+   the tier stops being a directory (see
+   [guidelines/testing.md](../../../guidelines/testing.md)).
 2. Create `src/graph_tests/<group>/<test_name>.rs` (snake_case file
    name - it becomes the test name globally), or
    `src/graph_tests/<group>/<test_name>/mod.rs` once it needs a second file
@@ -228,7 +230,8 @@ All fields are optional:
 - `name`: descriptive variant name used in the reference image filename (see
   *Reference Image Naming* below). Without it the runner falls back to
   `variant{idx}`.
-- `width`/`height`: render resolution (default: 128x96).
+- `width`/`height`: render resolution (default: 128x96). Rejected on a text test,
+  which renders nothing (see *What a test produces*).
 - `frames`: which frames to capture and compare (default: `[0]`).
 - `variables`: variable overrides applied before rendering. For ISF tests,
   these match the shader's declared INPUTS. For graph tests, the
@@ -238,11 +241,30 @@ All fields are optional:
 - `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
+  Rejected on a text test, which is compared exactly.
 
-## Reference Image Naming
+## What a Test Produces
 
-Reference images mirror the tests' own layout:
-`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].png`, where:
+A test's graph outputs **exactly one Image or exactly one String**, and which one
+decides everything downstream. The runner reads it off the root node's output pin
+*before* expanding or compiling, so no test declares it:
+
+| Output | Reference | Compared | Render size |
+|---|---|---|---|
+| `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
+| `String` | `.txt` | exact equality | none - a `RenderSize` node is an error |
+
+A string test is how a node that draws nothing gets covered. Its graph formats
+its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
+`DtnTextTemplate` assembles several with `{name}` placeholders. See
+`graph_tests/text/` and `graph_tests/math/`.
+
+Any other output shape is an error naming both allowed ones.
+
+## Reference File Naming
+
+Reference files mirror the tests' own layout:
+`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].{png,txt}`, where:
 
 - `{kind}` is the `Kind`'s `#[strum(serialize = "...")]` string and `{group}`
   the test's group folder, so renaming either - or moving a test between
@@ -264,23 +286,29 @@ Examples:
 - `refs/graph/atomic/resize_image-imghorizontal_fit_x.png` - named variant, single default frame.
 - `refs/isf/complex/weird_worms-frame021.png` - single unnamed variant, multi-frame.
 - `refs/isf/atomic/bool-variant0.png`, `refs/isf/atomic/bool-variant1.png` - multi-variant unnamed.
+- `refs/graph/math/math_expression-half.txt` - a text snapshot; only the extension differs.
 
-Output lines print the same path form, minus the `.png`:
+Output lines print the same path form, minus the extension:
 `isf/complex/weird_worms-frame021` - plus `-{source}` after the test name when
 the test has several, since the reference can't say which one produced the
 frame. `tmp/` is deliberately **flat** for easy browsing, so its files fold the
 kind and group into the name instead - up front, so the directory sorts by kind
 and group:
-`{kind}-{group}-{test_name}[-{source}][-{variant_id}][-frame{n}][-new|-reference].png`.
+`{kind}-{group}-{test_name}[-{source}][-{variant_id}][-frame{n}][-new|-reference].{png,txt}`.
 
-Every `.png` under `refs/` must be one some test asks for. A file that isn't -
-left behind by a renamed or deleted test, group or variant - is an **error** that
-stops the run, listing the offenders:
+Every `.png` and `.txt` under `refs/` must be one some test asks for. A file that
+isn't - left behind by a renamed or deleted test, group or variant - is an
+**error** that stops the run, listing the offenders:
 
 ```
-ERROR: '...\refs' holds 1 reference image(s) that no test asks for. [...]
+ERROR: '...\refs' holds 1 reference file(s) that no test asks for. [...]
   graph/renderer_3d/index_buffer.png
 ```
+
+The check matches on the *stem*, since a test's extension is only knowable by
+building its node - which this check deliberately doesn't do, one model import
+being seconds of work. A test that switches between an image and a string has its
+previous reference deleted when the new one is written.
 
 Delete it, or `git mv` it to the path the test now expects. The check runs in
 Compare mode only, since the write modes are how you repair a reference set, and
@@ -291,7 +319,7 @@ it is checked against **every** test rather than the filtered ones - so
 ## Groups with a meaning: `failing` and `_extras*`
 
 A *group* is the single folder level between the kind and the test (`atomic`,
-`complex`, `renderer_3d`, `core`, ...). Two names mean something.
+`renderer_3d`, `text`, `core`, ...). Two names mean something.
 
 ### `failing`
 

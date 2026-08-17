@@ -89,7 +89,9 @@ pub enum RunMode {
 pub enum PreviewSize {
     Resolution(ImageSize),
     Scale(f32),
-    Unspecified, // Render at normal resolution, or not at all for String tests
+    /// Render at the variant's own resolution. A text test renders nothing, so
+    /// every `PreviewSize` is equally moot for it.
+    Unspecified,
 }
 
 fn main() -> ExitCode {

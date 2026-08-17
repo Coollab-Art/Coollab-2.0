@@ -15,6 +15,7 @@ mod file;
 mod frame_history;
 mod gpu;
 mod image;
+mod text;
 mod value;
 
 pub use audio::*;
@@ -24,4 +25,5 @@ pub use file::*;
 pub use frame_history::*;
 pub use gpu::*;
 pub use image::*;
+pub use text::*;
 pub use value::*;

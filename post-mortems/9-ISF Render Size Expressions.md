@@ -36,7 +36,9 @@ Expressions are stored as preprocessed strings and evaluated each frame with `me
 
 ## Decision 3: `$` replaced with `_v_` prefix
 
-ISF expressions use `$` for variable references (`$WIDTH`, `$blurAmount`). meval doesn't support `$` in identifiers, so we preprocess: `$` -> `_v_`. This also avoids conflicts with meval built-in function names (e.g. if a variable were named `max`).
+~~ISF expressions use `$` for variable references (`$WIDTH`, `$blurAmount`). meval doesn't support `$` in identifiers, so we preprocess: `$` -> `_v_`. This also avoids conflicts with meval built-in function names (e.g. if a variable were named `max`).~~
+
+Superseded by `160-Placeholder Syntax.md`: an expression's placeholders are spelled `{name}` (the ISF frontend translates `$NAME` on import), and each one is rewritten to `_<index>` rather than to its name, so no author-supplied name reaches meval at all. The built-in-conflict problem is therefore gone structurally rather than avoided by a namespace, and the surviving `_` only stops a bare `0` from parsing as a number.
 
 ## Decision 4: Smart dependency tracking
 

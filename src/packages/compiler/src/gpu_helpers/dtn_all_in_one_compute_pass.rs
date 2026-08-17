@@ -213,7 +213,7 @@ fn workgroup_count_for(
         graph.add_node(convert)
     };
     let divided = {
-        let mut math = DtnMathExpression::new(format!("$invocations / {workgroup_size}."));
+        let mut math = DtnMathExpression::new(format!("{{invocations}} / {workgroup_size}.")); // So the final math expression is "{invocations} / 32", with invocations being an input pin
         math.input_pin("invocations")?.connect(as_float)?;
         graph.add_node(math)
     };

@@ -6,8 +6,35 @@ use compiler::data_graph::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use utils::number_of_digits;
+use utils::{ImageSize, number_of_digits};
 use variables::prelude::VariableId;
+
+/// What a test's graph produces, and so what its reference file is. Not declared
+/// by the test: it is read off the root node's output pin before compiling
+/// anything, so the graph is the single source of truth. See
+/// `159-Text Snapshot Tests.md`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TestOutput {
+    /// An image, compared against a `.png` by SSIM.
+    Image,
+    /// A string the graph formatted itself, compared against a `.txt` exactly.
+    Text,
+}
+
+impl TestOutput {
+    pub fn extension(self) -> &'static str {
+        match self {
+            TestOutput::Image => "png",
+            TestOutput::Text => "txt",
+        }
+    }
+
+    /// Both extensions a reference file can have, for the bookkeeping that has to
+    /// accept either (see `reference_files`).
+    pub fn every_extension() -> [&'static str; 2] {
+        [TestOutput::Image.extension(), TestOutput::Text.extension()]
+    }
+}
 
 pub struct TestDef {
     /// The test's name, what `--test` / `--ignore-test` match.
@@ -85,10 +112,14 @@ pub struct Variant {
     /// when present; falls back to `{test_name}-variant{idx}.png` otherwise).
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default = "default_width")]
-    pub width: u32,
-    #[serde(default = "default_height")]
-    pub height: u32,
+    /// `None` when the config didn't declare one - which is the common case, and
+    /// is what lets a text test (which has no render size at all) reject a
+    /// declared width instead of silently ignoring it. Read them through
+    /// `render_size()`, never directly.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
     #[serde(default = "default_frames")]
     pub frames: Vec<u32>,
     #[serde(default)]
@@ -100,24 +131,40 @@ pub struct Variant {
     pub ssim: Option<f64>,
 }
 
-fn default_width() -> u32 {
-    128
-}
-
-fn default_height() -> u32 {
-    96
-}
-
 fn default_frames() -> Vec<u32> {
     vec![0]
+}
+
+impl Variant {
+    /// The size an image test renders this variant at. 128x96 is right for almost
+    /// every test, so declaring one is the exception - see `guidelines/testing.md`.
+    pub fn render_size(&self) -> ImageSize {
+        ImageSize {
+            width: self.width.unwrap_or(128),
+            height: self.height.unwrap_or(96),
+        }
+    }
+
+    /// The keys this variant declares that only mean something for an image test,
+    /// so a text test can reject them by name rather than ignore them.
+    pub fn image_only_keys_declared(&self) -> Vec<&'static str> {
+        [
+            self.width.map(|_| "width"),
+            self.height.map(|_| "height"),
+            self.ssim.map(|_| "ssim"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 impl Default for Variant {
     fn default() -> Self {
         Self {
             name: None,
-            width: default_width(),
-            height: default_height(),
+            width: None,
+            height: None,
             frames: default_frames(),
             variables: HashMap::new(),
             ssim: None,
@@ -193,16 +240,15 @@ impl TestDef {
     }
 
     /// `<test>[-<variant>][-frame<n>]` - the reference's file name inside
-    /// `ref_dir()` (which carries the kind and group). Deliberately *without* the
-    /// source: every source of a test is compared against the same reference,
-    /// which is what makes them assert their equivalence.
-    fn ref_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
+    /// `ref_dir()` (which carries the kind and group), extension aside.
+    /// Deliberately *without* the source: every source of a test is compared
+    /// against the same reference, which is what makes them assert their
+    /// equivalence.
+    ///
+    /// The stem, not the file name, is what reference bookkeeping matches on -
+    /// see `TestOutput::every_extension`.
+    pub fn ref_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
         self.file_stem(None, variant_index, frame)
-    }
-
-    /// The reference image's file name inside `ref_dir()`: `<stem>.png`.
-    pub fn ref_file_name(&self, variant_index: usize, frame: Option<u32>) -> String {
-        format!("{}.png", self.ref_file_stem(variant_index, frame))
     }
 
     /// Where this test's references live, relative to the refs root:
@@ -212,11 +258,26 @@ impl TestDef {
         PathBuf::from(self.kind.to_string()).join(&self.group)
     }
 
-    /// The reference image's path relative to the refs root:
-    /// `<kind>/<group>/<stem>.png`.
-    pub fn ref_file_path(&self, variant_index: usize, frame: Option<u32>) -> PathBuf {
+    /// The reference's path relative to the refs root, extension aside:
+    /// `<kind>/<group>/<stem>`.
+    pub fn ref_file_path_stem(&self, variant_index: usize, frame: Option<u32>) -> PathBuf {
         self.ref_dir()
-            .join(self.ref_file_name(variant_index, frame))
+            .join(self.ref_file_stem(variant_index, frame))
+    }
+
+    /// The reference's path relative to the refs root:
+    /// `<kind>/<group>/<stem>.<png|txt>`.
+    pub fn ref_file_path(
+        &self,
+        variant_index: usize,
+        frame: Option<u32>,
+        output: TestOutput,
+    ) -> PathBuf {
+        self.ref_dir().join(format!(
+            "{}.{}",
+            self.ref_file_stem(variant_index, frame),
+            output.extension()
+        ))
     }
 
     /// What output lines print for one frame: `<kind>/<group>/<stem>`. For a
@@ -316,8 +377,27 @@ mod tests {
         );
         // ...while they all render against the very same reference.
         assert_eq!(
-            test.ref_file_path(0, Some(0)),
+            test.ref_file_path(0, Some(0), TestOutput::Image),
             PathBuf::from("model").join("core").join("cube.png")
+        );
+    }
+
+    #[test]
+    fn a_text_test_snapshots_a_txt_beside_where_its_png_would_be() {
+        let mut test = test_def("math_expression");
+        test.group = "math".to_owned();
+        test.variants = vec![Variant::default()];
+
+        assert_eq!(
+            test.ref_file_path(0, Some(0), TestOutput::Text),
+            PathBuf::from("graph")
+                .join("math")
+                .join("math_expression.txt")
+        );
+        // Which is why bookkeeping matches the stem: the two paths differ only there.
+        assert_eq!(
+            test.ref_file_path_stem(0, Some(0)),
+            PathBuf::from("graph").join("math").join("math_expression")
         );
     }
 

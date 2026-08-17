@@ -28,6 +28,7 @@ mod pin;
 pub mod prelude;
 mod rt_function_desc;
 mod source;
+mod text;
 mod typed_value;
 mod value;
 
@@ -39,5 +40,6 @@ pub use image::*;
 pub use interpolation_filter::*;
 pub use op_switcher::*;
 pub use op_video_player::*;
+pub use text::*;
 pub use value::*;
 pub use wgpu; // TODO(RuntimeDesc) we should only expose a few parts (like the texture formats)

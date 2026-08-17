@@ -1,3 +1,6 @@
+//! `DtnFlatColorImage` alone: the whole render size filled with one colour, which
+//! a variant drives through a `color` variable.
+
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;

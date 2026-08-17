@@ -1,17 +1,23 @@
-//! Which reference images *should* exist, and what to do about ones that
+//! Which reference files *should* exist, and what to do about ones that
 //! shouldn't. The naming contract itself lives on `TestDef`.
+//!
+//! Everything here matches on the **stem**, never the file name: a test's
+//! extension follows what its graph outputs (`.png` for an image, `.txt` for a
+//! string), and that is only knowable by building the test's node - which these
+//! checks run over every test without doing, since building one can mean a
+//! multi-second model import. See `159-Text Snapshot Tests.md`.
 
 use crate::Result;
 use crate::fs::{display_path, has_extension, remove_files_if, sorted_dir_entries};
-use crate::test_definition::TestDef;
+use crate::test_definition::{TestDef, TestOutput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Every reference file name (inside `def.ref_dir()`) this test's current
+/// Every reference file stem (inside `def.ref_dir()`) this test's current
 /// variants and frames call for.
-pub fn expected_ref_file_names(def: &TestDef) -> HashSet<String> {
+pub fn expected_ref_file_stems(def: &TestDef) -> HashSet<String> {
     expected_refs(def)
-        .map(|(variant_index, frame)| def.ref_file_name(variant_index, Some(frame)))
+        .map(|(variant_index, frame)| def.ref_file_stem(variant_index, Some(frame)))
         .collect()
 }
 
@@ -33,17 +39,43 @@ fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
 /// variants don't linger. Valid refs are untouched. The per-test twin of
 /// `verify_no_orphan_references`, which alone can catch a *renamed* test.
 pub fn remove_stale_references(test: &TestDef, reference_dir: &Path) {
-    let expected = expected_ref_file_names(test);
+    let expected = expected_ref_file_stems(test);
     remove_files_if(&reference_dir.join(test.ref_dir()), |file_name| {
-        file_name
-            .to_str()
-            .is_some_and(|file_name| test.is_ref_file(file_name) && !expected.contains(file_name))
+        file_name.to_str().is_some_and(|file_name| {
+            test.is_ref_file(file_name) && !expected.contains(file_stem(file_name))
+        })
     });
 }
 
-/// Errors when `reference_dir` holds a `.png` that no test asks for - anywhere in
-/// its tree, so a file at the wrong level (e.g. a flat leftover at the root) is an
-/// orphan too.
+/// Deletes the reference this test would have written under its *other* output
+/// kind, so a test that switches from an image to a string (or back) doesn't
+/// leave the old file behind for orphan detection to trip over later. Called
+/// when writing a reference, which is the first moment the kind is known.
+pub fn remove_reference_of_other_kind(
+    reference_path: &Path,
+    output: TestOutput,
+    verbose: bool,
+) -> Result<()> {
+    for extension in TestOutput::every_extension() {
+        if extension == output.extension() {
+            continue;
+        }
+        let other = reference_path.with_extension(extension);
+        if !other.exists() {
+            continue;
+        }
+        std::fs::remove_file(&other)
+            .map_err(|e| format!("Failed to delete '{}': {e}", display_path(&other)))?;
+        if verbose {
+            println!("  Removed the previous reference: {}", display_path(&other));
+        }
+    }
+    Ok(())
+}
+
+/// Errors when `reference_dir` holds a reference file that no test asks for -
+/// anywhere in its tree, so a file at the wrong level (e.g. a flat leftover at
+/// the root) is an orphan too.
 ///
 /// Must be given **every** test, not the filtered set, or a `--group core` run
 /// would call every other group's references orphaned.
@@ -56,8 +88,9 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
     let expected: HashSet<PathBuf> = all_tests
         .iter()
         .flat_map(|def| {
-            expected_refs(def)
-                .map(move |(variant_index, frame)| def.ref_file_path(variant_index, Some(frame)))
+            expected_refs(def).map(move |(variant_index, frame)| {
+                def.ref_file_path_stem(variant_index, Some(frame))
+            })
         })
         .collect();
 
@@ -69,7 +102,7 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
     }
     orphans.sort();
     Err(format!(
-        "'{}' holds {} reference image(s) that no test asks for. A variant, test or group was \
+        "'{}' holds {} reference file(s) that no test asks for. A variant, test or group was \
          renamed or removed without its references following. Delete them (or `git mv` them to \
          the path the test now expects):\n{}",
         reference_dir.display(),
@@ -84,9 +117,9 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
 }
 
 /// Walks `dir` recursively (`relative_dir` is its path relative to the refs
-/// root), pushing every `.png` whose relative path is not in `expected`.
-/// Anything that isn't a reference image is the directory's own business (a
-/// README, say).
+/// root), pushing every reference file whose relative path *stem* is not in
+/// `expected`. Anything that isn't a reference file is the directory's own
+/// business (a README, say).
 fn collect_orphans(
     dir: &Path,
     relative_dir: &Path,
@@ -100,9 +133,19 @@ fn collect_orphans(
         let relative = relative_dir.join(file_name);
         if entry.is_dir() {
             collect_orphans(&entry, &relative, expected, orphans)?;
-        } else if has_extension(&entry, &["png"]) && !expected.contains(&relative) {
+        } else if has_extension(&entry, &TestOutput::every_extension())
+            && !expected.contains(&relative.with_extension(""))
+        {
             orphans.push(display_path(&relative));
         }
     }
     Ok(())
+}
+
+/// A file name without its extension. `TestDef::is_ref_file` accepts either
+/// form, but a set of stems has to be queried with one.
+fn file_stem(file_name: &str) -> &str {
+    file_name
+        .rsplit_once('.')
+        .map_or(file_name, |(stem, _)| stem)
 }
