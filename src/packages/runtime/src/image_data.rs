@@ -19,7 +19,7 @@ impl ColorSpace {
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
             ColorSpace::Srgb => wgpu::TextureFormat::Rgba8Unorm,
-            ColorSpace::LinearRgb => wgpu::TextureFormat::Rgba8Unorm,
+            ColorSpace::LinearRgb => wgpu::TextureFormat::Rgba32Float,
         }
     }
 }
