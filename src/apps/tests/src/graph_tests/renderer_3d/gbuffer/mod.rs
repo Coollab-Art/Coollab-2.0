@@ -1,3 +1,10 @@
+//! Deferred shading in two passes: a mesh pass writes a cube's albedo, normal and
+//! depth into three attachments, and a fullscreen pass reads all three back
+//! through samplers to light it. The picture is all four side by side - the lit
+//! result, then the three G-buffer targets that produced it - so a pass writing
+//! the wrong target, or a sampler bound to the wrong one, shows up as the
+//! *contents* of a panel rather than as a uniformly broken image.
+
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{

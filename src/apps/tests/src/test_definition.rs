@@ -6,8 +6,35 @@ use compiler::data_graph::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use utils::number_of_digits;
+use utils::{ImageSize, number_of_digits};
 use variables::prelude::VariableId;
+
+/// What a test's graph produces, and so what its reference file is. Not declared
+/// by the test: it is read off the root node's output pin before compiling
+/// anything, so the graph is the single source of truth. See
+/// `159-Text Snapshot Tests.md`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TestOutput {
+    /// An image, compared against a `.png` by SSIM.
+    Image,
+    /// A string the graph formatted itself, compared against a `.txt` exactly.
+    Text,
+}
+
+impl TestOutput {
+    pub fn extension(self) -> &'static str {
+        match self {
+            TestOutput::Image => "png",
+            TestOutput::Text => "txt",
+        }
+    }
+
+    /// Both extensions a reference file can have, for the bookkeeping that has to
+    /// accept either (see `reference_files`).
+    pub fn every_extension() -> [&'static str; 2] {
+        [TestOutput::Image.extension(), TestOutput::Text.extension()]
+    }
+}
 
 pub struct TestDef {
     /// The test's name, what `--test` / `--ignore-test` match.
@@ -18,14 +45,65 @@ pub struct TestDef {
     pub group: String,
     /// Test kind for the `--kind` filter.
     pub kind: Kind,
+    /// Ways of producing this test's image, all of which must produce the *same*
+    /// one - see `Source`. Most tests have exactly one.
+    pub sources: Vec<Source>,
     /// Variants to render (resolution + frames + variable overrides). Per-variant
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so `build_node` is called (and compiled) once and the
-    /// resulting desc is reused for every variant.
+    /// the graph - so each source is compiled once and its desc reused for every
+    /// variant.
+    ///
+    /// Every key a variant overrides must exist in *every* source, which
+    /// `apply_variable_overrides` enforces by erroring on an unmatched key: a
+    /// source ignoring one would render two variants identically while they are
+    /// compared against two different references. So that strictness is what
+    /// makes a multi-source test coherent, not just a typo catcher
+    /// (`158-Test Sources.md`).
     pub variants: Vec<Variant>,
-    /// The test's root node. Its signature is the test's signature: the runner
-    /// compiles it as one compilation unit, exactly like a gated container body.
-    pub build_node: Box<dyn Fn() -> Result<Box<dyn ErasedDataNode>>>,
+}
+
+/// One way of producing a test's image. A test with several sources renders each
+/// of them against the *same* reference - that is how "these must look identical"
+/// is asserted: the same model exported to several formats, or the same picture
+/// reached through `DtnLoadFile` and through `DtnEmbeddedFile`.
+///
+/// The sharing is structural: a source cannot declare a reference of its own. One
+/// that legitimately cannot match is not a source of that test - it belongs to a
+/// sibling test whose subject is narrowed to what it *can* express (a cube with no
+/// material, no normals, ...), so the format keeps its coverage instead of being
+/// dropped or given a looser tolerance. Why an axis rather than a declared
+/// reference alias, and why no escape hatch: `158-Test Sources.md`.
+pub struct Source {
+    /// Distinguishes this source in the output lines and `tmp/` file names - never
+    /// in a reference's, which is the whole point. `None` for the single source of
+    /// a test that has only one, so those read exactly as they did before sources
+    /// existed.
+    pub name: Option<String>,
+    /// The test's root node, built exactly once - hence `FnOnce`, which is what
+    /// makes the runner take its `TestDef`s by value (`158-Test Sources.md`). Its
+    /// signature is the test's signature: the runner compiles it as one
+    /// compilation unit, exactly like a gated container body.
+    pub build_node: Box<dyn FnOnce() -> Result<Box<dyn ErasedDataNode>>>,
+}
+
+impl Source {
+    /// The only source of a test, so it needs no name to be told apart.
+    pub fn only(build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static) -> Self {
+        Self {
+            name: None,
+            build_node: Box::new(build_node),
+        }
+    }
+
+    pub fn named(
+        name: impl Into<String>,
+        build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static,
+    ) -> Self {
+        Self {
+            name: Some(name.into()),
+            build_node: Box::new(build_node),
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -34,10 +112,14 @@ pub struct Variant {
     /// when present; falls back to `{test_name}-variant{idx}.png` otherwise).
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default = "default_width")]
-    pub width: u32,
-    #[serde(default = "default_height")]
-    pub height: u32,
+    /// `None` when the config didn't declare one - which is the common case, and
+    /// is what lets a text test (which has no render size at all) reject a
+    /// declared width instead of silently ignoring it. Read them through
+    /// `render_size()`, never directly.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
     #[serde(default = "default_frames")]
     pub frames: Vec<u32>,
     #[serde(default)]
@@ -49,24 +131,40 @@ pub struct Variant {
     pub ssim: Option<f64>,
 }
 
-fn default_width() -> u32 {
-    128
-}
-
-fn default_height() -> u32 {
-    96
-}
-
 fn default_frames() -> Vec<u32> {
     vec![0]
+}
+
+impl Variant {
+    /// The size an image test renders this variant at. 128x96 is right for almost
+    /// every test, so declaring one is the exception - see `guidelines/testing.md`.
+    pub fn render_size(&self) -> ImageSize {
+        ImageSize {
+            width: self.width.unwrap_or(128),
+            height: self.height.unwrap_or(96),
+        }
+    }
+
+    /// The keys this variant declares that only mean something for an image test,
+    /// so a text test can reject them by name rather than ignore them.
+    pub fn image_only_keys_declared(&self) -> Vec<&'static str> {
+        [
+            self.width.map(|_| "width"),
+            self.height.map(|_| "height"),
+            self.ssim.map(|_| "ssim"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 impl Default for Variant {
     fn default() -> Self {
         Self {
             name: None,
-            width: default_width(),
-            height: default_height(),
+            width: None,
+            height: None,
             frames: default_frames(),
             variables: HashMap::new(),
             ssim: None,
@@ -85,8 +183,8 @@ impl TestDef {
     /// anything a reader has to tell apart uses this. It is deliberately the same
     /// shape as `display_name` (which adds the variant and frame at the end), so a
     /// line in the output and a file in `refs/` read as obviously the same test.
-    pub fn label(&self) -> String {
-        self.path_name(&self.name)
+    pub fn label(&self, source: Option<&str>) -> String {
+        self.path_name(&self.with_source(source))
     }
 
     /// The one spelling of the path-name rule: `<kind>/<group>/<stem>`.
@@ -98,8 +196,16 @@ impl TestDef {
     /// deliberately flat for easy browsing, so the kind and group ride in the
     /// name - up front, mirroring the output lines and sorting the directory by
     /// kind and group.
-    pub fn tmp_label(&self) -> String {
-        self.flat_name(&self.name)
+    pub fn tmp_label(&self, source: Option<&str>) -> String {
+        self.flat_name(&self.with_source(source))
+    }
+
+    /// `<test>[-<source>]` - the whole test, or one source of it.
+    fn with_source(&self, source: Option<&str>) -> String {
+        match source {
+            Some(source) => format!("{}-{source}", self.name),
+            None => self.name.clone(),
+        }
     }
 
     /// The one spelling of the flat-name rule: `<kind>-<group>-<stem>`.
@@ -107,14 +213,14 @@ impl TestDef {
         format!("{}-{}-{stem}", self.kind, self.group)
     }
 
-    /// `<test>[-<variant>][-frame<n>]` - identifies one rendered frame *within*
-    /// this test. References use it as their file name (their `ref_dir` carries
-    /// the kind and group); anything living in the flat `tmp/` prepends
-    /// `<kind>-<group>-` via `tmp_file_stem` instead.
-    fn ref_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
+    /// `<test>[-<source>][-<variant>][-frame<n>]` - identifies one rendered frame
+    /// *within* this test. Anything living in the flat `tmp/` prepends
+    /// `<kind>-<group>-` via `tmp_file_stem`, and output lines prepend
+    /// `<kind>/<group>/` via `display_name`.
+    fn file_stem(&self, source: Option<&str>, variant_index: usize, frame: Option<u32>) -> String {
         let variant = &self.variants[variant_index];
 
-        let mut res = self.name.to_owned();
+        let mut res = self.with_source(source);
         match &variant.name {
             Some(name) => res.push_str(&format!("-{name}")),
             None => {
@@ -133,9 +239,16 @@ impl TestDef {
         res
     }
 
-    /// The reference image's file name inside `ref_dir()`: `<stem>.png`.
-    pub fn ref_file_name(&self, variant_index: usize, frame: Option<u32>) -> String {
-        format!("{}.png", self.ref_file_stem(variant_index, frame))
+    /// `<test>[-<variant>][-frame<n>]` - the reference's file name inside
+    /// `ref_dir()` (which carries the kind and group), extension aside.
+    /// Deliberately *without* the source: every source of a test is compared
+    /// against the same reference, which is what makes them assert their
+    /// equivalence.
+    ///
+    /// The stem, not the file name, is what reference bookkeeping matches on -
+    /// see `TestOutput::every_extension`.
+    pub fn ref_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
+        self.file_stem(None, variant_index, frame)
     }
 
     /// Where this test's references live, relative to the refs root:
@@ -145,23 +258,50 @@ impl TestDef {
         PathBuf::from(self.kind.to_string()).join(&self.group)
     }
 
-    /// The reference image's path relative to the refs root:
-    /// `<kind>/<group>/<stem>.png`.
-    pub fn ref_file_path(&self, variant_index: usize, frame: Option<u32>) -> PathBuf {
+    /// The reference's path relative to the refs root, extension aside:
+    /// `<kind>/<group>/<stem>`.
+    pub fn ref_file_path_stem(&self, variant_index: usize, frame: Option<u32>) -> PathBuf {
         self.ref_dir()
-            .join(self.ref_file_name(variant_index, frame))
+            .join(self.ref_file_stem(variant_index, frame))
     }
 
-    /// What output lines print for one frame: `<kind>/<group>/<stem>`, its
-    /// reference's path minus the `.png`.
-    pub fn display_name(&self, variant_index: usize, frame: Option<u32>) -> String {
-        self.path_name(&self.ref_file_stem(variant_index, frame))
+    /// The reference's path relative to the refs root:
+    /// `<kind>/<group>/<stem>.<png|txt>`.
+    pub fn ref_file_path(
+        &self,
+        variant_index: usize,
+        frame: Option<u32>,
+        output: TestOutput,
+    ) -> PathBuf {
+        self.ref_dir().join(format!(
+            "{}.{}",
+            self.ref_file_stem(variant_index, frame),
+            output.extension()
+        ))
+    }
+
+    /// What output lines print for one frame: `<kind>/<group>/<stem>`. For a
+    /// single-source test that is its reference's path minus the `.png`; a
+    /// multi-source one names the source too, so a failure says which of them
+    /// disagreed with the shared reference.
+    pub fn display_name(
+        &self,
+        source: Option<&str>,
+        variant_index: usize,
+        frame: Option<u32>,
+    ) -> String {
+        self.path_name(&self.file_stem(source, variant_index, frame))
     }
 
     /// Flat name for one frame's files in `tmp/` (see `tmp_label`):
     /// `<kind>-<group>-<stem>`.
-    pub fn tmp_file_stem(&self, variant_index: usize, frame: Option<u32>) -> String {
-        self.flat_name(&self.ref_file_stem(variant_index, frame))
+    pub fn tmp_file_stem(
+        &self,
+        source: Option<&str>,
+        variant_index: usize,
+        frame: Option<u32>,
+    ) -> String {
+        self.flat_name(&self.file_stem(source, variant_index, frame))
     }
 
     /// Whether `filename` - a file already inside this test's `ref_dir()` - is one
@@ -189,8 +329,8 @@ mod tests {
             name: name.to_owned(),
             group: String::new(),
             kind: Kind::Graph,
+            sources: Vec::new(),
             variants: Vec::new(),
-            build_node: Box::new(|| unreachable!("not used by is_ref_file")),
         }
     }
 
@@ -217,5 +357,63 @@ mod tests {
         assert!(!foo.is_ref_file("foo_bar-fit_x.png"));
 
         assert!(!foo.is_ref_file("unrelated.png"));
+    }
+
+    #[test]
+    fn every_source_of_a_test_shares_one_reference() {
+        let mut test = test_def("cube");
+        test.group = "core".to_owned();
+        test.kind = Kind::Model;
+        test.variants = vec![Variant::default()];
+
+        // The source names the output line so a failure says which format broke...
+        assert_eq!(
+            test.display_name(Some("obj"), 0, Some(0)),
+            "model/core/cube-obj"
+        );
+        assert_eq!(
+            test.display_name(Some("gltf"), 0, Some(0)),
+            "model/core/cube-gltf"
+        );
+        // ...while they all render against the very same reference.
+        assert_eq!(
+            test.ref_file_path(0, Some(0), TestOutput::Image),
+            PathBuf::from("model").join("core").join("cube.png")
+        );
+    }
+
+    #[test]
+    fn a_text_test_snapshots_a_txt_beside_where_its_png_would_be() {
+        let mut test = test_def("math_expression");
+        test.group = "math".to_owned();
+        test.variants = vec![Variant::default()];
+
+        assert_eq!(
+            test.ref_file_path(0, Some(0), TestOutput::Text),
+            PathBuf::from("graph")
+                .join("math")
+                .join("math_expression.txt")
+        );
+        // Which is why bookkeeping matches the stem: the two paths differ only there.
+        assert_eq!(
+            test.ref_file_path_stem(0, Some(0)),
+            PathBuf::from("graph").join("math").join("math_expression")
+        );
+    }
+
+    #[test]
+    fn a_single_source_test_names_its_frames_exactly_as_its_reference() {
+        let mut test = test_def("load_image");
+        test.group = "atomic".to_owned();
+        test.variants = vec![Variant::default()];
+
+        assert_eq!(
+            test.display_name(None, 0, Some(0)),
+            "graph/atomic/load_image"
+        );
+        assert_eq!(
+            test.tmp_file_stem(None, 0, Some(0)),
+            "graph-atomic-load_image"
+        );
     }
 }

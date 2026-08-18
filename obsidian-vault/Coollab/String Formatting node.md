@@ -1,1 +1,0 @@
-Similar to the rust `format!` macro? With {} to designate where to inject values, and a dynamic number of pins reflecting the number of {} ? And we can put a pin name inside the {}

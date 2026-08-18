@@ -1,6 +1,6 @@
 use crate::Result;
 use crate::test_definition::TestDef;
-use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests};
+use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::shadertoy::DtnShadertoy;
@@ -22,13 +22,12 @@ pub fn tests() -> Result<Vec<TestDef>> {
 
 fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     let variants = test.load_variants()?;
-    let path = test.entry;
     Ok(TestDef {
         name: test.name,
         group: test.group,
         kind: Kind::Shadertoy,
+        sources: sources_from_entries(test.entries, build_shadertoy_node),
         variants,
-        build_node: Box::new(move || build_shadertoy_node(&path)),
     })
 }
 

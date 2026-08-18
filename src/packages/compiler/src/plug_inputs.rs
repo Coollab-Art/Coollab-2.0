@@ -7,7 +7,7 @@
 
 use crate::data_graph::{DataGraph, DataNode};
 use crate::ir::DtnVariableDyn;
-use crate::pin::{InputPinView, OutputPin};
+use crate::pin::OutputPin;
 use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;
 use variables::prelude::*;
@@ -48,23 +48,19 @@ pub fn plug_unwired_value_inputs_with_variables(
     Ok(())
 }
 
-/// Plug every still-unwired image input of `node` with one shared producer that
-/// `make_producer` adds to `graph` - called lazily, only when at least one such
-/// pin exists (e.g. the linker's magenta debug fallback, the test harness's
-/// shared test image).
+/// Plug every still-unwired image input of `node` with a producer that
+/// `make_producer` adds to `graph`. Called once per such pin, with that pin's
+/// name, so each can be fed differently. Two pins asking for the same thing get
+/// two producers; collapsing those is the optimize phase's job, not this one's.
+/// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
 pub fn plug_unwired_image_inputs_with(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
-    make_producer: impl FnOnce(&mut DataGraph) -> OutputPin<DtyImage>,
+    mut make_producer: impl FnMut(&mut DataGraph, &str) -> OutputPin<DtyImage>,
 ) -> Result<()> {
-    let is_unwired_image =
-        |pin: &&dyn InputPinView| pin.data_type() == DataType::Image && pin.from().is_none();
-    if !node.input_pins().iter().any(is_unwired_image) {
-        return Ok(());
-    }
-    let producer = make_producer(graph);
     for pin in node.input_pins_mut() {
         if pin.data_type() == DataType::Image && pin.from().is_none() {
+            let producer = make_producer(graph, pin.name());
             pin.connect(producer)?;
         }
     }
@@ -164,6 +160,35 @@ mod tests {
 
         assert!(declared_variables(parent).is_empty());
         assert!(node.input_pins()[0].from().is_none());
+    }
+
+    /// The factory sees each unwired image pin's name, so a caller can feed
+    /// `startImage` and `endImage` different pictures.
+    #[test]
+    fn each_image_pin_gets_the_producer_its_name_asks_for() {
+        let mut node = {
+            let mut graph = DataGraph::new();
+            graph.add_boundary_input::<DtyImage>("startImage");
+            graph.add_boundary_input::<DtyImage>("endImage");
+            graph
+        };
+
+        let mut parent = DataGraph::new();
+        let mut names_seen = Vec::new();
+        plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
+            names_seen.push(pin_name.to_owned());
+            parent.add_boundary_input::<DtyImage>(format!("for_{pin_name}"))
+        })
+        .unwrap();
+
+        assert_eq!(names_seen, ["startImage", "endImage"]);
+        let pins = node.input_pins();
+        assert!(pins[0].from().is_some() && pins[1].from().is_some());
+        assert_ne!(
+            pins[0].from(),
+            pins[1].from(),
+            "each pin should get its own producer"
+        );
     }
 
     #[test]

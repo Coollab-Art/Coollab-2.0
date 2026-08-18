@@ -1,0 +1,18 @@
+// The same cube as `core/unit_cube`, framed the same way, as an OBJ declaring no
+// material - which is the thing that doesn't work. assimp fabricates a grey
+// material for it, so this renders visibly darker than `refs/model/core/
+// unit_cube.png`, and that darker render is what sits in this test's reference.
+//
+// So it passes, and it is in `failing/` anyway: the reference records what we
+// currently produce, not what is correct. It is done when it renders like
+// `core/unit_cube`'s - compare the two images by eye, don't wait for a red line.
+// Then the OBJ moves into `core/unit_cube` as a fourth source and this folder is
+// deleted. The fix is in the importer, see the TODO(3D) in `compiler`'s
+// `model_parsing.rs`; an mtl declaring white would hide it.
+[
+  {
+    "variables": {
+      "orbit": [2.4, 30, 60] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

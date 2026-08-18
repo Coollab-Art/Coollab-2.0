@@ -89,7 +89,9 @@ pub enum RunMode {
 pub enum PreviewSize {
     Resolution(ImageSize),
     Scale(f32),
-    Unspecified, // Render at normal resolution, or not at all for String tests
+    /// Render at the variant's own resolution. A text test renders nothing, so
+    /// every `PreviewSize` is equally moot for it.
+    Unspecified,
 }
 
 fn main() -> ExitCode {
@@ -175,7 +177,7 @@ fn run() -> Result<ExitCode> {
         graph_dump: args.graph_dump,
         graph_ignore: &args.graph_ignore,
     };
-    let (summary, tmp_files_created) = run_tests(&tests, &config);
+    let (summary, tmp_files_created) = run_tests(tests, &config);
 
     // Clean the tmp directory *after* the run, keeping only the files this run
     // created: a file that gets recreated every run keeps existing on disk

@@ -502,6 +502,37 @@ impl Codegen {
                     },
                 )))
             }
+            IrNode::FloatToText(op) => {
+                let float = self.resolve_pin(view, memo, &op.float)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::FloatToText(OpFloatToTextDesc {
+                            label: op.label.clone(),
+                            format: op.format,
+                            float: InputPin::new(float),
+                        })),
+                )
+            }
+            IrNode::TextTemplate(op) => {
+                let named_inputs = op
+                    .named_inputs
+                    .iter()
+                    .map(|pin| {
+                        Ok(TextTemplateInput {
+                            name_in_template: pin.name.clone(),
+                            from: self.resolve_pin(view, memo, pin)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::TextTemplate(OpTextTemplateDesc {
+                            label: op.label.clone(),
+                            template: op.template.clone(),
+                            named_inputs,
+                        })),
+                )
+            }
             IrNode::ResizeImage(op) => {
                 let image = self.resolve_pin(view, memo, &op.image)?;
                 let placement = self.resolve_pin(view, memo, &op.placement)?;
@@ -1078,6 +1109,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::IndexBuffer(_)
         | IrNode::UniformBuffer(_)
         | IrNode::MathExpression(_)
+        | IrNode::FloatToText(_)
+        | IrNode::TextTemplate(_)
         | IrNode::ResizeImage(_)
         | IrNode::ImageSize(_)
         | IrNode::ImageSizeComponent(_)
@@ -2250,7 +2283,7 @@ mod tests {
         assert!(codegen(&graph).is_err());
     }
 
-    /// A math expression reads no ambient state: each `$name` resolves to a
+    /// A math expression reads no ambient state: each `{name}` resolves to a
     /// source-fed pin (resolved on reference), named after the pin feeding it.
     #[test]
     fn codegens_math_expression_to_source_fed_pins() {
@@ -2267,7 +2300,7 @@ mod tests {
         let scale = graph.add_node(test_variable("scale", DataType::Float));
 
         let expression = {
-            let mut expression = DtnMathExpression::new("$WIDTH * $scale");
+            let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
             expression.label = Some("size".to_owned());
             expression
                 .input_pin("WIDTH")
@@ -2293,12 +2326,12 @@ mod tests {
             })
             .expect("expected a MathExpression operation");
 
-        assert_eq!(desc.expression, "$WIDTH * $scale");
+        assert_eq!(desc.expression, "{WIDTH} * {scale}");
         assert_eq!(desc.named_inputs.len(), 2);
         assert_eq!(desc.named_inputs[0].name_in_expression, "WIDTH");
         assert!(
             matches!(desc.named_inputs[0].from, OutputPinRef::Operation { .. }),
-            "$WIDTH is fed by the component extractor, not read ambiently"
+            "{{WIDTH}} is fed by the component extractor, not read ambiently"
         );
         assert_eq!(desc.named_inputs[1].name_in_expression, "scale");
         assert!(matches!(desc.named_inputs[1].from, OutputPinRef::Source(_)));

@@ -23,6 +23,10 @@ pub use crate::operations::operation_desc::*;
 pub use crate::operations::pin::*;
 pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::source::Source;
+pub use crate::operations::text::{
+    FloatTextFormat, OpFloatToTextDesc, OpTextTemplateDesc, TemplateSegment, TextTemplateInput,
+    names_used_in_template, parse_template,
+};
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
     ImageSizeComponent, MathExpressionInput, OpConvertDesc, OpConvertFloatToUintDesc,

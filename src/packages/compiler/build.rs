@@ -7,7 +7,9 @@
 // resolves a static archive only against what precedes it).
 //
 // The search path is already on the link line - asset-importer-sys emits its OUT_DIR/lib,
-// which is where cmake installs draco too. So this is the whole fix.
+// which is where cmake installs draco too. The library name is `draco` on every platform
+// because the toolchain file sets `ASSIMP_BUILD_DRACO_STATIC`, whose target carries
+// `OUTPUT_NAME draco`.
 //
 // TODO(Compiler) Delete this file when the toolchain file goes - both halves go away
 // together once `asset-importer-sys` grows a `draco` cargo feature.

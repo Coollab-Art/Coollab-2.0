@@ -46,7 +46,10 @@ pub fn extension(path: &Path) -> Option<String> {
 /// with `/` separators, so a message reads the way the docs write these paths
 /// rather than quoting an absolute one with Windows' backslashes mixed in.
 pub fn display_relative_path(path: &Path) -> String {
-    display_path(path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap_or(path))
+    display_path(
+        path.strip_prefix(env!("CARGO_MANIFEST_DIR"))
+            .unwrap_or(path),
+    )
 }
 
 /// Path with `/` separators, the way the docs write these paths.

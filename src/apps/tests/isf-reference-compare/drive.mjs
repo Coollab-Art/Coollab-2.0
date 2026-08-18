@@ -18,6 +18,14 @@ const HEIGHT = 96;
 const TIMESTEP = 1 / 60;
 const DATE = [2026, 1, 15, 43200]; // matches build_test_blackboard's locked date
 const TEST_IMAGE = path.join(isfRoot, 'isf_test_image.png');
+const END_IMAGE = path.join(here, '..', 'test-images', 'test_pattern_horizontal.png');
+
+// Mirrors `test_image_for` in the Rust harness (`src/isf_tests/mod.rs`) - the two
+// must feed the same picture to the same pin name or every transition comparison
+// is meaningless.
+function testImageFor(inputName) {
+  return inputName === 'endImage' ? END_IMAGE : TEST_IMAGE;
+}
 
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -87,7 +95,7 @@ function webgl1Incompatible(source) {
 function collectImages(fsPath, isfJson) {
   const images = {};
   for (const input of isfJson.INPUTS || []) {
-    if (input.TYPE === 'image') images[input.NAME] = dataUrl(TEST_IMAGE);
+    if (input.TYPE === 'image') images[input.NAME] = dataUrl(testImageFor(input.NAME));
     if (input.TYPE === 'audio' || input.TYPE === 'audioFFT') {
       throw new Error('skip: audio input');
     }

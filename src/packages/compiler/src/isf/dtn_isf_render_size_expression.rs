@@ -14,23 +14,44 @@ use utils::Result;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnIsfRenderSizeExpression {
     pub label: Option<String>,
-    width: Option<String>,
-    height: Option<String>,
+    width: Option<DimensionExpression>,
+    height: Option<DimensionExpression>,
     /// One pin per `$name` the expressions reference, `$WIDTH`/`$HEIGHT` aside,
     /// derived from those expressions in `new` and named after the `$name`.
     named_inputs: Vec<InputPin<DtyFloat>>,
 }
 
+/// One dimension's expression, translated out of the ISF spelling once at
+/// construction. Both the pin derivation and the expansion read it, so neither
+/// re-runs the translation nor re-parses the placeholders.
+#[derive(Debug, Clone)]
+struct DimensionExpression {
+    template: String,
+    /// Every `{name}` the template references, `WIDTH`/`HEIGHT` included.
+    names: Vec<String>,
+}
+
+impl DimensionExpression {
+    fn new(isf_expression: &str) -> Self {
+        let template = isf_expression_as_template(isf_expression);
+        let names = names_used_in_template(&template);
+        Self { template, names }
+    }
+}
+
 impl DtnIsfRenderSizeExpression {
     /// `None` for a dimension means "use the render size's own".
     pub fn new(width: Option<String>, height: Option<String>) -> Self {
+        let width = width.as_deref().map(DimensionExpression::new);
+        let height = height.as_deref().map(DimensionExpression::new);
+
         let mut names: Vec<String> = Vec::new();
         for expression in [&width, &height].into_iter().flatten() {
-            for name in names_used_in_expression(expression) {
+            for name in &expression.names {
                 // `$WIDTH`/`$HEIGHT` get no pin: they are the ambient render
                 // size, so no INPUT can supply them.
-                if render_size_component(&name).is_none() && !names.contains(&name) {
-                    names.push(name);
+                if render_size_component(name).is_none() && !names.contains(name) {
+                    names.push(name.clone());
                 }
             }
         }
@@ -54,27 +75,27 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let mut render_size = RenderSizeComponents::new();
         let mut dimension = |graph: &mut IrGraph,
-                             expression: &Option<String>,
+                             expression: &Option<DimensionExpression>,
                              component: ImageSizeComponent|
          -> Result<OutputPin<DtyUint>> {
             let Some(expression) = expression else {
                 return Ok(render_size.pixels(graph, component));
             };
             let evaluated = {
-                let mut math = DtnMathExpression::new(expression);
-                for name in names_used_in_expression(expression) {
-                    let producer = match render_size_component(&name) {
+                let mut math = DtnMathExpression::new(&expression.template);
+                for name in &expression.names {
+                    let producer = match render_size_component(name) {
                         Some(component) => render_size.as_float(graph, component)?,
                         None => {
                             let pin = self
                                 .named_inputs
                                 .iter()
-                                .find(|pin| pin.name == name)
+                                .find(|pin| &pin.name == name)
                                 .ok_or_else(|| format!("no input named '${name}'"))?;
                             pin.require_producer()?
                         }
                     };
-                    math.input_pin(&name)?.connect(producer)?;
+                    math.input_pin(name)?.connect(producer)?;
                 }
                 graph.add_node(math)
             };
@@ -164,28 +185,41 @@ fn render_size_component(name: &str) -> Option<ImageSizeComponent> {
     }
 }
 
-/// Every `$name` the expression refers to, deduplicated, in order of appearance.
-fn names_used_in_expression(expression: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut chars = expression.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch != '$' {
-            continue;
-        }
-        let mut name = String::new();
-        while let Some(&next) = chars.peek() {
-            if next.is_alphanumeric() || next == '_' {
-                name.push(next);
-                chars.next();
-            } else {
-                break;
+/// The same expression written in our own placeholder syntax: `$name` becomes
+/// `{name}`, and a brace already in the text is doubled so it stays literal. The
+/// `$` spelling is the ISF format's, not ours, so it is translated here at the
+/// import boundary and appears nowhere past it. A name runs to the first
+/// character that can't be part of an identifier.
+fn isf_expression_as_template(expression: &str) -> String {
+    let mut template = String::new();
+    let mut characters = expression.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '{' | '}' => {
+                template.push(character);
+                template.push(character);
             }
-        }
-        if !name.is_empty() && !names.contains(&name) {
-            names.push(name);
+            '$' => {
+                let mut name = String::new();
+                while let Some(&next) = characters.peek() {
+                    if next.is_alphanumeric() || next == '_' {
+                        name.push(next);
+                        characters.next();
+                    } else {
+                        break;
+                    }
+                }
+                match name.is_empty() {
+                    // A lone `$` references nothing; leave it in place for the
+                    // expression parser to reject with the author's own text.
+                    true => template.push('$'),
+                    false => template.push_str(&format!("{{{name}}}")),
+                }
+            }
+            _ => template.push(character),
         }
     }
-    names
+    template
 }
 
 #[cfg(test)]
@@ -217,6 +251,18 @@ mod tests {
         let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH/2".to_owned()), None);
         assert!(pin_names(&node).is_empty());
         assert!(IrGraph::new().add_node(node).is_ok());
+    }
+
+    #[test]
+    fn an_isf_expression_is_translated_into_our_placeholder_syntax() {
+        assert_eq!(
+            isf_expression_as_template("floor($WIDTH/$scale)"),
+            "floor({WIDTH}/{scale})"
+        );
+        assert_eq!(isf_expression_as_template("max(1.0, 2.0)"), "max(1.0, 2.0)");
+        // A brace an author somehow wrote stays literal rather than becoming a
+        // placeholder we then fail to parse.
+        assert_eq!(isf_expression_as_template("{$a}"), "{{{a}}}");
     }
 
     #[test]

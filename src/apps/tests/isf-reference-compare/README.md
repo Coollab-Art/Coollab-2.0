@@ -29,7 +29,7 @@ Every reported SSIM is then "us vs the reference implementation". Tests the harn
 
 Restore with `--update-refs`, **not** with git. Renders are deterministic on a given machine, so regenerating reproduces the refs byte-for-byte, and unlike `git checkout -- refs/` it can't silently roll back ref updates that are staged-but-uncommitted (which is exactly what happened the first time this workflow was tried). Do check `git diff --stat src/apps/tests/refs` afterwards and confirm it shows only refs you meant to change.
 
-Rendering uses headless Chromium via puppeteer with SwiftShader (a conformant software rasterizer, so no vendor sampling quirks), `TIME`/`DATE`/`FRAMEINDEX` locked to the same values the Rust runner uses, and every image input fed our `isf_test_image.png`.
+Rendering uses headless Chromium via puppeteer with SwiftShader (a conformant software rasterizer, so no vendor sampling quirks), `TIME`/`DATE`/`FRAMEINDEX` locked to the same values the Rust runner uses, and every image input fed our `isf_test_image.png` - except an `endImage` pin, which gets `test-images/test_pattern_horizontal.png` so that a transition has two distinguishable images to blend. `testImageFor` in `drive.mjs` and `test_image_for` in `src/isf_tests/mod.rs` must agree on that mapping.
 
 ## Read the results carefully
 
@@ -38,3 +38,5 @@ The web implementation is **not** authoritative. Known bugs are documented in `g
 So a divergence means "look into this", not "we are wrong". When the two disagree and the cause isn't obvious, check the desktop implementation's source ([VVISF-GL](https://github.com/mrRay/vvisf-gl)) - it is the canonical one, and reading `ISFDoc.cpp` / `ISFScene.cpp` has settled every question so far without building anything.
 
 **Not comparable here** (skipped with a reason printed): shaders using `uint`/bit operations, which GLSL ES 1.00 has none of - that includes our integer-hash determinism shaders - plus audio inputs, TIFF imports, and `texture2DRect`. Only a desktop VVISF harness could cover those.
+
+A shader can also fail to *compile* in the harness while being perfectly valid for us, and that is reported as a failure rather than a skip because it isn't detectable up front. GLSL ES 1.00 does no implicit int-to-float conversion, so a mixed-type expression on a float uniform (`bars - 1`, in `transition/doom_screen`) is an error there and fine everywhere else. Read a `GLSL: ERROR` line as "not comparable", not as a defect on our side.

@@ -148,12 +148,18 @@ impl Operation for OpSwitcher {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
+            // A switcher with nothing to switch between still owes its consumer an
+            // image, so it makes a transparent one - which needs a size, and a
+            // graph producing a value has none.
+            let render_size = ctx
+                .render_size
+                .ok_or("An empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either. Give the switcher a scene.")?;
             return Ok(vec![Data::Image(ctx.flat_colors.get(
                 0.,
                 0.,
                 0.,
                 0.,
-                ctx.render_size,
+                render_size,
             ))]);
         }
 

@@ -1,0 +1,244 @@
+use super::TestRunConfig;
+use super::outcome::{TestOutcome, TestResult};
+use super::timing::TestTiming;
+use super::variant::run_single_variant;
+use crate::Result;
+use crate::RunMode;
+use crate::graph_dump::dump_graph;
+use crate::reference_files::remove_stale_references;
+use crate::test_definition::{Source, TestDef, TestOutput};
+use compiler::data_graph::ErasedDataNode;
+use compiler::expand;
+use compiler::ir::codegen;
+use indicatif::ProgressBar;
+use runtime::Runtime;
+use runtime::operations::prelude::{DataType, RtFunctionDesc};
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::time::{Duration, Instant};
+
+pub(super) fn run_test(
+    runtime: &mut Runtime,
+    mut test: TestDef,
+    config: &TestRunConfig,
+    progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
+) -> (Vec<TestResult>, Vec<TestTiming>) {
+    // In write modes, wipe stale refs so removed variants don't linger. Valid
+    // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
+    // deliberately leaves them. (Stale tmp diffs are handled by the post-run
+    // cleanup in `main`.) Done before compiling anything, so a source that fails
+    // to compile doesn't leave them behind.
+    if matches!(
+        config.run_mode,
+        RunMode::UpdateRefs | RunMode::CreateMissingRefs
+    ) {
+        remove_stale_references(&test, config.reference_dir);
+    }
+
+    // Moved out so each source's `FnOnce` builder can be consumed while the rest
+    // of the `TestDef` stays borrowable for the naming calls. Nothing reads
+    // `test.sources` afterwards - a source is told apart by its own `name`, which
+    // its constructor already resolved.
+    let sources = std::mem::take(&mut test.sources);
+
+    let mut results = Vec::new();
+    let mut timings = Vec::new();
+    for (source_index, source) in sources.into_iter().enumerate() {
+        // Only the first source writes the shared reference; see `ReferenceRole`.
+        let role = if source_index == 0 {
+            ReferenceRole::Writer
+        } else {
+            ReferenceRole::Reader
+        };
+        let (source_results, timing) = run_single_source(
+            runtime,
+            &test,
+            source,
+            role,
+            config,
+            progress_bar,
+            tmp_files_created,
+        );
+        results.extend(source_results);
+        timings.extend(timing);
+    }
+    (results, timings)
+}
+
+/// Which side of the shared reference a source sits on, in the write modes. All
+/// of a test's sources are compared against one image, so letting each of them
+/// write it would silently keep whichever ran last. The first source writes it
+/// and the others are compared against what it just wrote, so `--update-refs`
+/// reports a disagreement between sources immediately rather than hiding it
+/// until the next compare run. Which source comes first is arbitrary (the entry
+/// files are walked in sorted order), only deterministic. Why not "only the first
+/// source runs at all": `158-Test Sources.md`.
+#[derive(Clone, Copy)]
+pub(super) enum ReferenceRole {
+    Writer,
+    Reader,
+}
+
+/// Compiles one source and renders every variant with it. Returns its frame
+/// results and what it cost (benchmark mode only, see `run_single_variant`).
+fn run_single_source(
+    runtime: &mut Runtime,
+    test: &TestDef,
+    source: Source,
+    role: ReferenceRole,
+    config: &TestRunConfig,
+    progress_bar: &Option<ProgressBar>,
+    tmp_files_created: &mut HashSet<OsString>,
+) -> (Vec<TestResult>, Option<TestTiming>) {
+    let source_name = source.name;
+    let label = test.label(source_name.as_deref());
+    let fail_early = |message: String| -> (Vec<TestResult>, Option<TestTiming>) {
+        (
+            vec![TestResult {
+                display_name: label.clone(),
+                outcome: TestOutcome::Failed(message),
+            }],
+            None,
+        )
+    };
+
+    // The source's node is built and compiled once, and the desc reused for every
+    // variant; variants differ only by the variable overrides applied to the
+    // blackboard at render time. The phases are run separately so `--graph` can
+    // dump the pre-expansion DataGraph before compilation proceeds.
+    let compile_start = config.benchmark.then(Instant::now);
+    let data_node = match (source.build_node)() {
+        Ok(data_node) => data_node,
+        Err(message) => return fail_early(message.to_string()),
+    };
+
+    if let Some(depth) = config.graph_dump {
+        let dump_str = dump_graph(&*data_node, depth, config.graph_ignore);
+        if !dump_str.is_empty() {
+            // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
+            let file_name = format!("{}.mermaid", test.tmp_label(source_name.as_deref()));
+            let file_path = config.tmp_dir.join(&file_name);
+            if let Err(e) = std::fs::write(&file_path, dump_str) {
+                eprintln!(
+                    "Failed to write graph dump to {}: {}",
+                    file_path.display(),
+                    e
+                );
+            } else {
+                tmp_files_created.insert(file_name.into());
+            }
+        }
+    }
+
+    let output = match test_output(data_node.as_ref()) {
+        Ok(output) => output,
+        Err(message) => return fail_early(message.to_string()),
+    };
+    if let Err(message) = verify_variants_suit_the_output(test, output) {
+        return fail_early(message.to_string());
+    }
+
+    let graph = match expand(data_node) {
+        Ok(graph) => graph,
+        Err(message) => return fail_early(message.to_string()),
+    };
+
+    // Paused around the graph dump above: that's a debug side-effect, not part of
+    // what compiling a test costs.
+    let build_and_expand_duration = compile_start.map(|start| start.elapsed());
+
+    let codegen_start = config.benchmark.then(Instant::now);
+    let desc = match codegen(&graph) {
+        Ok(desc) => desc,
+        Err(message) => return fail_early(message.to_string()),
+    };
+    let compile_duration = build_and_expand_duration.map(|build_and_expand| {
+        build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
+    });
+
+    let source_run = SourceRun {
+        test,
+        desc: &desc,
+        name: source_name.as_deref(),
+        role,
+        output,
+    };
+
+    let mut results = Vec::new();
+    let mut variant_timings = Vec::new();
+    for variant_index in 0..test.variants.len() {
+        let (variant_results, variant_timing) = run_single_variant(
+            runtime,
+            &source_run,
+            variant_index,
+            config,
+            progress_bar,
+            tmp_files_created,
+        );
+        results.extend(variant_results);
+        variant_timings.push(variant_timing);
+    }
+
+    let timing = compile_duration.map(|compile| TestTiming {
+        label,
+        compile,
+        variants: variant_timings,
+    });
+    (results, timing)
+}
+
+/// One compiled source, mid-run: the things that stay fixed while it works
+/// through the test's variants. `desc` is what it compiled to, `name` what tells
+/// it apart in the output, `role` whether it may write the shared reference,
+/// `output` what it produces and therefore how it is compared - all resolved once
+/// by `run_single_source` and read, never rebuilt, per variant.
+pub(super) struct SourceRun<'a> {
+    pub(super) test: &'a TestDef,
+    pub(super) desc: &'a RtFunctionDesc,
+    pub(super) name: Option<&'a str>,
+    pub(super) role: ReferenceRole,
+    pub(super) output: TestOutput,
+}
+
+/// What a test's graph produces, from the data type of its root node's output
+/// pin. Read before expanding, so nothing is compiled to find out.
+fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
+    let data_types: Vec<DataType> = node
+        .output_pin_specs()
+        .iter()
+        .map(|spec| spec.data_type)
+        .collect();
+    match data_types.as_slice() {
+        [DataType::Image] => Ok(TestOutput::Image),
+        [DataType::String] => Ok(TestOutput::Text),
+        _ => Err(format!(
+            "a test's graph must output exactly one Image (snapshotted as a .png) or one String \
+             (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \
+             is neither, format it into text with a conversion node such as DtnFloatToText."
+        )
+        .into()),
+    }
+}
+
+/// A text test has no render size and no SSIM tolerance, so a variant declaring
+/// one is a config error rather than something to ignore.
+fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result<()> {
+    if output != TestOutput::Text {
+        return Ok(());
+    }
+    for (variant_index, variant) in test.variants.iter().enumerate() {
+        let declared = variant.image_only_keys_declared();
+        if declared.is_empty() {
+            continue;
+        }
+        return Err(format!(
+            "variant '{}' declares {} - which only mean something for a test that renders an \
+             image, and this one outputs text. Remove them from its config.json5.",
+            test.display_name(None, variant_index, None),
+            declared.join(", "),
+        )
+        .into());
+    }
+    Ok(())
+}

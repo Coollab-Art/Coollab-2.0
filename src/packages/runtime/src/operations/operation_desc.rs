@@ -13,6 +13,7 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
+pub use super::text::{OpFloatToTextDesc, OpTextTemplateDesc};
 pub use super::value::OpMathExpressionDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
@@ -43,6 +44,8 @@ pub enum OperationDesc {
     ColorAttachment(OpColorAttachmentDesc),
     DepthStencilAttachment(OpDepthStencilAttachmentDesc),
     MathExpression(OpMathExpressionDesc),
+    FloatToText(OpFloatToTextDesc),
+    TextTemplate(OpTextTemplateDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
     ImageSizeComponent(OpImageSizeComponentDesc),
@@ -85,6 +88,8 @@ impl OperationDesc {
             OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
             OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
             OperationDesc::MathExpression(desc) => desc.label.as_deref(),
+            OperationDesc::FloatToText(desc) => desc.label.as_deref(),
+            OperationDesc::TextTemplate(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
             OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
@@ -131,6 +136,8 @@ impl OperationDesc {
             | OperationDesc::ColorAttachment(_)
             | OperationDesc::DepthStencilAttachment(_)
             | OperationDesc::MathExpression(_)
+            | OperationDesc::FloatToText(_)
+            | OperationDesc::TextTemplate(_)
             | OperationDesc::ResizeImage(_)
             | OperationDesc::ImageSize(_)
             | OperationDesc::ImageSizeComponent(_)
@@ -176,6 +183,8 @@ impl OperationDesc {
             OperationDesc::ColorAttachment(desc) => desc.inputs(),
             OperationDesc::DepthStencilAttachment(desc) => desc.inputs(),
             OperationDesc::MathExpression(desc) => desc.inputs(),
+            OperationDesc::FloatToText(desc) => desc.inputs(),
+            OperationDesc::TextTemplate(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),
             OperationDesc::ImageSizeComponent(desc) => desc.inputs(),

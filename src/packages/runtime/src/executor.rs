@@ -228,23 +228,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: ImageSize,
     ) -> Result<ImageData> {
-        if let Some(error) = self.wgpu.take_device_lost_error() {
-            self.recover_from_device_loss()?;
-            return Err(error.into());
-        }
-        // Catch errors left over from a previous frame (e.g. async validation errors
-        // produced after the previous render() returned).
-        if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
-        }
-
-        // Actual execution
-        let output = self.execute_graph(variables, render_size)?;
-
-        // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
-        if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
-        }
+        let output = self.execute(variables, Some(render_size))?;
 
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
@@ -268,16 +252,54 @@ impl Runtime {
         }
     }
 
+    /// Runs a graph whose output is a CPU value rather than an image, and so has
+    /// no render size at all - a graph that asks for one is an error, not a graph
+    /// handed a made-up size. `None` when the graph has no output node.
+    pub fn execute_value(&mut self, variables: &dyn VariableStore) -> Result<Option<Value>> {
+        match self.execute(variables, None)? {
+            Some(Data::Value(value)) => Ok(Some(value)),
+            Some(_) => Err("Output node should produce a Value".into()),
+            None => Ok(None),
+        }
+    }
+
     /// Downloads from GPU if the ImageData only has a GPU texture.
     pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
         image_data.to_cpu_image_rgba8(&mut self.texture_context())
+    }
+
+    /// Executes the graph, bracketed by the device-loss and uncaptured-error
+    /// checks every frame needs. See `32-Device Loss Check in render().md`.
+    /// Returns `None` for side-effect-only graphs (no output node).
+    fn execute(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<Option<Data>> {
+        if let Some(error) = self.wgpu.take_device_lost_error() {
+            self.recover_from_device_loss()?;
+            return Err(error.into());
+        }
+        // Catch errors left over from a previous frame (e.g. async validation errors
+        // produced after the previous render() returned).
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+
+        let output = self.execute_graph(variables, render_size)?;
+
+        // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+        Ok(output)
     }
 
     /// Returns `None` for side-effect-only graphs (no output node).
     fn execute_graph(
         &mut self,
         variables: &dyn VariableStore,
-        render_size: ImageSize,
+        render_size: Option<ImageSize>,
     ) -> Result<Option<Data>> {
         // Check for audio device changes before executing
         if let Some(capture) = &mut self.audio_capture {
@@ -454,6 +476,8 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::IndexBuffer(_)
         | OperationDesc::UniformBuffer(_)
         | OperationDesc::MathExpression(_)
+        | OperationDesc::FloatToText(_)
+        | OperationDesc::TextTemplate(_)
         | OperationDesc::ResizeImage(_)
         | OperationDesc::ImageSize(_)
         | OperationDesc::ImageSizeComponent(_)

@@ -1,15 +1,11 @@
 ## Tests
 
-- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
-- test the math expression node with a test that outputs text
-
-- test Transitions (will make good images for the ISF article)
-- test the Switcher
-
 - setup tests for all the new features
+  - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
-- How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
-- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs
+  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
 
 - "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
 
@@ -38,6 +34,16 @@
 /// `91-IrNode Unification.md`.
 pub type OpComputePass = OpComputePassDesc;
 ```
+
+- To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
+- Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
+- Compiler frontend should basically never use IrnVariable.
+- And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
+
+- We might still need some ordering between side effects, eg if a node writes a variable and another reads it
+
+- For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
+- Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
 
 ### 3D renderer
 
@@ -77,8 +83,6 @@ pub type OpComputePass = OpComputePassDesc;
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
 - Replace the graph's boundary-input pins with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
 
-- the ISF tests, if the isf is a transition should setup a special test that outputs several frames, between two given images (the isf test image and the test pattern?). We can do that detection automatically based on the pins semantics
-
 ### Test IrGraph features, introduce loops
 
 - i think a loop is gonna be an Ir node that takes a subgraph for the body, and a subgraph for the continuation condition (tricky the continuation condition might want state (the index of a for loop) or access to various external info (the size of a given image in JFA)). Or maybe we don't do imperative loops, just map, filter, reduce etc ? And how does it work when JFA wants to keep passing the same image into the loop and mutate it each iteration ?
@@ -108,6 +112,8 @@ pub type OpComputePass = OpComputePassDesc;
 - Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
   - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
   - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
 
 ## Profiling / Benchmark
 

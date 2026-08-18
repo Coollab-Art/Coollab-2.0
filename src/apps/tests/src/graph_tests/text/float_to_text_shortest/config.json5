@@ -1,0 +1,6 @@
+// The two things `Shortest` has to do: leave a whole number bare, and keep the
+// sign and the digits a value does have.
+[
+  {name: "whole", variables: {value: 2.0}},
+  {name: "negative", variables: {value: -3.75}},
+]

@@ -277,6 +277,18 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
 
         let mut pbr_mat = PbrMaterial::default();
         if let Some(mat) = scene.material(mesh.material_index()) {
+            // TODO(3D): "the file declares no material" does not reach here the
+            // same way in every format, and it should. glTF, PLY and STL leave us
+            // on `PbrMaterial::default()`, but assimp's OBJ importer fabricates a
+            // grey default material when the file has no `mtllib` - so
+            // `diffuse_color()` below is Some, and the same mesh renders visibly
+            // darker as an OBJ than in any other format. We want to know a
+            // material is absent and always fall back to our own default; that
+            // needs a fix on the assimp side (or a way to tell its fabricated
+            // material from an authored one), not a workaround here. The tests'
+            // `model/failing/unit_cube_obj` holds the darker render this
+            // currently produces, beside `model/core/unit_cube` holding what it
+            // should look like.
             if let Some(base_color) = mat.base_color() {
                 pbr_mat.base_color = [base_color.x, base_color.y, base_color.z, base_color.w];
             } else if let Some(diffuse) = mat.diffuse_color() {

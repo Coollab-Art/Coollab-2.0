@@ -8,6 +8,7 @@
 //!     <test_name>.<ext>              single-file test: the name carries identity
 //!     <test_name>/                   2+ file test: the folder carries identity
 //!       <fixed entry name>.<ext>     `shader.fs`, `model.gltf`, ...
+//!       <fixed entry name>.<ext2>    a second *source* of the same test
 //!       config.json5
 //!       <assets>                     free names, and may nest - see below
 //! ```
@@ -18,6 +19,12 @@
 //! layout but derives its identity from `module_path!()` instead (see
 //! `graph_tests`), since its tests are Rust functions rather than data files.
 //!
+//! Several entry files in one folder are several *sources* of one test, not
+//! several tests: the same model exported to obj and to glTF, rendered against a
+//! single shared reference so that they must agree. They differ only by
+//! extension, since the stem is fixed - which is also what names each source.
+//! Why that beats a folder per format: `158-Test Sources.md`.
+//!
 //! A test folder's *assets* may nest, because upstream glTF models ship their
 //! textures in a subfolder and reference them by relative URI - flattening those
 //! would mean carrying local edits to vendored files. What stays forbidden is a
@@ -27,7 +34,8 @@
 use crate::Result;
 use crate::fs::{display_relative_path, extension, has_extension, sorted_dir_entries};
 use crate::load_variants::load_variants;
-use crate::test_definition::Variant;
+use crate::test_definition::{Source, Variant};
+use compiler::data_graph::ErasedDataNode;
 use std::path::{Path, PathBuf};
 
 /// Fixed name of a test folder's config, in every kind.
@@ -45,8 +53,9 @@ pub struct KindLayout {
 
 /// One test found on disk.
 pub struct DiscoveredTest {
-    /// The file to compile: the `.fs` / `.frag` / model file.
-    pub entry: PathBuf,
+    /// The files to compile: the `.fs` / `.frag` / model files. Several of them
+    /// are several *sources* of the one test - see `sources_from_entries`.
+    pub entries: Vec<PathBuf>,
     /// The test's name: its folder's name, or the file's stem when single-file.
     pub name: String,
     /// The group it lives in - `TestDef::group`, and what `--group` matches.
@@ -54,6 +63,28 @@ pub struct DiscoveredTest {
     /// Where this test's variants would be declared. `None` for a single-file test,
     /// which cannot have any.
     config: Option<PathBuf>,
+}
+
+/// One `Source` per entry file, named by its extension when the test holds
+/// several. A test folder with `model.obj` beside `model.gltf` is one test
+/// asserting that both render the same image, not two tests - which is why the
+/// entry files carry the same fixed stem and differ only by extension.
+pub fn sources_from_entries(
+    entries: Vec<PathBuf>,
+    build_node: fn(&Path) -> Result<Box<dyn ErasedDataNode>>,
+) -> Vec<Source> {
+    let has_several = entries.len() > 1;
+    entries
+        .into_iter()
+        .map(|entry| {
+            let name = has_several.then(|| extension(&entry).unwrap_or_default());
+            let build = move || build_node(&entry);
+            match name {
+                Some(name) => Source::named(name, build),
+                None => Source::only(build),
+            }
+        })
+        .collect()
 }
 
 impl DiscoveredTest {
@@ -109,7 +140,7 @@ fn tests_in_group(
             tests.push(DiscoveredTest {
                 name: file_stem(&entry)?,
                 group: group.to_owned(),
-                entry,
+                entries: vec![entry],
                 config: None,
             });
         } else if has_extension(&entry, &["json5"]) {
@@ -135,51 +166,44 @@ fn test_folder(layout: &KindLayout, dir: &Path, group: &str) -> Result<Discovere
     let mut entry_files = Vec::new();
     collect_entry_files(layout, dir, &mut entry_files)?;
 
-    let [entry] = entry_files.as_slice() else {
-        // Naming the candidates beats listing the allowed extensions: the model
+    if entry_files.is_empty() {
+        // Naming the expected stem beats listing the allowed extensions: the model
         // kind accepts every format assimp can import, which is far too many to
         // put in a message.
-        let found: Vec<String> = entry_files
-            .iter()
-            .map(|path| display_relative_path(path))
-            .collect();
         return Err(format!(
-            "The test folder '{name}' holds {} files that could be its entry file{}, expected \
-             exactly one named '{}.<ext>'. One folder is one test.",
-            entry_files.len(),
-            if found.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", found.join(", "))
-            },
+            "The test folder '{name}' holds no file that could be its entry file, expected at \
+             least one named '{}.<ext>'. A folder in a group is a test, and a test has something \
+             to render.",
             layout.entry_stem,
-        )
-        .into());
-    };
-
-    if entry.parent() != Some(dir) {
-        return Err(format!(
-            "'{}' sits in a subfolder of the test folder '{name}'. Assets may nest, but a test \
-             may not contain another test - move it up beside '{name}' as its own test.",
-            display_relative_path(entry),
         )
         .into());
     }
 
-    if file_stem(entry)? != layout.entry_stem {
-        return Err(format!(
-            "The test folder '{name}' holds '{}', but a test folder's entry file is always named \
-             '{}.{}'. The folder name is the test's identity; a fixed file name inside it is what \
-             keeps a rename from having to touch two places.",
-            display_relative_path(entry),
-            layout.entry_stem,
-            extension(entry).unwrap_or_default(),
-        )
-        .into());
+    for entry in &entry_files {
+        if entry.parent() != Some(dir) {
+            return Err(format!(
+                "'{}' sits in a subfolder of the test folder '{name}'. Assets may nest, but a \
+                 test may not contain another test - move it up beside '{name}' as its own test.",
+                display_relative_path(entry),
+            )
+            .into());
+        }
+
+        if file_stem(entry)? != layout.entry_stem {
+            return Err(format!(
+                "The test folder '{name}' holds '{}', but a test folder's entry file is always \
+                 named '{}.{}'. The folder name is the test's identity; a fixed file name inside \
+                 it is what keeps a rename from having to touch two places.",
+                display_relative_path(entry),
+                layout.entry_stem,
+                extension(entry).unwrap_or_default(),
+            )
+            .into());
+        }
     }
 
     Ok(DiscoveredTest {
-        entry: entry.clone(),
+        entries: entry_files,
         name,
         group: group.to_owned(),
         config: Some(dir.join(CONFIG_FILE_NAME)),

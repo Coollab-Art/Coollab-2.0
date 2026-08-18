@@ -64,6 +64,8 @@ pub enum IrNode {
     IndexBuffer(DtnIndexBuffer),
     UniformBuffer(DtnUniformBuffer),
     MathExpression(DtnMathExpression),
+    FloatToText(DtnFloatToText),
+    TextTemplate(DtnTextTemplate),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     ResizeImage(Box<DtnResizeImage>),
     ImageSize(DtnImageSize),
@@ -118,6 +120,8 @@ macro_rules! with_node {
             IrNode::IndexBuffer($node) => $body,
             IrNode::UniformBuffer($node) => $body,
             IrNode::MathExpression($node) => $body,
+            IrNode::FloatToText($node) => $body,
+            IrNode::TextTemplate($node) => $body,
             IrNode::ResizeImage($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::ImageSizeComponent($node) => $body,

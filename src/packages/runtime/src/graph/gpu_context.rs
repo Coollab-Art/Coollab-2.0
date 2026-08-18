@@ -19,7 +19,8 @@ pub struct TextureContext<'a> {
 pub struct SharedContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
-    pub render_size: ImageSize,
+    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
+    pub render_size: Option<ImageSize>,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     pub texture_pool: &'a mut TexturePool,
     pub flat_colors: &'a mut FlatColorLibrary,
@@ -130,7 +131,8 @@ impl<'a> OpInputs<'a> {
 pub struct GpuContext<'a> {
     pub wgpu: &'a WgpuContext,
     pub variables: &'a dyn VariableStore,
-    pub render_size: ImageSize,
+    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
+    pub render_size: Option<ImageSize>,
     /// Shared command encoder for GPU ops, created lazily and flushed when a CPU
     /// op needs GPU results or at end of frame.
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
@@ -386,7 +388,10 @@ impl<'a> GpuContext<'a> {
         if let OutputPinRef::Source(index) = from
             && let Source::RenderSize = self.inputs.source(index)?
         {
-            return Ok(Value::ImageSize(ImageSizeValue(self.render_size)));
+            let render_size = self.render_size.ok_or(
+                "This graph reads the render size, but it produces a value rather than an image, so it has no render size. Output an image, or drop the render-size node.",
+            )?;
+            return Ok(Value::ImageSize(ImageSizeValue(render_size)));
         }
         self.inputs.resolve_value(from, self.variables)
     }

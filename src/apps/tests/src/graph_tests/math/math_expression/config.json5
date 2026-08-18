@@ -1,0 +1,10 @@
+// Values chosen so `floor`, `ceil` and `round` don't all agree - an expression
+// evaluating with the wrong one would otherwise pass.
+[
+  // Exactly halfway: `round` goes up while `floor` goes down.
+  {name: "half", variables: {value: 2.5}},
+  // Whole: all three agree, so this one isolates the division and the precedence.
+  {name: "whole", variables: {value: 4.0}},
+  // Negative, and just under the boundary: `round` goes down while `ceil` goes up.
+  {name: "negative", variables: {value: -1.75}},
+]

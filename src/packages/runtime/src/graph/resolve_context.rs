@@ -10,7 +10,11 @@ use variables::prelude::{VariableIdRef, VariableStore};
 /// See `85-IrGraph and OpList.md` and
 /// `98-Pure Operations and Derived Versioning.md`.
 pub struct ResolveContext<'a> {
-    pub render_size: ImageSize,
+    /// `None` for a graph whose output is a CPU value: there is no image being
+    /// produced, so there is no size for `Source::RenderSize` to mean, and asking
+    /// for one is an error rather than a made-up default.
+    /// See `159-Text Snapshot Tests.md`.
+    pub render_size: Option<ImageSize>,
     pub variables: &'a dyn VariableStore,
     pub frame_histories: &'a FrameHistoryStore,
     pub inputs: OpInputs<'a>,
