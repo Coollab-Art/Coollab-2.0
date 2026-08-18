@@ -3,7 +3,7 @@
   {
     "variables": {
       "orbit": [3, 0, 90], // [radius, theta, phi]
-      // "lighting": "src/model_tests/aircraft_workshop_01_1k.hdr"
+      "lighting": "src/model_tests/aircraft_workshop_01_1k.hdr"
     }
   }
 ]

@@ -32,6 +32,10 @@ struct GBufferOutput {
     @location(2) composite: vec4<f32>, // Emissive writes directly to final
     @location(3) world_position: vec4<f32>,
 };
+fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
+    return pow(srgb, vec3<f32>(2.2));
+}
+
 @fragment
 fn main(
     in: VertexOutput,
@@ -39,10 +43,12 @@ fn main(
 ) -> GBufferOutput {
     var out: GBufferOutput;
     
-    let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
+    let bc_raw = textureSample(t_base_color, s_base_color, in.uv);
+    let bc_tex = vec4<f32>(srgb_to_linear(bc_raw.rgb), bc_raw.a);
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
-    let em_tex = textureSample(t_emissive, s_emissive, in.uv);
+    let em_raw = textureSample(t_emissive, s_emissive, in.uv);
+    let em_tex = vec4<f32>(srgb_to_linear(em_raw.rgb), em_raw.a);
 
     let is_masked = (material.flags & 2u) != 0u;
     let albedo_alpha = material.base_color.a * bc_tex.a;

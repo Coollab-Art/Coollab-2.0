@@ -36,15 +36,67 @@ struct Camera {
 
 // {LIGHT_BINDINGS}
 
+@group(2) @binding(0) var t_irradiance: texture_2d<f32>;
+@group(2) @binding(1) var s_irradiance: sampler;
+@group(2) @binding(2) var t_prefiltered_0: texture_2d<f32>;
+@group(2) @binding(3) var t_prefiltered_1: texture_2d<f32>;
+@group(2) @binding(4) var t_prefiltered_2: texture_2d<f32>;
+@group(2) @binding(5) var t_prefiltered_3: texture_2d<f32>;
+@group(2) @binding(6) var t_prefiltered_4: texture_2d<f32>;
+@group(2) @binding(7) var s_prefiltered: sampler;
+@group(2) @binding(8) var t_brdf_lut: texture_2d<f32>;
+@group(2) @binding(9) var s_brdf_lut: sampler;
+
+fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
+    let r_scaled = clamp(roughness, 0.0, 1.0) * 4.0;
+    let idx = i32(floor(r_scaled));
+    let frac = r_scaled - f32(idx);
+    
+    var c0 = vec3<f32>(0.0);
+    var c1 = vec3<f32>(0.0);
+    
+    if (idx <= 0) {
+        c0 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 1) {
+        c0 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 2) {
+        c0 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 3) {
+        c0 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    } else {
+        c0 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+    }
+    
+    if (idx < 0) {
+        c1 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 0) {
+        c1 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 1) {
+        c1 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 2) {
+        c1 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    } else {
+        c1 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+    }
+    
+    return mix(c0, c1, frac);
+}
+
+fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
+    return pow(srgb, vec3<f32>(2.2));
+}
+
 @fragment
 fn main(
     in: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> @location(0) vec4<f32> {
-    let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
+    let bc_raw = textureSample(t_base_color, s_base_color, in.uv);
+    let bc_tex = vec4<f32>(srgb_to_linear(bc_raw.rgb), bc_raw.a);
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
-    let em_tex = textureSample(t_emissive, s_emissive, in.uv);
+    let em_raw = textureSample(t_emissive, s_emissive, in.uv);
+    let em_tex = vec4<f32>(srgb_to_linear(em_raw.rgb), em_raw.a);
 
     let albedo_alpha = material.base_color.a * bc_tex.a;
     let is_masked = (material.flags & 2u) != 0u;
@@ -71,6 +123,7 @@ fn main(
 
     let world_pos = in.world_position.xyz;
     let V = normalize(camera.eye_pos - world_pos);
+    let NdotV = max(dot(mapped_normal, V), 0.0);
     
     let F0 = mix(vec3<f32>(0.04), albedo, metallic);
 
@@ -78,7 +131,21 @@ fn main(
     
     // {LIGHT_EVALUATION}
     
-    let ambient = vec3<f32>(0.03) * albedo;
+    // Image-Based Lighting (IBL)
+    let uv_n = directionToEquirectangularUV(mapped_normal);
+    let irradiance = textureSampleLevel(t_irradiance, s_irradiance, uv_n, 0.0).rgb;
+    
+    let F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+    let kD_ibl = (vec3<f32>(1.0) - F_ibl) * (1.0 - metallic);
+    let diffuse_ibl = kD_ibl * irradiance * albedo;
+    
+    let R = reflect(-V, mapped_normal);
+    let uv_r = directionToEquirectangularUV(R);
+    let prefiltered_color = sample_prefiltered(uv_r, roughness);
+    let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
+    let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);
+    
+    let ambient = diffuse_ibl + specular_ibl;
     let linear_color = Lo + ambient + emissive;
     
     let is_unlit = (material.flags & 1u) != 0u;

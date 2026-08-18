@@ -3,10 +3,10 @@ use crate::ir::{DtnOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
-use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize, DtyVec3};
+use runtime::operations::prelude::{DataType, DtyBool, DtyImage, DtyImageSize, DtyPath, DtyVec3};
 use std::path::PathBuf;
 use utils::Result;
-use values::prelude::{ValueMetadata, Vec3Metadata};
+use values::prelude::{BoolMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
 /// Outputs the lit image. The camera pins are left for the caller to feed - see
@@ -20,6 +20,10 @@ pub struct DtnScene {
     pub orbit: InputPin<DtyVec3>,
     /// The world-space point the camera looks at.
     pub target: InputPin<DtyVec3>,
+    /// Path to the HDR environment map used for image-based lighting.
+    pub lighting: InputPin<DtyPath>,
+    /// Whether the background skybox is rendered.
+    pub render_skybox: InputPin<DtyBool>,
     path: PathBuf,
 }
 
@@ -35,6 +39,13 @@ impl Default for DtnScene {
         scene.orbit.metadata = Some(ValueMetadata::Vec3(Vec3Metadata {
             default: glam::Vec3::new(1.0, 0.0, 90.0),
             ..Default::default()
+        }));
+        scene.lighting.metadata = Some(ValueMetadata::Path(PathMetadata {
+            default: PathBuf::from("src/model_tests/lightroom_14b.hdr"),
+        }));
+        scene.render_skybox.metadata = Some(ValueMetadata::Bool(BoolMetadata {
+            default: false,
+            identity: None,
         }));
         scene
     }
@@ -60,6 +71,8 @@ impl TypedDataNode for DtnScene {
         let render_size = self.render_size.require_producer()?;
         let orbit = self.orbit.require_producer()?;
         let target = self.target.require_producer()?;
+        let lighting = self.lighting.require_producer()?;
+        let render_skybox = self.render_skybox.require_producer()?;
 
         let camera = {
             let mut camera = DtnOrbitCamera::new();
@@ -73,6 +86,9 @@ impl TypedDataNode for DtnScene {
         renderer.render_size.connect(render_size);
         renderer.view_proj.connect(camera.view_proj);
         renderer.eye_pos.connect(camera.eye_pos);
+        renderer.inv_view_proj.connect(camera.inv_view_proj);
+        renderer.lighting.connect(lighting);
+        renderer.render_skybox.connect(render_skybox);
         graph.add_node(renderer)
     }
 }
