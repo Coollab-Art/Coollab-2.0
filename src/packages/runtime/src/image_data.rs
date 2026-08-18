@@ -19,6 +19,8 @@ impl ColorSpace {
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
             ColorSpace::Srgb => wgpu::TextureFormat::Rgba8Unorm,
+            // TODO(ColorSpace): this is a temporary fix to make hdr look correct, find a better solution
+            // (used to be Rgba8Unorm instead of Rgba32Float but we need the extra precision for HDR)
             ColorSpace::LinearRgb => wgpu::TextureFormat::Rgba32Float,
         }
     }
