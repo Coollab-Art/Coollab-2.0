@@ -139,10 +139,8 @@ impl Variant {
     /// The size an image test renders this variant at. 128x96 is right for almost
     /// every test, so declaring one is the exception - see `guidelines/testing.md`.
     pub fn render_size(&self) -> ImageSize {
-        ImageSize {
-            width: self.width.unwrap_or(128),
-            height: self.height.unwrap_or(96),
-        }
+        ImageSize::new(self.width.unwrap_or(128), self.height.unwrap_or(96))
+            .expect("the declared render size must be a valid image size")
     }
 
     /// The keys this variant declares that only mean something for an image test,

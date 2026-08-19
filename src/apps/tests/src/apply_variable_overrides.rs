@@ -60,19 +60,12 @@ fn apply_json_to_value(
         ValueWithMetadata::Float(value, _meta) => {
             value.0 = json_value
                 .as_f64()
-                .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?
-                as f32;
+                .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?;
         }
         ValueWithMetadata::Int(value, _meta) => {
             value.0 = json_value
                 .as_i64()
-                .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?
-                as i32;
-        }
-        ValueWithMetadata::Uint(value, _meta) => {
-            value.0 = json_value.as_u64().ok_or_else(|| {
-                format!("Expected a non-negative integer for Uint variable, got {json_value}")
-            })? as u32;
+                .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?;
         }
         ValueWithMetadata::Enum(value, meta) => {
             // A number selects by value (`as_int` - what the shader reads); a
@@ -80,7 +73,7 @@ fn apply_json_to_value(
             // sends it to the shader anyways), but an off-list label is a
             // typo and gives a hard error.
             if let Some(as_int) = json_value.as_i64() {
-                *value = EnumValue::from_int(as_int as i32, &meta.options);
+                *value = EnumValue::from_int(as_int, &meta.options);
             } else if let Some(label) = json_value.as_str() {
                 let resolved = EnumValue::from_label(label, &meta.options)
                     .map_err(|error| format!("Enum variable {error}"))?;
@@ -109,57 +102,47 @@ fn apply_json_to_value(
             }
         }
         ValueWithMetadata::Vec2(value, _meta) => {
-            value.0 = glam::Vec2::from_array(floats(json_value, "Vec2")?);
+            value.0 = glam::DVec2::from_array(floats(json_value, "Vec2")?);
         }
         ValueWithMetadata::Vec3(value, _meta) => {
-            value.0 = glam::Vec3::from_array(floats(json_value, "Vec3")?);
+            value.0 = glam::DVec3::from_array(floats(json_value, "Vec3")?);
         }
         ValueWithMetadata::Vec4(value, _meta) => {
-            value.0 = glam::Vec4::from_array(floats(json_value, "Vec4")?);
+            value.0 = glam::DVec4::from_array(floats(json_value, "Vec4")?);
         }
         ValueWithMetadata::IVec2(value, _meta) => {
-            value.0 = glam::IVec2::from_array(ints(json_value, "IVec2")?);
+            value.0 = glam::I64Vec2::from_array(ints(json_value, "IVec2")?);
         }
         ValueWithMetadata::IVec3(value, _meta) => {
-            value.0 = glam::IVec3::from_array(ints(json_value, "IVec3")?);
+            value.0 = glam::I64Vec3::from_array(ints(json_value, "IVec3")?);
         }
         ValueWithMetadata::IVec4(value, _meta) => {
-            value.0 = glam::IVec4::from_array(ints(json_value, "IVec4")?);
-        }
-        ValueWithMetadata::UVec2(value, _meta) => {
-            value.0 = glam::UVec2::from_array(uints(json_value, "UVec2")?);
-        }
-        ValueWithMetadata::UVec3(value, _meta) => {
-            value.0 = glam::UVec3::from_array(uints(json_value, "UVec3")?);
-        }
-        ValueWithMetadata::UVec4(value, _meta) => {
-            value.0 = glam::UVec4::from_array(uints(json_value, "UVec4")?);
+            value.0 = glam::I64Vec4::from_array(ints(json_value, "IVec4")?);
         }
         ValueWithMetadata::Mat3(value, _meta) => {
-            value.0 = glam::Mat3::from_cols_array_2d(&matrix_columns(json_value, "Mat3")?);
+            value.0 = glam::DMat3::from_cols_array_2d(&matrix_columns(json_value, "Mat3")?);
         }
         ValueWithMetadata::Mat4(value, _meta) => {
-            value.0 = glam::Mat4::from_cols_array_2d(&matrix_columns(json_value, "Mat4")?);
+            value.0 = glam::DMat4::from_cols_array_2d(&matrix_columns(json_value, "Mat4")?);
         }
         ValueWithMetadata::Color(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "Color")?;
-            (value.r, value.g, value.b, value.a) = (r, g, b, a);
+            (value.r, value.g, value.b, value.a) = (r as f32, g as f32, b as f32, a as f32);
         }
         ValueWithMetadata::Date(value, _meta) => {
             // [year, month, day, seconds].
-            value.0 = glam::Vec4::from_array(floats(json_value, "Date")?);
+            value.0 = glam::DVec4::from_array(floats(json_value, "Date")?);
         }
         ValueWithMetadata::Time(value, _meta) => {
             let seconds = json_value
                 .as_f64()
-                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?
-                as f32;
-            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
+                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?;
+            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds as f32));
         }
         ValueWithMetadata::FrameIndex(value, _meta) => {
             let frame_index = json_value.as_i64().ok_or_else(|| {
                 format!("Expected an integer for FrameIndex variable, got {json_value}")
-            })? as i32;
+            })?;
             value.set_frame_index(frame_index);
         }
         ValueWithMetadata::String(value, _meta) => {
@@ -175,8 +158,11 @@ fn apply_json_to_value(
             *value = PathValue::new(path);
         }
         ValueWithMetadata::ImageSize(value, _meta) => {
-            let [width, height] = uints(json_value, "ImageSize")?;
-            value.0 = utils::ImageSize { width, height };
+            let [width, height] = ints(json_value, "ImageSize")?;
+            let dimension = |value: i64| {
+                u32::try_from(value).map_err(|_| format!("{value} is not a valid image dimension"))
+            };
+            value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
     }
 
@@ -207,28 +193,15 @@ fn numeric_components<const N: usize, T>(
 fn floats<const N: usize>(
     json_value: &serde_json::Value,
     type_name: &str,
-) -> utils::Result<[f32; N]> {
-    numeric_components(json_value, type_name, |item| {
-        item.as_f64().map(|f| f as f32)
-    })
+) -> utils::Result<[f64; N]> {
+    numeric_components(json_value, type_name, serde_json::Value::as_f64)
 }
 
 fn ints<const N: usize>(
     json_value: &serde_json::Value,
     type_name: &str,
-) -> utils::Result<[i32; N]> {
-    numeric_components(json_value, type_name, |item| {
-        item.as_i64().map(|i| i as i32)
-    })
-}
-
-fn uints<const N: usize>(
-    json_value: &serde_json::Value,
-    type_name: &str,
-) -> utils::Result<[u32; N]> {
-    numeric_components(json_value, type_name, |item| {
-        item.as_u64().map(|u| u as u32)
-    })
+) -> utils::Result<[i64; N]> {
+    numeric_components(json_value, type_name, serde_json::Value::as_i64)
 }
 
 /// Parse an `N`x`N` matrix written **row-major** (`[[m00, m01, ..], [m10, ..], ..]`
@@ -237,14 +210,14 @@ fn uints<const N: usize>(
 fn matrix_columns<const N: usize>(
     json_value: &serde_json::Value,
     type_name: &str,
-) -> utils::Result<[[f32; N]; N]> {
+) -> utils::Result<[[f64; N]; N]> {
     let rows = json_value.as_array().ok_or_else(|| {
         format!("Expected an array of rows for {type_name} variable, got {json_value}")
     })?;
     if rows.len() != N {
         return Err(format!("{type_name} variable expects {N} rows, got {}", rows.len()).into());
     }
-    let mut columns = [[0.0f32; N]; N];
+    let mut columns = [[0.0f64; N]; N];
     for (r, row) in rows.iter().enumerate() {
         let row = floats::<N>(row, type_name)?;
         for (c, element) in row.into_iter().enumerate() {
@@ -263,7 +236,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, label)| EnumOption {
-                as_int: i as i32,
+                as_int: i as i64,
                 as_string: (*label).to_owned(),
             })
             .collect();
@@ -319,10 +292,10 @@ mod tests {
 
     #[test]
     fn uint_override_reads_a_non_negative_integer() {
-        let mut value = ValueWithMetadata::Uint(UintValue(0), UintMetadata::default());
+        let mut value = ValueWithMetadata::Int(IntValue(0), IntMetadata::default());
         apply_json_to_value(&mut value, &serde_json::json!(42)).unwrap();
         match value {
-            ValueWithMetadata::Uint(value, _) => assert_eq!(value.0, 42),
+            ValueWithMetadata::Int(value, _) => assert_eq!(value.0, 42),
             _ => unreachable!(),
         }
     }
@@ -330,10 +303,10 @@ mod tests {
     #[test]
     fn ivec3_override_reads_an_integer_array() {
         let mut value =
-            ValueWithMetadata::IVec3(IVec3Value(glam::IVec3::ZERO), IVec3Metadata::default());
+            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
         apply_json_to_value(&mut value, &serde_json::json!([1, -2, 3])).unwrap();
         match value {
-            ValueWithMetadata::IVec3(value, _) => assert_eq!(value.0, glam::IVec3::new(1, -2, 3)),
+            ValueWithMetadata::IVec3(value, _) => assert_eq!(value.0, glam::I64Vec3::new(1, -2, 3)),
             _ => unreachable!(),
         }
     }
@@ -343,7 +316,7 @@ mod tests {
     #[test]
     fn mat3_override_reads_row_major_rows() {
         let mut value =
-            ValueWithMetadata::Mat3(Mat3Value(glam::Mat3::ZERO), Mat3Metadata::default());
+            ValueWithMetadata::Mat3(Mat3Value(glam::DMat3::ZERO), Mat3Metadata::default());
         apply_json_to_value(
             &mut value,
             &serde_json::json!([[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]]),
@@ -361,7 +334,7 @@ mod tests {
     #[test]
     fn vector_override_with_wrong_length_errors() {
         let mut value =
-            ValueWithMetadata::IVec3(IVec3Value(glam::IVec3::ZERO), IVec3Metadata::default());
+            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
         assert!(apply_json_to_value(&mut value, &serde_json::json!([1, 2])).is_err());
     }
 

@@ -72,7 +72,10 @@ impl ShaderInterface {
                     wgpu::BindingType::Buffer { .. } => {
                         let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                         for field in &ubo_layout.fields {
-                            inputs.push(InputPin::new_typed(field.name.clone(), field.data_type));
+                            inputs.push(InputPin::new_typed(
+                                field.name.clone(),
+                                field.shader_type.authoring_data_type(),
+                            ));
                         }
                         ubos.push(UboBinding {
                             group_index,

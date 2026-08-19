@@ -303,19 +303,14 @@ fn apply_action(
 pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
     match value {
         ValueWithMetadata::Float(value, meta) => {
-            let min = meta.min_or_fallback() as f64;
-            let max = meta.max_or_fallback() as f64;
-            value.0 = (min + normalized_value * (max - min)) as f32;
+            let min = meta.min_or_fallback();
+            let max = meta.max_or_fallback();
+            value.0 = min + normalized_value * (max - min);
         }
         ValueWithMetadata::Int(value, meta) => {
-            let min = meta.min_or_fallback() as i64;
-            let max = meta.max_or_fallback() as i64;
-            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
-        }
-        ValueWithMetadata::Uint(value, meta) => {
-            let min = meta.min_or_fallback() as i64;
-            let max = meta.max_or_fallback() as i64;
-            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as u32;
+            let min = meta.min_or_fallback();
+            let max = meta.max_or_fallback();
+            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max);
         }
         ValueWithMetadata::Bool(value, _) => {
             value.0 = normalized_value >= 0.5;
@@ -336,9 +331,6 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::IVec2(_, _)
         | ValueWithMetadata::IVec3(_, _)
         | ValueWithMetadata::IVec4(_, _)
-        | ValueWithMetadata::UVec2(_, _)
-        | ValueWithMetadata::UVec3(_, _)
-        | ValueWithMetadata::UVec4(_, _)
         | ValueWithMetadata::Mat3(_, _)
         | ValueWithMetadata::Mat4(_, _)
         | ValueWithMetadata::Color(_, _)
@@ -348,7 +340,7 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::String(_, _)
         | ValueWithMetadata::Path(_, _)
         | ValueWithMetadata::ImageSize(_, _) => {
-            return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Uint, Bool, Enum and Event variables".into());
+            return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables".into());
         }
     }
     Ok(())

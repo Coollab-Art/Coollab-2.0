@@ -75,7 +75,7 @@ fn main() -> @location(0) vec4f {
         pass.render_size.connect(render_size);
         // Bufferless triangle (positions hardcoded in the vertex shader).
         pass.vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
         pass.add_color_attachment("color", color_attachment);
         graph.add_node(pass)
     };

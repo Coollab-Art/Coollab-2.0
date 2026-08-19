@@ -83,10 +83,7 @@ impl AppState {
             &surface,
             &device,
             &surface_caps,
-            ImageSize {
-                width: size.width,
-                height: size.height,
-            },
+            ImageSize::new_clamped(size.width, size.height),
         );
 
         let egui_ctx = egui::Context::default();

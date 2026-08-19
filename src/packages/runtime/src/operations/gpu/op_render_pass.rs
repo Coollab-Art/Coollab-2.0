@@ -16,10 +16,10 @@ pub struct OpRenderPassDesc {
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
-    pub vertex_start: Option<InputPin<DtyUint>>,
-    pub vertex_end: InputPin<DtyUint>,
-    pub instance_start: Option<InputPin<DtyUint>>,
-    pub instance_end: Option<InputPin<DtyUint>>,
+    pub vertex_start: Option<InputPin<DtyInt>>,
+    pub vertex_end: InputPin<DtyInt>,
+    pub instance_start: Option<InputPin<DtyInt>>,
+    pub instance_end: Option<InputPin<DtyInt>>,
 }
 
 impl OpRenderPassDesc {
@@ -145,16 +145,16 @@ impl OpRenderPassDesc {
                 (None, None, None)
             };
 
-        let vertex_end = ctx.resolve_uint(&self.vertex_end, "vertex_end")?;
+        let vertex_end = ctx.resolve_count(&self.vertex_end, "vertex_end")?;
         let vertex_start = ctx
-            .resolve_optional_uint(&self.vertex_start, "vertex_start")?
+            .resolve_optional_count(&self.vertex_start, "vertex_start")?
             .unwrap_or(0);
         // No pin = the identity range: a single, non-instanced draw.
         let instance_start = ctx
-            .resolve_optional_uint(&self.instance_start, "instance_start")?
+            .resolve_optional_count(&self.instance_start, "instance_start")?
             .unwrap_or(0);
         let instance_end = ctx
-            .resolve_optional_uint(&self.instance_end, "instance_end")?
+            .resolve_optional_count(&self.instance_end, "instance_end")?
             .unwrap_or(1);
 
         // Render pass + mipmap generation

@@ -3,11 +3,11 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, VertexAttributes};
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyUint, ShaderStage,
+    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyInt, ShaderStage,
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::UintValue;
+use values::prelude::IntValue;
 
 /// One draw of one mesh, as a composite node - the vertex-buffer sibling of
 /// `DtnAllInOneFullscreenPass`. `new` reflects both shader stages: the bind-group
@@ -49,10 +49,10 @@ pub struct DtnAllInOneMeshPass {
     /// The drawn range. All four absent by default, and the pass then draws
     /// every vertex and instance its buffers hold; connect one to draw a
     /// sub-range, or to animate it from a variable.
-    pub(crate) vertex_start: Option<InputPin<DtyUint>>,
-    pub(crate) vertex_end: Option<InputPin<DtyUint>>,
-    pub(crate) instance_start: Option<InputPin<DtyUint>>,
-    pub(crate) instance_end: Option<InputPin<DtyUint>>,
+    pub(crate) vertex_start: Option<InputPin<DtyInt>>,
+    pub(crate) vertex_end: Option<InputPin<DtyInt>>,
+    pub(crate) instance_start: Option<InputPin<DtyInt>>,
+    pub(crate) instance_end: Option<InputPin<DtyInt>>,
     pub indices: Option<Vec<u32>>,
     vertex_wgsl: String,
     fragment_wgsl: String,
@@ -368,7 +368,7 @@ impl TypedDataNode for DtnAllInOneMeshPass {
             }
             render_pass.vertex_end.connect(match self.vertex_end {
                 Some(pin) => draw_range_producer(&pin)?,
-                None => graph.add_node(DtnConstant::new(UintValue(element_count))),
+                None => graph.add_node(DtnConstant::new(IntValue(element_count.into()))),
             });
             if let Some(pin) = self.instance_start {
                 render_pass.set_instance_start(draw_range_producer(&pin)?);
@@ -378,8 +378,9 @@ impl TypedDataNode for DtnAllInOneMeshPass {
                     render_pass.set_instance_end(draw_range_producer(&pin)?);
                 }
                 (None, Some(instances)) => {
-                    render_pass
-                        .set_instance_end(graph.add_node(DtnConstant::new(UintValue(instances))));
+                    render_pass.set_instance_end(
+                        graph.add_node(DtnConstant::new(IntValue(instances.into()))),
+                    );
                 }
                 // No instanced buffer and no override: leave it absent, and the
                 // pass draws its single implicit instance.
@@ -395,7 +396,7 @@ impl TypedDataNode for DtnAllInOneMeshPass {
 /// The producer wired into an optional draw-range pin. Absent (`None`) is how the
 /// caller says "draw everything", so a pin that exists and is unplugged is a
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
-fn draw_range_producer(pin: &InputPin<DtyUint>) -> Result<OutputPin<DtyUint>> {
+fn draw_range_producer(pin: &InputPin<DtyInt>) -> Result<OutputPin<DtyInt>> {
     pin.producer().ok_or_else(|| {
         format!(
             "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",
@@ -953,7 +954,7 @@ fn main() -> GBuffer {
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::ONE))))
+                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::ONE))))
                 .unwrap();
             pass.input_pin("roughness")
                 .unwrap()
@@ -961,7 +962,7 @@ fn main() -> GBuffer {
                 .unwrap();
             pass.input_pin("view_proj")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Mat4Value(glam::Mat4::IDENTITY))))
+                .connect(graph.add_node(DtnConstant::new(Mat4Value(glam::DMat4::IDENTITY))))
                 .unwrap();
             // Interleaved, so codegen sees a multi-attribute layout too.
             pass.add_vertex_buffer(

@@ -142,8 +142,8 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             format!(
                 "  {}: {name} ({}x{})",
                 "PREVIEW".cyan(),
-                rendered_size.width,
-                rendered_size.height,
+                rendered_size.width(),
+                rendered_size.height(),
             )
         }),
         TestOutcome::Preview(PreviewOutcome::Text(text)) => {

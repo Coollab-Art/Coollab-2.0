@@ -1,5 +1,8 @@
 ## Tests
 
+- when several refs from our source are not the same, do we dump all of them in tmp ?
+- and it seems to be a bug , when you try to --create-refs for a multisource test it says ref does not exist and you should create it with --create-refs
+
 - setup tests for all the new features
   - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
@@ -13,9 +16,7 @@
 
 ### Cleanups
 
-- remove the Boundary port term, its just a normal input pin no ?
-
-- should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
+- move tests folder outside of apps, and move test-pattern-generator inside tests
 
 - only pass texture size if the ISF shader actually needs it?
 
@@ -47,6 +48,8 @@ pub type OpComputePass = OpComputePassDesc;
 
 ### 3D renderer
 
+- need to support various textrure fomat (rgba8, rgba_float32 etc) for hdr textures
+
 - really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
 
 - **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
@@ -66,7 +69,7 @@ pub type OpComputePass = OpComputePassDesc;
 - Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
 - Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
 
-- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike UVec2)
+- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike IVec2 - and `Uint`/`UVec2` no longer exist at all, see [[Variable]])
   - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
   - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin** (EDIT: now that we have DataGraph/Node, maybe the semantic only lives there and not on the IrGraph, which makes it more okay ?)
 
@@ -210,7 +213,7 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - make a crate with all our wrapper ui on top of egui, so we can reuse it in all gui apps (test app? player?)
 - Coollab on Raspberry Pi !
   - [This model is the cheapest](https://raspberrypi.dk/en/product/raspberry-pi-5-1gb/), just need to check if 1GB of Ram is enough to run Coollab (especially when loading some images, and doing some python cpu stuff (can we run python on raspberry ? Or do we stay limited to Lua ?)) NB: all Raspberry 5 have the same GPU
-  - Dow e need to make a build of Coollafor RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
+  - Dow e need to make a build of Coollab for RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
 - Output cleanup:
   - remove or fix Screen mode
   - configure color space

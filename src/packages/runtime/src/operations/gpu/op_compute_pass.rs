@@ -29,10 +29,10 @@ pub struct OpComputePassDesc {
     /// holds storage textures.
     pub storage_group_layouts: Vec<(u32, InputPin<DtyBindGroupLayout>)>,
     pub storage_outputs: Vec<StorageOutputDesc>,
-    pub workgroup_count_x: InputPin<DtyUint>,
+    pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
-    pub workgroup_count_y: Option<InputPin<DtyUint>>,
-    pub workgroup_count_z: Option<InputPin<DtyUint>>,
+    pub workgroup_count_y: Option<InputPin<DtyInt>>,
+    pub workgroup_count_z: Option<InputPin<DtyInt>>,
 }
 
 impl OpComputePassDesc {
@@ -108,12 +108,12 @@ impl OpComputePassDesc {
 
         let storage_bind_groups = self.build_storage_bind_groups(ctx, &output_views)?;
 
-        let workgroup_count_x = ctx.resolve_uint(&self.workgroup_count_x, "workgroup_count_x")?;
+        let workgroup_count_x = ctx.resolve_count(&self.workgroup_count_x, "workgroup_count_x")?;
         let workgroup_count_y = ctx
-            .resolve_optional_uint(&self.workgroup_count_y, "workgroup_count_y")?
+            .resolve_optional_count(&self.workgroup_count_y, "workgroup_count_y")?
             .unwrap_or(1);
         let workgroup_count_z = ctx
-            .resolve_optional_uint(&self.workgroup_count_z, "workgroup_count_z")?
+            .resolve_optional_count(&self.workgroup_count_z, "workgroup_count_z")?
             .unwrap_or(1);
 
         {

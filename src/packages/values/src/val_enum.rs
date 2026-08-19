@@ -11,7 +11,7 @@ use std::hash::Hasher;
 /// See `86-Enum Value Model.md` (and `58-MIDI Controller.md`, `85-IrGraph and OpList.md`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EnumValue {
-    as_int: Option<i32>,
+    as_int: Option<i64>,
     as_string: Option<String>,
 }
 
@@ -70,7 +70,7 @@ impl EnumValue {
     /// rejected: the ISF spec passes it to the shader anyways. Duplicate
     /// ints resolve to the first match's label (the label is display-only; the
     /// shader reads the int either way).
-    pub fn from_int(as_int: i32, options: &[EnumOption]) -> Self {
+    pub fn from_int(as_int: i64, options: &[EnumOption]) -> Self {
         let as_string = options
             .iter()
             .find(|option| option.as_int == as_int)
@@ -83,7 +83,7 @@ impl EnumValue {
 
     /// The underlying int sent to shaders, if known. `None` for a label-only
     /// selection (a rust-native enum, or a label with no matching option).
-    pub fn as_int(&self) -> Option<i32> {
+    pub fn as_int(&self) -> Option<i64> {
         self.as_int
     }
 
@@ -113,7 +113,7 @@ impl EnumValue {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EnumOption {
-    pub as_int: i32,
+    pub as_int: i64,
     pub as_string: String,
 }
 
@@ -155,7 +155,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
             .iter()
             .enumerate()
             .map(|(index, variant)| EnumOption {
-                as_int: index as i32,
+                as_int: index as i64,
                 as_string: variant.label().to_owned(),
             })
             .collect()
@@ -232,7 +232,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
 mod tests {
     use super::*;
 
-    fn make_options(values: &[(i32, &str)]) -> Vec<EnumOption> {
+    fn make_options(values: &[(i64, &str)]) -> Vec<EnumOption> {
         values
             .iter()
             .map(|(as_int, as_string)| EnumOption {

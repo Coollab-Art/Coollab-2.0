@@ -27,6 +27,7 @@ mod operation_desc;
 mod pin;
 pub mod prelude;
 mod rt_function_desc;
+mod shader_type;
 mod source;
 mod text;
 mod typed_value;

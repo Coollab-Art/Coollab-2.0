@@ -385,7 +385,7 @@ impl Runtime {
                     value.set_time_in_nanoseconds_i64(t);
                     return;
                 }
-                let speed = (metadata.speed * global_time_speed) as f64;
+                let speed = metadata.speed * global_time_speed;
                 let delta_nanos = match metadata.timestep {
                     TimestepMode::Realtime => real_delta_time_in_nanoseconds,
                     TimestepMode::Fixed {
@@ -418,11 +418,11 @@ impl Runtime {
     /// so shaders see the current date even when simulation time is paused.
     fn update_date(variables: &mut dyn VariableStore) {
         let now = chrono::Local::now();
-        let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f32
-            + chrono::Timelike::nanosecond(&now) as f32 / 1_000_000_000.0;
-        let year = chrono::Datelike::year(&now) as f32;
-        let month = chrono::Datelike::month(&now) as f32;
-        let day = chrono::Datelike::day(&now) as f32;
+        let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f64
+            + chrono::Timelike::nanosecond(&now) as f64 / 1_000_000_000.0;
+        let year = chrono::Datelike::year(&now) as f64;
+        let month = chrono::Datelike::month(&now) as f64;
+        let day = chrono::Datelike::day(&now) as f64;
 
         variables.for_each_mut(&mut |_, named_variable| {
             if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value
@@ -485,7 +485,7 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::MultiChannelBufferToImage(_)
         | OperationDesc::Convert(_)
         | OperationDesc::ConvertTimeToFloat(_)
-        | OperationDesc::ConvertFloatToUint(_)
+        | OperationDesc::ConvertFloatToInt(_)
         | OperationDesc::OrbitCamera(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)

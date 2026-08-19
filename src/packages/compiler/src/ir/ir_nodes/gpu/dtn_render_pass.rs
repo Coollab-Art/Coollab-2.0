@@ -32,12 +32,12 @@ pub struct DtnRenderPass {
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     /// The (inclusive) lower bound of the drawn range. Unset = 0.
-    pub(crate) vertex_start: Option<InputPin<DtyUint>>,
+    pub(crate) vertex_start: Option<InputPin<DtyInt>>,
     /// The (exclusive) upper bound of the drawn range.
     /// When vertex_start is not set or set to 0, this corresponds to the number of vertices drawn.
-    pub vertex_end: InputPin<DtyUint>,
-    pub(crate) instance_start: Option<InputPin<DtyUint>>,
-    pub(crate) instance_end: Option<InputPin<DtyUint>>,
+    pub vertex_end: InputPin<DtyInt>,
+    pub(crate) instance_start: Option<InputPin<DtyInt>>,
+    pub(crate) instance_end: Option<InputPin<DtyInt>>,
 }
 
 impl DtnRenderPass {

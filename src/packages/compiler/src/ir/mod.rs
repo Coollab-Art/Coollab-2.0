@@ -74,7 +74,7 @@ pub enum IrNode {
     MultiChannelBufferToImage(DtnMultiChannelBufferToImage),
     Convert(ConvertNode),
     ConvertTimeToFloat(DtnConvertTimeToFloat),
-    ConvertFloatToUint(DtnConvertFloatToUint),
+    ConvertFloatToInt(DtnConvertFloatToInt),
     Switcher(DtnSwitcher),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<DtnOrbitCamera>),
@@ -129,7 +129,7 @@ macro_rules! with_node {
             IrNode::MultiChannelBufferToImage($node) => $body,
             IrNode::Convert($node) => $body,
             IrNode::ConvertTimeToFloat($node) => $body,
-            IrNode::ConvertFloatToUint($node) => $body,
+            IrNode::ConvertFloatToInt($node) => $body,
             IrNode::Switcher($node) => $body,
             IrNode::OrbitCamera($node) => $body,
             IrNode::AudioInput($node) => $body,

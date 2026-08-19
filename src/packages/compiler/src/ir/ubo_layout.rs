@@ -1,4 +1,4 @@
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::ShaderType;
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
 /// shader's block declaration at graph-build time. Consumed at codegen (each
@@ -18,6 +18,6 @@ pub struct UboField {
     pub name: String,
     /// Byte offset inside the buffer.
     pub offset: u32,
-    /// The field's GLSL representation type (reflected from the shader)
-    pub data_type: DataType,
+    /// The type the shader declared this field as (reflected from it).
+    pub shader_type: ShaderType,
 }

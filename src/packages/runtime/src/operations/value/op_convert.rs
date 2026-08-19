@@ -46,44 +46,38 @@ impl Operation for OpConvertDesc {
 /// The single source of truth for value conversions; keep `is_convertible` in sync.
 pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
     match (value, to) {
-        (Value::ImageSize(size), DataType::Vec2) => Ok(Value::Vec2(Vec2Value(glam::Vec2::new(
-            size.0.width as f32,
-            size.0.height as f32,
+        (Value::ImageSize(size), DataType::Vec2) => Ok(Value::Vec2(Vec2Value(glam::DVec2::new(
+            size.0.width() as f64,
+            size.0.height() as f64,
         )))),
         (Value::ImageSize(size), DataType::IVec2) => Ok(Value::IVec2(IVec2Value(
-            glam::IVec2::new(size.0.width as i32, size.0.height as i32),
+            glam::I64Vec2::new(size.0.width().into(), size.0.height().into()),
         ))),
-        (Value::Int(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f32))),
-        (Value::Uint(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f32))),
+        (Value::Int(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f64))),
         (Value::Bool(value), DataType::Float) => {
             Ok(Value::Float(FloatValue(if value.0 { 1. } else { 0. })))
-        }
-        (Value::Bool(value), DataType::Uint) => {
-            Ok(Value::Uint(UintValue(if value.0 { 1 } else { 0 })))
         }
         (Value::Bool(value), DataType::Int) => {
             Ok(Value::Int(IntValue(if value.0 { 1 } else { 0 })))
         }
-        (Value::Event(value), DataType::Uint) => Ok(Value::Uint(UintValue(if value.triggered() {
-            1
-        } else {
-            0
-        }))),
         (Value::Event(value), DataType::Int) => {
             Ok(Value::Int(IntValue(if value.triggered() { 1 } else { 0 })))
         }
         (Value::Enum(value), DataType::Int) => Ok(Value::Int(IntValue(enum_as_int(value)))),
         (Value::Enum(value), DataType::Float) => {
-            Ok(Value::Float(FloatValue(enum_as_int(value) as f32)))
+            Ok(Value::Float(FloatValue(enum_as_int(value) as f64)))
         }
         (Value::FrameIndex(value), DataType::Int) => Ok(Value::Int(IntValue(value.frame_index()))),
-        (Value::FrameIndex(value), DataType::Uint) => {
-            Ok(Value::Uint(UintValue(value.frame_index() as u32)))
-        }
+        (Value::IVec2(value), DataType::Vec2) => Ok(Value::Vec2(Vec2Value(value.0.as_dvec2()))),
+        (Value::IVec3(value), DataType::Vec3) => Ok(Value::Vec3(Vec3Value(value.0.as_dvec3()))),
+        (Value::IVec4(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(value.0.as_dvec4()))),
         // TODO(Convert) graduates to a dedicated node carrying a colorspace
         // config when one is needed. See `120-Convert Redesign.md`.
-        (Value::Color(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(glam::Vec4::new(
-            value.r, value.g, value.b, value.a,
+        (Value::Color(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(glam::DVec4::new(
+            value.r as f64,
+            value.g as f64,
+            value.b as f64,
+            value.a as f64,
         )))),
         // TODO(Convert) graduates to a dedicated node carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
@@ -102,7 +96,7 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
 /// that lands. See `120-Convert Redesign.md`. Also in the case of ISF we want a
 /// fallback int to match the spec, but probably in other cases this should just
 /// be an Error
-fn enum_as_int(value: &EnumValue) -> i32 {
+fn enum_as_int(value: &EnumValue) -> i64 {
     value.as_int().unwrap_or(87435468)
 }
 
@@ -115,16 +109,15 @@ pub fn is_convertible(from: DataType, to: DataType) -> bool {
         (DataType::ImageSize, DataType::Vec2)
             | (DataType::ImageSize, DataType::IVec2)
             | (DataType::Int, DataType::Float)
-            | (DataType::Uint, DataType::Float)
             | (DataType::Bool, DataType::Float)
-            | (DataType::Bool, DataType::Uint)
             | (DataType::Bool, DataType::Int)
-            | (DataType::Event, DataType::Uint)
             | (DataType::Event, DataType::Int)
             | (DataType::Enum, DataType::Int)
             | (DataType::Enum, DataType::Float)
             | (DataType::FrameIndex, DataType::Int)
-            | (DataType::FrameIndex, DataType::Uint)
+            | (DataType::IVec2, DataType::Vec2)
+            | (DataType::IVec3, DataType::Vec3)
+            | (DataType::IVec4, DataType::Vec4)
             | (DataType::Color, DataType::Vec4)
             | (DataType::Date, DataType::Vec4)
     )
@@ -137,35 +130,17 @@ mod tests {
 
     #[test]
     fn image_size_to_vec2() {
-        let value = Value::ImageSize(ImageSizeValue(ImageSize {
-            width: 1920,
-            height: 1080,
-        }));
+        let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
         let Value::Vec2(Vec2Value(vec2)) = convert_value(&value, DataType::Vec2).unwrap() else {
             panic!("expected a Vec2");
         };
-        assert_eq!(vec2, glam::Vec2::new(1920.0, 1080.0));
+        assert_eq!(vec2, glam::DVec2::new(1920.0, 1080.0));
     }
 
     #[test]
     fn unsupported_pair_errors() {
         let value = Value::Path(PathValue::new("a/b.png"));
         assert!(convert_value(&value, DataType::Image).is_err());
-    }
-
-    #[test]
-    fn bool_converts_to_uint_zero_or_one() {
-        let Value::Uint(UintValue(one)) =
-            convert_value(&Value::Bool(BoolValue(true)), DataType::Uint).unwrap()
-        else {
-            panic!("expected a Uint");
-        };
-        let Value::Uint(UintValue(zero)) =
-            convert_value(&Value::Bool(BoolValue(false)), DataType::Uint).unwrap()
-        else {
-            panic!("expected a Uint");
-        };
-        assert_eq!((one, zero), (1, 0));
     }
 
     #[test]

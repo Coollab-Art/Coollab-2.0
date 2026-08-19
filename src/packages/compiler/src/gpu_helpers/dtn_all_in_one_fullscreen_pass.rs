@@ -8,7 +8,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use std::sync::LazyLock;
 use utils::Result;
-use values::prelude::UintValue;
+use values::prelude::IntValue;
 
 /// The vertex stage every `DtnAllInOneFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
@@ -176,7 +176,7 @@ impl TypedDataNode for DtnAllInOneFullscreenPass {
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass
                 .vertex_end
-                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+                .connect(graph.add_node(DtnConstant::new(IntValue(3))));
             for (group_index, bind_group) in bind_groups {
                 render_pass.add_bind_group(group_index, bind_group);
             }
@@ -354,7 +354,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::ONE))))
+                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::ONE))))
                 .unwrap();
             graph.add_node(pass).unwrap()
         };

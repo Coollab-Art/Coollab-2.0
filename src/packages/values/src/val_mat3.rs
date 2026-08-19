@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Mat3Value(pub glam::Mat3);
+pub struct Mat3Value(pub glam::DMat3);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Mat3Metadata {
-    pub default: glam::Mat3,
+    pub default: glam::DMat3,
 }
 
 impl Mat3Metadata {
@@ -17,7 +17,7 @@ impl Mat3Metadata {
 impl Default for Mat3Metadata {
     fn default() -> Self {
         Self {
-            default: glam::Mat3::IDENTITY,
+            default: glam::DMat3::IDENTITY,
         }
     }
 }

@@ -31,7 +31,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn spelled(graph: &mut DataGraph, value: f32, format: FloatTextFormat) -> OutputPin<DtyString> {
+fn spelled(graph: &mut DataGraph, value: f64, format: FloatTextFormat) -> OutputPin<DtyString> {
     let mut node = DtnFloatToText::new(format);
     node.float
         .connect(graph.add_node(DtnConstant::new(FloatValue(value))));

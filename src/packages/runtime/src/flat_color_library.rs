@@ -36,7 +36,7 @@ impl FlatColorLibrary {
                 ]);
                 ImageData::from_cpu(
                     CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
-                        image::RgbaImage::from_pixel(size.width, size.height, pixel),
+                        image::RgbaImage::from_pixel(size.width(), size.height(), pixel),
                     ))),
                     ColorSpace::Srgb,
                 )

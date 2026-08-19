@@ -219,8 +219,8 @@ impl WgpuContext {
         let Some(surface_config) = &mut self.surface_config else {
             return;
         };
-        surface_config.width = size.width.max(1); // TODO(GPU) the max(1) shouldn't be needed since ImageSize should already guarantee that
-        surface_config.height = size.height.max(1);
+        surface_config.width = size.width();
+        surface_config.height = size.height();
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, surface_config);
         }
@@ -248,8 +248,8 @@ pub fn configure_default_surface(
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format: prefer_non_srgb_surface_format(&capabilities.formats),
-        width: size.width.max(1),
-        height: size.height.max(1),
+        width: size.width(),
+        height: size.height(),
         present_mode: wgpu::PresentMode::Fifo,
         alpha_mode: capabilities.alpha_modes[0],
         view_formats: vec![],

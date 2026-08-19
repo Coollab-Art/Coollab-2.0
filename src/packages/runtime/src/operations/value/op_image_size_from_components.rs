@@ -2,13 +2,13 @@ use crate::prelude::*;
 use utils::ImageSize;
 use values::prelude::*;
 
-/// Each dimension clamped to at least one pixel:
-/// a zero-sized texture is never what the author meant, and the GPU rejects it.
+/// A dimension outside `ImageSize`'s valid range is a user error, surfaced
+/// rather than clamped - the pins carry a `min` so the editor won't offer one.
 #[derive(Debug, Clone)]
 pub struct OpImageSizeFromComponentsDesc {
     pub label: Option<String>,
-    pub width: InputPin<DtyUint>,
-    pub height: InputPin<DtyUint>,
+    pub width: InputPin<DtyInt>,
+    pub height: InputPin<DtyInt>,
 }
 
 impl OpImageSizeFromComponentsDesc {
@@ -25,21 +25,29 @@ impl Operation for OpImageSizeFromComponentsDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let resolve = |from| -> Result<u32> {
+        let resolve = |from, name: &str| -> Result<u32> {
             let value = ctx.resolve_value(from)?;
-            let Value::Uint(component) = &value else {
+            let Value::Int(component) = &value else {
                 return Err(format!(
-                    "image-size component pin fed by non-Uint value {:?} (compiler bug)",
+                    "image-size component pin fed by non-Int value {:?} (compiler bug)",
                     DataType::of_value(&value)
                 )
                 .into());
             };
-            Ok(component.0.max(1))
+            // The pin is a signed 64-bit `Int`, so it can hold values no image
+            // dimension can; `ImageSize::new` only sees the ones that fit.
+            u32::try_from(component.0).map_err(|_| {
+                format!(
+                    "image {name} is {}, which is not a valid dimension",
+                    component.0
+                )
+                .into()
+            })
         };
-        let size = ImageSize {
-            width: resolve(self.width.from)?,
-            height: resolve(self.height.from)?,
-        };
+        let size = ImageSize::new(
+            resolve(self.width.from, "width")?,
+            resolve(self.height.from, "height")?,
+        )?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }
 

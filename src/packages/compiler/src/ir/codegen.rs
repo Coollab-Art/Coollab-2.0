@@ -472,6 +472,7 @@ impl Codegen {
                     uniforms.push(UniformDesc {
                         offset: field.offset,
                         from,
+                        shader_type: field.shader_type,
                     });
                 }
                 op_ref(
@@ -661,10 +662,10 @@ impl Codegen {
                     },
                 )))
             }
-            IrNode::ConvertFloatToUint(op) => {
+            IrNode::ConvertFloatToInt(op) => {
                 let float = self.resolve_pin(view, memo, &op.float)?;
-                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToUint(
-                    OpConvertFloatToUintDesc {
+                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToInt(
+                    OpConvertFloatToIntDesc {
                         label: op.label.clone(),
                         rounding: op.rounding,
                         float: InputPin::new(float),
@@ -748,7 +749,7 @@ impl Codegen {
                     }
                     self.out
                         .variables
-                        .push((source.id.clone(), variable.clone()));
+                        .push((source.id.clone(), (**variable).clone()));
                 }
                 GeneratedNode::Single(OutputPinRef::Source(
                     self.out.add_source(Source::Variable(source.id.clone())),
@@ -1118,7 +1119,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::MultiChannelBufferToImage(_)
         | IrNode::Convert(_)
         | IrNode::ConvertTimeToFloat(_)
-        | IrNode::ConvertFloatToUint(_)
+        | IrNode::ConvertFloatToInt(_)
         | IrNode::Switcher(_)
         | IrNode::OrbitCamera(_)
         | IrNode::AudioInput(_)
@@ -1138,7 +1139,7 @@ fn is_operation(node: &IrNode) -> bool {
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use values::prelude::{ColorValue, IntValue, PathValue, UintValue};
+    use values::prelude::{ColorValue, IntValue, PathValue};
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
@@ -1168,7 +1169,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
             color_attachment.image.connect(image).unwrap();
@@ -1693,7 +1694,7 @@ mod tests {
         render_pass.render_size.connect(render_size);
         render_pass
             .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1832,7 +1833,7 @@ mod tests {
             .connect(graph.add_node(DtnRenderSize));
         render_pass
             .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1965,7 +1966,7 @@ mod tests {
                 .connect(graph.add_node(DtnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+                .connect(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -2044,7 +2045,7 @@ mod tests {
                 .connect(graph.add_node(DtnRenderSize));
             render_pass
                 .vertex_end
-                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+                .connect(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -2221,12 +2222,12 @@ mod tests {
                 UboField {
                     name: "a".to_owned(),
                     offset: 0,
-                    data_type: DataType::Float,
+                    shader_type: ShaderType::Float,
                 },
                 UboField {
                     name: "b".to_owned(),
                     offset: 16,
-                    data_type: DataType::Vec4,
+                    shader_type: ShaderType::Vec4,
                 },
             ],
         };
@@ -2272,7 +2273,7 @@ mod tests {
                 fields: vec![UboField {
                     name: "a".to_owned(),
                     offset: 0,
-                    data_type: DataType::Float,
+                    shader_type: ShaderType::Float,
                 }],
             });
             ubo.uniforms = vec![pin];
@@ -2293,7 +2294,7 @@ mod tests {
             let mut width = DtnImageSizeComponent::new(ImageSizeComponent::Width);
             width.size.connect(graph.add_node(DtnRenderSize));
             let pixels = graph.add_node(width);
-            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
             as_float.input.connect(pixels).unwrap();
             graph.add_node(as_float)
         };
@@ -2394,7 +2395,7 @@ mod tests {
         ));
     }
 
-    /// A `Float -> Uint` conversion carries its rounding policy into the desc,
+    /// A `Float -> Int` conversion carries its rounding policy into the desc,
     /// rather than going through the generic parameterless convert.
     #[test]
     fn codegens_float_to_uint_with_its_rounding() {
@@ -2402,7 +2403,7 @@ mod tests {
 
         let float = graph.add_node(test_variable("scale", DataType::Float));
         let rounded = {
-            let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Round);
+            let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
             rounded.float.connect(float).unwrap();
             graph.add_node(rounded)
         };
@@ -2413,10 +2414,10 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::ConvertFloatToUint(desc) => Some(desc),
+                OperationDesc::ConvertFloatToInt(desc) => Some(desc),
                 _ => None,
             })
-            .expect("expected a ConvertFloatToUint operation");
+            .expect("expected a ConvertFloatToInt operation");
         assert!(matches!(desc.rounding, RoundingMode::Round));
     }
 }

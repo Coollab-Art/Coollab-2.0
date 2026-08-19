@@ -316,7 +316,7 @@ impl IsfExpansion<'_> {
         let is_multi_pass = passes.len() > 1;
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
-        let vertex_end = graph.add_node(DtnConstant::new(UintValue(vertex_count)));
+        let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
         let mut output: Option<OutputPin<DtyImage>> = None;
         for (pass_index, ((pass, fragment_module), vertex_module)) in passes
             .iter()

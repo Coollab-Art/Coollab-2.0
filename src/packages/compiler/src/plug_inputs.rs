@@ -93,7 +93,7 @@ mod tests {
             .filter_map(|node| match node {
                 IrNode::Variable(source) => match &source.origin {
                     VariableOrigin::Declared(variable) => {
-                        Some((source.id.clone(), variable.clone()))
+                        Some((source.id.clone(), (**variable).clone()))
                     }
                     VariableOrigin::Ambient => None,
                 },

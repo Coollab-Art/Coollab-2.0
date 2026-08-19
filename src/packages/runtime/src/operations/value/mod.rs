@@ -1,5 +1,5 @@
 mod op_convert;
-mod op_convert_float_to_uint;
+mod op_convert_float_to_int;
 mod op_convert_time_to_float;
 mod op_image_size_component;
 mod op_image_size_from_components;
@@ -7,7 +7,7 @@ mod op_math_expression;
 mod op_orbit_camera;
 
 pub use op_convert::*;
-pub use op_convert_float_to_uint::*;
+pub use op_convert_float_to_int::*;
 pub use op_convert_time_to_float::*;
 pub use op_image_size_component::*;
 pub use op_image_size_from_components::*;

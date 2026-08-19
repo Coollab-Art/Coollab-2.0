@@ -84,10 +84,9 @@ mod tests {
     fn convert_to_if_needed_converts_only_when_needed() {
         let mut graph = IrGraph::new();
         let size = graph
-            .add_node(DtnConstant::new(ImageSizeValue(ImageSize {
-                width: 1,
-                height: 1,
-            })))
+            .add_node(DtnConstant::new(ImageSizeValue(
+                ImageSize::new(1, 1).unwrap(),
+            )))
             .into_output_pin();
         let converted = convert_to_if_needed(&mut graph, size, DataType::Vec2).unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);
@@ -107,10 +106,9 @@ mod tests {
     fn convert_to_reifies_the_runtime_data_type() {
         let mut graph = IrGraph::new();
         let producer = graph
-            .add_node(DtnConstant::new(ImageSizeValue(ImageSize {
-                width: 1,
-                height: 1,
-            })))
+            .add_node(DtnConstant::new(ImageSizeValue(
+                ImageSize::new(1, 1).unwrap(),
+            )))
             .into_output_pin();
         let converted = convert_to(&mut graph, producer, DataType::Vec2).unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);

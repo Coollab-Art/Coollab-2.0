@@ -5,7 +5,7 @@ use crate::shader_interface::{
     BindGroupLayouts, ShaderInterface, StorageTextureBinding, reflect_compute_workgroup_size,
 };
 use runtime::operations::prelude::{
-    DataType, DtyFloat, DtyImageSize, DtyUint, RoundingMode, ShaderStage,
+    DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
 };
 use runtime::operations::wgpu;
 use utils::Result;
@@ -44,9 +44,9 @@ pub struct DtnAllInOneComputePass {
     /// How many shader invocations to run, *not* how many workgroups - those are
     /// derived by dividing by the reflected `@workgroup_size`. `x` is required;
     /// an absent `y` or `z` means 1.
-    pub invocation_count_x: InputPin<DtyUint>,
-    pub(crate) invocation_count_y: Option<InputPin<DtyUint>>,
-    pub(crate) invocation_count_z: Option<InputPin<DtyUint>>,
+    pub invocation_count_x: InputPin<DtyInt>,
+    pub(crate) invocation_count_y: Option<InputPin<DtyInt>>,
+    pub(crate) invocation_count_z: Option<InputPin<DtyInt>>,
     /// One flat, name-addressed pin per read-only shader entry, built by `new`
     /// from the reflected interface - callers go through the inherited
     /// `input_pin(name)`. Storage textures are absent: they are outputs.
@@ -201,14 +201,14 @@ fn add_storage_outputs(
 // buffers we don't have yet. See [[Integer Math Nodes]].
 fn workgroup_count_for(
     graph: &mut IrGraph,
-    invocations: OutputPin<DtyUint>,
+    invocations: OutputPin<DtyInt>,
     workgroup_size: u32,
-) -> Result<OutputPin<DtyUint>> {
+) -> Result<OutputPin<DtyInt>> {
     if workgroup_size == 1 {
         return Ok(invocations); // One invocation per workgroup - nothing to divide.
     }
     let as_float = {
-        let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+        let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
         convert.input.connect(invocations)?;
         graph.add_node(convert)
     };
@@ -217,7 +217,7 @@ fn workgroup_count_for(
         math.input_pin("invocations")?.connect(as_float)?;
         graph.add_node(math)
     };
-    let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Ceil);
+    let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Ceil);
     rounded.float.connect(divided);
     Ok(graph.add_node(rounded))
 }
@@ -227,7 +227,7 @@ mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
     use runtime::operations::prelude::{MipmapMode, SamplerFilter};
-    use values::prelude::{FloatValue, PathValue, UintValue};
+    use values::prelude::{FloatValue, IntValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
 struct Params { brightness: f32 };
@@ -259,7 +259,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             inputs,
             vec![
                 ("output_size", DataType::ImageSize),
-                ("invocation_count_x", DataType::Uint),
+                ("invocation_count_x", DataType::Int),
                 ("brightness", DataType::Float),
                 ("t_source", DataType::Image),
                 ("s_source", DataType::Sampler),
@@ -318,7 +318,7 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
         let compute_pass = {
             let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
             pass.output_size.connect(render_size);
-            let count = graph.add_node(DtnConstant::new(UintValue(64)));
+            let count = graph.add_node(DtnConstant::new(IntValue(64)));
             pass.invocation_count_x.connect(count);
             pass.set_invocation_count_y(count);
             pass.input_pin("t_source").unwrap().connect(image).unwrap();
@@ -347,26 +347,26 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
                 pass.output_size.connect(graph.add_node(DtnRenderSize));
             } else {
                 pass.invocation_count_x
-                    .connect(graph.add_node(DtnConstant::new(UintValue(64))));
+                    .connect(graph.add_node(DtnConstant::new(IntValue(64))));
             }
             assert!(graph.add_node(pass).is_err());
         }
     }
 
     /// The arithmetic `workgroup_count_for` builds as graph nodes: an `f32`
-    /// division followed by `RoundingMode::Ceil` (`OpConvertFloatToUint`). This
+    /// division followed by `RoundingMode::Ceil` (`OpConvertFloatToInt`). This
     /// pins the *numeric* claim in that function's doc comment across the
     /// thresholds where an off-by-one would hide, up to and including the 2^24
-    /// ceiling where f32 stops representing every integer. The wiring itself is
-    /// what the snapshot tests cover.
+    /// The wiring itself is what the snapshot tests cover.
     /// What `workgroup_count_for`'s three nodes compute between them:
     /// `DtnConvertTo::<DtyFloat>` then `DtnMathExpression`'s division then
-    /// `DtnConvertFloatToUint(Ceil)` (whose `float_as_uint` is `ceil().max(0.)`).
+    /// `DtnConvertFloatToInt(Ceil)`. All f64 now, so every `u32` invocation
+    /// count round-trips exactly (f64 is exact to 2^53).
     fn as_the_graph_computes_it(invocations: u32, workgroup_size: u32) -> u32 {
         if workgroup_size == 1 {
             return invocations; // The short-circuit, exact for every u32.
         }
-        (invocations as f32 / workgroup_size as f32).ceil().max(0.) as u32
+        (invocations as f64 / workgroup_size as f64).ceil() as u32
     }
 
     #[test]
@@ -380,21 +380,24 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
             8192,
             16_384,
             1 << 20,
-            // The exact ceiling of the f32 path, and the most invocations wgpu's
-            // default `max_compute_workgroups_per_dimension` can ask for
-            // (65535 * 256, which is 256 short of it).
+            // The most invocations wgpu's default
+            // `max_compute_workgroups_per_dimension` can ask for (65535 * 256),
+            // the old f32 cliff at 2^24, and the top of the u32 range - none of
+            // which f64 rounds.
             65535 * 256,
             1 << 24,
+            (1 << 24) + 1,
+            u32::MAX - 1,
         ];
         for workgroup_size in 1..=64u32 {
             let counts = (0..=256).chain(magnitudes.iter().flat_map(|magnitude| {
                 let exact = magnitude - magnitude % workgroup_size;
                 [exact - 1, exact, exact + 1, *magnitude]
             }));
-            // Above the f32 ceiling the formula is knowingly wrong; that cliff
-            // is pinned by `above_the_f32_ceiling_it_under_dispatches` instead.
-            for invocations in counts.filter(|n| *n <= (1 << 24)) {
-                let count = as_the_graph_computes_it(invocations, workgroup_size);
+            for invocations in counts {
+                let count = u64::from(as_the_graph_computes_it(invocations, workgroup_size));
+                let (invocations, workgroup_size) =
+                    (u64::from(invocations), u64::from(workgroup_size));
                 assert!(
                     count * workgroup_size >= invocations,
                     "{invocations} invocations in workgroups of {workgroup_size} under-dispatched to {count}"
@@ -407,20 +410,19 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
         }
     }
 
-    /// The known limitation, pinned so it can't drift or be forgotten: one past
-    /// 2^24 an f32 can no longer represent every integer, the invocation count
-    /// rounds *down* before the division, and the dispatch comes up a whole
-    /// workgroup short - silently leaving the tail unwritten. Unreachable today
-    /// (it needs a >16.7M-invocation 1D dispatch, so storage buffers we don't
-    /// have), and removed by integer math nodes - at which point this test starts
-    /// failing, which is the reminder to delete it.
+    /// What used to be the f32 cliff: one past 2^24 an f32 could no longer
+    /// represent every integer, so the count rounded down before the division
+    /// and the dispatch came up a whole workgroup short. f64 is exact to 2^53,
+    /// which is past the whole u32 range, so the division is now exact
+    /// everywhere - covered exhaustively above, and stated here because the
+    /// limitation was documented and someone will look for it.
     #[test]
-    fn above_the_f32_ceiling_it_under_dispatches() {
+    fn the_old_f32_ceiling_is_now_exact() {
         let invocations = (1 << 24) + 1;
-        assert_eq!(as_the_graph_computes_it(invocations, 2), 1 << 23);
-        assert_eq!(invocations.div_ceil(2), (1 << 23) + 1); // what it should be
-        // One below the ceiling everything is still exact.
-        assert_eq!(as_the_graph_computes_it((1 << 24) - 1, 2), (1 << 23));
-        assert_eq!(((1u32 << 24) - 1).div_ceil(2), 1 << 23);
+        assert_eq!(as_the_graph_computes_it(invocations, 2), (1 << 23) + 1);
+        assert_eq!(
+            as_the_graph_computes_it(invocations, 2),
+            invocations.div_ceil(2)
+        );
     }
 }

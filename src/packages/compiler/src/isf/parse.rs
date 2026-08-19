@@ -176,43 +176,43 @@ pub enum Metadata {
     },
     #[serde(rename = "float")]
     Float {
-        #[serde(default, deserialize_with = "deserialize_option_f32")]
-        DEFAULT: Option<f32>,
-        #[serde(default, deserialize_with = "deserialize_option_f32")]
-        IDENTITY: Option<f32>,
-        #[serde(default, deserialize_with = "deserialize_option_f32")]
-        MIN: Option<f32>,
-        #[serde(default, deserialize_with = "deserialize_option_f32")]
-        MAX: Option<f32>,
+        #[serde(default, deserialize_with = "deserialize_option_f64")]
+        DEFAULT: Option<f64>,
+        #[serde(default, deserialize_with = "deserialize_option_f64")]
+        IDENTITY: Option<f64>,
+        #[serde(default, deserialize_with = "deserialize_option_f64")]
+        MIN: Option<f64>,
+        #[serde(default, deserialize_with = "deserialize_option_f64")]
+        MAX: Option<f64>,
     },
     #[serde(rename = "long")]
     Long {
-        #[serde(default, deserialize_with = "deserialize_option_i32")]
-        DEFAULT: Option<i32>, // An option *value* (one of VALUES), not an index into the array - per the ISF spec.
-        #[serde(default, deserialize_with = "deserialize_option_i32")]
-        IDENTITY: Option<i32>,
-        #[serde(default, deserialize_with = "deserialize_vec_i32")]
-        VALUES: Vec<i32>,
+        #[serde(default, deserialize_with = "deserialize_option_i64")]
+        DEFAULT: Option<i64>, // An option *value* (one of VALUES), not an index into the array - per the ISF spec.
+        #[serde(default, deserialize_with = "deserialize_option_i64")]
+        IDENTITY: Option<i64>,
+        #[serde(default, deserialize_with = "deserialize_vec_i64")]
+        VALUES: Vec<i64>,
         #[serde(default)]
         LABELS: Vec<String>,
     },
     #[serde(rename = "point2D")]
     Point2D {
-        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
-        DEFAULT: Option<[f32; 2]>,
-        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
-        IDENTITY: Option<[f32; 2]>,
-        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
-        MIN: Option<[f32; 2]>,
-        #[serde(default, deserialize_with = "deserialize_option_f32_array_2")]
-        MAX: Option<[f32; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f64_array_2")]
+        DEFAULT: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f64_array_2")]
+        IDENTITY: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f64_array_2")]
+        MIN: Option<[f64; 2]>,
+        #[serde(default, deserialize_with = "deserialize_option_f64_array_2")]
+        MAX: Option<[f64; 2]>,
     },
     #[serde(rename = "color")]
     Color {
         #[serde(default, deserialize_with = "deserialize_option_color_array")]
-        DEFAULT: Option<[f32; 4]>,
+        DEFAULT: Option<[f64; 4]>,
         #[serde(default, deserialize_with = "deserialize_option_color_array")]
-        IDENTITY: Option<[f32; 4]>,
+        IDENTITY: Option<[f64; 4]>,
     },
     #[serde(rename = "image")]
     Image {},
@@ -235,16 +235,16 @@ pub enum Metadata {
 /// Each element can be a number or a string representation of a number.
 fn deserialize_option_color_array<'de, D>(
     deserializer: D,
-) -> std::result::Result<Option<[f32; 4]>, D::Error>
+) -> std::result::Result<Option<[f64; 4]>, D::Error>
 where
     D: Deserializer<'de>,
 {
     let Some(raw_values) = Option::<Vec<serde_json::Value>>::deserialize(deserializer)? else {
         return Ok(None);
     };
-    let values: Vec<f32> = raw_values
+    let values: Vec<f64> = raw_values
         .iter()
-        .map(value_to_f32)
+        .map(value_to_f64)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)?;
     match values.len() {
@@ -256,41 +256,39 @@ where
     }
 }
 
-fn value_to_f32(value: &serde_json::Value) -> std::result::Result<f32, String> {
+fn value_to_f64(value: &serde_json::Value) -> std::result::Result<f64, String> {
     match value {
-        serde_json::Value::Number(n) => n
-            .as_f64()
-            .map(|v| v as f32)
-            .ok_or_else(|| format!("invalid number: {n}")),
+        serde_json::Value::Number(n) => n.as_f64().ok_or_else(|| format!("invalid number: {n}")),
         serde_json::Value::String(s) => s
-            .parse::<f32>()
+            .parse::<f64>()
             .map_err(|_| format!("expected a number, got \"{s}\"")),
         other => Err(format!("expected a number, got {other}")),
     }
 }
 
-fn value_to_i32(value: &serde_json::Value) -> std::result::Result<i32, String> {
+/// A JSON number written with a decimal point (`3.0`) still counts as an
+/// integer here - ISF files in the wild do that.
+fn value_to_i64(value: &serde_json::Value) -> std::result::Result<i64, String> {
     match value {
         serde_json::Value::Number(n) => n
             .as_i64()
-            .map(|v| v as i32)
-            .or_else(|| n.as_f64().map(|v| v as i32))
+            .or_else(|| n.as_f64().map(|v| v as i64))
             .ok_or_else(|| format!("invalid number: {n}")),
         serde_json::Value::String(s) => s
             .parse::<f64>()
-            .map(|v| v as i32)
+            .map(|v| v as i64)
             .map_err(|_| format!("expected a number, got \"{s}\"")),
         other => Err(format!("expected a number, got {other}")),
     }
 }
 
 /// ISF allows numeric values to be specified as strings (e.g. `"0.7"` instead of `0.7`).
-fn deserialize_option_f32<'de, D: serde::Deserializer<'de>>(
+fn deserialize_option_f64<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<Option<f32>, D::Error> {
+) -> std::result::Result<Option<f64>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        Some(v) => value_to_f32(&v).map(Some).map_err(D::Error::custom),
+        Some(v) => value_to_f64(&v).map(Some).map_err(D::Error::custom),
         None => Ok(None),
     }
 }
@@ -298,32 +296,32 @@ fn deserialize_option_f32<'de, D: serde::Deserializer<'de>>(
 /// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
 /// Accepts `"2.0"` (fractional part is zero) but rejects `"2.5"`.
 /// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
-fn deserialize_option_i32<'de, D: serde::Deserializer<'de>>(
+fn deserialize_option_i64<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<Option<i32>, D::Error> {
+) -> std::result::Result<Option<i64>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     match value {
-        Some(v) => value_to_i32(&v).map(Some).map_err(D::Error::custom),
+        Some(v) => value_to_i64(&v).map(Some).map_err(D::Error::custom),
         None => Ok(None),
     }
 }
 
 /// ISF allows numeric array values to be specified as strings.
-fn deserialize_vec_i32<'de, D: serde::Deserializer<'de>>(
+fn deserialize_vec_i64<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<Vec<i32>, D::Error> {
+) -> std::result::Result<Vec<i64>, D::Error> {
     let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
     values
         .iter()
-        .map(value_to_i32)
+        .map(value_to_i64)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)
 }
 
 /// ISF allows numeric array values to be specified as strings.
-fn deserialize_option_f32_array_2<'de, D: serde::Deserializer<'de>>(
+fn deserialize_option_f64_array_2<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<Option<[f32; 2]>, D::Error> {
+) -> std::result::Result<Option<[f64; 2]>, D::Error> {
     let Some(raw_values) = Option::<Vec<serde_json::Value>>::deserialize(deserializer)? else {
         return Ok(None);
     };
@@ -333,9 +331,9 @@ fn deserialize_option_f32_array_2<'de, D: serde::Deserializer<'de>>(
             raw_values.len()
         )));
     }
-    let values: Vec<f32> = raw_values
+    let values: Vec<f64> = raw_values
         .iter()
-        .map(value_to_f32)
+        .map(value_to_f64)
         .collect::<std::result::Result<_, _>>()
         .map_err(D::Error::custom)?;
     Ok(Some([values[0], values[1]]))

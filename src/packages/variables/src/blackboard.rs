@@ -81,14 +81,14 @@ mod tests {
     use super::*;
     use values::prelude::{FloatMetadata, FloatValue, ValueWithMetadata};
 
-    fn make_var(value: f32, name: &str) -> NamedVariable {
+    fn make_var(value: f64, name: &str) -> NamedVariable {
         NamedVariable {
             name: name.to_owned(),
             value: ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
         }
     }
 
-    fn float_value(named: &NamedVariable) -> f32 {
+    fn float_value(named: &NamedVariable) -> f64 {
         match &named.value {
             ValueWithMetadata::Float(value, _) => value.0,
             _ => unreachable!(),

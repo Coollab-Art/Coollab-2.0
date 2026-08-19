@@ -53,7 +53,7 @@ pub enum OperationDesc {
     MultiChannelBufferToImage(OpMultiChannelBufferToImageDesc),
     Convert(OpConvertDesc),
     ConvertTimeToFloat(OpConvertTimeToFloatDesc),
-    ConvertFloatToUint(OpConvertFloatToUintDesc),
+    ConvertFloatToInt(OpConvertFloatToIntDesc),
     Switcher(OpSwitcherDesc),
     OrbitCamera(OpOrbitCameraDesc),
     AudioInput(OpAudioInputDesc),
@@ -97,7 +97,7 @@ impl OperationDesc {
             OperationDesc::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
             OperationDesc::Convert(desc) => desc.label.as_deref(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
-            OperationDesc::ConvertFloatToUint(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.label.as_deref(),
             OperationDesc::Switcher(desc) => desc.label.as_deref(),
             OperationDesc::OrbitCamera(desc) => desc.label.as_deref(),
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
@@ -145,7 +145,7 @@ impl OperationDesc {
             | OperationDesc::MultiChannelBufferToImage(_)
             | OperationDesc::Convert(_)
             | OperationDesc::ConvertTimeToFloat(_)
-            | OperationDesc::ConvertFloatToUint(_)
+            | OperationDesc::ConvertFloatToInt(_)
             | OperationDesc::OrbitCamera(_)
             | OperationDesc::AudioInput(_)
             | OperationDesc::Fft(_)
@@ -192,7 +192,7 @@ impl OperationDesc {
             OperationDesc::MultiChannelBufferToImage(desc) => desc.inputs(),
             OperationDesc::Convert(desc) => desc.inputs(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
-            OperationDesc::ConvertFloatToUint(desc) => desc.inputs(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.inputs(),
             OperationDesc::Switcher(desc) => desc.inputs(),
             OperationDesc::OrbitCamera(desc) => desc.inputs(),
             OperationDesc::AudioInput(desc) => desc.inputs(),

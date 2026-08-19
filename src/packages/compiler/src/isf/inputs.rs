@@ -5,7 +5,7 @@ use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::*;
-use crate::glsl::{data_type_of_glsl_type, glsl_type, ubo_type_override};
+use crate::glsl::ubo_encoding;
 use crate::image::DtnLoadImage;
 use crate::ir::*;
 use crate::pin::*;
@@ -55,7 +55,7 @@ pub(super) fn add_builtin_isf_uniforms(
             add_builtin_uniform(
                 code_builder,
                 uniforms,
-                "float",
+                ShaderType::Float,
                 "TIMEDELTA",
                 producer,
                 graph_desc,
@@ -68,7 +68,7 @@ pub(super) fn add_builtin_isf_uniforms(
             add_builtin_uniform(
                 code_builder,
                 uniforms,
-                "float",
+                ShaderType::Float,
                 "TIME",
                 producer,
                 graph_desc,
@@ -91,7 +91,7 @@ pub(super) fn add_builtin_isf_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            "int",
+            ShaderType::Int,
             "FRAMEINDEX",
             producer,
             graph_desc,
@@ -102,25 +102,32 @@ pub(super) fn add_builtin_isf_uniforms(
         let producer = graph_desc.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
             "/Exposed/date".to_owned(),
         )));
-        add_builtin_uniform(code_builder, uniforms, "vec4", "DATE", producer, graph_desc)?;
+        add_builtin_uniform(
+            code_builder,
+            uniforms,
+            ShaderType::Vec4,
+            "DATE",
+            producer,
+            graph_desc,
+        )?;
     }
     Ok(())
 }
 
 /// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. `glsl_type` is the field's declared representation type; a producer
-/// of a different type gets an explicit `DtnConvertTo` inserted here (e.g. a
-/// `FrameIndex` feeding an `int`).
+/// feeds it. A producer whose authoring type isn't the one `shader_type` is fed
+/// by gets an explicit `DtnConvertTo` inserted here (e.g. a `FrameIndex`
+/// feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    glsl_type: &str,
+    shader_type: ShaderType,
     isf_name: &str,
     producer: impl IntoOutputPin,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let producer = convert_to_if_needed(graph, producer, data_type_of_glsl_type(glsl_type)?)?;
+    code_builder.add_ubo_fields(&format!("{shader_type} {isf_name};\n"));
+    let producer = convert_to_if_needed(graph, producer, shader_type.authoring_data_type())?;
     uniforms.push((isf_name.to_owned(), producer));
     Ok(())
 }
@@ -391,8 +398,8 @@ where
 
 /// Declares the shader-side UBO field for one non-image ISF input and records
 /// the producer feeding it - the node's pin producer, bridged through an
-/// explicit `DtnConvertTo` to the field's representation type (e.g. Bool ->
-/// Uint, Color -> Vec4). Returns the name the shader code (and render-size
+/// explicit `DtnConvertTo` to the authoring type its shader type is fed by
+/// (e.g. Bool -> Int, Color -> Vec4). Returns the name the shader code (and render-size
 /// expressions) reads the input as. See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
@@ -407,25 +414,26 @@ fn add_value_input(
     let value_ref = ValueRef::from(&default_value);
 
     // See `40-Bool Input Global Variable.md`
-    let (ubo_glsl_type, ubo_field_name) =
-        if let Some((ubo_type, conversion_code)) = ubo_type_override(&value_ref) {
+    let encoding =
+        ubo_encoding(&value_ref).map_err(|error| format!("input '{}': {error}", input.NAME))?;
+    let ubo_field_name = match encoding.logical_override {
+        Some((logical_glsl_type, conversion_code)) => {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
             let converted = conversion_code.replace("{name}", &prefixed);
             code_builder.ubo_type_conversions += &format!(
-                "{glsl_type} {name} = {converted};\n",
-                glsl_type = glsl_type(&value_ref),
+                "{logical_glsl_type} {name} = {converted};\n",
                 name = input.NAME
             );
-            (ubo_type, prefixed)
-        } else {
-            (glsl_type(&value_ref), input.NAME.clone())
-        };
-    code_builder.add_ubo_fields(format!("{ubo_glsl_type} {ubo_field_name};\n").as_str());
+            prefixed
+        }
+        None => input.NAME.clone(),
+    };
+    code_builder.add_ubo_fields(format!("{} {ubo_field_name};\n", encoding.stored_as).as_str());
 
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
     let field_producer =
-        convert_to_if_needed(graph, producer, data_type_of_glsl_type(ubo_glsl_type)?)?;
+        convert_to_if_needed(graph, producer, encoding.stored_as.authoring_data_type())?;
     uniforms.push((ubo_field_name, field_producer));
 
     Ok(input.NAME.clone())
@@ -516,9 +524,13 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
         }
         isf::Metadata::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
             default: DEFAULT
-                .map(|arr| ColorValue::new(arr[0], arr[1], arr[2], arr[3]))
+                .map(|arr| {
+                    ColorValue::new(arr[0] as f32, arr[1] as f32, arr[2] as f32, arr[3] as f32)
+                })
                 .unwrap_or(ColorMetadata::default().default),
-            identity: IDENTITY.map(|arr| ColorValue::new(arr[0], arr[1], arr[2], arr[3])),
+            identity: IDENTITY.map(|arr| {
+                ColorValue::new(arr[0] as f32, arr[1] as f32, arr[2] as f32, arr[3] as f32)
+            }),
         }),
         isf::Metadata::Point2D {
             DEFAULT,
@@ -527,11 +539,11 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
             MAX,
         } => ValueMetadata::Vec2(Vec2Metadata {
             default: DEFAULT
-                .map(|arr| glam::Vec2::new(arr[0], arr[1]))
+                .map(|arr| glam::DVec2::new(arr[0], arr[1]))
                 .unwrap_or(Vec2Metadata::default().default),
-            identity: IDENTITY.map(|arr| glam::Vec2::new(arr[0], arr[1])),
-            min: MIN.map(|arr| glam::Vec2::new(arr[0], arr[1])),
-            max: MAX.map(|arr| glam::Vec2::new(arr[0], arr[1])),
+            identity: IDENTITY.map(|arr| glam::DVec2::new(arr[0], arr[1])),
+            min: MIN.map(|arr| glam::DVec2::new(arr[0], arr[1])),
+            max: MAX.map(|arr| glam::DVec2::new(arr[0], arr[1])),
         }),
         isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
             // Handled as texture nodes, not value input ports - the caller filters

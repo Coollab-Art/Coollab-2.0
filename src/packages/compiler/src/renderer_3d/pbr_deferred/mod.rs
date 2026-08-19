@@ -19,7 +19,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, PathValue, UintValue, Vec4Value};
+use values::prelude::{ColorValue, FloatValue, IntValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -240,23 +240,23 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 // Bind dynamic lights for forward pass
                 for (li, l) in self.model_data.lights.iter().enumerate() {
-                    let type_val = UintValue(l.light_type);
-                    let pos_val = Vec4Value(glam::Vec4::new(
+                    let type_val = IntValue(l.light_type.into());
+                    let pos_val = vec4_value(glam::Vec4::new(
                         l.position[0],
                         l.position[1],
                         l.position[2],
                         0.0,
                     ));
-                    let dir_val = Vec4Value(glam::Vec4::new(
+                    let dir_val = vec4_value(glam::Vec4::new(
                         l.direction[0],
                         l.direction[1],
                         l.direction[2],
                         0.0,
                     ));
                     let color_val =
-                        Vec4Value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-                    let range_val = FloatValue(l.range);
-                    let angles_val = Vec4Value(glam::Vec4::new(
+                        vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
+                    let range_val = FloatValue(l.range.into());
+                    let angles_val = vec4_value(glam::Vec4::new(
                         l.inner_cone_angle,
                         l.outer_cone_angle,
                         0.0,
@@ -424,22 +424,22 @@ fn lighting_pass(
 
     // Feed lights to the lighting pass
     for (i, l) in lights.iter().enumerate() {
-        let type_val = UintValue(l.light_type);
-        let pos_val = Vec4Value(glam::Vec4::new(
+        let type_val = IntValue(l.light_type.into());
+        let pos_val = vec4_value(glam::Vec4::new(
             l.position[0],
             l.position[1],
             l.position[2],
             0.0,
         ));
-        let dir_val = Vec4Value(glam::Vec4::new(
+        let dir_val = vec4_value(glam::Vec4::new(
             l.direction[0],
             l.direction[1],
             l.direction[2],
             0.0,
         ));
-        let color_val = Vec4Value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-        let range_val = FloatValue(l.range);
-        let angles_val = Vec4Value(glam::Vec4::new(
+        let color_val = vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
+        let range_val = FloatValue(l.range.into());
+        let angles_val = vec4_value(glam::Vec4::new(
             l.inner_cone_angle,
             l.outer_cone_angle,
             0.0,
@@ -490,21 +490,21 @@ fn connect_material(
     // own type - a Color would need an explicit convert node in between.
     pass.input_pin("base_color")?
         .connect(
-            graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::from_array(
+            graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::from_array(
                 material.base_color,
             )))),
         )?;
     pass.input_pin("emissive")?
-        .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::new(
+        .connect(graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::new(
             material.emissive[0],
             material.emissive[1],
             material.emissive[2],
             1.0,
         )))))?;
     pass.input_pin("metallic")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic.into()))))?;
     pass.input_pin("roughness")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness.into()))))?;
 
     let mut flags: u32 = 0;
     if material.unlit {
@@ -514,9 +514,9 @@ fn connect_material(
         flags |= 2;
     }
     pass.input_pin("flags")?
-        .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
+        .connect(graph.add_node(DtnConstant::new(IntValue(flags.into()))))?;
     pass.input_pin("alpha_cutoff")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff.into()))))?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
@@ -591,4 +591,10 @@ fn flat_fallback_image(
     flat.color.connect(graph.add_node(DtnConstant::new(color)));
     flat.size.connect(render_size);
     graph.add_node(flat)
+}
+
+/// Model data is f32 (that is what the importer produces), while the value
+/// vocabulary is f64 - widen at this one boundary.
+fn vec4_value(value: glam::Vec4) -> Vec4Value {
+    Vec4Value(value.as_dvec4())
 }

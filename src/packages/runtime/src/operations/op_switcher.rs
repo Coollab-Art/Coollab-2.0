@@ -80,7 +80,7 @@ impl OpSwitcher {
         };
 
         // Wrap index if out of bounds
-        let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i32);
+        let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i64);
         index as usize
     }
 
