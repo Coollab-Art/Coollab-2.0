@@ -48,7 +48,7 @@ pub type OpComputePass = OpComputePassDesc;
 
 ### 3D renderer
 
-- need to support various textrure fomat (rgba8, rgba_float32 etc) for hdr textures
+- need to support various texture format (rgba8, rgba_float32 etc) for hdr textures
 
 - really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
 
@@ -84,7 +84,7 @@ pub type OpComputePass = OpComputePassDesc;
 - Probably Time and FrameIndex (and CurrentDate) too become explicit pins on the Node, this way we can choose how we control them (eg a Switcher can decide to have one FrameIndex per scene, or not, and reset it by itself when switching scene). This pushes towards a Pin Semantic rather than one global Node Signature. Since eg the snapshot tests when something that take a RenderSize and outputs an Image, but then if there is a Time pin we will provide the necessary info, same for FrameIndex, CurrentDate etc. And some nodes will not have those pins if they don't need that info, and then we can still use them. So the Snapshot Test will need to iterate over all the pins with semantics, and provide each of them if they are requested. This is a much nicer design than global Variables.
 - Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
-- Replace the graph's boundary-input pins with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
+- Replace the graph's input pins with DtnGraphInputs and DtnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during codegen it will not cause problem with runtime caching
 
 ### Test IrGraph features, introduce loops
 

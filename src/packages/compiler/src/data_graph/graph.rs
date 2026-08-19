@@ -19,13 +19,13 @@ use utils::Result;
 #[derive(Debug, Clone, Default, DataNode)]
 pub struct DataGraph {
     nodes: Vec<Box<dyn ErasedDataNode>>,
-    /// Named boundary inputs the parent feeds. `DtnGraphInput` nodes inside the
-    /// body read them by index; a port's `from` (set by the parent) is the
-    /// external producer.
+    /// Named input pins the parent feeds. `DtnGraphInput` nodes inside the body
+    /// read them by index; a pin's `from` (set by the parent) is the external
+    /// producer.
     // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but a
-    // boundary port is a caller-authored *parameter signature* (the composer owns
-    // the names and metadata), and a `plug_inputs.rs` test extends this directly to
-    // build metadata-carrying ports. Needs a method that covers that first.
+    // graph's input pins are a caller-authored *parameter signature* (the composer
+    // owns the names and metadata), and a `plug_inputs.rs` test extends this
+    // directly to build metadata-carrying pins. Needs a method that covers that first.
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
@@ -66,9 +66,10 @@ impl DataGraph {
         outputs
     }
 
-    /// Register a named, typed boundary input and add the `DtnGraphInput` source
-    /// node that reads it, returning its producer for use inside the body.
-    pub fn add_boundary_input<T: WithDataType + StaticPinKind + 'static>(
+    /// Add a named, typed input pin, plus the `DtnGraphInput` source node that
+    /// reads it from inside the body - returning that source's producer. From
+    /// outside, the parent connects the pin by name like any other node's.
+    pub fn add_input<T: WithDataType + StaticPinKind + 'static>(
         &mut self,
         name: impl Into<String>,
     ) -> OutputPin<T> {

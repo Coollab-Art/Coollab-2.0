@@ -6,13 +6,13 @@
 //!
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`, `isf`,
-//! `shadertoy`) live outside this module. An `IrGraph`'s boundary inputs are its
+//! `shadertoy`) live outside this module. An `IrGraph`'s input pins are its
 //! `RtFunction`'s **parameters**, resolved at codegen: the producer a parent
 //! wired when the graph is spliced in, or a `Source::GraphInput` the container
 //! supplies per call at the top of its own unit.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
-//! `105-Graph as Node and Ir Wrapper.md` (the boundary-port model; its `Ir`
+//! `105-Graph as Node and Ir Wrapper.md` (the graph-as-node model; its `Ir`
 //! wrapper is gone - a unit's blackboard declarations now ride on the
 //! `DtnVariable` nodes that read them, and land on its `RtFunctionDesc`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
@@ -281,11 +281,11 @@ pub struct IrGraph {
     /// are its output pins; the top-level graph presents them as the program
     /// outputs (the runtime uses the first as primary).
     pub outputs: Vec<GraphOutput>,
-    /// Named, dynamically-typed boundary inputs the parent feeds when this graph
-    /// is used as a node. `DtnGraphInput` nodes inside the body read them by
-    /// index; each port's `from` (set by the parent) is the external producer.
-    /// This is the Input/Output unification: a boundary input is an input pin
-    /// from outside and (via `DtnGraphInput`) a producer from inside.
+    /// Named, dynamically-typed input pins the parent feeds when this graph is
+    /// used as a node. `DtnGraphInput` nodes inside the body read them by index;
+    /// each pin's `from` (set by the parent) is the external producer. This is
+    /// the Input/Output unification: the pin is an input from outside and (via
+    /// `DtnGraphInput`) a producer from inside.
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Shown as the node's label when this graph is used as a node.
     pub label: Option<String>,
@@ -377,29 +377,16 @@ impl IrGraph {
         index
     }
 
-    /// Register a named, typed boundary input and add the `DtnGraphInput` source
-    /// node that reads it, returning the producer handle for use inside the body.
-    /// From outside, the parent wires this port (by name via `connect`).
-    pub fn add_boundary_input<T: WithDataType + StaticPinKind>(
+    /// Add a named, typed input pin, plus the `DtnGraphInput` source node that
+    /// reads it from inside the body - returning that source's producer. From
+    /// outside, the parent connects the pin by name like any other node's.
+    pub fn add_input<T: WithDataType + StaticPinKind>(
         &mut self,
         name: impl Into<String>,
     ) -> OutputPin<T> {
         let slot = self.inputs.len();
         self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
         self.add_node(DtnGraphInput::<T>::new(slot))
-    }
-
-    /// The dynamically-typed counterpart of `add_boundary_input`, for ports whose
-    /// data type is only known at runtime (e.g. ISF inputs). Takes an already-built
-    /// pin so the caller decorates it with the `with_*` builder methods.
-    pub fn add_boundary_input_dyn(
-        &mut self,
-        pin: InputPin<TypedAtConstruction>,
-    ) -> OutputPin<TypedAtConstruction> {
-        let slot = self.inputs.len();
-        let data_type = pin.data_type();
-        self.inputs.push(pin);
-        self.add_node(DtnGraphInputDyn::new(slot, data_type))
     }
 
     /// The graph's primary output producer address (first named output), if any.

@@ -199,18 +199,18 @@ mod tests {
         graph.into_node()
     }
 
-    /// A modifier leaf: a generator plus an `inputImage` boundary port.
+    /// A modifier leaf: a generator plus an `inputImage` input pin.
     fn modifier(label: &str) -> IrNode {
         let mut graph = generator_graph(label);
-        graph.add_boundary_input::<DtyImage>("inputImage");
+        graph.add_input::<DtyImage>("inputImage");
         graph.into_node()
     }
 
-    /// A transition leaf: a generator plus `startImage` + `endImage` boundary ports.
+    /// A transition leaf: a generator plus `startImage` + `endImage` input pins.
     fn transition(label: &str) -> IrNode {
         let mut graph = generator_graph(label);
-        graph.add_boundary_input::<DtyImage>("startImage");
-        graph.add_boundary_input::<DtyImage>("endImage");
+        graph.add_input::<DtyImage>("startImage");
+        graph.add_input::<DtyImage>("endImage");
         graph.into_node()
     }
 
@@ -338,8 +338,8 @@ mod tests {
     #[test]
     fn auxiliary_image_pins_get_magenta_and_codegen() {
         let mut graph = generator_graph("gen");
-        graph.add_boundary_input::<DtyImage>("inputImage");
-        graph.add_boundary_input::<DtyImage>("aux");
+        graph.add_input::<DtyImage>("inputImage");
+        graph.add_input::<DtyImage>("aux");
         let modifier_with_aux = graph.into_node();
 
         let scene = expect_graph(

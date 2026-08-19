@@ -372,7 +372,7 @@ fn add_audio_input(
 /// Wraps `inner` in a PerChannel decorator fed by `capture`. The decorator's
 /// body is a compilation unit with the signature PerChannel requires - one
 /// Buffer parameter (the channel, fed per iteration) and one Buffer out - so
-/// `inner` goes into a `DataGraph` whose boundary port feeds the pin
+/// `inner` goes into a `DataGraph` whose input pin feeds the pin
 /// `audio_pin_of` picks out. See `85-IrGraph and OpList.md`.
 fn add_per_channel<N>(
     graph: &mut IrGraph,
@@ -385,7 +385,7 @@ where
 {
     let label = inner.label().map(str::to_owned);
     let mut body = DataGraph::new();
-    let channel = body.add_boundary_input::<DtyBuffer>("channel");
+    let channel = body.add_input::<DtyBuffer>("channel");
     audio_pin_of(&mut inner).connect(channel);
     let output = body.add_node(inner);
     body.set_output(output);

@@ -1,6 +1,6 @@
 //! Gives the user control over the value inputs a graph doesn't drive itself.
 //!
-//! Compiled nodes expose their value inputs (ISF INPUTS, ...) as boundary ports
+//! Compiled nodes expose their value inputs (ISF INPUTS, ...) as input pins
 //! and never decide who feeds them - that's the caller's call: an upstream node,
 //! a constant, or (via this helper) a blackboard variable the user can edit /
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
@@ -74,7 +74,7 @@ mod tests {
     use crate::pin::{InputPin, TypedAtConstruction};
     use values::prelude::*;
 
-    /// A node exposing the given boundary input pins, labeled "test node".
+    /// A node exposing the given input pins, labeled "test node".
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
         let mut graph = DataGraph::new();
         graph.label = Some("test node".to_owned());
@@ -168,8 +168,8 @@ mod tests {
     fn each_image_pin_gets_the_producer_its_name_asks_for() {
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_boundary_input::<DtyImage>("startImage");
-            graph.add_boundary_input::<DtyImage>("endImage");
+            graph.add_input::<DtyImage>("startImage");
+            graph.add_input::<DtyImage>("endImage");
             graph
         };
 
@@ -177,7 +177,7 @@ mod tests {
         let mut names_seen = Vec::new();
         plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
             names_seen.push(pin_name.to_owned());
-            parent.add_boundary_input::<DtyImage>(format!("for_{pin_name}"))
+            parent.add_input::<DtyImage>(format!("for_{pin_name}"))
         })
         .unwrap();
 
@@ -196,7 +196,7 @@ mod tests {
         // An unwired image port and an already-wired value port.
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_boundary_input::<DtyImage>("inputImage");
+            graph.add_input::<DtyImage>("inputImage");
             let constant = graph.add_node(crate::ir::DtnConstant::new(FloatValue(1.0)));
             graph
                 .inputs
