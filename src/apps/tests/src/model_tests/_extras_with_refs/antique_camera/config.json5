@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/AntiqueCamera
+[
+  {
+    "variables": {
+      "target": [0, 3.6, 0], // [x, y, z]
+      "orbit": [11.2, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

@@ -29,12 +29,13 @@ jobs:
           fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
 
       # Selective init: pull only the submodules the workspace path-deps need
-      # (naga inside src-external/wgpu, plus egui-snarl). The repo also has a
-      # private obsidian-vault/Coollab/private-notes submodule the workspace
+      # (naga inside src-external/wgpu, egui-snarl, and the assimp sources that
+      # asset-importer-sys compiles). The repo also has a private
+      # obsidian-vault/Coollab/private-notes submodule the workspace
       # doesn't need - skipping it avoids any private-submodule auth question.
       # See post-mortems/77-CI Tests and Release Builds.md.
       - name: Init required submodules
-        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl
+        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl src-external/assimp
 
       # Only commits to src/ or src-external/ can change test output. On scheduled
       # runs, skip if nothing relevant changed in the last 7 days (matching the
@@ -86,6 +87,12 @@ jobs:
       # Fail fast on any clippy lint. RUSTFLAGS=-D warnings (set at job level) also
       # turns compiler warnings into errors. Both apply to workspace code only - cargo
       # caps lints on dependencies, so third-party warnings won't block us.
+      # Cheap and compile-free, so it runs before the expensive steps. Citations
+      # live in doc comments, where nothing else would catch a broken one.
+      - name: Post-mortem citations resolve
+        if: steps.skip_check.outputs.skip != 'true'
+        run: python scripts/check_post_mortem_citations.py
+
       - name: Clippy
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
@@ -101,20 +108,14 @@ jobs:
       # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics
       # instead of wrapping, and backtraces aren't munged by optimization.
       # WGPU_BACKEND=vulkan + the mesa-vulkan-drivers package routes wgpu to
-      # lavapipe (software Vulkan). --refs-override refs-ci layers a sparse set of
-      # lavapipe-specific override references on top of the primary refs/; --min-ssim
-      # stays high because the comparison is now lavapipe-against-lavapipe for
-      # any shader with an override (no more cross-renderer noise to absorb).
+      # lavapipe (software Vulkan).
       - name: Snapshot tests (lavapipe)
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         env:
           WGPU_BACKEND: vulkan
         run: |
-          cargo run -p tests -- \
-            --refs-override refs-ci \
-            --min-ssim 0.98 \
-            --verbose
+          cargo run -p tests -- --verbose
 
       - name: Upload failed snapshot diffs
         if: failure() && steps.skip_check.outputs.skip != 'true'

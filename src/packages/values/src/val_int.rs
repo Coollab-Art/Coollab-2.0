@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct IntValue(pub i32);
+pub struct IntValue(pub i64);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IntMetadata {
-    pub default: i32,
-    pub min: Option<i32>,
-    pub max: Option<i32>,
-    pub steps: Option<i32>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
+    pub default: i64,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub steps: Option<i64>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
 
                             // has_min: bool,
                             // has_max: bool,
@@ -17,11 +17,15 @@ pub struct IntMetadata {
 }
 
 impl IntMetadata {
-    pub fn min_or_fallback(&self) -> i32 {
+    pub fn default_value(&self) -> IntValue {
+        IntValue(self.default)
+    }
+
+    pub fn min_or_fallback(&self) -> i64 {
         self.min.unwrap_or(0)
     }
 
-    pub fn max_or_fallback(&self) -> i32 {
+    pub fn max_or_fallback(&self) -> i64 {
         self.max.unwrap_or(10)
     }
 }

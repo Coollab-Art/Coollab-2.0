@@ -30,3 +30,9 @@ This version is more generic, but maybe harder to manipulate / easier to misuse 
 ## Point Set
 
 Good use case for point set: [TD Collage tutorial](https://youtu.be/jDYtJ1HyJ8U?list=PLETIOvKqXroeKFeVh6aJnnItUI_Fh5u1N)
+
+## Still to build
+
+- **Leaf lint**: warn when a leaf (nothing consumes it) is neither a graph output nor a side-effecting sink (`DtnFrameHistoryWrite`, future OSC/NDI senders) - it executes but does nothing, a graph-author bug. Blocked on [[Operation Purity]], the same classification [[Dead-Code Elimination]] and [[CSE (Common-Subexpression Elimination)]] need. Verify with unit tests: a side-effect-free dangling leaf warns, an output or a sink doesn't.
+- **Editor [[Feedback]]-group UX**: the feedback-group sketch above (one IN + one OUT node per group, per-group color, N frames of delay with an IN per frame) compiles to the Sample/Record nodes - IN = Sample(group, k), OUT = Record(group). The "cannot duplicate OUT" rule matches "one writer per buffer".
+- An `Operation::execute` returns its `Vec<Data>` in the order its node declares its outputs, and [[Runtime]] cannot see the compiler's outputs struct - so that one ordering stays hand-matched (a comment in `op_orbit_camera.rs`). Closing it needs an `OperationDesc::output_count()` (or declared output types) for the executor to assert against - a new exhaustive match over every variant. Worth revisiting once several ops are multi-output; see `142-Typed Multi-Output Nodes.md`.

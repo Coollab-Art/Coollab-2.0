@@ -303,14 +303,14 @@ fn apply_action(
 pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
     match value {
         ValueWithMetadata::Float(value, meta) => {
-            let min = meta.min_or_fallback() as f64;
-            let max = meta.max_or_fallback() as f64;
-            value.0 = (min + normalized_value * (max - min)) as f32;
+            let min = meta.min_or_fallback();
+            let max = meta.max_or_fallback();
+            value.0 = min + normalized_value * (max - min);
         }
         ValueWithMetadata::Int(value, meta) => {
-            let min = meta.min_or_fallback() as i64;
-            let max = meta.max_or_fallback() as i64;
-            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max) as i32;
+            let min = meta.min_or_fallback();
+            let max = meta.max_or_fallback();
+            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max);
         }
         ValueWithMetadata::Bool(value, _) => {
             value.0 = normalized_value >= 0.5;
@@ -326,7 +326,13 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
             value.trigger_on_next_frame();
         }
         ValueWithMetadata::Vec2(_, _)
+        | ValueWithMetadata::Vec3(_, _)
         | ValueWithMetadata::Vec4(_, _)
+        | ValueWithMetadata::IVec2(_, _)
+        | ValueWithMetadata::IVec3(_, _)
+        | ValueWithMetadata::IVec4(_, _)
+        | ValueWithMetadata::Mat3(_, _)
+        | ValueWithMetadata::Mat4(_, _)
         | ValueWithMetadata::Color(_, _)
         | ValueWithMetadata::Date(_, _)
         | ValueWithMetadata::Time(_, _)

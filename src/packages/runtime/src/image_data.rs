@@ -27,13 +27,12 @@ impl ColorSpace {
 /// Image data with optional CPU and GPU representations.
 /// GPU textures are cached per format via interior mutability - clones share the same cache,
 /// so converting to GPU in one clone makes it available to all others.
-/// See `23-ImageData.md` and `3-ImageLibrary.md`.
+/// See `23-ImageData and ImageLibrary.md` and `3-ImageLibrary.md`.
 #[derive(Clone)]
 pub struct ImageData {
     cpu: Option<CpuImage>,
     color_space: ColorSpace, // TODO(Image) should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
     gpu_cache: Arc<Mutex<Vec<PooledTexture>>>,
-    pub ownership: DataOwnership,
 }
 
 impl std::fmt::Debug for ImageData {
@@ -54,7 +53,7 @@ impl std::fmt::Debug for ImageData {
                 debug.field("gpu_formats", &"<locked>");
             }
         }
-        debug.field("ownership", &self.ownership).finish()
+        debug.finish()
     }
 }
 
@@ -70,26 +69,24 @@ impl std::fmt::Debug for CpuImage {
 }
 
 impl ImageData {
-    pub fn from_cpu(image: CpuImage, color_space: ColorSpace, ownership: DataOwnership) -> Self {
+    pub fn from_cpu(image: CpuImage, color_space: ColorSpace) -> Self {
         Self {
             cpu: Some(image),
             color_space,
             gpu_cache: Arc::new(Mutex::new(Vec::new())),
-            ownership,
         }
     }
 
-    pub fn from_gpu(
-        texture: PooledTexture,
-        color_space: ColorSpace,
-        ownership: DataOwnership,
-    ) -> Self {
+    pub fn from_gpu(texture: PooledTexture, color_space: ColorSpace) -> Self {
         Self {
             cpu: None,
             color_space,
             gpu_cache: Arc::new(Mutex::new(vec![texture])),
-            ownership,
         }
+    }
+
+    pub fn color_space(&self) -> ColorSpace {
+        self.color_space
     }
 
     pub fn ref_count(&self) -> usize {
@@ -99,14 +96,11 @@ impl ImageData {
 
     pub fn size(&self) -> Result<ImageSize> {
         if let Some(texture) = self.gpu_cache.lock().unwrap().first() {
-            return Ok(ImageSize {
-                width: texture.width(),
-                height: texture.height(),
-            });
+            return ImageSize::new(texture.width(), texture.height());
         }
         if let Some(cpu) = &self.cpu {
             let (width, height) = cpu.0.dimensions();
-            return Ok(ImageSize { width, height });
+            return ImageSize::new(width, height);
         }
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
     }
@@ -136,11 +130,73 @@ impl ImageData {
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
     }
 
+    /// GPU deep copy into a freshly pooled texture with the same spec, so a
+    /// consuming op can write into the copy while the original stays intact.
+    /// Only mip 0 of the copy is written - a caller that keeps the content must
+    /// regenerate mipmaps. See `126-In-Place Attachment Mutation and Copy Insertion.md`.
+    pub fn deep_copy(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        ctx: &mut TextureContext<'_>,
+    ) -> Result<ImageData> {
+        let source = self.as_gpu_texture(ctx)?;
+        let size = ImageSize::new_clamped(source.width(), source.height());
+        let destination = ctx.texture_pool.acquire(
+            &ctx.wgpu.device,
+            &TextureSpec {
+                size,
+                format: source.format(),
+                usage: source.usage()
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                mip_level_count: source.mip_level_count(),
+            },
+        );
+
+        // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
+        // otherwise a blit render pass (library images are uploaded without
+        // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
+        // depth formats can't blit).
+        if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+            encoder.copy_texture_to_texture(
+                source.as_image_copy(),
+                destination.as_image_copy(),
+                wgpu::Extent3d {
+                    width: size.width(),
+                    height: size.height(),
+                    depth_or_array_layers: 1,
+                },
+            );
+        } else {
+            let blitter = ctx
+                .blitter_cache
+                .get_or_create(&ctx.wgpu.device, source.format());
+            blitter.blit(
+                &ctx.wgpu.device,
+                encoder,
+                &source.create_view(&Default::default()),
+                &destination.create_view(&wgpu::TextureViewDescriptor {
+                    // Render attachment must target exactly one mip level
+                    base_mip_level: 0,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                }),
+                BlitSettings {
+                    dst_rect: Rect::from_size(size),
+                    // Same-size blit: Nearest copies texels exactly.
+                    filter: wgpu::FilterMode::Nearest,
+                    src_is_srgb: false,
+                },
+            );
+        }
+        Ok(ImageData::from_gpu(destination, self.color_space()))
+    }
+
     fn resized_gpu(
         &self,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
-        filter: ResizeFilter,
+        filter: InterpolationFilter,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let source = self
@@ -163,13 +219,9 @@ impl ImageData {
             },
         );
 
-        let filter_mode = match filter {
-            ResizeFilter::Nearest => wgpu::FilterMode::Nearest,
-            ResizeFilter::Linear => wgpu::FilterMode::Linear,
-        };
-        let blitter =
-            ctx.blitter_cache
-                .get_or_create(&ctx.wgpu.device, source.format(), filter_mode);
+        let blitter = ctx
+            .blitter_cache
+            .get_or_create(&ctx.wgpu.device, source.format());
 
         let mut encoder = ctx
             .wgpu
@@ -212,27 +264,26 @@ impl ImageData {
             &mut encoder,
             &source.create_view(&Default::default()),
             &dst_view,
-            Some(dst_rect),
-            false,
+            BlitSettings {
+                dst_rect,
+                filter: filter.to_wgpu(),
+                src_is_srgb: false,
+            },
         );
 
         // Generate mipmaps
         ctx.mipmap_generator
             .generate(&ctx.wgpu.device, &mut encoder, &destination);
-        ctx.wgpu.queue.submit([encoder.finish()]);
+        ctx.wgpu.submit(encoder)?;
 
-        Ok(ImageData::from_gpu(
-            destination,
-            self.color_space,
-            DataOwnership::WontChange,
-        ))
+        Ok(ImageData::from_gpu(destination, self.color_space))
     }
 
     fn resized_cpu(
         &self,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
-        filter: ResizeFilter,
+        filter: InterpolationFilter,
     ) -> Result<ImageData> {
         let cpu = self
             .cpu
@@ -240,8 +291,8 @@ impl ImageData {
             .ok_or("resized_cpu called but no CPU image available")?;
 
         let filter_type = match filter {
-            ResizeFilter::Nearest => image::imageops::FilterType::Nearest,
-            ResizeFilter::Linear => image::imageops::FilterType::Triangle,
+            InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
+            InterpolationFilter::Linear => image::imageops::FilterType::Triangle,
             // TODO(Image) we could expose the nice filters that the image crate has
             // But they wouldn't be available on the GPU path, so we would have to go through CPU always which is costly, but some users might accept that tradeoff.
         };
@@ -252,7 +303,7 @@ impl ImageData {
         let resized_source = cpu.0.resize_exact(dst_w.max(1), dst_h.max(1), filter_type);
 
         // Create transparent target and paste resized source at the correct position
-        let mut target = image::DynamicImage::new_rgba8(target_size.width, target_size.height);
+        let mut target = image::DynamicImage::new_rgba8(target_size.width(), target_size.height());
         let dst_x = dst_rect.x.round() as i64;
         let dst_y = dst_rect.y.round() as i64;
         image::imageops::overlay(
@@ -267,7 +318,6 @@ impl ImageData {
         Ok(ImageData::from_cpu(
             CpuImage(Arc::new(target)),
             self.color_space,
-            DataOwnership::WontChange,
         ))
     }
 
@@ -337,7 +387,7 @@ impl ImageData {
         // Slow path: download from GPU (submit + wait immediately)
         let pending = self.submit_readback(ctx)?;
         let data = pending.wait_and_read(&ctx.wgpu.device)?;
-        image::RgbaImage::from_raw(data.size.width, data.size.height, data.pixels)
+        image::RgbaImage::from_raw(data.size.width(), data.size.height(), data.pixels)
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
     }
 
@@ -385,7 +435,7 @@ impl PendingReadback {
 
         let data = buffer_slice.get_mapped_range();
         // Strip row padding
-        let mut pixels = Vec::with_capacity(self.size.pixels_count() * 4);
+        let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }
@@ -412,18 +462,16 @@ fn submit_gpu_readback(
     let staging_texture = ctx.texture_pool.acquire(
         &ctx.wgpu.device,
         &TextureSpec {
-            size: ImageSize { width, height },
+            size: ImageSize::new_clamped(width, height),
             format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             mip_level_count: 1,
         },
     );
 
-    let blitter = ctx.blitter_cache.get_or_create(
-        &ctx.wgpu.device,
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::FilterMode::Linear,
-    );
+    let blitter = ctx
+        .blitter_cache
+        .get_or_create(&ctx.wgpu.device, wgpu::TextureFormat::Rgba8Unorm);
     let mut encoder = ctx
         .wgpu
         .device
@@ -435,8 +483,12 @@ fn submit_gpu_readback(
         &mut encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
-        None,
-        false,
+        BlitSettings {
+            dst_rect: Rect::from_size(ImageSize::new_clamped(width, height)),
+            // Same-size blit: Nearest copies texels exactly.
+            filter: wgpu::FilterMode::Nearest,
+            src_is_srgb: false,
+        },
     );
 
     // Copy to the buffer to get the pixels on the CPU
@@ -474,11 +526,11 @@ fn submit_gpu_readback(
         },
     );
 
-    ctx.wgpu.queue.submit([encoder.finish()]);
+    ctx.wgpu.submit(encoder)?;
 
     Ok(PendingReadback {
         buffer,
-        size: ImageSize { width, height },
+        size: ImageSize::new_clamped(width, height),
         unpadded_bytes_per_row,
         padded_bytes_per_row,
     })
@@ -492,7 +544,8 @@ fn convert_cpu_image_to_gpu(
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
     let img: &image::DynamicImage = img.0.as_ref();
-    let size: ImageSize = img.dimensions().into();
+    let (width, height) = img.dimensions();
+    let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
     let mip_level_count = max_mip_levels(size);
     let texture = texture_pool.acquire(
@@ -516,12 +569,12 @@ fn convert_cpu_image_to_gpu(
         &bytes,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(bytes_per_pixel * size.width),
-            rows_per_image: Some(size.height),
+            bytes_per_row: Some(bytes_per_pixel * size.width()),
+            rows_per_image: Some(size.height()),
         },
         wgpu::Extent3d {
-            width: size.width,
-            height: size.height,
+            width: size.width(),
+            height: size.height(),
             depth_or_array_layers: 1,
         },
     );
@@ -535,7 +588,7 @@ fn convert_cpu_image_to_gpu(
                 label: Some("Mipmap generation (CPU upload)"),
             });
         mipmap_generator.generate(&wgpu.device, &mut encoder, &texture);
-        wgpu.queue.submit([encoder.finish()]);
+        wgpu.submit(encoder)?;
     }
 
     Ok(texture)

@@ -6,9 +6,22 @@ pub fn lerp_int(normalized_value: f64, min: i64, max: i64) -> i64 {
     min + (normalized_value * count) as i64
 }
 
+pub fn number_of_digits(value: u32) -> usize {
+    value.checked_ilog10().unwrap_or(0) as usize + 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_number_of_digits() {
+        assert_eq!(number_of_digits(0), 1);
+        assert_eq!(number_of_digits(9), 1);
+        assert_eq!(number_of_digits(10), 2);
+        assert_eq!(number_of_digits(99), 2);
+        assert_eq!(number_of_digits(100), 3);
+    }
 
     #[test]
     fn lerp_int_zero_maps_to_min() {

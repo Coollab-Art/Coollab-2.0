@@ -1,53 +1,35 @@
 use std::collections::HashMap;
 use wgpu::{
-    AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, CommandEncoder, Device,
-    FilterMode, FragmentState, FrontFace, MultisampleState, PipelineCompilationOptions,
+    FragmentState, FrontFace, MultisampleState, PipelineCompilationOptions,
     PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
-    ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor,
-    TextureViewDimension, VertexState, include_wgsl,
+    RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
+    TextureSampleType, TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
 };
 
 /// See `24-Mipmap Generation and LOD Bias.md`.
 struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,
-    sampler: Sampler,
 }
 
 impl MipmapPipeline {
     fn new(device: &Device, format: TextureFormat) -> Self {
-        let sampler = device.create_sampler(&SamplerDescriptor {
-            label: Some("MipmapGenerator::sampler"),
-            address_mode_u: AddressMode::ClampToEdge,
-            address_mode_v: AddressMode::ClampToEdge,
-            address_mode_w: AddressMode::ClampToEdge,
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
-        });
-
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("MipmapGenerator::bind_group_layout"),
-            entries: &[
-                BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: ShaderStages::FRAGMENT,
-                    ty: BindingType::Texture {
-                        sample_type: TextureSampleType::Float { filterable: true },
-                        view_dimension: TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+            entries: &[BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    // The shader uses `textureLoad`, which doesn't require a
+                    // filterable texture.
+                    sample_type: TextureSampleType::Float { filterable: false },
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: ShaderStages::FRAGMENT,
-                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
 
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -56,7 +38,7 @@ impl MipmapPipeline {
             immediate_size: 0,
         });
 
-        let shader = device.create_shader_module(include_wgsl!("texture_blitter/blit.wgsl"));
+        let shader = device.create_shader_module(include_wgsl!("mipmap.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("MipmapGenerator::pipeline"),
             layout: Some(&pipeline_layout),
@@ -91,7 +73,6 @@ impl MipmapPipeline {
         Self {
             pipeline,
             bind_group_layout,
-            sampler,
         }
     }
 
@@ -116,16 +97,10 @@ impl MipmapPipeline {
             let bind_group = device.create_bind_group(&BindGroupDescriptor {
                 label: Some("MipmapGenerator::bind_group"),
                 layout: &self.bind_group_layout,
-                entries: &[
-                    BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&source_view),
-                    },
-                    BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
+                entries: &[BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&source_view),
+                }],
             });
 
             let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -166,6 +141,11 @@ impl std::fmt::Debug for MipmapGenerator {
 }
 
 impl MipmapGenerator {
+    // TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
+    // Parity.md`), mips are consumed solely by the blit's minification and by 3D
+    // `Trilinear` bindings - yet they are regenerated after every write. Worth
+    // profiling whether ISF-only chains should allocate single-mip textures instead.
+
     /// No-op for textures with a single mip level.
     pub fn generate(
         &mut self,

@@ -7,7 +7,7 @@ import { BRAND } from "./brandColor"
 export default function () {
   return (
     <LinkInternal to="/Contribute/Donations" noDecoration>
-      <BigButton icon={<FaHeart />} noCapsLock accentColor={BRAND.peach}>
+      <BigButton icon={<FaHeart />} noCapsLock accentColor={BRAND.blue}>
         Consider donating?
       </BigButton>
     </LinkInternal>

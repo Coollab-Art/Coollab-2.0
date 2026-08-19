@@ -1,28 +1,36 @@
-//! Materializes a `crate::operations::OpSequenceDesc` into actual GPU/CPU
+//! Materializes a `crate::operations::RtFunctionDesc` into actual GPU/CPU
 //! resources (textures, pipelines, audio captures, video decoders, NDI senders)
 //! and runs the operation sequence each frame. `Runtime::render` is the
 //! per-frame entry. App-agnostic: every app (editor, MapGyver, future tools)
 //! drives the same `Runtime`. See `85-IrGraph and OpList.md` and
 //! `5-Node Output Caching.md`.
 
+// Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
+// the deriving enum is defined inside this crate.
+extern crate self as runtime;
+
 mod audio;
+mod executor;
+mod flat_color_library;
 pub mod gpu;
 mod graph;
 mod image_data;
-mod image_library;
+mod index_buffer_data;
 pub mod midi;
 pub mod ndi;
 pub mod operations;
 mod output;
+pub mod output_configuration;
 mod prelude;
 pub mod render_loop;
-mod runtime;
 mod system_variables;
+mod text_data;
+mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
+pub use executor::Runtime;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private? and owned by the Runtime? Probably not because it is used to create both a Runtime and an ImageExporter
 pub use gpu::wgpu_context::{configure_default_surface, prefer_non_srgb_surface_format};
 pub use image_data::{ImageData, PendingReadback, ReadbackData};
-pub use output::{Output, PreviewRect};
-pub use runtime::Runtime;
+pub use output::{Output, PresentOutcome, PreviewRect};
 pub use system_variables::register_system_variables;

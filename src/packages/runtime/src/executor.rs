@@ -1,0 +1,504 @@
+use crate::audio::AudioCapture;
+use crate::audio::AudioDeviceInfo;
+use crate::flat_color_library::FlatColorLibrary;
+use crate::gpu::mipmap_generator::MipmapGenerator;
+use crate::gpu::texture_pool::TexturePool;
+use crate::graph::*;
+use crate::image_data::ImageData;
+use crate::output::*;
+use crate::prelude::*;
+use derivative::Derivative;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::time::Duration;
+use tracing::debug;
+use utils::ImageSize;
+use values::prelude::*;
+use variables::prelude::*;
+
+#[derive(Derivative)]
+#[derivative(Debug)]
+pub struct Runtime {
+    sequence: RtFunction,
+    wgpu: WgpuContext,
+    window_output: Option<WindowOutput>,
+    texture_pool: TexturePool,
+    flat_colors: FlatColorLibrary,
+    mipmap_generator: MipmapGenerator,
+    blitter_cache: BlitterCache,
+    audio_capture: Option<AudioCapture>,
+    /// Max input_duration across all audio nodes in the current graph.
+    audio_duration: Option<Duration>,
+    // TODO(Runtime) osc_manager
+    last_update_instant: Option<std::time::Instant>,
+}
+
+impl Runtime {
+    pub fn new<W>(window: W, window_size: ImageSize) -> Self
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+    {
+        // TODO(Runtime) we shouldn't depend on the window like that
+        let wgpu = {
+            pollster::block_on(WgpuContext::new(window, window_size)) // TODO(Runtime) instead of pollster, reuse the tokio runtime?
+        };
+        let window_output = Some(WindowOutput::new(&wgpu));
+        Self::create(wgpu, window_output)
+    }
+
+    /// Create a headless Runtime without a window surface.
+    pub fn new_headless() -> Self {
+        let wgpu = pollster::block_on(WgpuContext::new_headless());
+        Self::create(wgpu, None)
+    }
+
+    /// Create a Runtime that shares an existing wgpu device/queue/adapter.
+    /// Used to share GPU resources with an external renderer (e.g. Blitz/Vello).
+    pub fn new_from_existing(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Self {
+        let wgpu = WgpuContext::new_from_existing(adapter, device, queue);
+        Self::create(wgpu, None)
+    }
+
+    fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
+        Self {
+            sequence: RtFunction::empty(),
+            wgpu,
+            window_output,
+            texture_pool: TexturePool::default(),
+            flat_colors: FlatColorLibrary::default(),
+            mipmap_generator: MipmapGenerator::default(),
+            blitter_cache: BlitterCache::default(),
+            audio_capture: None,
+            audio_duration: None,
+            last_update_instant: None,
+        }
+    }
+
+    /// Reuses the existing wgpu context. If `reset_gpu_caches` is true, also drops the texture
+    /// pool and the other GPU-tied caches, for fair benchmarking.
+    /// See `29-Snapshot Test Infrastructure.md`.
+    pub fn reset(&mut self, reset_gpu_caches: bool) {
+        self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None
+        self.last_update_instant = None;
+        if reset_gpu_caches {
+            self.clear_gpu_caches();
+        }
+    }
+
+    /// Drop every cache and registry whose contents reference the wgpu device
+    /// (because the device was lost, or because we're starting fresh).
+    /// When adding a new GPU-tied cache field on Runtime, add it here too.
+    ///
+    /// `flat_colors` is included on purpose: its cached `ImageData`s hold
+    /// uploaded textures (`ImageData::gpu_cache`) that would otherwise survive
+    /// across benchmark runs. Keeping them alive makes the first test to use
+    /// each one pay the upload cost while later tests don't, contaminating
+    /// cross-test comparisons.
+    /// Cold caches per test keeps every benchmark run apples-to-apples.
+    /// See `72-Benchmark Cache Reset.md`.
+    fn clear_gpu_caches(&mut self) {
+        self.texture_pool.clear();
+        self.flat_colors = FlatColorLibrary::default();
+        self.mipmap_generator = MipmapGenerator::default();
+        self.blitter_cache = BlitterCache::default();
+    }
+
+    pub fn list_audio_devices() -> Vec<AudioDeviceInfo> {
+        AudioCapture::list_input_devices()
+    }
+
+    pub fn audio_device_name(&self) -> Option<String> {
+        self.audio_capture.as_ref()?.current_device_name()
+    }
+
+    /// Only has effect if the current graph needs audio (a capture is active).
+    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
+        let Some(duration) = self.audio_duration else {
+            return;
+        };
+        match AudioCapture::new_from_device_info(device, duration) {
+            Ok(capture) => self.audio_capture = Some(capture),
+            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO(Audio) should return an error to be logged to the user
+        }
+    }
+
+    pub fn resize(&mut self, new_window_size: ImageSize) {
+        self.wgpu.resize(new_window_size);
+        self.texture_pool.clear(); // We probably won't need any of those textures at the old resolution anymore
+    }
+
+    // TODO(Runtime) we should not expose wgpu
+    pub fn wgpu(&self) -> &WgpuContext {
+        &self.wgpu
+    }
+
+    pub fn texture_pool_mut(&mut self) -> &mut TexturePool {
+        &mut self.texture_pool
+    }
+
+    pub fn mipmap_generator_mut(&mut self) -> &mut MipmapGenerator {
+        &mut self.mipmap_generator
+    }
+
+    pub fn texture_context(&mut self) -> TextureContext<'_> {
+        TextureContext {
+            wgpu: &self.wgpu,
+            texture_pool: &mut self.texture_pool,
+            mipmap_generator: &mut self.mipmap_generator,
+            blitter_cache: &mut self.blitter_cache,
+        }
+    }
+
+    pub fn as_gpu_texture(
+        &mut self,
+        image_data: &ImageData,
+    ) -> Result<crate::gpu::texture_pool::PooledTexture> {
+        image_data.as_gpu_texture(&mut self.texture_context())
+    }
+
+    pub fn resize_image(
+        &mut self,
+        image_data: &ImageData,
+        target_size: ImageSize,
+        behaviour: crate::operations::prelude::ResizeBehaviour,
+    ) -> Result<ImageData> {
+        image_data.resized(target_size, behaviour, &mut self.texture_context())
+    }
+
+    /// Non-blocking: the returned `PendingReadback` is waited on later.
+    pub fn submit_image_readback(
+        &mut self,
+        image_data: &ImageData,
+    ) -> Result<crate::image_data::PendingReadback> {
+        image_data.submit_readback(&mut self.texture_context())
+    }
+
+    /// Always go through this accessor instead of constructing a `TextureBlitter`
+    /// directly - compiling the blit shader and pipeline is expensive, so they are cached.
+    pub fn get_or_create_blitter(&mut self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
+        self.blitter_cache.get_or_create(&self.wgpu.device, format)
+    }
+
+    #[instrument]
+    pub fn set_rt_function(&mut self, desc: &RtFunctionDesc) -> Result<()> {
+        // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
+        // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
+        // See `85-IrGraph and OpList.md`.
+        self.sequence = RtFunction::new(&self.wgpu, desc)?;
+        self.texture_pool.clear(); // Make sure we dont't keep too many textures alive if the new op sequence requires less/different textures than the old one. It's okay to recreate some textures during op sequence creation time, since it should't happen live during a show anyways.
+
+        // Lazy audio activation: open the mic only if the graph needs it.
+        // Preallocate the buffer using the actual device sample rate so the first frame has data.
+        if let Some(duration) = max_audio_input_duration(desc) {
+            self.audio_duration = Some(duration);
+            if self.audio_capture.is_none() {
+                match AudioCapture::new_default_device(duration) {
+                    Ok(capture) => self.audio_capture = Some(capture),
+                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO(Audio) should return an error to be logged to the user
+                }
+            } else if let Some(capture) = &self.audio_capture {
+                capture.ensure_buffer_duration(duration);
+            }
+        } else {
+            self.audio_capture = None;
+            self.audio_duration = None;
+        }
+
+        Ok(())
+    }
+
+    // See `27-Wgpu Error Handling.md`
+    fn recover_from_device_loss(&mut self) -> Result<()> {
+        self.wgpu.recreate_device()?;
+        if self.wgpu.surface.is_some() {
+            self.window_output = Some(WindowOutput::new(&self.wgpu));
+        }
+        self.clear_gpu_caches();
+        self.sequence = RtFunction::empty();
+        Ok(())
+    }
+
+    /// Does NOT present to a window or update time - the caller controls time explicitly (e.g. by calling `update_variables()`).
+    /// See `32-Device Loss Check in render().md`.
+    pub fn render(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: ImageSize,
+    ) -> Result<ImageData> {
+        let output = self.execute(variables, Some(render_size))?;
+
+        // Enforce the invariant that the graph always outputs an image at the
+        // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
+        // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
+        // them into render_size here, in one place, instead of injecting a resize node
+        // into the graph. `resized()` is a no-op clone when sizes already match.
+        // See `81-Render Size at the Output Boundary.md`.
+        let fit_to_render_size = ResizeBehaviour {
+            placement: ResizePlacement::Fit,
+            filter: InterpolationFilter::Linear,
+        };
+        match output {
+            Some(Data::Image(image_data)) => {
+                image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
+            }
+            Some(_) => Err("Output node should produce an Image".into()),
+            // HACK: a graph with no output node has no image to return, so we return a
+            // transparent image at render_size just to satisfy the requested dimensions.
+            // The no-output-image case needs a proper design at some point.
+            None => Ok(self.flat_colors.get(0., 0., 0., 0., render_size)),
+        }
+    }
+
+    /// Runs a graph whose output is a CPU value rather than an image, and so has
+    /// no render size at all - a graph that asks for one is an error, not a graph
+    /// handed a made-up size. `None` when the graph has no output node.
+    pub fn execute_value(&mut self, variables: &dyn VariableStore) -> Result<Option<Value>> {
+        match self.execute(variables, None)? {
+            Some(Data::Value(value)) => Ok(Some(value)),
+            Some(_) => Err("Output node should produce a Value".into()),
+            None => Ok(None),
+        }
+    }
+
+    /// Downloads from GPU if the ImageData only has a GPU texture.
+    pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
+        image_data.to_cpu_image_rgba8(&mut self.texture_context())
+    }
+
+    /// Executes the graph, bracketed by the device-loss and uncaptured-error
+    /// checks every frame needs. See `32-Device Loss Check in render().md`.
+    /// Returns `None` for side-effect-only graphs (no output node).
+    fn execute(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<Option<Data>> {
+        if let Some(error) = self.wgpu.take_device_lost_error() {
+            self.recover_from_device_loss()?;
+            return Err(error.into());
+        }
+        // Catch errors left over from a previous frame (e.g. async validation errors
+        // produced after the previous render() returned).
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+
+        let output = self.execute_graph(variables, render_size)?;
+
+        // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
+        if let Some(error) = self.wgpu.take_uncaptured_error() {
+            return Err(error.into());
+        }
+        Ok(output)
+    }
+
+    /// Returns `None` for side-effect-only graphs (no output node).
+    fn execute_graph(
+        &mut self,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<Option<Data>> {
+        // Check for audio device changes before executing
+        if let Some(capture) = &mut self.audio_capture {
+            capture.maybe_reconnect();
+        }
+
+        let mut encoder: Option<wgpu::CommandEncoder> = None;
+        let mut shared = SharedContext {
+            wgpu: &self.wgpu,
+            variables,
+            render_size,
+            encoder: &mut encoder,
+            texture_pool: &mut self.texture_pool,
+            flat_colors: &mut self.flat_colors,
+            mipmap_generator: &mut self.mipmap_generator,
+            blitter_cache: &mut self.blitter_cache,
+            audio_capture: self.audio_capture.as_ref(),
+        };
+
+        self.sequence.execute(&[], &mut shared)?;
+
+        // Flush any remaining GPU work
+        if let Some(encoder) = encoder {
+            self.wgpu.submit(encoder)?;
+        }
+
+        self.flat_colors.maybe_cleanup();
+
+        Ok(self.sequence.output_data())
+    }
+
+    /// Call once per frame, before rendering.
+    pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
+        // See `65-Time and FrameIndex Variable Types.md`.
+        let real_delta_time = self.compute_real_delta_time();
+        Self::update_time(variables, real_delta_time);
+        Self::update_frame_index(variables);
+        Self::update_date(variables);
+        self.sequence.on_before_frame(variables);
+        // TODO(Runtime) Event
+    }
+
+    /// Returns 0 on the first call. Result is in nanoseconds.
+    fn compute_real_delta_time(&mut self) -> i64 {
+        let now = std::time::Instant::now();
+        let delta_nanos = match self.last_update_instant {
+            Some(prev) => (now - prev).as_nanos() as i64,
+            None => 0,
+        };
+        self.last_update_instant = Some(now);
+        delta_nanos
+    }
+
+    #[instrument(skip(variables))]
+    fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
+        let global_time_speed = match variables.get(VariableIdRef::new(
+            crate::system_variables::GLOBAL_TIME_SPEED_ID,
+        )) {
+            Some(NamedVariable {
+                value: ValueWithMetadata::Float(value, _),
+                ..
+            }) => value.0,
+            _ => {
+                debug_assert!(
+                    false,
+                    "global_time_speed system variable missing or wrong type - the blackboard owner must register it via register_system_variables"
+                );
+                1.0
+            }
+        };
+
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let ValueWithMetadata::Time(value, metadata) = &mut named_variable.value {
+                // Skip the first increment so the first frame sees time=0 (ISF spec).
+                // Also reset by Switcher on scene change.
+                if !value.has_been_updated {
+                    value.has_been_updated = true;
+                    return;
+                }
+                if metadata.is_paused {
+                    // set_time with same value produces delta_time=0
+                    let t = value.time_in_nanoseconds_i64();
+                    value.set_time_in_nanoseconds_i64(t);
+                    return;
+                }
+                let speed = metadata.speed * global_time_speed;
+                let delta_nanos = match metadata.timestep {
+                    TimestepMode::Realtime => real_delta_time_in_nanoseconds,
+                    TimestepMode::Fixed {
+                        nanoseconds_per_step,
+                    } => nanoseconds_per_step,
+                };
+                let scaled_delta_nanos = (delta_nanos as f64 * speed) as i64;
+                value.set_time_in_nanoseconds_i64(
+                    value.time_in_nanoseconds_i64() + scaled_delta_nanos,
+                );
+            }
+        });
+    }
+
+    fn update_frame_index(variables: &mut dyn VariableStore) {
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let ValueWithMetadata::FrameIndex(value, metadata) = &mut named_variable.value {
+                if !value.has_been_updated {
+                    value.has_been_updated = true;
+                    return;
+                }
+                if !metadata.is_paused {
+                    value.increment();
+                }
+            }
+        });
+    }
+
+    /// Only Date variables with `auto_update` enabled, from the real wall clock -
+    /// so shaders see the current date even when simulation time is paused.
+    fn update_date(variables: &mut dyn VariableStore) {
+        let now = chrono::Local::now();
+        let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f64
+            + chrono::Timelike::nanosecond(&now) as f64 / 1_000_000_000.0;
+        let year = chrono::Datelike::year(&now) as f64;
+        let month = chrono::Datelike::month(&now) as f64;
+        let day = chrono::Datelike::day(&now) as f64;
+
+        variables.for_each_mut(&mut |_, named_variable| {
+            if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value
+                && metadata.auto_update
+            {
+                value.0.x = year;
+                value.0.y = month;
+                value.0.z = day;
+                value.0.w = seconds_in_day;
+            }
+        });
+    }
+}
+
+fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
+    desc.operations
+        .iter()
+        .filter_map(operation_audio_input_duration)
+        .max()
+}
+
+fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration> {
+    match operation {
+        OperationDesc::AudioInput(audio) => Some(audio.input_duration),
+        // Recurse into nested sequences (alternative scenes / per-channel inner).
+        OperationDesc::Switcher(switcher) => switcher
+            .scenes
+            .iter()
+            .filter_map(max_audio_input_duration)
+            .max(),
+        OperationDesc::PerChannel(per_channel) => max_audio_input_duration(&per_channel.inner),
+        OperationDesc::FrameHistoryRead(read) => max_audio_input_duration(&read.fallback),
+        OperationDesc::FrameHistoryWrite(_)
+        | OperationDesc::RenderPass(_)
+        | OperationDesc::ComputePass(_)
+        | OperationDesc::ShaderModule(_)
+        | OperationDesc::BindGroupLayout(_)
+        | OperationDesc::BindGroup(_)
+        | OperationDesc::Sampler(_)
+        | OperationDesc::RenderPipeline(_)
+        | OperationDesc::ComputePipeline(_)
+        | OperationDesc::FlatColorImage(_)
+        | OperationDesc::UninitializedDepth(_)
+        | OperationDesc::UninitializedImage(_)
+        | OperationDesc::ColorAttachment(_)
+        | OperationDesc::DepthStencilAttachment(_)
+        | OperationDesc::LoadFile(_)
+        | OperationDesc::EmbeddedFile(_)
+        | OperationDesc::DecodeImage(_)
+        | OperationDesc::VertexBuffer(_)
+        | OperationDesc::IndexBuffer(_)
+        | OperationDesc::UniformBuffer(_)
+        | OperationDesc::MathExpression(_)
+        | OperationDesc::FloatToText(_)
+        | OperationDesc::TextTemplate(_)
+        | OperationDesc::ResizeImage(_)
+        | OperationDesc::ImageSize(_)
+        | OperationDesc::ImageSizeComponent(_)
+        | OperationDesc::ImageSizeFromComponents(_)
+        | OperationDesc::MultiChannelBufferToImage(_)
+        | OperationDesc::Convert(_)
+        | OperationDesc::ConvertTimeToFloat(_)
+        | OperationDesc::ConvertFloatToInt(_)
+        | OperationDesc::OrbitCamera(_)
+        | OperationDesc::Fft(_)
+        | OperationDesc::AudioVolume(_)
+        | OperationDesc::PlainTextToRichText(_)
+        | OperationDesc::MarkdownToRichText(_)
+        | OperationDesc::AnimateTextFall(_)
+        | OperationDesc::AnimateTextRotate(_)
+        | OperationDesc::AnimateTextScale(_)
+        | OperationDesc::VideoPlayer(_)
+        | OperationDesc::LoadFont(_)
+        | OperationDesc::ShapeText(_)
+        | OperationDesc::GenerateGlyphAtlas(_)
+        | OperationDesc::ExtractGlyphAtlasImage(_)
+        | OperationDesc::RenderText(_) => None,
+    }
+}

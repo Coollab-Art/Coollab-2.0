@@ -9,7 +9,7 @@ pub struct OpVideoPlayerDesc {
     pub label: Option<String>,
     pub path: PathBuf,
     /// Playback time in seconds (fed by a `Time` source).
-    pub time: InputPin<dtype::Float>,
+    pub time: InputPin<DtyFloat>,
 }
 
 impl OpVideoPlayerDesc {
@@ -67,10 +67,10 @@ impl Operation for OpVideoPlayer {
         &self.label
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Playback time (seconds) flows in through the time pin.
         let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
-            Value::Float(seconds) => seconds.0 as f64,
+            Value::Float(seconds) => seconds.0,
             other => {
                 return Err(format!("Video player: expected a Float time, got {other:?}").into());
             }
@@ -107,7 +107,7 @@ impl Operation for OpVideoPlayer {
             if let Some(cached) = cache.as_ref()
                 && cached.frame_index == target_frame
             {
-                return Ok(Data::Image(cached.image_data.clone()));
+                return Ok(vec![Data::Image(cached.image_data.clone())]);
             }
         }
 
@@ -143,7 +143,6 @@ impl Operation for OpVideoPlayer {
         let image_data = ImageData::from_cpu(
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
             ColorSpace::Srgb,
-            DataOwnership::MightChange,
         );
 
         // Update cache
@@ -158,7 +157,7 @@ impl Operation for OpVideoPlayer {
             });
         }
 
-        Ok(Data::Image(image_data))
+        Ok(vec![Data::Image(image_data)])
     }
 
     fn kind(&self) -> OpKind {
@@ -285,7 +284,7 @@ impl VideoDecoder {
             frame_rate,
             duration_seconds,
             current_frame_index: 0,
-            size: ImageSize { width, height },
+            size: ImageSize::new_clamped(width, height),
         })
     }
 
@@ -379,19 +378,19 @@ fn copy_frame_to_rgba_image(
     let stride = frame.stride(0);
 
     // If stride matches width*4, data is contiguous
-    let expected_stride = size.width as usize * 4;
+    let expected_stride = size.width() as usize * 4;
     let pixels = if stride == expected_stride {
-        data[..expected_stride * size.height as usize].to_vec()
+        data[..expected_stride * size.height() as usize].to_vec()
     } else {
         // Copy row by row, skipping stride padding
-        let mut pixels = Vec::with_capacity(expected_stride * size.height as usize);
-        for y in 0..size.height as usize {
+        let mut pixels = Vec::with_capacity(expected_stride * size.height() as usize);
+        for y in 0..size.height() as usize {
             let row_start = y * stride;
             pixels.extend_from_slice(&data[row_start..row_start + expected_stride]);
         }
         pixels
     };
 
-    image::RgbaImage::from_raw(size.width, size.height, pixels)
+    image::RgbaImage::from_raw(size.width(), size.height(), pixels)
         .ok_or_else(|| "Failed to create RgbaImage from decoded video frame".into())
 }

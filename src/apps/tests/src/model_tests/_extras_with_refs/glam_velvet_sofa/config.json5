@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlamVelvetSofa
+[
+  {
+    "variables": {
+      "target": [0, 0, -1], // [x, y, z]
+      "orbit": [2.45, 2, 70.0] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

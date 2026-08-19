@@ -12,7 +12,6 @@ pub enum OpKind {
 }
 
 /// Describes whether a node's output has changed.
-#[allow(dead_code)] // TODO(Runtime) some variants are not currently produced by any node - see TODOs below
 pub enum OpVersion {
     /// The node's output never changes after the first execution (e.g. transparent pixel, constant value).
     NeverChanges,
@@ -27,15 +26,17 @@ pub enum OpVersion {
 /// the operation sequence in topological order calling `version()` (cache
 /// check), then `execute()` if needed. Each op resolves its own typed input
 /// pins via the context (`ctx.resolve_*` / `ctx.hash_input`). `kind()` controls
-/// encoder batching; `preload()` runs once at graph creation; `on_before_frame()`
-/// runs each frame before `execute()`. New op kinds need a corresponding variant
-/// in `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
+/// encoder batching; `on_before_frame()` runs each frame before `execute()`.
+/// New op kinds need a corresponding variant in
+/// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
 pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 
-    /// Run one frame of this op, resolving its input pins via `ctx`.
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data>;
+    /// Run one frame of this op, resolving its input pins via `ctx`. Returns one
+    /// `Data` per output pin, in `output_pin_specs()` order.
+    /// See `125-Multi-Output Operations.md`.
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
 
     /// Whether this op runs on the CPU or GPU.
     /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:
@@ -46,11 +47,6 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Hash of everything affecting this op's output: each input pin (via
     /// `ctx.hash_input`) plus variable versions, render size, etc.
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion>;
-
-    /// Preload resources (images, etc.) so they're ready before first execute.
-    /// Called on all nodes (including inactive switcher subgraphs) at graph creation time.
-    /// See `60-Lock Contention and Image Preloading.md`.
-    fn preload(&mut self, _ctx: &mut PreloadContext) {}
 
     /// Called once per frame before execute(), with mutable variable access.
     fn on_before_frame(&mut self, _variables: &mut dyn VariableStore) {}

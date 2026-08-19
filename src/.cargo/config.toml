@@ -4,3 +4,12 @@
 # target-conditional [env], hence this small wrapper. See xtask/src/main.rs.
 xtask = "run -p xtask --"
 
+[env]
+# Build assimp from our fork (`src-external/assimp`) instead of the copy vendored inside
+# `asset-importer-sys`, for its glTF KHR_mesh_quantization support. Unlike FFMPEG_DIR this
+# value is the same on every platform, so plain [env] does the job - no xtask wrapper.
+# See `153-Assimp Build.md`.
+ASSIMP_DIR = {value = "../src-external/assimp", relative = true}
+# Turns Draco on. See the file itself for why it has to go through a toolchain file.
+CMAKE_TOOLCHAIN_FILE = {value = ".cargo/assimp-draco-toolchain.cmake", relative = true}
+

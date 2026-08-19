@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
 pub enum FontUnit {
     #[default]
     Px,
@@ -43,4 +43,10 @@ pub struct RichTextValue(pub Vec<RichChar>);
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct RichTextMetadata {
     pub is_multiline: bool,
+}
+
+impl RichTextMetadata {
+    pub fn default_value(&self) -> RichTextValue {
+        RichTextValue::default()
+    }
 }

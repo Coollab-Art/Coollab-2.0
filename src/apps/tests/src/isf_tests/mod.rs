@@ -1,102 +1,46 @@
+//! A single-file ISF test is `<group>/<name>.fs`; one that also needs a custom
+//! vertex shader, a config or an image becomes `<group>/<name>/shader.fs` (+
+//! `shader.vs`, `config.json5`, assets). See `test_discovery`.
+
 use crate::Result;
-use crate::load_test_cases::load_test_cases;
-use crate::test_definition::{TestCase, TestDef};
+use crate::test_definition::TestDef;
+use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
-use compiler_backend::ir::{
-    Ir, IrConstructionCtx, IrNodeView, IrnConstant, IrnGraph, IrnLoadImage,
-};
-use compiler_frontend::isf;
-use runtime::operations::prelude::IrPinRef;
+use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::image::DtnLoadImage;
+use compiler::ir::DtnConstant;
+use compiler::isf::DtnIsf;
+use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
 use values::prelude::PathValue;
 
-pub fn tests() -> Vec<TestDef> {
-    collect_isf_files().into_iter().map(isf_test_spec).collect()
+pub fn tests() -> Result<Vec<TestDef>> {
+    discover_tests(&KindLayout {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests"),
+        entry_extensions: vec!["fs".to_owned()],
+        entry_stem: "shader",
+    })?
+    .into_iter()
+    .map(test_def)
+    .collect()
 }
 
-fn collect_isf_files() -> Vec<PathBuf> {
-    walkdir::WalkDir::new(isf_root())
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "fs"))
-        .map(|entry| entry.into_path())
-        .collect()
-}
-
-fn isf_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests")
-}
-
-/// Path of `isf_file` relative to `isf_root()`, with `/` separators.
-/// Panics if `isf_file` isn't a descendant of the ISF root or its path
-/// can't be expressed as UTF-8: callers are expected to pass only paths
-/// from `collect_isf_files`.
-fn isf_relative_dir(isf_file: &Path) -> String {
-    let parent = isf_file
-        .parent()
-        .unwrap_or_else(|| panic!("ISF file '{}' has no parent directory", isf_file.display()));
-    let stripped = parent.strip_prefix(isf_root()).unwrap_or_else(|_| {
-        panic!(
-            "ISF file '{}' is not under isf_root '{}' - bug: callers should only \
-             pass paths from collect_isf_files()",
-            isf_file.display(),
-            isf_root().display(),
-        )
-    });
-    stripped
-        .to_str()
-        .unwrap_or_else(|| panic!("ISF path is not valid UTF-8: {}", isf_file.display()))
-        .replace('\\', "/")
-}
-
-/// Load the sidecar JSON5 (`<stem>.json5`) next to `path` and return its
-/// test cases (or a single default case when no sidecar exists). Cases load
-/// eagerly at discovery so any malformed sidecar surfaces then, not mid-run.
-fn load_isf_test_cases(path: &Path) -> Result<Vec<TestCase>> {
-    let isf_stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| "ISF file should have a valid UTF-8 stem".to_owned())?;
-    let isf_folder = path.parent().unwrap_or(Path::new("."));
-    let config_path = isf_folder.join(format!("{isf_stem}.json5"));
-    load_test_cases(&config_path).map_err(|e| format!("Failed to load test config: {e}"))
-}
-
-/// Build the converged `Test` for one ISF `.fs` file. Loads its cases
-/// eagerly so a malformed sidecar surfaces at discovery, not mid-run; the
-/// `build` closure captures the path and compiles it on demand.
-fn isf_test_spec(path: PathBuf) -> TestDef {
-    let file = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_else(|| {
-            panic!(
-                "ISF file '{}' has no UTF-8 file stem to use as a test name",
-                path.display()
-            )
-        })
-        .to_owned();
-    let folder = isf_relative_dir(&path);
-    let test_cases = load_isf_test_cases(&path).unwrap_or_else(|e| {
-        panic!(
-            "Failed to load ISF test config for '{}': {e}",
-            path.display()
-        )
-    });
-    TestDef {
-        file,
-        folder,
+fn test_def(test: DiscoveredTest) -> Result<TestDef> {
+    let variants = test.load_variants()?;
+    Ok(TestDef {
+        name: test.name,
+        group: test.group,
         kind: Kind::Isf,
-        test_cases,
-        build_irgraph: Box::new(move || build_isf_graph(&path)),
-    }
+        sources: sources_from_entries(test.entries, build_isf_graph),
+        variants,
+    })
 }
 
-/// Every ISF image input pin is wired to a single shared `IrnLoadImage`
-/// node feeding the same default test image
-/// (matches the official ISF preview website).
-fn build_isf_graph(path: &Path) -> Result<Ir> {
-    let mut ctx = IrConstructionCtx::default();
+/// Every ISF image input pin is wired to its own `DtnLoadImage` (see
+/// `test_image_for` for which picture); every value input pin becomes a
+/// blackboard variable, so the config json5's per-variant overrides reach it.
+fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+    let mut parent = DataGraph::new();
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -106,30 +50,30 @@ fn build_isf_graph(path: &Path) -> Result<Ir> {
     let isf_content =
         std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
 
-    let mut node = isf::compile(
-        isf_folder,
-        &isf_content,
-        &format!("{isf_stem}.fs"),
-        &mut ctx,
-    )
-    .map_err(|e| format!("Compilation failed: {e}"))?;
+    let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+        .map_err(|e| format!("Compilation failed: {e}"))?;
 
-    let mut parent = IrnGraph::default();
-    if !node.input_pins().is_empty() {
-        let test_image_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/isf_tests/isf_test_image.png");
-        let mut load = IrnLoadImage::new(false);
-        load.label = Some("ISF test image)".to_owned());
-        load.input_pins
-            .path
-            .connect(parent.add_node(IrnConstant::new(PathValue::new(test_image_path))));
-        let shared_load: IrPinRef = parent.add_node(load).into();
-        for pin in node.input_pins_mut() {
-            pin.set_from(Some(shared_load));
-        }
-    }
+    plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
+        let mut load = DtnLoadImage::new();
+        load.label = Some(format!("ISF test image for {pin_name}"));
+        load.path
+            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_for(pin_name)))));
+        parent.add_node(load)
+    })?;
+    plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
     let output = parent.add_node(node);
     parent.set_output(output);
 
-    Ok(ctx.finish(parent))
+    Ok(Box::new(parent))
+}
+
+/// Keyed on the pin name, not the test's group, so that a transition gets two
+/// distinguishable images wherever it is filed - see
+/// `161-ISF Transition Tests.md`. `drive.mjs` mirrors this mapping.
+fn test_image_for(pin_name: &str) -> PathBuf {
+    let tests_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    match pin_name {
+        "endImage" => tests_root.join("test-images/test_pattern_horizontal.png"),
+        _ => tests_root.join("src/isf_tests/isf_test_image.png"),
+    }
 }

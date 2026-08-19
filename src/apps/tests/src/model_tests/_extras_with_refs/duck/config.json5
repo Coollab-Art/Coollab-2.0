@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Duck
+[
+  {
+    "variables": {
+      "target": [0, 0.86, 0], // [x, y, z]
+      "orbit": [2.7, 0, 90] // [radius, theta, phi]
+    }
+  }
+]

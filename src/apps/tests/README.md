@@ -1,19 +1,22 @@
 # Snapshot Tests
 
-Renders ISF shaders and Rust-defined runtime graphs, then compares the output images against committed reference images to catch visual regressions.
+Renders ISF shaders, Shadertoy shaders, 3D models and Rust-defined data graphs, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text and compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
 
-For the development workflow this enables (build a feature here first, then integrate it into the editor), see [TDD.md](../../../TDD.md).
+For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../../guidelines/testing.md).
 
 Design rationale: [29-Snapshot Test Infrastructure.md](../../../post-mortems/29-Snapshot%20Test%20Infrastructure.md), [77-CI Tests and Release Builds.md](../../../post-mortems/77-CI%20Tests%20and%20Release%20Builds.md), and [80-Runtime Graph Snapshot Tests.md](../../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md) (the runtime-graph extension).
 
 ## Quick Start
 
 - For the list of all commands, run `cargo run -p tests -- --help`
-- To filter which tests run, use `--kind`, `--folder`, `--file`, `--ignore-kind`, `--ignore-folder`, `--ignore-file`.
+- To filter which tests run, use `--kind`, `--group`, `--test`, `--ignore-kind`, `--ignore-group`, `--ignore-test`.
 
 ```bash
-# Run all tests
+# Run all tests. This is what CI runs.
 cargo run -p tests
+
+# The everyday loop: all of it minus the slow `_extras` groups (see below)
+cargo run -p tests -- --ignore-group "_extras*"
 
 # Update reference images (after intentional visual changes)
 cargo run -p tests -- --update-refs
@@ -22,100 +25,196 @@ cargo run -p tests -- --update-refs
 cargo run -p tests -- --create-refs
 
 # Preview while developing: render bigger into tmp/ for eyeballing.
-cargo run -p tests -- --resolution 1920x1080   # exact size
-cargo run -p tests -- --scale 4                # N times its own size (keeps aspect ratio)
+cargo run -p tests -- --preview 1920x1080   # exact size
+cargo run -p tests -- --preview *2.5          # N times its own size (keeps aspect ratio)
 
-# Benchmark render times
+# Benchmark: setup (loading + compiling) and render time, reported separately
 cargo run -p tests -- --benchmark
+
+# Compare against a foreign reference set instead of refs/ (see below)
+cargo run -p tests -- --refs-override refs-gltf --group core
 
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
+
+# Dump the graph as mermaid, into tmp/<ref name>.mermaid. It expands the node into
+# IR and boxes the IrNodes by the composite they came from; the optional depth
+# limits how deep those boxes nest (no value = unlimited). --graph-ignore drops
+# entries by `IrNode` variant name or by composite name, and defaults to
+# "Constant, Variable, RenderSize, OrbitCamera" - pass it empty to keep them.
+cargo run -p tests -- --test box_textured --graph
+cargo run -p tests -- --test box_textured --graph 2 --graph-ignore Constant
 ```
 
 ## Directory Structure
 
-Each test *kind* lives in its own `src/<kind>_tests/` folder exposing a single `pub fn tests() -> Vec<TestDef>`, and registers itself as a `Kind` variant in `test_kind.rs`. Adding a new one (Lua, 3D models, ...) is a few local steps - see the "How to set up the test" section of [TDD.md](../../../TDD.md).
+Each test *kind* lives in its own `src/<kind>_tests/` folder exposing a single `pub fn tests() -> Result<Vec<TestDef>>`, and registers itself as a `Kind` variant in `test_kind.rs`. Adding a new one (Lua, Python, ...) is a few local steps - see the "How to set up the test" section of [guidelines/testing.md](../../../guidelines/testing.md).
+
+Every test is exactly three levels deep - `src/<kind>_tests/<group>/<test>` - and is either **one file**, keeping its own name, or **a folder named after the test** whose entry file and config use fixed names:
+
+```
+src/isf_tests/
+  isf_test_image.png              what every image input is fed
+  atomic/
+    voronoi.fs                    one file -> stays flat
+    img_size/                     several files -> a folder
+      shader.fs
+      config.json5
+  transition/
+    film_burn/
+      shader.fs
+      config.json5
+```
+
+An `endImage` pin is the one exception to `isf_test_image.png`: it is fed
+`test-images/test_pattern_horizontal.png` instead, so a transition has two
+distinguishable images to blend. See `test_image_for` in `src/isf_tests/mod.rs`.
+
+A folder may hold **several entry files**, differing only by extension. Those are not several tests - they are several *sources* of the one test, rendered against a single shared reference so that they must agree (see *Sources* below).
+
+| kind      | entry file inside a test folder                        |
+| --------- | ------------------------------------------------------ |
+| isf       | `shader.fs` (+ `shader.vs` for a custom vertex shader) |
+| shadertoy | `shader.frag`                                          |
+| graph     | `mod.rs`                                               |
+| model     | `model.gltf` / `model.glb` / `model.<ext>`             |
+| *all*     | `config.json5` for the variants                        |
+
+Companion assets keep descriptive names and may sit in a subfolder when upstream ships them that way. `src/test_discovery.rs` enforces the layout and errors rather than silently skipping a test - a stray `*.json5` in a group folder, a wrong-named entry file, a test nested inside a test.
 
 The `test_pattern_*.png` inputs are generated by the `test-pattern-generator` crate (`cargo run -p test-pattern-generator` from `src/`); rerun it and commit the PNGs whenever the pattern design changes.
 
+## Sources: several inputs, one reference
+
+A test has two independent axes:
+
+- **variants** - the same graph with different parameters. They *must* differ, so each gets its own reference (see *Custom Test Configuration*).
+- **sources** - different graphs expected to produce the *same* image. They *must* agree, so they share the variant's reference.
+
+Sources are how equivalence gets asserted rather than asserted-in-a-comment: the same model exported to glTF, PLY and STL (`model/core/unit_cube`), or the same picture reached through `DtnLoadFile`, `DtnEmbeddedFile` and a blackboard-driven path (`graph/atomic/load_image`). Declare them by dropping several entry files in the test folder (file-based kinds - the source is named after the extension), or with a braced list in `graph_tests!` (see *Adding a Graph Test*).
+
+The sharing is structural: a source cannot declare a reference of its own, and there is no per-source tolerance. A source that legitimately can't match is not a source of that test - it belongs to a sibling test whose subject is narrowed to what it *can* express, so the format keeps its coverage. `unit_cube` and `unit_cube_material` are that ladder: PLY and STL carry no material, so the colored cube is a separate test, with OBJ and glTF as its sources.
+
+What that rule is *not* is licence to edit an input until it agrees. OBJ sits out `unit_cube` because assimp fabricates a grey material for a file declaring none, and an `mtl` saying "white" would turn the test green while burying the bug (`TODO(3D)` in `compiler`'s `model_parsing.rs`). The input is kept as `model/failing/unit_cube_obj`, whose reference holds the wrong-but-current darker render - so it passes, and `failing/` is what records that we know it isn't right.
+
+Two consequences worth knowing:
+
+- **Every key a variant overrides must exist in every source** (an unmatched key is a hard error). A source that ignored one would render two variants identically while they are compared against two different references. A variable a *single* source declares privately is fine - just keep it out of `config.json5`, the way `load_image`'s `test_from_variable` does.
+- **In the write modes only the first source writes** the shared reference; the others are immediately compared against what it wrote, so `--update-refs` reports a disagreement between sources rather than silently keeping whichever ran last.
+
+Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a failure says which one broke; references never do.
+
 ## Adding an ISF Test
 
-1. Place your `.fs` file in `src/isf_tests/` (or a subfolder).
+1. Place your `.fs` file in a group under `src/isf_tests/`, chosen by what the shader consumes: `atomic/` probes one ISF feature; `generator/` takes no image input; `post_process/` takes one (`inputImage`, `iChannel0`, ...); `transition/` takes the `startImage` + `endImage` + `progress` trio. If it needs a `.vs`, a `config.json5` or its own image, make it a folder named after the test and use the fixed names above.
 2. Run `cargo run -p tests -- --create-refs` to generate its reference image.
-3. Commit the `.fs` file and the new reference PNG(s).
+3. Commit the shader and the new reference PNG(s).
 
-## Adding an IrGraph Test
+## Adding a Model Test
 
-An IrGraph test is a Rust function that builds an `IrnGraph`
-directly (returned as an `Ir`), with no ISF in the loop. Use one when you want to exercise a
+1. Create `src/model_tests/<group>/<test_name>/` and drop the model in as `model.gltf` / `model.glb`, keeping its `.bin`, textures and `LICENSE.md` beside it under their own names. Groups: `core/` for the dozen that run in the everyday loop, `_extras_with_refs/` / `_extras_with_no_refs/` for the rest of the Khronos suite (split by whether upstream ships a reference render). To assert that the importer lands on the same mesh whichever format it read, drop the *same* model in several times - `model.obj`, `model.ply`, ... - and they become sources of the one test (see *Sources*).
+2. Add a `config.json5` framing the camera - `orbit` is `[radius, theta_degrees, phi_degrees]`, `target` is `[x, y, z]`.
+3. `cargo run -p tests -- --create-refs --test <test_name>`, then commit the folder and the PNG.
+
+## Adding a Graph Test
+
+A graph test is a Rust function that hand-builds a `DataGraph` and returns it as
+an erased node, with no ISF in the loop. Use one when you want to exercise a
 runtime node (or combination of nodes) that isn't reachable via an ISF
 shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
 
-1. Pick a folder: `atomic/` for tests that exercise one node in
-   isolation, `complex/` for tests that combine several nodes.
-2. Create `src/irgraph_tests/<folder>/<test_name>.rs` (snake_case file
-   name - it becomes the test name globally). The builder function inside
-   is always named `test` - the file name carries the identity, so the
-   function name itself adds no information. Template:
+1. Pick a group: `atomic/` for tests that exercise one node in
+   isolation, `renderer_3d/` for GPU-pipeline features (passes, depth,
+   attachments, instancing, bind groups), `compute/` for compute passes. A
+   group named for a *subject area* (`text/`, `math/`) is the shape to prefer
+   for a new one: it holds both the isolated tests and the combined ones, so
+   the tier stops being a directory (see
+   [guidelines/testing.md](../../../guidelines/testing.md)).
+2. Create `src/graph_tests/<group>/<test_name>.rs` (snake_case file
+   name - it becomes the test name globally), or
+   `src/graph_tests/<group>/<test_name>/mod.rs` once it needs a second file
+   (a `config.json5`, some `.wgsl`). The builder function inside
+   is always named `test` - the path carries the identity, so the
+   function name itself adds no information. Keep `test()` readable as prose
+   and push vertex data / attachment plumbing into file-local helpers below it
+   (`guidelines/GENERAL.md`'s Testing section states the rule;
+   `renderer_3d/gbuffer/mod.rs` is the reference shape). Template:
 
    ```rust
    use crate::Result;
-   use compiler_backend::ir::*;
+   use compiler::ir::*;
 
-   pub fn test() -> Result<Ir> {
-       let mut graph = IrnGraph::default();
-       // …add operations (graph.add_node(...)), set output…
-       Ok(Ir::from_node(graph))
+   pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+       let mut graph = DataGraph::new();
+       // …add nodes (graph.add_node(...)), set output…
+       Ok(Box::new(graph))
    }
    ```
 
-3. Add `<test_name>` to the `irgraph_tests!(...)` list in the folder's
-   `mod.rs`. The macro emits the `mod` declaration AND the spec for you.
-4. Run `cargo run -p tests -- --create-refs --file <test_name>` to generate
+   A test returns its root *node*, which the runner puts through `ir::compile`
+   as one compilation unit - so the node's pins and outputs are the test's
+   signature, exactly like a gated container's body.
+
+3. Add `<test_name>` to the `graph_tests!(...)` list in the group's
+   `mod.rs`. The macro emits the `mod` declaration AND the spec for you,
+   and works the same whether the test is a file or a folder.
+
+   To declare several *sources* instead - graphs built differently that must
+   render the same image (see *Sources*) - list their builders in braces. Those
+   are named `test_<source>` rather than `test`, which keeps every graph-test
+   entry point findable by one pattern, and the source is that suffix:
+
+   ```rust
+   graph_tests!(resize_image, load_image { test_load_file, test_embedded_file });
+   ```
+
+4. Run `cargo run -p tests -- --create-refs --test <test_name>` to generate
    the reference PNG.
 5. Commit the `.rs` file and the reference PNG.
 
-### Parametrizing with case variables
+### Parametrizing with variant variables
 
 For tests that need to exercise many combinations of the same graph (e.g.
-resize variants), declare the parameters as graph variables in the build
-function and let a JSON5 sidecar override them per case. The graph is built
-**once** and reused for every case; each case differs only by the variable
+resize placements), declare the parameters as graph variables in the build
+function and let a JSON5 config override them per variant. The graph is built
+**once** and reused for every variant; each variant differs only by the variable
 overrides applied to the blackboard at render time (so the build function
-takes no arguments - see `atomic/resize_image.rs`). Variables are registered
-into an `IrConstructionCtx` (not the graph), which `finish`es into the `Ir`.
+takes no arguments - see `atomic/resize_image/mod.rs`). A `DtnVariable` node carries
+the declaration of the variable it reads, so declaring and reading is one call;
+`codegen` collects the declarations onto the unit's `RtFunctionDesc`, and the
+runner seeds the blackboard from `desc.all_variables()`.
 
 ```rust
-pub fn test() -> Result<Ir> {
-    let mut graph = IrnGraph::default();
-    let mut ctx = IrConstructionCtx::default();
-    let placement_id = VariableId("placement".to_owned());
-    ctx.register_variable(placement_id.clone(), NamedVariable {
-        name: "placement".to_owned(),
-        value: ResizePlacement::Fit.into(),
-    });
-    let placement = graph.add_node(IrnVariable::<dtype::Enum>::new(placement_id));
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(
+        VariableId("placement".to_owned()),
+        NamedVariable {
+            name: "placement".to_owned(),
+            value: ResizePlacement::Fit.into(),
+        },
+    ));
     // …wire `placement` into the node under test…
-    Ok(ctx.finish(graph))
+    Ok(Box::new(graph))
 }
 ```
 
 ```json5
-// resize_image.json5 - next to the .rs file
+// config.json5 - inside the test's folder, beside its mod.rs
 [
     { name: "fit",     variables: { placement: "Fit"     } },
     { name: "stretch", variables: { placement: "Stretch" } },
 ]
 ```
 
-This mirrors the ISF model where one shader has multiple test cases via
+This mirrors the ISF model where one shader has multiple variants via
 JSON5. Each entry produces its own reference image.
 
-## Custom Test Configuration (sidecar JSON5)
+## Custom Test Configuration (`config.json5`)
 
-Both ISF tests and IrGraph tests can carry a sidecar `.json5` next to
-the test source (`MyShader.fs` -> `MyShader.json5`, `my_test.rs` ->
-`my_test.json5`). The file contains an array of test cases:
+Any kind's test can carry a `config.json5` inside its folder (a test with
+variants has two files, so it is always a folder). The file contains an array of
+variants:
 
 ```json5
 [
@@ -136,59 +235,199 @@ the test source (`MyShader.fs` -> `MyShader.json5`, `my_test.rs` ->
 
 All fields are optional:
 
-- `name`: descriptive case name used in the reference image filename (see
+- `name`: descriptive variant name used in the reference image filename (see
   *Reference Image Naming* below). Without it the runner falls back to
-  `case{idx}`.
-- `width`/`height`: render resolution (default: 128x96).
+  `variant{idx}`.
+- `width`/`height`: render resolution (default: 128x96). Rejected on a text test,
+  which renders nothing (see *What a test produces*).
 - `frames`: which frames to capture and compare (default: `[0]`).
 - `variables`: variable overrides applied before rendering. For ISF tests,
-  these match the shader's declared INPUTS. For IrGraph tests, the
-  build function reads them at build time (see *Parameterizing* above).
+  these match the shader's declared INPUTS. For graph tests, the
+  build function reads them at build time (see *Parametrizing* above). A key
+  matching no variable is a hard error, and it has to match in *every* source
+  (see *Sources*).
+- `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
+  for a variant whose render legitimately drifts across platforms in a way SSIM
+  over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
+  Rejected on a text test, which is compared exactly.
 
-## Reference Image Naming
+## What a Test Produces
 
-Reference images use the convention `{test_name}[-{case_id}][-frame{n}].png`,
-where:
+A test's graph outputs **exactly one Image or exactly one String**, and which one
+decides everything downstream. The runner reads it off the root node's output pin
+*before* expanding or compiling, so no test declares it:
 
-- `-{case_id}` is the case's `name` (if set) or `case{idx}` (if not), and is
-  OMITTED when the test has exactly one case AND that case is unnamed (so a
-  single-case default test reads as just `{test_name}.png`).
-- `-frame{n}` is OMITTED when the case's `frames` is `[0]` (the implicit
+| Output | Reference | Compared | Render size |
+|---|---|---|---|
+| `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
+| `String` | `.txt` | exact equality | none - a `RenderSize` node is an error |
+
+A string test is how a node that draws nothing gets covered. Its graph formats
+its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
+`DtnTextTemplate` assembles several with `{name}` placeholders. See
+`graph_tests/text/` and `graph_tests/math/`.
+
+Any other output shape is an error naming both allowed ones.
+
+## Reference File Naming
+
+Reference files mirror the tests' own layout:
+`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].{png,txt}`, where:
+
+- `{kind}` is the `Kind`'s `#[strum(serialize = "...")]` string and `{group}`
+  the test's group folder, so renaming either - or moving a test between
+  groups - is a `git mv` of the matching refs folder (or files). The runner
+  reports the un-moved ones as orphans rather than failing silently.
+- `-{variant_id}` is the variant's `name` (if set) or `variant{idx}` (if not), and is
+  OMITTED when the test has exactly one variant AND that variant is unnamed.
+- `-frame{n}` is OMITTED when the variant's `frames` is `[0]` (the implicit
   single-frame default).
+
+Whether a test is a file or a folder makes no difference here: a folder named
+after its test contributes neither the name nor the group. Neither does the
+*source*: every source of a test is compared against the same image, which is
+what makes them assert their equivalence (see *Sources*).
 
 Examples:
 
-- `load_image.png` - single unnamed case, single default frame.
-- `resize_image-imghorizontal_fit_x.png` - named case, single default frame.
-- `weird_worms-frame100.png` - single unnamed case, multi-frame.
-- `bool-case0.png`, `bool-case1.png` - multi-case unnamed.
+- `refs/graph/atomic/load_image.png` - single unnamed variant, single default frame.
+- `refs/graph/atomic/resize_image-imghorizontal_fit_x.png` - named variant, single default frame.
+- `refs/isf/generator/weird_worms-frame021.png` - single unnamed variant, multi-frame.
+- `refs/isf/atomic/bool-variant0.png`, `refs/isf/atomic/bool-variant1.png` - multi-variant unnamed.
+- `refs/graph/math/math_expression-half.txt` - a text snapshot; only the extension differs.
 
-All references live in a flat `refs/` folder. The test runner detects stale
-references (images that no longer match any test case) and reports them as
-errors.
+Output lines print the same path form, minus the extension:
+`isf/generator/weird_worms-frame021` - plus `-{source}` after the test name when
+the test has several, since the reference can't say which one produced the
+frame. `tmp/` is deliberately **flat** for easy browsing, so its files fold the
+kind and group into the name instead - up front, so the directory sorts by kind
+and group:
+`{kind}-{group}-{test_name}[-{source}][-{variant_id}][-frame{n}][-new|-reference].{png,txt}`.
 
-## The `failing/` Folder
+Every `.png` and `.txt` under `refs/` must be one some test asks for. A file that
+isn't - left behind by a renamed or deleted test, group or variant - is an
+**error** that stops the run, listing the offenders:
 
-Tests that **do not pass yet** live under a `failing/` segment of their
-source tree, regardless of test kind:
-
-- ISF: `src/isf_tests/failing/MyShader.fs`
-- IrGraph: `src/irgraph_tests/failing/my_test.rs`
-- Future kinds (Lua, Python, ...): same convention
-
-Any test whose virtual folder contains a `failing` segment is **skipped by
-default**. They only run when filters explicitly target them:
-
-```bash
-# Run only the failing tests
-cargo run -p tests -- --folder failing
-
-# Run a specific failing test
-cargo run -p tests -- --file SpaceIsThePlace
+```
+ERROR: '...\refs' holds 1 reference file(s) that no test asks for. [...]
+  graph/renderer_3d/index_buffer.png
 ```
 
-Periodically run `--folder failing` to check if any previously-failing tests now pass (e.g. after implementing a missing feature), and move them out of `failing/` when they do (back to `src/isf_tests/` for ISF tests, or to the right `atomic/`/`complex/` folder for IrGraph tests).
+The check matches on the *stem*, since a test's extension is only knowable by
+building its node - which this check deliberately doesn't do, one model import
+being seconds of work. A test that switches between an image and a string has its
+previous reference deleted when the new one is written.
+
+Delete it, or `git mv` it to the path the test now expects. The check runs in
+Compare mode only, since the write modes are how you repair a reference set, and
+it is checked against **every** test rather than the filtered ones - so
+`--group core` doesn't call every other group's references orphaned. Under
+`--refs-override` the override folder is checked the same way.
+
+## Groups with a meaning: `failing` and `_extras*`
+
+A *group* is the single folder level between the kind and the test (`atomic`,
+`renderer_3d`, `text`, `core`, ...). Two names mean something.
+
+### `failing`
+
+Tests that **do not pass yet**, in any kind - `src/isf_tests/failing/`,
+`src/graph_tests/failing/`, ... They are **skipped by default** and only run
+when a filter explicitly targets them:
+
+```bash
+cargo run -p tests -- --group failing        # only the failing tests
+cargo run -p tests -- --test space_is_the_place
+```
+
+Periodically run `--group failing` to check whether any of them now pass (e.g. after implementing a missing feature), and move them out when they do.
+
+A green line there is a strong hint, not the whole rule - a test can pass while still being wrong, because a reference records what we *currently* produce (for the model kind explicitly so, see *Comparing Against a Foreign Reference Set*). `model/failing/unit_cube_obj` is the case in point: it passes against a render we know is too dark, and is done when that image comes to match `model/core/unit_cube.png` by eye. Its `config.json5` says what "done" looks like - so should any other test that lands here green.
+
+### `_extras`, `_extras_<something>`
+
+Tests that are correct but **too slow to run every time** - today the model
+kind's `_extras_with_refs` / `_extras_with_no_refs`, which add about 4 minutes to a
+run (see *Benchmark Mode* for where that time actually goes - it isn't the
+assets). This is a **naming convention only**: they run like any other group, and
+you keep them out of the everyday loop yourself:
+
+```bash
+cargo run -p tests -- --ignore-group "_extras*"
+```
+
+The leading `_` earns its place twice. It makes **one** pattern enough, because
+`*` matches the empty sequence: `_extras*` covers a bare `_extras/` (the common
+case for a kind with nothing to subdivide) and every `_extras_<something>/` at
+once, while a group has to opt in with the `_` - an unrelated `extraspecial`
+is untouched. And it sorts these groups to the top of a directory listing, where
+"not in the everyday run" is visible without reading this file.
+
+`failing` gets no `_`, on purpose: it is never typed into a pattern. The
+framework skips it by name and `--group failing` unlocks it, so a prefix would
+buy it nothing while implying the `_` drives behavior.
+
+Deliberately not automatic: forgetting to *exclude* costs you time, whereas a
+group that skipped itself by default could quietly go stale - and a bare
+`cargo run -p tests`, which is what CI runs, would stop meaning "everything
+passed". Making them skip themselves would also need an exception for
+`--update-refs` (which must refresh them, or their references rot) while
+`failing` needs the opposite, and two opposite rules under one marker is what
+settled it. See `151-Test Folder Layout.md`.
+
+## Comparing Against a Foreign Reference Set
+
+`--refs-override <DIR>` measures each frame against `DIR`'s image instead of
+`refs/`. Its one use today is measuring how close the 3D renderer is to the
+upstream Khronos renders in [refs-gltf/](refs-gltf/) (see `152-Model Reference Sets.md`):
+
+```bash
+cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_with_refs --verbose
+```
+
+- **No fallback to `refs/`, and no error either**: a frame `DIR` holds no image for
+  is *not part of this comparison*. It is skipped before rendering and counted as
+  `not in the reference set`, which is neither a pass nor a failure and does not
+  affect the exit code. `DIR` is expected to be partial.
+- **That is how a test graduates**, in two steps. Every green line in an override
+  run means "our render now matches this upstream image", so:
+
+  ```bash
+  git rm src/apps/tests/refs-gltf/<the image>
+  cargo run -p tests -- --update-refs --test <test>
+  ```
+
+  The second step is not optional: `refs/` still holds the render from *before* the
+  renderer improved, so without it the baseline you're calling validated is the old
+  wrong picture. (`--create-refs` won't do it - it leaves existing files alone.)
+  What's left in `DIR` is exactly the work remaining, and the skip count tells you
+  how much of the set the run covered.
+- **The render size comes from the reference image**, since a foreign set was
+  rendered at its own resolutions. That is what lets the model tests declare no
+  size of their own.
+- **Compare-mode only** - incompatible with `--update-refs`, `--create-refs` and
+  `--preview`. It never writes anything.
+- **Orphans in `DIR` are an error too**, exactly as in `refs/` (see *Reference
+  Image Naming*), so a rename can't leave one behind unnoticed.
 
 ## Benchmark Mode
 
-`--benchmark` measures the time spent in `runtime.render()` for each test frame and prints results sorted slowest-first. Note: for shaders that import images, the first render includes image loading time from disk which biases the results and needs to be fixed in the future (see `29-Snapshot Test Infrastructure.md` for details).
+`--benchmark` reports two numbers per test, each sorted slowest-first:
+
+- **Setup**, paid once per test: `compile` (building the node, expanding it and
+  running codegen - for a model test this is where the mesh and its textures are
+  read off disk) plus `instantiate` (the blackboard and `set_rt_function`,
+  summed over the test's variants).
+- **Render**, per frame: the time inside `runtime.render()`.
+
+They are separate because a single total hides which of the two a slow test is
+actually spending its time in - and the answer is not always the obvious one. For
+the model kind we assumed reading hundreds of MB of glTF was the cost; the split
+says otherwise: `flight_helmet` imports 47 MB in **223 ms**, then takes **13 s** to
+render one 128x96 frame. That time is pipeline and shader creation inside
+`render()`, scaling with the model's mesh/material count rather than with pixels.
+
+Note: benchmark mode resets the GPU caches before each variant so tests compare
+fairly, which means every pipeline is rebuilt rather than reused. And for shaders
+that import images, the first render still includes image loading from disk (see
+`29-Snapshot Test Infrastructure.md`).

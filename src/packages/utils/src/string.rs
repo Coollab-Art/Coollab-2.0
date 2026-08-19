@@ -1,12 +1,6 @@
-/// True if `s` is snake_case: non-empty, only lowercase ASCII letters, digits
-/// and underscores, no leading/trailing underscore and no double underscore.
+/// True if `s` is snake_case: only lowercase ASCII letters, digits and underscores,
+/// and no double underscore. A single leading or trailing underscore is fine.
 pub fn is_snake_case(s: &str) -> bool {
-    if s.is_empty() {
-        return false;
-    }
-    if s.starts_with('_') || s.ends_with('_') {
-        return false;
-    }
     if s.contains("__") {
         return false;
     }
@@ -48,13 +42,18 @@ mod tests {
         assert!(is_snake_case("horizontal_fit_x"));
         assert!(is_snake_case("frame0"));
         assert!(is_snake_case("a"));
+        assert!(is_snake_case("_extras"));
+        assert!(is_snake_case("_extras_with_refs"));
+        assert!(is_snake_case("trailing_"));
+        assert!(is_snake_case("_both_"));
+        assert!(is_snake_case(""));
+        assert!(is_snake_case("_"));
     }
 
     #[test]
     fn is_snake_case_rejects_malformed_names() {
-        assert!(!is_snake_case(""));
-        assert!(!is_snake_case("_leading"));
-        assert!(!is_snake_case("trailing_"));
+        assert!(!is_snake_case("__two_leading"));
+        assert!(!is_snake_case("two_trailing__"));
         assert!(!is_snake_case("double__underscore"));
         assert!(!is_snake_case("CamelCase"));
         assert!(!is_snake_case("has space"));

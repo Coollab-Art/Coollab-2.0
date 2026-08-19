@@ -12,6 +12,6 @@ See [[IrGraph and OpList]] for the surrounding design: authoring IR with everyth
 
 Operations are now pure functions of their pins (ambient state only in leaf sources), and a pure op's `version()` derives from its inputs. Enabled but not built:
 
-- Split I/O from transformation: `ReadFileContent` (impure -> bytes) -> `DecodeImage` (pure bytes -> Image), so `LoadImage`'s residual filesystem impurity is isolated and the decode becomes pure/cacheable. Needs `lower` to support one IR node -> N operations (today only subgraph inlining is multi-op). Same shape would help `VideoPlayer`.
+- Split I/O from transformation for `VideoPlayer`, the way `LoadImage` was split into `DtnLoadFile` -> `DtnDecodeImage` (`148-Load Image Split.md`). `OpVideoPlayer` is further behind than `LoadImage` was: its path is a plain `PathBuf` field rather than a pin, and it opens the file itself inside `execute`.
 - Constant-folding: a lowering pass that evaluates a pure op whose inputs are all constants and replaces it with a `Constant` source. Pairs with the cross-subgraph CSE above.
 - Intra-frame memoization of resolved-on-reference values => NO for now: only helps a pure node that is expensive *and* multi-referenced *and* fed by a volatile input, and in that case a cached `Operation` is the better answer. Revisit only if a cheap-to-make-but-not-trivial pure source appears with many consumers.

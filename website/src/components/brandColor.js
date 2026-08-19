@@ -8,6 +8,23 @@ export const BRAND = Object.freeze({
   blue: "#30a7f5",
 })
 
+// Text-safe variants. Use these whenever a brand color is applied to *text* or
+// an icon - never `BRAND` directly. On our dark backgrounds the brand purple
+// only reaches ~3.1:1, which fails WCAG AA for normal text, so it is lightened
+// here. Peach and blue already pass and are unchanged, so the three stay a set.
+// Graphics (borders, shadows, gradients, fills) keep the true `BRAND` colors.
+export const BRAND_TEXT = Object.freeze({
+  peach: "#f4ad7f",
+  purple: "#9e77df",
+  blue: "#30a7f5",
+})
+
+// Maps a brand color to its text-safe variant; passes anything else through.
+export function textSafe(hex) {
+  if (typeof hex !== "string") return hex
+  return hex.toLowerCase() === BRAND.purple ? BRAND_TEXT.purple : hex
+}
+
 // RGB triplets (no `rgb()` wrapper), useful for inline
 // `--card-brand-rgb` CSS var injection so the shared
 // `.coollab-card-fancy:hover` shadow picks up the right tint.

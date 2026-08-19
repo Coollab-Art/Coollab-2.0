@@ -1,10 +1,10 @@
 // See `62-Output System.md`
 
-use crate::gpu::texture_blitter::TextureBlitter;
+use crate::executor::Runtime;
+use crate::gpu::texture_blitter::{BlitSettings, TextureBlitter};
 use crate::image_data::ImageData;
-use crate::operations::output_configuration::SizeConstraint;
 use crate::operations::prelude::ResizePlacement;
-use crate::runtime::Runtime;
+use crate::output_configuration::SizeConstraint;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use utils::{ImageSize, Rect};
@@ -101,8 +101,8 @@ fn run(
         while let Ok(message) = receiver.try_recv() {
             match message {
                 RenderMessage::Resize(size) => {
-                    surface_config.width = size.width;
-                    surface_config.height = size.height;
+                    surface_config.width = size.width();
+                    surface_config.height = size.height();
                     let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
                     surface.configure(&rt.wgpu().device, &surface_config);
                 }
@@ -130,17 +130,12 @@ fn run(
                     w: vw.max(1.0),
                     h: vh.max(1.0),
                 };
-                let size = ImageSize {
-                    width: (viewport.w as u32).max(1),
-                    height: (viewport.h as u32).max(1),
-                };
+                let size = ImageSize::new_clamped(viewport.w as u32, viewport.h as u32);
                 (Some(viewport), size)
             }
             None => {
-                let surface_size = ImageSize {
-                    width: surface_config.width,
-                    height: surface_config.height,
-                };
+                let surface_size =
+                    ImageSize::new_clamped(surface_config.width, surface_config.height);
                 apply_size_constraint(&size_constraint, surface_size)
             }
         };
@@ -247,10 +242,21 @@ fn run(
             &mut encoder,
             &src_view,
             &dst_view,
-            blit_rect,
-            true, // Shaders output sRGB
+            BlitSettings {
+                dst_rect: blit_rect.unwrap_or(Rect::from_size(ImageSize::new_clamped(
+                    surface_texture.texture.width(),
+                    surface_texture.texture.height(),
+                ))),
+                filter: wgpu::FilterMode::Linear,
+                src_is_srgb: true,
+            },
         );
-        rt.wgpu().queue.submit([encoder.finish()]);
+        // A detached thread has no caller to return this to. Skipping `present()` leaves
+        // the previous frame on screen; dropping `surface_texture` unpresented discards it.
+        if let Err(error) = rt.wgpu().submit(encoder) {
+            tracing::error!("Failed to submit the output blit: {error}");
+            continue;
+        }
         drop(rt);
 
         surface_texture.present();
@@ -264,32 +270,25 @@ fn apply_size_constraint(
 ) -> (Option<Rect<f32>>, ImageSize) {
     match constraint {
         SizeConstraint::None => (None, surface_size),
+        // No clamping needed: an `ImageSize` is at least 1x1 by construction.
         SizeConstraint::ForceSize(size) => {
-            let render_size = ImageSize {
-                width: size.width.max(1),
-                height: size.height.max(1),
-            };
-            let blit_rect = letterbox_rect_from_size(render_size, surface_size);
-            (Some(blit_rect), render_size)
+            let blit_rect = letterbox_rect_from_size(*size, surface_size);
+            (Some(blit_rect), *size)
         }
         SizeConstraint::ForceAspectRatio(ratio) => {
             let surface_aspect = surface_size.aspect_ratio();
             let render_size = if surface_aspect > *ratio {
                 // Surface is wider than desired: fit height, shrink width
-                ImageSize {
-                    width: (surface_size.height as f32 * ratio).round() as u32,
-                    height: surface_size.height,
-                }
+                ImageSize::new_clamped(
+                    (surface_size.height() as f32 * ratio).round() as u32,
+                    surface_size.height(),
+                )
             } else {
                 // Surface is taller than desired: fit width, shrink height
-                ImageSize {
-                    width: surface_size.width,
-                    height: (surface_size.width as f32 / ratio).round() as u32,
-                }
-            };
-            let render_size = ImageSize {
-                width: render_size.width.max(1),
-                height: render_size.height.max(1),
+                ImageSize::new_clamped(
+                    surface_size.width(),
+                    (surface_size.width() as f32 / ratio).round() as u32,
+                )
             };
             let blit_rect = letterbox_rect_from_size(render_size, surface_size);
             (Some(blit_rect), render_size)

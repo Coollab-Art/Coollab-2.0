@@ -2,7 +2,7 @@
 //! a `NodesLibrary`, and a `NodeGraphState`; on each `RedrawRequested` it
 //! recompiles the graph if needed and calls `Runtime::render`. UI-only —
 //! anything that other apps (MapGyver, Chataigne) might also want belongs in
-//! `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package, not
+//! `compiler-frontend`, `compiler`, `runtime`, or a shared package, not
 //! here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
@@ -83,10 +83,7 @@ impl AppState {
             &surface,
             &device,
             &surface_caps,
-            ImageSize {
-                width: size.width,
-                height: size.height,
-            },
+            ImageSize::new_clamped(size.width, size.height),
         );
 
         let egui_ctx = egui::Context::default();

@@ -1,0 +1,18 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/EnvironmentTest
+[
+  {
+    "variables": {
+      "target": [0, 3.8, 0], // [x, y, z]
+      "orbit": [20, 0, 90] // [radius, theta, phi]
+    }
+  },
+  {
+    "name": "directional_light_test",
+    "variables": {
+      "target": [0, 3.8, 0], // [x, y, z]
+      "orbit": [20, 0, 90], // [radius, theta, phi]
+      // "renderSkybox": true,
+      // "lighting": "src/model_tests/spot1Lux.hdr"
+    }
+  }
+]

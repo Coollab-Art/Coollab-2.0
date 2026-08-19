@@ -1,0 +1,1 @@
+[[IrGraph]] is very well suited for LLMs to generate it, making it easy to prompt them to create cool generative scenes. Just need a good documentation of all the IrNodes that exist. Also they can reuse frontend features like shadertoy to easily add a shader.

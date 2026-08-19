@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/TextureTransformMultiTest
+[
+  {
+    "variables": {
+      "target": [0, -0.28, 0], // [x, y, z]
+      "orbit": [2.9, 0, 98] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

@@ -1,0 +1,216 @@
+//! Gives the user control over the value inputs a graph doesn't drive itself.
+//!
+//! Compiled nodes expose their value inputs (ISF INPUTS, ...) as input pins
+//! and never decide who feeds them - that's the caller's call: an upstream node,
+//! a constant, or (via this helper) a blackboard variable the user can edit /
+//! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
+
+use crate::data_graph::{DataGraph, DataNode};
+use crate::ir::DtnVariableDyn;
+use crate::pin::OutputPin;
+use runtime::operations::prelude::{DataType, DtyImage};
+use utils::Result;
+use variables::prelude::*;
+
+/// Plug every still-unwired value input of `node` with a blackboard variable
+/// node added to `graph` - the node carries the variable's declaration, so it
+/// reaches the desc of whatever unit it lands in. Call before appending `node`
+/// to the graph. Pins without metadata are left alone: non-value pins (Image,
+/// Buffer, ...) never carry any, and value pins carry their kind's defaults
+/// from construction unless explicitly cleared.
+// TODO(Variables) two nodes with the same label (e.g. two layers using the same
+// ISF file) produce colliding variable IDs. Within one compilation unit codegen
+// now catches it; across units it still reaches `Blackboard::register`'s
+// debug_assert. Needs a real per-node identity - see `FrameHistoryId::stable`,
+// which has the same weakness.
+pub fn plug_unwired_value_inputs_with_variables(
+    graph: &mut DataGraph,
+    node: &mut dyn DataNode,
+) -> Result<()> {
+    let scope = node.label().unwrap_or("<unnamed>").to_owned();
+    for pin in node.input_pins_mut() {
+        if pin.from().is_some() {
+            continue;
+        }
+        let Some(metadata) = pin.metadata() else {
+            continue;
+        };
+        let value = metadata.with_default_value();
+        let label = pin.label().to_owned();
+        let variable_id = VariableId::stable(&label, &scope, pin.name());
+        let producer = graph.add_node(DtnVariableDyn::declared(
+            variable_id,
+            pin.data_type(),
+            NamedVariable { name: label, value },
+        ));
+        pin.connect(producer)?;
+    }
+    Ok(())
+}
+
+/// Plug every still-unwired image input of `node` with a producer that
+/// `make_producer` adds to `graph`. Called once per such pin, with that pin's
+/// name, so each can be fed differently. Two pins asking for the same thing get
+/// two producers; collapsing those is the optimize phase's job, not this one's.
+/// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
+pub fn plug_unwired_image_inputs_with(
+    graph: &mut DataGraph,
+    node: &mut dyn DataNode,
+    mut make_producer: impl FnMut(&mut DataGraph, &str) -> OutputPin<DtyImage>,
+) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        if pin.data_type() == DataType::Image && pin.from().is_none() {
+            let producer = make_producer(graph, pin.name());
+            pin.connect(producer)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{IrGraph, IrNode, VariableOrigin};
+    use crate::pin::{InputPin, TypedAtConstruction};
+    use values::prelude::*;
+
+    /// A node exposing the given input pins, labeled "test node".
+    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
+        let mut graph = DataGraph::new();
+        graph.label = Some("test node".to_owned());
+        graph.inputs.extend(pins);
+        graph
+    }
+
+    /// The variables a graph declares, read off the `DtnVariable` nodes the
+    /// plugger added (which is where a declaration lives).
+    fn declared_variables(graph: DataGraph) -> Vec<(VariableId, NamedVariable)> {
+        let mut target = IrGraph::new();
+        target.add_node(graph).unwrap();
+        target
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                IrNode::Variable(source) => match &source.origin {
+                    VariableOrigin::Declared(variable) => {
+                        Some((source.id.clone(), (**variable).clone()))
+                    }
+                    VariableOrigin::Ambient => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn value_port_with_metadata_gets_a_variable_with_that_metadata() {
+        let metadata = ValueMetadata::Float(FloatMetadata {
+            default: 0.25,
+            min: Some(-1.0),
+            max: Some(2.0),
+            ..Default::default()
+        });
+        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Float)
+            .with_label("Amount")
+            .with_metadata(metadata)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(
+            node.input_pins()[0].from().is_some(),
+            "pin should be plugged"
+        );
+        let (id, variable) = &declared_variables(parent)[0];
+        assert_eq!(variable.name, "Amount");
+        assert!(id.as_str().starts_with("Amount@"));
+        let ValueWithMetadata::Float(value, metadata) = &variable.value else {
+            panic!("expected a Float variable");
+        };
+        assert_eq!(value.0, 0.25);
+        assert_eq!(metadata.min, Some(-1.0));
+        assert_eq!(metadata.max, Some(2.0));
+    }
+
+    #[test]
+    fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
+        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(
+            node.input_pins()[0].from().is_some(),
+            "pin should be plugged"
+        );
+        let (_, variable) = &declared_variables(parent)[0];
+        assert_eq!(variable.name, "threshold"); // label falls back to the name
+        assert!(matches!(variable.value, ValueWithMetadata::Float(..)));
+    }
+
+    /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
+    /// the data type alone), so it must NOT become a variable - codegen will
+    /// error on the unplugged pin instead of the user getting an empty dropdown.
+    #[test]
+    fn enum_port_without_metadata_is_not_exposed() {
+        let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(declared_variables(parent).is_empty());
+        assert!(node.input_pins()[0].from().is_none());
+    }
+
+    /// The factory sees each unwired image pin's name, so a caller can feed
+    /// `startImage` and `endImage` different pictures.
+    #[test]
+    fn each_image_pin_gets_the_producer_its_name_asks_for() {
+        let mut node = {
+            let mut graph = DataGraph::new();
+            graph.add_input::<DtyImage>("startImage");
+            graph.add_input::<DtyImage>("endImage");
+            graph
+        };
+
+        let mut parent = DataGraph::new();
+        let mut names_seen = Vec::new();
+        plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
+            names_seen.push(pin_name.to_owned());
+            parent.add_input::<DtyImage>(format!("for_{pin_name}"))
+        })
+        .unwrap();
+
+        assert_eq!(names_seen, ["startImage", "endImage"]);
+        let pins = node.input_pins();
+        assert!(pins[0].from().is_some() && pins[1].from().is_some());
+        assert_ne!(
+            pins[0].from(),
+            pins[1].from(),
+            "each pin should get its own producer"
+        );
+    }
+
+    #[test]
+    fn wired_and_image_pins_are_left_alone() {
+        // An unwired image port and an already-wired value port.
+        let mut node = {
+            let mut graph = DataGraph::new();
+            graph.add_input::<DtyImage>("inputImage");
+            let constant = graph.add_node(crate::ir::DtnConstant::new(FloatValue(1.0)));
+            graph
+                .inputs
+                .push(InputPin::new_connected("wired", constant));
+            graph
+        };
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+
+        assert!(declared_variables(parent).is_empty());
+        assert!(
+            node.input_pins()[0].from().is_none(),
+            "image pin stays unwired"
+        );
+    }
+}

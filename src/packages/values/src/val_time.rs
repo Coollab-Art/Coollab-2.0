@@ -80,8 +80,14 @@ impl Default for TimestepMode {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TimeMetadata {
     pub is_paused: bool,
-    pub speed: f32,
+    pub speed: f64,
     pub timestep: TimestepMode,
+}
+
+impl TimeMetadata {
+    pub fn default_value(&self) -> TimeValue {
+        TimeValue::ZERO
+    }
 }
 
 impl Default for TimeMetadata {

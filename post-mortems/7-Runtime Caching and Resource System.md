@@ -2,6 +2,8 @@
 
 *2026 February 28*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeNode/ResourceStore model, replaced by the IrGraph -> OpSequence pipeline.*
+
 ## Problem
 
 With `execute(&mut self)` on RuntimeNode, nodes can now hold persistent state. This reopened the question: should output caching move from the Runtime into individual nodes? And how do we handle persistent cross-frame textures for patterns like ping-pong (Game of Life)?

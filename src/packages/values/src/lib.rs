@@ -14,11 +14,17 @@ mod val_float;
 mod val_frame_index;
 mod val_image_size;
 mod val_int;
+mod val_ivec2;
+mod val_ivec3;
+mod val_ivec4;
+mod val_mat3;
+mod val_mat4;
 mod val_path;
 mod val_rich_text;
 mod val_string;
 mod val_time;
 mod val_vec2;
+mod val_vec3;
 mod val_vec4;
 mod value;
 

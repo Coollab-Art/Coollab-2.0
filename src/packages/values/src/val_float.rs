@@ -1,15 +1,15 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct FloatValue(pub f32);
+pub struct FloatValue(pub f64);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct FloatMetadata {
-    pub default: f32,
-    pub identity: Option<f32>,
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub steps: Option<f32>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
+    pub default: f64,
+    pub identity: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub steps: Option<f64>, // E.g. to force to increment 1 by 1 to emulate an int, or force a kernel size to be odd
 
                             // display_precision: f32 // to allow some vars to have very precise decimals
                             // has_min: bool,
@@ -19,11 +19,15 @@ pub struct FloatMetadata {
 }
 
 impl FloatMetadata {
-    pub fn min_or_fallback(&self) -> f32 {
+    pub fn default_value(&self) -> FloatValue {
+        FloatValue(self.default)
+    }
+
+    pub fn min_or_fallback(&self) -> f64 {
         self.min.unwrap_or(0.0)
     }
 
-    pub fn max_or_fallback(&self) -> f32 {
+    pub fn max_or_fallback(&self) -> f64 {
         self.max.unwrap_or(1.0)
     }
 }

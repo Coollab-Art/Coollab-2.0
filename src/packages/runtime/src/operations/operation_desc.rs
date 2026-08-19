@@ -1,4 +1,4 @@
-//! The lowered, executable operation descriptors. `OperationDesc` is the closed
+//! The generated, executable operation descriptors. `OperationDesc` is the closed
 //! opcode set the runtime materializes into live `Op*` operations. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
@@ -6,91 +6,186 @@
 
 use crate::operations::prelude::*;
 
-/// One field of a uniform buffer: where its value comes from (`from`) and the
-/// byte offset the backend computed for it. See `6-Uniform Buffer as Operation.md`.
-#[derive(Debug, Clone)]
-pub struct UniformDesc {
-    /// Byte offset inside the buffer.
-    pub offset: u32,
-    pub from: OutputPinRef,
-}
-
-pub use super::op_animate_text_fall::OpAnimateTextFallDesc;
-pub use super::op_markdown_to_rich_text::OpMarkdownToRichTextDesc;
-pub use super::op_per_channel::OpPerChannelDesc;
-pub use super::op_plain_text_to_rich_text::OpPlainTextToRichTextDesc;
-pub use super::op_render_pass::OpRenderPassDesc;
-pub use super::op_render_size::OpRenderSizeDesc;
-pub use super::op_resize_image::OpResizeImageDesc;
+pub use super::audio::OpPerChannelDesc;
+pub use super::gpu::{
+    OpColorAttachmentDesc, OpComputePassDesc, OpDepthStencilAttachmentDesc, OpIndexBufferDesc,
+    OpRenderPassDesc, OpUninitializedDepthDesc, OpUninitializedImageDesc, OpVertexBufferDesc,
+};
+pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
+pub use super::text::{
+    OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc,
+    OpExtractGlyphAtlasImageDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpLoadFontDesc,
+    OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpRenderTextDesc, OpShapeTextDesc,
+    OpTextTemplateDesc,
+};
+pub use super::value::OpMathExpressionDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `lower` (no variant). Each variant
+/// here); subgraphs are inlined away by `codegen` (no variant). Each variant
 /// materializes into a concrete `Op*` runtime operation.
 #[derive(Debug, Clone)]
 pub enum OperationDesc {
     // Boxed because OpRenderPassDesc is much larger than the other variants.
     RenderPass(Box<OpRenderPassDesc>),
+    ComputePass(Box<OpComputePassDesc>),
     FrameHistoryRead(OpFrameHistoryReadDesc),
     FrameHistoryWrite(OpFrameHistoryWriteDesc),
-    MakeShader(OpMakeShaderDesc),
-    MakeRenderPipeline(OpMakeRenderPipelineDesc),
-    FlatColor(OpFlatColorDesc),
-    LoadImage(OpLoadImageDesc),
+    ShaderModule(OpShaderModuleDesc),
+    BindGroupLayout(OpBindGroupLayoutDesc),
+    BindGroup(OpBindGroupDesc),
+    Sampler(OpSamplerDesc),
+    RenderPipeline(OpRenderPipelineDesc),
+    ComputePipeline(OpComputePipelineDesc),
+    FlatColorImage(OpFlatColorImageDesc),
+    UninitializedDepth(OpUninitializedDepthDesc),
+    UninitializedImage(OpUninitializedImageDesc),
+    LoadFile(OpLoadFileDesc),
+    EmbeddedFile(OpEmbeddedFileDesc),
+    DecodeImage(OpDecodeImageDesc),
+    VertexBuffer(OpVertexBufferDesc),
+    IndexBuffer(OpIndexBufferDesc),
     UniformBuffer(OpUniformBufferDesc),
-    RenderSize(OpRenderSizeDesc),
-    ResizeImage(OpResizeImageDesc),
-    Convert(OpConvertDesc),
-    Switcher(OpSwitcherDesc),
-    AudioInput(OpAudioInputDesc),
-    Fft(OpFftDesc),
-    AudioVolume(OpAudioVolumeDesc),
-    PerChannel(OpPerChannelDesc),
-    VideoPlayer(OpVideoPlayerDesc),
-
-    // Text pipeline
+    ColorAttachment(OpColorAttachmentDesc),
+    DepthStencilAttachment(OpDepthStencilAttachmentDesc),
+    MathExpression(OpMathExpressionDesc),
+    FloatToText(OpFloatToTextDesc),
+    TextTemplate(OpTextTemplateDesc),
+    LoadFont(OpLoadFontDesc),
     PlainTextToRichText(OpPlainTextToRichTextDesc),
     MarkdownToRichText(OpMarkdownToRichTextDesc),
     AnimateTextFall(OpAnimateTextFallDesc),
     AnimateTextRotate(OpAnimateTextRotateDesc),
     AnimateTextScale(OpAnimateTextScaleDesc),
-    LoadFont(OpLoadFontDesc),
     ShapeText(OpShapeTextDesc),
     GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
     ExtractGlyphAtlasImage(OpExtractGlyphAtlasImageDesc),
     RenderText(OpRenderTextDesc),
+    ResizeImage(OpResizeImageDesc),
+    ImageSize(OpImageSizeDesc),
+    ImageSizeComponent(OpImageSizeComponentDesc),
+    ImageSizeFromComponents(OpImageSizeFromComponentsDesc),
+    MultiChannelBufferToImage(OpMultiChannelBufferToImageDesc),
+    Convert(OpConvertDesc),
+    ConvertTimeToFloat(OpConvertTimeToFloatDesc),
+    ConvertFloatToInt(OpConvertFloatToIntDesc),
+    Switcher(OpSwitcherDesc),
+    OrbitCamera(OpOrbitCameraDesc),
+    AudioInput(OpAudioInputDesc),
+    Fft(OpFftDesc),
+    AudioVolume(OpAudioVolumeDesc),
+    PerChannel(OpPerChannelDesc),
+    VideoPlayer(OpVideoPlayerDesc),
 }
 
 impl OperationDesc {
     pub fn label(&self) -> Option<&str> {
         match self {
             OperationDesc::RenderPass(desc) => desc.label.as_deref(),
+            OperationDesc::ComputePass(desc) => desc.label.as_deref(),
             OperationDesc::FrameHistoryRead(_) => None,
             OperationDesc::FrameHistoryWrite(_) => None,
-            OperationDesc::MakeShader(desc) => desc.label.as_deref(),
-            OperationDesc::MakeRenderPipeline(desc) => desc.label.as_deref(),
-            OperationDesc::FlatColor(desc) => desc.label.as_deref(),
-            OperationDesc::LoadImage(desc) => desc.label.as_deref(),
+            OperationDesc::ShaderModule(desc) => desc.label.as_deref(),
+            OperationDesc::BindGroupLayout(desc) => desc.label.as_deref(),
+            OperationDesc::BindGroup(desc) => desc.label.as_deref(),
+            OperationDesc::Sampler(desc) => desc.label.as_deref(),
+            OperationDesc::RenderPipeline(desc) => desc.label.as_deref(),
+            OperationDesc::ComputePipeline(desc) => desc.label.as_deref(),
+            OperationDesc::FlatColorImage(desc) => desc.label.as_deref(),
+            OperationDesc::UninitializedDepth(desc) => desc.label.as_deref(),
+            OperationDesc::UninitializedImage(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFile(desc) => desc.label.as_deref(),
+            OperationDesc::EmbeddedFile(desc) => desc.label.as_deref(),
+            OperationDesc::DecodeImage(desc) => desc.label.as_deref(),
+            OperationDesc::VertexBuffer(desc) => desc.label.as_deref(),
+            OperationDesc::IndexBuffer(desc) => desc.label.as_deref(),
             OperationDesc::UniformBuffer(desc) => desc.label.as_deref(),
-            OperationDesc::RenderSize(desc) => desc.label.as_deref(),
-            OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
-            OperationDesc::Convert(desc) => desc.label.as_deref(),
-            OperationDesc::Switcher(desc) => desc.label.as_deref(),
-            OperationDesc::AudioInput(desc) => desc.label.as_deref(),
-            OperationDesc::Fft(desc) => desc.label.as_deref(),
-            OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
-            OperationDesc::PerChannel(desc) => desc.inner.output_label(),
-            OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+            OperationDesc::ColorAttachment(desc) => desc.label.as_deref(),
+            OperationDesc::DepthStencilAttachment(desc) => desc.label.as_deref(),
+            OperationDesc::MathExpression(desc) => desc.label.as_deref(),
+            OperationDesc::FloatToText(desc) => desc.label.as_deref(),
+            OperationDesc::TextTemplate(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFont(desc) => desc.label.as_deref(),
             OperationDesc::PlainTextToRichText(desc) => desc.label.as_deref(),
             OperationDesc::MarkdownToRichText(desc) => desc.label.as_deref(),
             OperationDesc::AnimateTextFall(desc) => desc.label.as_deref(),
             OperationDesc::AnimateTextRotate(desc) => desc.label.as_deref(),
             OperationDesc::AnimateTextScale(desc) => desc.label.as_deref(),
-            OperationDesc::LoadFont(desc) => desc.label.as_deref(),
             OperationDesc::ShapeText(desc) => desc.label.as_deref(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
             OperationDesc::ExtractGlyphAtlasImage(desc) => desc.label.as_deref(),
             OperationDesc::RenderText(desc) => desc.label.as_deref(),
+            OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSize(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.label.as_deref(),
+            OperationDesc::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
+            OperationDesc::Convert(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.label.as_deref(),
+            OperationDesc::Switcher(desc) => desc.label.as_deref(),
+            OperationDesc::OrbitCamera(desc) => desc.label.as_deref(),
+            OperationDesc::AudioInput(desc) => desc.label.as_deref(),
+            OperationDesc::Fft(desc) => desc.label.as_deref(),
+            OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
+            OperationDesc::PerChannel(desc) => desc.inner.output_label(),
+            OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
+        }
+    }
+
+    /// The compilation units nested in this op - a *gated* container's body,
+    /// which `compile` produced separately. Every other op has none.
+    pub fn nested_functions(&self) -> Vec<&RtFunctionDesc> {
+        match self {
+            OperationDesc::Switcher(desc) => desc.scenes.iter().collect(),
+            OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
+            OperationDesc::PerChannel(desc) => vec![&desc.inner],
+            OperationDesc::RenderPass(_)
+            | OperationDesc::ComputePass(_)
+            | OperationDesc::FrameHistoryWrite(_)
+            | OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::ComputePipeline(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::MathExpression(_)
+            | OperationDesc::FloatToText(_)
+            | OperationDesc::TextTemplate(_)
+            | OperationDesc::LoadFont(_)
+            | OperationDesc::PlainTextToRichText(_)
+            | OperationDesc::MarkdownToRichText(_)
+            | OperationDesc::AnimateTextFall(_)
+            | OperationDesc::AnimateTextRotate(_)
+            | OperationDesc::AnimateTextScale(_)
+            | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
+            | OperationDesc::ExtractGlyphAtlasImage(_)
+            | OperationDesc::RenderText(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToInt(_)
+            | OperationDesc::OrbitCamera(_)
+            | OperationDesc::AudioInput(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::VideoPlayer(_) => vec![],
         }
     }
 
@@ -102,32 +197,54 @@ impl OperationDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         match self {
             OperationDesc::RenderPass(desc) => desc.inputs(),
+            OperationDesc::ComputePass(desc) => desc.inputs(),
             OperationDesc::FrameHistoryRead(desc) => desc.inputs(),
             OperationDesc::FrameHistoryWrite(desc) => desc.inputs(),
-            OperationDesc::MakeShader(desc) => desc.inputs(),
-            OperationDesc::MakeRenderPipeline(desc) => desc.inputs(),
-            OperationDesc::FlatColor(desc) => desc.inputs(),
-            OperationDesc::LoadImage(desc) => desc.inputs(),
+            OperationDesc::ShaderModule(desc) => desc.inputs(),
+            OperationDesc::BindGroupLayout(desc) => desc.inputs(),
+            OperationDesc::BindGroup(desc) => desc.inputs(),
+            OperationDesc::Sampler(desc) => desc.inputs(),
+            OperationDesc::RenderPipeline(desc) => desc.inputs(),
+            OperationDesc::ComputePipeline(desc) => desc.inputs(),
+            OperationDesc::FlatColorImage(op) => op.inputs(),
+            OperationDesc::UninitializedDepth(op) => op.inputs(),
+            OperationDesc::UninitializedImage(op) => op.inputs(),
+            OperationDesc::LoadFile(desc) => desc.inputs(),
+            OperationDesc::EmbeddedFile(desc) => desc.inputs(),
+            OperationDesc::DecodeImage(desc) => desc.inputs(),
+            OperationDesc::VertexBuffer(desc) => desc.inputs(),
+            OperationDesc::IndexBuffer(desc) => desc.inputs(),
             OperationDesc::UniformBuffer(desc) => desc.inputs(),
-            OperationDesc::RenderSize(desc) => desc.inputs(),
-            OperationDesc::ResizeImage(desc) => desc.inputs(),
-            OperationDesc::Convert(desc) => desc.inputs(),
-            OperationDesc::Switcher(desc) => desc.inputs(),
-            OperationDesc::AudioInput(desc) => desc.inputs(),
-            OperationDesc::Fft(desc) => desc.inputs(),
-            OperationDesc::AudioVolume(desc) => desc.inputs(),
-            OperationDesc::PerChannel(desc) => desc.inputs(),
-            OperationDesc::VideoPlayer(desc) => desc.inputs(),
+            OperationDesc::ColorAttachment(desc) => desc.inputs(),
+            OperationDesc::DepthStencilAttachment(desc) => desc.inputs(),
+            OperationDesc::MathExpression(desc) => desc.inputs(),
+            OperationDesc::FloatToText(desc) => desc.inputs(),
+            OperationDesc::TextTemplate(desc) => desc.inputs(),
+            OperationDesc::LoadFont(desc) => desc.inputs(),
             OperationDesc::PlainTextToRichText(desc) => desc.inputs(),
             OperationDesc::MarkdownToRichText(desc) => desc.inputs(),
             OperationDesc::AnimateTextFall(desc) => desc.inputs(),
             OperationDesc::AnimateTextRotate(desc) => desc.inputs(),
             OperationDesc::AnimateTextScale(desc) => desc.inputs(),
-            OperationDesc::LoadFont(desc) => desc.inputs(),
             OperationDesc::ShapeText(desc) => desc.inputs(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),
             OperationDesc::ExtractGlyphAtlasImage(desc) => desc.inputs(),
             OperationDesc::RenderText(desc) => desc.inputs(),
+            OperationDesc::ResizeImage(desc) => desc.inputs(),
+            OperationDesc::ImageSize(desc) => desc.inputs(),
+            OperationDesc::ImageSizeComponent(desc) => desc.inputs(),
+            OperationDesc::ImageSizeFromComponents(desc) => desc.inputs(),
+            OperationDesc::MultiChannelBufferToImage(desc) => desc.inputs(),
+            OperationDesc::Convert(desc) => desc.inputs(),
+            OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.inputs(),
+            OperationDesc::Switcher(desc) => desc.inputs(),
+            OperationDesc::OrbitCamera(desc) => desc.inputs(),
+            OperationDesc::AudioInput(desc) => desc.inputs(),
+            OperationDesc::Fft(desc) => desc.inputs(),
+            OperationDesc::AudioVolume(desc) => desc.inputs(),
+            OperationDesc::PerChannel(desc) => desc.inputs(),
+            OperationDesc::VideoPlayer(desc) => desc.inputs(),
         }
     }
 

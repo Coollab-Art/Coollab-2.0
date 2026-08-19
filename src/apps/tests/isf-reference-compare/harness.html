@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!-- Renders ISF test shaders through the reference JS implementation
+     (interactive-shader-format-js) with fixed TIME/DATE, so the output can be
+     compared against Coollab's snapshot refs. Driven by drive.mjs via puppeteer. -->
+<html>
+<head><meta charset="utf-8"><title>ISF reference harness</title></head>
+<body>
+<script src="node_modules/interactive-shader-format/dist/build.js"></script>
+<script>
+// The lib's dist bundle expands ISF macros with a lazy regex + comma split that
+// mangles any IMG_PIXEL(img, vec2(a, b)) call (the editor.isf.video bug). We
+// pre-expand those macros ourselves with balanced-paren parsing so the lib's
+// regexes never see them. The replacement bodies mirror the lib's own expansion.
+function expandIsfMacros(src) {
+  function topLevelComma(s) {
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '(') depth++;
+      else if (s[i] === ')') depth--;
+      else if (s[i] === ',' && depth === 0) return i;
+    }
+    return -1;
+  }
+  function expandOne(name, makeReplacement) {
+    let out = '';
+    let i = 0;
+    for (;;) {
+      const at = src.indexOf(name + '(', i);
+      if (at === -1) { out += src.slice(i); break; }
+      const prev = src[at - 1];
+      if (prev && /[A-Za-z0-9_]/.test(prev)) { // inside a longer identifier
+        out += src.slice(i, at + name.length);
+        i = at + name.length;
+        continue;
+      }
+      let depth = 0, end = -1;
+      for (let j = at + name.length; j < src.length; j++) {
+        if (src[j] === '(') depth++;
+        else if (src[j] === ')') { depth--; if (depth === 0) { end = j; break; } }
+      }
+      if (end === -1) throw new Error('Unbalanced parens in ' + name + ' call');
+      const inner = src.slice(at + name.length + 1, end);
+      const comma = topLevelComma(inner);
+      if (comma === -1) throw new Error(name + ' call without a coordinate: ' + inner);
+      const img = inner.slice(0, comma).trim();
+      const coord = inner.slice(comma + 1).trim();
+      out += src.slice(i, at) + makeReplacement(img, coord);
+      i = end + 1;
+    }
+    return out;
+  }
+  // The lib doesn't know the IMG_NORM_THIS_PIXEL alias spelling (only
+  // IMG_THIS_NORM_PIXEL); expand it here. Single-argument, so a plain regex is safe.
+  src = src.replace(/\bIMG_NORM_THIS_PIXEL\s*\(\s*([A-Za-z0-9_]+)\s*\)/g,
+    'texture2D($1, isf_FragNormCoord)');
+  // ISF v1 spellings the lib's loadSource doesn't auto-upgrade.
+  src = src.replace(/\bvv_FragNormCoord\b/g, 'isf_FragNormCoord')
+           .replace(/\bvv_vertShaderInit\b/g, 'isf_vertShaderInit');
+  // Iterate to a fixpoint so nested calls in coordinate expressions expand too.
+  for (;;) {
+    const before = src;
+    src = expandOne('IMG_PIXEL', (img, coord) =>
+      `texture2D(${img}, (${coord}) / RENDERSIZE)`);
+    src = expandOne('IMG_NORM_PIXEL', (img, coord) =>
+      `VVSAMPLER_2DBYNORM(${img}, _${img}_imgRect, _${img}_imgSize, _${img}_flip, (${coord}))`);
+    if (src === before) return src;
+  }
+}
+
+function loadImage(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to decode image'));
+    img.src = dataUrl;
+  });
+}
+
+// payload: { fs, vs?, width, height, frames: [..], variables: {name: value},
+//            images: {inputName: dataURL}, timestep, date: [y,m,d,seconds] }
+// Returns { frames: {frameNumber: base64RawRGBA}, log: [...] } - rows already
+// flipped to top-down order by the caller (we return GL bottom-up rows as-is
+// and let node flip while encoding the PNG).
+// One shared canvas + context for every variant: browsers cap the number of live
+// WebGL contexts (~16) and silently lose the oldest beyond that.
+const sharedCanvas = document.createElement('canvas');
+const sharedGl = sharedCanvas.getContext('webgl', {
+  antialias: false,
+  premultipliedAlpha: false,
+  preserveDrawingBuffer: true,
+  alpha: true,
+});
+// The lib assumes float textures just work ("FLOAT": true buffers) but never
+// enables the WebGL1 extensions for them - without these, float-buffer FBOs are
+// incomplete and every draw into them is silently dropped (black buffers).
+sharedGl.getExtension('OES_texture_float');
+sharedGl.getExtension('OES_texture_float_linear');
+sharedGl.getExtension('WEBGL_color_buffer_float');
+// The lib's draw() calls bindTexture(TEXTURE_2D, null) on whatever texture unit
+// happens to be active, clobbering the input-image binding made at setValue time
+// (the live editor gets away with it because it re-sets inputs every frame).
+// Unbinding is never needed for correctness - make it a no-op.
+{
+  const rawBindTexture = sharedGl.bindTexture.bind(sharedGl);
+  sharedGl.bindTexture = (target, texture) => {
+    if (texture !== null) rawBindTexture(target, texture);
+  };
+}
+
+window.renderIsfVariant = async function renderIsfVariant(payload) {
+  const log = [];
+  const canvas = sharedCanvas;
+  canvas.width = payload.width;
+  canvas.height = payload.height;
+  const gl = sharedGl;
+  if (!gl) throw new Error('No WebGL context');
+  gl.viewport(0, 0, payload.width, payload.height);
+
+  const fs = expandIsfMacros(payload.fs);
+  const vs = payload.vs ? expandIsfMacros(payload.vs) : undefined;
+
+  const renderer = new interactiveShaderFormat.Renderer(gl);
+  try {
+    renderer.loadSource(fs, vs);
+  } catch (e) {
+    // The lib's error line-mapper crashes on many GLSL logs, masking the real
+    // message - recompile the parser's output ourselves to extract it.
+    throw new Error('GLSL: ' + (rawCompileError(fs, vs) || e.message));
+  }
+  if (!renderer.valid) {
+    throw new Error('Shader rejected: ' + (rawCompileError(fs, vs) || renderer.error));
+  }
+
+  function rawCompileError(fragSrc, vertSrc) {
+    const parser = new interactiveShaderFormat.Parser();
+    parser.parse(fragSrc, vertSrc);
+    for (const [type, src] of [
+      [sharedGl.FRAGMENT_SHADER, parser.fragmentShader],
+      [sharedGl.VERTEX_SHADER, parser.vertexShader],
+    ]) {
+      const shader = sharedGl.createShader(type);
+      sharedGl.shaderSource(shader, src);
+      sharedGl.compileShader(shader);
+      const ok = sharedGl.getShaderParameter(shader, sharedGl.COMPILE_STATUS);
+      const infoLog = sharedGl.getShaderInfoLog(shader);
+      sharedGl.deleteShader(shader);
+      if (!ok) return infoLog.split('\n')[0];
+    }
+    return null;
+  }
+
+  // Pre-allocate pass buffers: draw() binds the read textures BEFORE the pass
+  // loop allocates storage, so the very first frame samples incomplete textures
+  // (SwiftShader renders the whole draw white). Zero-filled storage upfront
+  // matches a proper cold start.
+  for (const pass of renderer.model.passes) {
+    if (pass.target) {
+      pass.buffer.setSize(
+        renderer.evaluateSize(canvas, pass.width),
+        renderer.evaluateSize(canvas, pass.height));
+    }
+  }
+
+  for (const [name, dataUrl] of Object.entries(payload.images)) {
+    renderer.setValue(name, await loadImage(dataUrl));
+  }
+  for (const [name, value] of Object.entries(payload.variables)) {
+    renderer.setValue(name, value);
+  }
+
+  // Fixed time, matching Coollab's test runner: TIME = frame * timestep.
+  // Also re-pushes the input-image textures: draw() resets the texture-unit
+  // allocator each frame and hands the low units to pass buffers, which would
+  // otherwise silently replace the images bound at setValue time.
+  let currentFrame = 0;
+  renderer.setDateUniforms = function setDateUniformsFixed() {
+    this.pushTextures();
+    this.setValue('TIME', currentFrame * payload.timestep);
+    this.setValue('TIMEDELTA', currentFrame === 0 ? 0 : payload.timestep);
+    this.setValue('FRAMEINDEX', currentFrame);
+    this.setValue('DATE', payload.date);
+  };
+
+  const wanted = new Set(payload.frames);
+  const maxFrame = Math.max(...payload.frames);
+  const results = {};
+  for (currentFrame = 0; currentFrame <= maxFrame; currentFrame++) {
+    // The lib never clears the canvas, so geometry that doesn't cover the whole
+    // frame (displaced-vertex shaders) would sit on uninitialized grey.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    renderer.draw(canvas);
+    const glError = gl.getError();
+    if (glError !== gl.NO_ERROR) log.push(`GL error ${glError} at frame ${currentFrame}`);
+    if (wanted.has(currentFrame)) {
+      const pixels = new Uint8Array(payload.width * payload.height * 4);
+      gl.readPixels(0, 0, payload.width, payload.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < pixels.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, pixels.subarray(i, i + chunk));
+      }
+      results[currentFrame] = btoa(binary);
+    }
+  }
+  renderer.cleanup();
+  return { frames: results, log };
+};
+window.__harnessReady = true;
+</script>
+</body>
+</html>

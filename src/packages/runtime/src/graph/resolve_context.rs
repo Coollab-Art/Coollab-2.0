@@ -6,13 +6,16 @@ use variables::prelude::{VariableIdRef, VariableStore};
 
 /// Ambient state + this operation's resolved inputs, passed to
 /// `Operation::version`. A pure op hashes its pins via `version_from_inputs`;
-/// an impure op adds extra state on top (e.g. `LoadImage` folds the
-/// image-library version). See `85-IrGraph and OpList.md` and
+/// an impure op adds the external state it reads on top (e.g. `OpAudioInput`).
+/// See `85-IrGraph and OpList.md` and
 /// `98-Pure Operations and Derived Versioning.md`.
 pub struct ResolveContext<'a> {
-    pub render_size: ImageSize,
+    /// `None` for a graph whose output is a CPU value: there is no image being
+    /// produced, so there is no size for `Source::RenderSize` to mean, and asking
+    /// for one is an error rather than a made-up default.
+    /// See `159-Text Snapshot Tests.md`.
+    pub render_size: Option<ImageSize>,
     pub variables: &'a dyn VariableStore,
-    pub image_library: &'a ImageLibrary,
     pub frame_histories: &'a FrameHistoryStore,
     pub inputs: OpInputs<'a>,
 }
@@ -24,7 +27,6 @@ impl<'a> ResolveContext<'a> {
         Self {
             render_size: ctx.render_size,
             variables: ctx.variables,
-            image_library: ctx.image_library,
             frame_histories: ctx.frame_histories,
             inputs: ctx.inputs,
         }
@@ -45,12 +47,13 @@ impl<'a> ResolveContext<'a> {
     pub fn hash_input(&self, from: OutputPinRef, hasher: &mut DefaultHasher) -> Result<()> {
         match from {
             OutputPinRef::Operation { op, .. } => {
-                self.inputs.operation_output(op)?.version.hash(hasher);
+                // Per-op version: all outputs of an op are produced together, so
+                // two pins reading different outputs of one op hash the same.
+                self.inputs.operation_version(op)?.hash(hasher);
             }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::Constant(value) => hash_value(&value, hasher),
                 Source::Variable(id) => self.variable_hash(&id).hash(hasher),
-                Source::TimeField { id, .. } => self.variable_hash(&id).hash(hasher),
                 Source::RenderSize => self.render_size.hash(hasher),
                 Source::Date => {} // TODO(Runtime) Date source not produced yet
                 Source::GraphInput { slot } => self.inputs.graph_input(slot)?.version.hash(hasher),
@@ -77,9 +80,5 @@ impl<'a> ResolveContext<'a> {
         let mut hasher = DefaultHasher::new();
         self.hash_inputs(inputs, &mut hasher)?;
         Ok(OpVersion::DependsOn(hasher.finish()))
-    }
-
-    pub fn image_library_version(&self, canonical_path: &CanonicalizedPath) -> u64 {
-        self.image_library.version(canonical_path)
     }
 }

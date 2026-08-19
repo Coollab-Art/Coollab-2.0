@@ -4,19 +4,19 @@ name = "tests"
 
 [dependencies]
 # Internal
-compiler-backend = {path = "../../packages/compiler-backend"}
-compiler-frontend = {path = "../../packages/compiler-frontend"}
+compiler = {path = "../../packages/compiler"}
 runtime = {path = "../../packages/runtime"}
 utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}
 variables = {path = "../../packages/variables"}
 # External
+clap = {workspace = true, features = ["derive"]}
 colored = {workspace = true}
 image = {workspace = true}
 image-compare = {workspace = true}
 indicatif = {workspace = true}
 json5 = {workspace = true}
+naga = {workspace = true, features = ["wgsl-in"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 strum = {workspace = true, features = ["derive"]}
-walkdir = {workspace = true}

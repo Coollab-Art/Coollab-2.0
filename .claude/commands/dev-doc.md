@@ -10,15 +10,15 @@ description: Create or edit developer documentation. Routes content to its canon
 2. **Subsystem orientation** - same shape, for non-Rust subsystems: a paragraph at the top of `README.md` at the dir root.
 3. **Type / trait / function contract** - a `///` doc comment describing what callers can rely on.
 
-If you find yourself writing more than a paragraph in any of these, the content probably belongs in a Post-Mortem (design rationale) or `CODING_GUIDELINES.md` (coding rule). See the project doc-comment rules in `CODING_GUIDELINES.md` (Coding Guidelines / Code organization) for style and frequency.
+If you find yourself writing more than a paragraph in any of these, the content probably belongs in a Post-Mortem (design rationale) or the coding guidelines (coding rule). Read `guidelines/comments.md` in full before writing - it holds the detailed doc-comment rules (style, frequency, what earns a doc).
 
 ## What does NOT go here
 
 | Type of content                                                                  | Where it actually belongs                                        |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Decision record (alternatives considered, what we chose, why we rejected)        | `post-mortems/` - run `/post-mortem`                             |
-| Coding rule, naming convention, style guideline                                  | `CODING_GUIDELINES.md` - run `/learnings`                        |
-| Surprising library behavior, hidden invariant, gotcha                            | `## Gotchas` section of `CODING_GUIDELINES.md` - run `/learnings`|
+| Coding rule, naming convention, style guideline                                  | the `guidelines/` folder - run `/learnings`                      |
+| Surprising library behavior, hidden invariant, gotcha                            | a `## Gotchas` section in `guidelines/` - run `/learnings`       |
 | TODO or HACK tied to a specific line or block of code                            | Add a `// TODO` or `// HACK` comment in the source file itself   |
 | TODO, future work, idea-for-later, open question (not tied to one specific spot) | `obsidian-vault/Coollab/` - run `/obsidian-note`                 |
 | Operational / how-to ("how to run X", "how to build Y")                          | Edit (or create) a `README.md` colocated with the tool or script |
@@ -39,7 +39,7 @@ Walk down this list; stop at the first match:
 
 ## Style
 
-Length and contract-vs-implementation rules live in `CODING_GUIDELINES.md` (Coding Guidelines / Code organization) - follow them. The conventions specific to writing docs:
+Length and contract-vs-implementation rules live in `guidelines/comments.md` - follow them. The conventions specific to writing docs:
 
 - **Cross-link to post-mortems** when an item has non-trivial design rationale - don't repeat the rationale, just point.
 - **Reference files with relative paths** (e.g. `runtime/src/midi.rs`).

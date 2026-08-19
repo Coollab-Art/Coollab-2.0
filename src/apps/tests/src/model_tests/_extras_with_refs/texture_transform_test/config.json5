@@ -1,0 +1,8 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/TextureTransformTest
+[
+  {
+    "variables": {
+      "orbit": [4, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

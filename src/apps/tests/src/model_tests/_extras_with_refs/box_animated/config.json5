@@ -1,0 +1,8 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoxAnimated
+[
+  {
+    "variables": {
+      "orbit": [2.38, 30, 60] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

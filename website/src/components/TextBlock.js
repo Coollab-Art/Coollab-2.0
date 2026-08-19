@@ -1,6 +1,6 @@
 import React from "react"
 import style from "./TextBlock.module.css"
-import { hexToRgbTriplet } from "./brandColor"
+import { hexToRgbTriplet, textSafe } from "./brandColor"
 
 export default function ({
   imgSrc,
@@ -14,14 +14,25 @@ export default function ({
   featured,
 }) {
   const imgHeight = large ? "320px" : "150px"
-  const blockStyle = accentColor ? { "--accent-color": accentColor } : undefined
+  // `--accent-color` only ever colors the title text, so it takes the
+  // text-safe variant; the image border below uses the true brand color.
+  const blockStyle = accentColor
+    ? { "--accent-color": textSafe(accentColor) }
+    : undefined
+  // The first child must be the section heading (a markdown `##`). It gets its
+  // own grid area so mobile can reorder to title / image / body, while staying
+  // a real markdown heading (right-sidebar TOC + anchor links).
+  const [title, ...body] = React.Children.toArray(children)
+  const classes = [
+    style.block,
+    alignRight && style.alignRight,
+    featured && style.featured,
+  ]
+    .filter(Boolean)
+    .join(" ")
   return (
-    <div
-      className={`${style.block} ${alignRight && style.alignRight} ${
-        accentColor ? style.accented : ""
-      } ${featured ? style.featured : ""}`}
-      style={blockStyle}
-    >
+    <div className={classes} style={blockStyle}>
+      <div className={style.title}>{title}</div>
       <div
         style={{
           fontStyle: "italic",
@@ -60,12 +71,7 @@ export default function ({
         <br />
         {caption}
       </div>
-      <div
-        style={{ marginTop: "5px" }}
-        className={alignRight ? style.alignTextRight : style.alignTextLeft}
-      >
-        {children}
-      </div>
+      <div className={style.body}>{body}</div>
     </div>
   )
 }

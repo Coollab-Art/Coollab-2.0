@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 // convert to vec4 when passing to shaders? Or is it handy to keep the same vec4 format
 // on both CPU and GPU?
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct DateValue(pub glam::Vec4);
+pub struct DateValue(pub glam::DVec4);
 
 impl DateValue {
-    pub const ZERO: Self = Self(glam::Vec4::ZERO);
+    pub const ZERO: Self = Self(glam::DVec4::ZERO);
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -17,6 +17,12 @@ pub struct DateMetadata {
     /// When true, the Runtime overwrites this variable each frame with the real wall clock.
     /// Set to false to use a fixed value (e.g. in tests).
     pub auto_update: bool,
+}
+
+impl DateMetadata {
+    pub fn default_value(&self) -> DateValue {
+        DateValue::ZERO
+    }
 }
 
 impl Default for DateMetadata {

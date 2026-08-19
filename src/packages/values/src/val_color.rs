@@ -10,21 +10,28 @@ pub struct ColorValue {
     pub a: f32, // TODO(Values) store as uint8 instead? Since we are gonna send them to the UI anyways which expects 8bit per channel (at least for the default color input)
 }
 
+impl ColorValue {
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ColorMetadata {
     pub default: ColorValue,
     pub identity: Option<ColorValue>,
 }
 
+impl ColorMetadata {
+    pub fn default_value(&self) -> ColorValue {
+        self.default
+    }
+}
+
 impl Default for ColorMetadata {
     fn default() -> Self {
         Self {
-            default: ColorValue {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 1.,
-            },
+            default: ColorValue::new(0., 0., 0., 1.),
             identity: None,
         }
     }

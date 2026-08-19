@@ -1,21 +1,16 @@
-//! Compiles user-authored node graphs (ISF shaders, switchers) into a
-//! `compiler_backend::ir::IrnGraph`, which `compiler_backend::ir::lower` turns
-//! into an `OpSequenceDesc` the `runtime` crate can execute. This is the
-//! app-specific frontend; the IR and its lowering live in `compiler-backend`.
+//! Coollab's frontend to the `compiler` crate: it turns the state the user
+//! authored in the UI - the node library, node graphs, layers, switchers - into
+//! the `compiler::data_graph::DataGraph` that `compiler` compiles. Everything
+//! here is Coollab-specific by definition; anything app-agnostic belongs in
+//! `compiler`.
 //!
-//! Entry points: `isf::compile` (single ISF -> blackbox `IrNode`),
-//! `link::link_chain` (compose nodes into a scene), `compile_switcher`
-//! (multi-scene + post-layers). See `85-IrGraph and OpList.md` and
-//! `93-Compiler Frontend Backend Split.md`.
+//! Today that is the node library (`nodeslib`) plus the disabled layer stack.
 
-mod color_spaces;
-mod convgraph;
-mod glsl;
-mod parsing;
-
-pub mod compile_switcher;
-pub mod isf;
-pub mod link;
+// The layer/linker stack is disabled pending its full redesign (it predates the
+// IR design and its only consumer, editor-dioxus, is excluded from the
+// workspace). The files are kept intact for reference; they target APIs from
+// before the composite-node model, so re-enabling them means updating them.
+// pub mod compile_switcher;
+// pub mod link;
 // TODO(Compiler) should be public?
 pub mod nodeslib;
-pub mod shadertoy;

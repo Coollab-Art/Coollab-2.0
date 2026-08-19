@@ -1,5 +1,5 @@
 use crate::theme::{self, Palette};
-use compiler_frontend::isf::Metadata;
+use compiler::isf::Metadata;
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{
@@ -126,7 +126,7 @@ fn v1_style(palette: &Palette) -> SnarlStyle {
     let bg_frame = Frame::NONE.fill(palette.background);
 
     // Grid lines: subtle bright tint.
-    let grid_stroke = Stroke::new(1.0, theme::with_alpha(palette.bright, 0.35));
+    let grid_stroke = Stroke::new(1.0_f32, theme::with_alpha(palette.bright, 0.35));
 
     SnarlStyle {
         node_frame: Some(node_frame),
@@ -526,7 +526,7 @@ fn draw_switcher_card(
         painter.rect_stroke(
             rect,
             4.0,
-            egui::Stroke::new(2.0, Color32::WHITE),
+            egui::Stroke::new(2.0_f32, Color32::WHITE),
             egui::StrokeKind::Inside,
         );
     }

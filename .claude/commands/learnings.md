@@ -1,17 +1,28 @@
 ---
-description: Record things we learned in project CODING_GUIDELINES.md - coding rules we want to follow, or surprising library behavior we have to work around. Routes between Coding Guidelines subsections and the Gotchas section.
+description: Record things we learned in the project coding guidelines - coding rules we want to follow, or surprising library behavior we have to work around. Routes between the main guidelines and the subsystem deep-dive files.
 ---
 
-The coding rules and gotchas live in `CODING_GUIDELINES.md` (auto-loaded into context via `@CODING_GUIDELINES.md` in `AGENTS.md`). That file is the destination for everything below.
+The coding rules and gotchas live in the `guidelines/` folder: `GENERAL.md` is always-on (auto-loaded via `@guidelines/GENERAL.md` in `AGENTS.md`); the other files are on-demand subsystem deep-dives. That folder is the destination for everything below.
 
 ## Routing: rule or gotcha?
 
-Two flavors, both written to `CODING_GUIDELINES.md` but to different sections:
+Two flavors:
 
-- **Coding rule we want to follow** - style, naming, error handling, type choice, code organization, Rust-specific patterns. Triggers: "we should always do X", "prefer A over B", "avoid Y". Goes in the relevant subsection of `## Coding Guidelines`.
-- **Surprising external behavior we have to work around** - library quirks, hidden invariants, non-obvious failure modes. Triggers: "library Z does this surprising thing", "this API panics if", "this pattern requires X". Goes in `## Gotchas`.
+- **Coding rule we want to follow** - style, naming, error handling, type choice, code organization, Rust-specific patterns. Triggers: "we should always do X", "prefer A over B", "avoid Y". Goes in a `## Coding Guidelines` subsection (main file) or the rules section of an area file.
+- **Surprising external behavior we have to work around** - library quirks, hidden invariants, non-obvious failure modes. Triggers: "library Z does this surprising thing", "this API panics if", "this pattern requires X". Goes in a `## Gotchas` section.
 
 When ambiguous (a rule whose existence is justified by an external quirk), surface to the user and let them decide.
+
+## Routing: which file?
+
+- **Cross-cutting** (applies to nearly any code, not tied to one subsystem) -> `GENERAL.md`.
+- **Subsystem-specific** -> the matching area file:
+  - compiler / IR / graph (pins, ops, versioning, node creation) -> `ir-architecture.md`
+  - runtime (GPU, video, execution, output, render loop) -> `runtime.md`
+  - shader compilation (GLSL AST, naga reflection, Y-flip) -> `glsl.md`
+  - build tooling / CI (cargo wrappers, build scripts, sccache, GitHub Actions) -> `build-ci.md`
+- **Comment quality** (doc comments, `//!` blocks, placement, post-mortem citations) -> `comments.md`. Only the write-time core (preserve existing comments, brevity, TODO tagging) stays in `GENERAL.md`.
+- If a rule/gotcha is subsystem-specific but no area file fits, surface to the user - a new area file may be warranted.
 
 ## Boundary-defense redirects
 
@@ -22,15 +33,15 @@ If the input doesn't actually fit either flavor:
 - **Decision record** (alternatives considered + rationale) -> run `/post-mortem`.
 - **Architectural explanation** of how a subsystem is organized (data flow, key types, module structure) -> run `/dev-doc` (it routes to a crate's `lib.rs` `//!` block, a co-located `README.md`, or a doc comment on the relevant type/trait).
 
-If you spot one of those, redirect - don't write to `CODING_GUIDELINES.md`.
+If you spot one of those, redirect - don't write to the guidelines.
 
 ## Picking the section (rule flavor)
 
-Read the existing `CODING_GUIDELINES.md` and pick the subsection of `## Coding Guidelines` the rule belongs in. Creating a new subsection is fine, and encouraged when the rule doesn't fit any existing one.
+Read the destination file and pick the subsection the rule belongs in. Creating a new subsection is fine, and encouraged when the rule doesn't fit any existing one.
 
 ## Duplicate check
 
-Before adding, grep `CODING_GUIDELINES.md` for related entries:
+Before adding, grep the `guidelines/` folder for related entries:
 - For rules: search for keywords from the rule (the type, the verb, the pattern name).
 - For gotchas: search for the library/API/tool name.
 
@@ -50,9 +61,9 @@ Match the existing style of each section.
 - `- **short name / library / API** - explanation`. Include a pointer to a post-mortem or design doc when one exists (e.g. `see \`27-Wgpu Error Handling.md\``).
 - Stay terse. Gotchas are reference material; readers skim until they find theirs.
 
-## Section-split rule for Gotchas
+## Keeping the always-on file lean
 
-If the Gotchas section is getting too large to scan after this addition, propose splitting it into a separate file (e.g. `docs/Dev/Gotchas.md`) and linking from `CODING_GUIDELINES.md`. Don't do it silently - surface to the user.
+`GENERAL.md` is loaded every session, so guard its size. If an addition is subsystem-specific, route it to an area file rather than the main one. If a `## Gotchas` or rule section in any file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface to the user, don't do it silently.
 
 ## After adding the rule
 

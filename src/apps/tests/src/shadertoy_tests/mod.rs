@@ -1,76 +1,42 @@
-use crate::load_test_cases::load_test_cases;
-use crate::test_definition::TestDef;
-use crate::test_kind::Kind;
 use crate::Result;
-use compiler_backend::ir::{Ir, IrConstructionCtx};
-use compiler_frontend::shadertoy;
-use std::path::{Path, PathBuf};
+use crate::test_definition::TestDef;
+use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
+use crate::test_kind::Kind;
+use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::shadertoy::DtnShadertoy;
+use std::path::Path;
 
-pub fn tests() -> Vec<TestDef> {
-    walkdir::WalkDir::new(folder_root())
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "frag"))
-        .map(|entry| entry.into_path())
-        .map(test_spec)
-        .collect()
+/// A single-file Shadertoy test is `<group>/<name>.frag`; one that also needs a
+/// config becomes `<group>/<name>/shader.frag` + `config.json5`. See
+/// `test_discovery`.
+pub fn tests() -> Result<Vec<TestDef>> {
+    discover_tests(&KindLayout {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shadertoy_tests"),
+        entry_extensions: vec!["frag".to_owned()],
+        entry_stem: "shader",
+    })?
+    .into_iter()
+    .map(test_def)
+    .collect()
 }
 
-fn folder_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shadertoy_tests")
-}
-
-fn isf_relative_dir(isf_file: &Path) -> String {
-    let parent = isf_file
-        .parent()
-        .unwrap_or_else(|| panic!("ISF file '{}' has no parent directory", isf_file.display()));
-    let stripped = parent.strip_prefix(folder_root()).unwrap_or_else(|_| {
-        panic!(
-            "ISF file '{}' is not under folder_root '{}' - bug: callers should only \
-             pass paths from collect_isf_files()",
-            isf_file.display(),
-            folder_root().display(),
-        )
-    });
-    stripped
-        .to_str()
-        .unwrap_or_else(|| panic!("ISF path is not valid UTF-8: {}", isf_file.display()))
-        .replace('\\', "/")
-}
-
-fn test_spec(path: PathBuf) -> TestDef {
-    let file = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_else(|| {
-            panic!(
-                "File '{}' has no UTF-8 file stem to use as a test name",
-                path.display()
-            )
-        })
-        .to_owned();
-    let folder = isf_relative_dir(&path);
-    let test_cases = load_test_cases(&path.with_extension("json5")).unwrap_or_else(|e| {
-        panic!(
-            "Failed to load ISF test config for '{}': {e}",
-            path.display()
-        )
-    });
-    TestDef {
-        file,
-        folder,
+fn test_def(test: DiscoveredTest) -> Result<TestDef> {
+    let variants = test.load_variants()?;
+    Ok(TestDef {
+        name: test.name,
+        group: test.group,
         kind: Kind::Shadertoy,
-        test_cases,
-        build_irgraph: Box::new(move || build_ir_graph(&path)),
-    }
+        sources: sources_from_entries(test.entries, build_shadertoy_node),
+        variants,
+    })
 }
 
-fn build_ir_graph(path: &Path) -> Result<Ir> {
-    let isf_content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
+fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+    let shader_code =
+        std::fs::read_to_string(path).map_err(|e| format!("Failed to read Shadertoy file: {e}"))?;
 
-    let mut ctx = IrConstructionCtx::default();
-    let node = shadertoy::compile(&isf_content, &mut ctx)
-        .map_err(|e| format!("Compilation failed: {e}"))?;
-    Ok(ctx.finish(node))
+    let mut graph = DataGraph::new();
+    let image = graph.add_node(DtnShadertoy::new(shader_code));
+    graph.set_output(image);
+    Ok(Box::new(graph))
 }

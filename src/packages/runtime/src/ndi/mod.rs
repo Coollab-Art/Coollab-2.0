@@ -128,22 +128,22 @@ impl NdiSender {
     ) -> Result<()> {
         let expected_size = size.pixels_count() * 4;
         debug_assert!(
-            data.len() == expected_size,
+            data.len() as u64 == expected_size,
             "NDI frame data size mismatch: expected {expected_size}, got {}",
             data.len()
         );
-        if data.len() != expected_size {
+        if data.len() as u64 != expected_size {
             return Err(format!(
                 "NDI frame data size mismatch: expected {expected_size} bytes for {}x{} RGBA, got {}",
-                size.width, size.height, data.len()
+                size.width(), size.height(), data.len()
             )
             .into());
         }
 
-        let stride = size.width as c_int * 4;
+        let stride = size.width() as c_int * 4;
         let ndi_frame = NDIlib_video_frame_v2_t {
-            xres: size.width as c_int,
-            yres: size.height as c_int,
+            xres: size.width() as c_int,
+            yres: size.height() as c_int,
             four_cc: NDIlib_FourCC_video_type_e::RGBA,
             frame_rate_n: frame_rate_numerator as c_int,
             frame_rate_d: frame_rate_denominator as c_int,

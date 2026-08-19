@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RecursiveSkeletons
+[
+  {
+    "variables": {
+      "target": [0, 95, 0], // [x, y, z]
+      "orbit": [120.0, 0, 5] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

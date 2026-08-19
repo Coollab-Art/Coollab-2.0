@@ -1,7 +1,0 @@
-[
-    // The color comes from a Variable source, so each case overrides it to a
-    // distinct opaque color. Verifies the color pin resolves through the
-    // blackboard and produces a solid image of that color.
-    { name: "green", variables: { color: [0, 1, 0, 1] } },
-    { name: "blue",  variables: { color: [0, 0, 1, 1] } },
-]

@@ -64,7 +64,7 @@ pub fn current_frame_index(variables: &dyn VariableStore) -> Result<i64> {
         Some(NamedVariable {
             value: ValueWithMetadata::FrameIndex(value, _),
             ..
-        }) => Ok(value.frame_index() as i64),
+        }) => Ok(value.frame_index()),
         _ => Err("frame_index system variable missing or wrong type - the blackboard owner must register it via register_system_variables".into()),
     }
 }

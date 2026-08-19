@@ -6,8 +6,8 @@
   },
   "json5.schemas": [
     {
-      "fileMatch": ["src-apps/tests/test-files/**/*.json5"],
-      "url": "./src-apps/tests/schema.json5"
+      "fileMatch": ["src/apps/tests/src/**/config.json5"],
+      "url": "./src/apps/tests/schema.json5"
     }
   ],
   "cSpell.words": [
@@ -36,10 +36,12 @@
     "imageops",
     "imghorizontal",
     "imgvertical",
+    "INFACING",
     "irgraph",
     "irnodes",
     "isfbuiltin",
     "ISFVSN",
+    "Khronos",
     "lavapipe",
     "libav",
     "libblas",
@@ -62,6 +64,7 @@
     "Reborrow",
     "Roboto",
     "rotmat",
+    "samp",
     "shadcn",
     "SMPTE",
     "stdlib",
@@ -90,11 +93,13 @@
     ".isf-shadows/": true
   },
   "workbench.colorCustomizations": {
-    "statusBar.background": "#1857a4",
-    "statusBar.foreground": "#e7e7e7",
-    "statusBarItem.hoverBackground": "#1f6fd0",
-    "statusBarItem.remoteBackground": "#1857a4",
-    "statusBarItem.remoteForeground": "#e7e7e7"
+    "statusBar.background": "#61dafb",
+    "statusBar.foreground": "#15202b",
+    "statusBarItem.hoverBackground": "#2fcefa",
+    "statusBarItem.remoteBackground": "#f925cc",
+    "statusBarItem.remoteForeground": "#15202b",
+    "statusBar.debuggingBackground": "#61dafb",
+    "statusBar.debuggingForeground": "#15202b"
 },
-  "peacock.color": "#1857a4"
+  "peacock.color": "#61dafb"
 }

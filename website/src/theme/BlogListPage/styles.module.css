@@ -62,7 +62,8 @@
 
 .cardDate {
   font-size: 0.8rem;
-  color: rgb(var(--card-brand-rgb));
+  /* Text variant: the plain brand purple fails AA at this size. */
+  color: rgb(var(--card-brand-text-rgb));
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;

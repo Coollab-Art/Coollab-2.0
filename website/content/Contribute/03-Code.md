@@ -19,10 +19,8 @@ You can share your nodes with the community on [Discord](https://discord.gg/p8DG
 <Spacer height="2rem"/>
 
 <TextBlock imgSrc="/img/cpp.webp" alignRight accentColor={BRAND.purple} bare>
-<span className="move-title-anchor-to-the-left">
 
 ## Contribute to the C++ codebase
-</span>
 
 You can have a look at the [good first issues](https://github.com/Coollab-Art/Coollab/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22), and feel free to comment on the issues to ask for more details and help to get started.<Spacer height="8px"/>
 You can also start working on your own feature that you want to see added to Coollab, but please discuss it with us before, to make sure we might be interested in merging it into Coollab. On [Discord](https://discord.gg/p8DGTZQnmW) or on [GitHub](https://github.com/Coollab-Art/Coollab/issues).<Spacer height="8px"/>

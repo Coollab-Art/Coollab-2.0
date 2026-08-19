@@ -1,0 +1,8 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MorphPrimitivesTest
+[
+  {
+    "variables": {
+      "orbit": [1.2, 0, 60] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

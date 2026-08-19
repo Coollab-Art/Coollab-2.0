@@ -1,0 +1,6 @@
+// The two things `Decimals(3)` has to do that `Shortest` doesn't: pad a value
+// with fewer digits, and round one with more.
+[
+  {name: "padded", variables: {value: 2.0}},
+  {name: "rounded", variables: {value: 0.56789}},
+]

@@ -56,8 +56,7 @@ impl PathValue {
 /// equality on it would make `==`/`hash()` do a syscall and flip over time,
 /// corrupting any HashMap key or the `version()` cache that hashes a `Source`.
 /// If you genuinely need same-file comparison, compare `canonical()` explicitly
-/// (and handle its `Result`) - don't reach for `==`. (`ImageLibrary` already
-/// dedups decodes by canonical path, so different spellings still share one decode.)
+/// (and handle its `Result`) - don't reach for `==`.
 impl PartialEq for PathValue {
     fn eq(&self, other: &Self) -> bool {
         self.raw == other.raw
@@ -97,4 +96,10 @@ impl From<PathValue> for PathBuf {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct PathMetadata {
     pub default: PathBuf,
+}
+
+impl PathMetadata {
+    pub fn default_value(&self) -> PathValue {
+        PathValue::new(self.default.clone())
+    }
 }

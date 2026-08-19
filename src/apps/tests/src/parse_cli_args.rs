@@ -1,244 +1,173 @@
-use crate::{
-    all_tests_to_run::Filters, compare_images::ComparisonTolerance, test_kind::Kind, PreviewSize,
-    RunMode,
-};
-use std::path::PathBuf;
+use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
+use clap::{ArgGroup, Parser};
+use std::path::{Path, PathBuf};
 use utils::ImageSize;
 
 pub struct Args {
     pub filters: Filters,
-    pub reference_dir: Option<PathBuf>,
-    pub reference_override_dir: Option<PathBuf>,
     pub run_mode: RunMode,
+    pub refs_override: Option<PathBuf>,
     pub verbose: bool,
     pub benchmark: bool,
-    pub tolerance: ComparisonTolerance,
+    pub graph_dump: Option<usize>,
+    pub graph_ignore: Vec<String>,
 }
 
-pub fn parse_cli_args() -> Args {
-    let mut args = Args {
-        filters: Filters::default(),
-        reference_dir: None,
-        reference_override_dir: None,
-        run_mode: RunMode::Compare,
-        verbose: false,
-        benchmark: false,
-        tolerance: ComparisonTolerance::STRICT,
+/// Snapshot-test runner. Run every test, or filter down to a kind/group/test.
+#[derive(Parser)]
+#[command(
+    // --update-refs / --create-refs / --preview each pick a run mode; at most one.
+    group(ArgGroup::new("run_mode").args(["update_refs", "create_refs", "preview"]).multiple(false))
+)]
+struct Cli {
+    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
+    #[arg(long, value_parser = parse_kind)]
+    kind: Vec<Kind>,
+
+    /// Run tests in a specific group (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    group: Vec<String>,
+
+    /// Run a specific test by name (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    test: Vec<String>,
+
+    /// Exclude a kind from the run (repeatable)
+    #[arg(long, value_name = "KIND", value_parser = parse_kind)]
+    ignore_kind: Vec<Kind>,
+
+    /// Exclude a group from the run (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    ignore_group: Vec<String>,
+
+    /// Exclude a test by name (repeatable, supports * wildcards).
+    #[arg(long, value_name = "PATTERN")]
+    ignore_test: Vec<String>,
+
+    /// Dump the graph with the specified nesting depth
+    #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
+    graph: Option<usize>,
+
+    /// Ignore nodes by name when dumping the graph
+    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, Variable, RenderSize, OrbitCamera", value_delimiter = ',', num_args = 0..)]
+    graph_ignore: Vec<String>,
+
+    /// Overwrite all reference images with current output
+    #[arg(long)]
+    update_refs: bool,
+
+    /// Generate references only for tests that don't have one yet
+    #[arg(long)]
+    create_refs: bool,
+
+    /// Preview: render every test into tmp/, no compare, no refs update. Optionally sized as `1920x1080` or `*2`
+    #[arg(long, value_name = "WxH|*N", num_args = 0..=1, default_missing_value = "", value_parser = parse_preview)]
+    preview: Option<PreviewSize>,
+
+    /// Compare against the references in DIR instead of refs/, rendering each
+    /// frame at that reference's own size. For measuring how close we are to a
+    /// foreign reference set (e.g. `refs-gltf`); we never write new refs to that folder.
+    #[arg(long, value_name = "DIR", conflicts_with = "run_mode")]
+    refs_override: Option<PathBuf>,
+
+    /// Measure render time for each test
+    #[arg(long)]
+    benchmark: bool,
+
+    /// Print each test name as it runs
+    #[arg(long, short)]
+    verbose: bool,
+}
+
+pub fn parse_cli_args() -> Result<Args> {
+    // `parse()` prints help / usage and exits with the right code on `--help` or a
+    // malformed argument, so only well-formed invocations get past this line.
+    let cli = Cli::parse();
+
+    let run_mode = if cli.update_refs {
+        RunMode::UpdateRefs
+    } else if cli.create_refs {
+        RunMode::CreateMissingRefs
+    } else if let Some(preview_size) = cli.preview {
+        RunMode::Preview(preview_size)
+    } else {
+        RunMode::Compare
     };
 
-    let mut run_mode: Option<(RunMode, &'static str)> = None; // The run mode is set by at most one of --update-refs / --create-refs / --scale / --resolution. Track which flag set it so a second one errors naming both.
-
-    let mut iter = std::env::args().skip(1);
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--kind" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--kind requires a value ({})", Kind::accepted_args());
-                    std::process::exit(1);
-                });
-                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
-                    eprintln!("--kind: {e}");
-                    std::process::exit(1);
-                });
-                args.filters.kinds.push(kind);
-            }
-            "--ignore-kind" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-kind requires a value ({})", Kind::accepted_args());
-                    std::process::exit(1);
-                });
-                let kind = Kind::from_arg(&value).unwrap_or_else(|e| {
-                    eprintln!("--ignore-kind: {e}");
-                    std::process::exit(1);
-                });
-                args.filters.ignore_kinds.push(kind);
-            }
-            "--folder" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--folder requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.folders.push(value);
-            }
-            "--ignore-folder" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-folder requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.ignore_folders.push(value);
-            }
-            "--file" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--file requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.files.push(value);
-            }
-            "--ignore-file" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--ignore-file requires a value");
-                    std::process::exit(1);
-                });
-                args.filters.ignore_files.push(value);
-            }
-            "--refs" => {
-                if let Some(value) = iter.next() {
-                    args.reference_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--refs-override" => {
-                if let Some(value) = iter.next() {
-                    args.reference_override_dir = Some(PathBuf::from(value));
-                } else {
-                    eprintln!("--refs-override requires a value");
-                    std::process::exit(1);
-                }
-            }
-            "--min-ssim" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--min-ssim requires a value in [0, 1]");
-                    std::process::exit(1);
-                });
-                let parsed: f64 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--min-ssim: invalid float ({value:?}): {e}");
-                    std::process::exit(1);
-                });
-                if !(0.0..=1.0).contains(&parsed) {
-                    eprintln!("--min-ssim must be in [0, 1], got {parsed}");
-                    std::process::exit(1);
-                }
-                args.tolerance.min_ssim = parsed;
-            }
-            "--update-refs" => set_run_mode(&mut run_mode, RunMode::UpdateAll, "--update-refs"),
-            "--create-refs" => set_run_mode(&mut run_mode, RunMode::CreateMissing, "--create-refs"),
-            "--resolution" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--resolution requires a value like 1920x1080");
-                    std::process::exit(1);
-                });
-                let size = parse_resolution(&value).unwrap_or_else(|e| {
-                    eprintln!("--resolution: {e}");
-                    std::process::exit(1);
-                });
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Resolution(size)),
-                    "--resolution",
-                );
-            }
-            "--scale" => {
-                let value = iter.next().unwrap_or_else(|| {
-                    eprintln!("--scale requires a positive number (e.g. 2 or 1.5)");
-                    std::process::exit(1);
-                });
-                let scale: f32 = value.parse().unwrap_or_else(|e| {
-                    eprintln!("--scale: invalid number ({value:?}): {e}");
-                    std::process::exit(1);
-                });
-                if !scale.is_finite() || scale <= 0.0 {
-                    eprintln!("--scale must be a finite positive number, got {scale}");
-                    std::process::exit(1);
-                }
-                set_run_mode(
-                    &mut run_mode,
-                    RunMode::Preview(PreviewSize::Scale(scale)),
-                    "--scale",
-                );
-            }
-            "--benchmark" => args.benchmark = true,
-            "--verbose" | "-v" => args.verbose = true,
-            "--help" | "-h" => {
-                print_help();
-                std::process::exit(0);
-            }
-            other => {
-                eprintln!("Unknown argument: {other}");
-                print_help();
-                std::process::exit(1);
-            }
-        }
+    // Resolved against the crate root, like `refs/` and `tmp/` are. Checked here
+    // rather than at first use so a typo fails before rendering anything.
+    let refs_override = cli
+        .refs_override
+        .map(|dir| Path::new(env!("CARGO_MANIFEST_DIR")).join(dir));
+    if let Some(dir) = &refs_override
+        && !dir.is_dir()
+    {
+        return Err(format!(
+            "--refs-override '{}' is not a directory. Pass a reference folder next to `refs/`, \
+             e.g. `--refs-override refs-gltf`.",
+            dir.display()
+        )
+        .into());
     }
-    args.run_mode = run_mode.map_or(RunMode::Compare, |(mode, _flag)| mode);
 
-    validate_args(&args);
+    let args = Args {
+        filters: Filters {
+            kinds: cli.kind,
+            groups: cli.group,
+            tests: cli.test,
+            ignore_kinds: cli.ignore_kind,
+            ignore_groups: cli.ignore_group,
+            ignore_tests: cli.ignore_test,
+        },
+        run_mode,
+        refs_override,
+        verbose: cli.verbose,
+        benchmark: cli.benchmark,
+        graph_dump: cli.graph,
+        graph_ignore: cli
+            .graph_ignore
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .collect(),
+    };
 
-    args
+    Ok(args)
 }
 
-fn validate_args(args: &Args) {
-    // --refs-override only makes sense in Compare mode. In write modes the override
-    // folder is curated by hand (see refs-ci/README.md) and auto-writing to it
-    // would silently break that convention. Fail loudly instead of silently
-    // ignoring the flag. See `77-CI Tests and Release Builds.md`.
-    if args.reference_override_dir.is_some() && args.run_mode != RunMode::Compare {
-        eprintln!(
-            "--refs-override cannot be combined with --update-refs or --create-refs. \
-             The override folder is curated manually; drop --refs-override to refresh \
-             the primary refs instead."
-        );
-        std::process::exit(1);
+fn parse_kind(value: &str) -> std::result::Result<Kind, String> {
+    Kind::from_arg(value).map_err(|e| e.to_string())
+}
+
+/// `--preview`'s optional value: empty (the flag alone) means unspecified size,
+/// otherwise `1920x1080` (resolution) or `*2` (scale).
+fn parse_preview(value: &str) -> std::result::Result<PreviewSize, String> {
+    if value.is_empty() {
+        Ok(PreviewSize::Unspecified)
+    } else if let Some(resolution) = parse_resolution(value) {
+        Ok(PreviewSize::Resolution(resolution))
+    } else if let Some(scale) = parse_scale(value) {
+        Ok(PreviewSize::Scale(scale))
+    } else {
+        Err("expected no value, or a size like `1920x1080` or `*2`".to_string())
     }
 }
 
-fn print_help() {
-    println!("Options:");
-    #[rustfmt::skip]
-    println!("  --kind <KIND>                  Run only tests of a given kind: 'isf', 'irgraph', etc. (repeatable)");
-    #[rustfmt::skip]
-    println!("  --folder <PATTERN>             Run tests in a specific folder (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --file <PATTERN>               Run a specific test by name, without extension (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --ignore-kind <PATTERN>        Exclude a kind from the run (repeatable)");
-    #[rustfmt::skip]
-    println!("  --ignore-folder <PATTERN>      Exclude a folder from the run (repeatable, supports * wildcards)");
-    #[rustfmt::skip]
-    println!("  --ignore-file <PATTERN>        Exclude a test by name (repeatable, supports * wildcards). Useful for skipping tests that are known broken on the current machine");
-    #[rustfmt::skip]
-    println!("  --refs <DIR>                   Reference image folder (default: apps/tests/refs/)");
-    #[rustfmt::skip]
-    println!("  --refs-override <DIR>          Optional folder of override references: any per-test reference here takes precedence; tests without an override fall back to --refs. Used by CI to document shaders that drift between dev GPUs and lavapipe");
-    #[rustfmt::skip]
-    println!("  --update-refs                  Overwrite all reference images with current output");
-    #[rustfmt::skip]
-    println!("  --create-refs                  Generate references only for tests that don't have one yet");
-    #[rustfmt::skip]
-    println!("  --resolution <WxH>             Preview: render every test at this exact size into tmp/, no compare, no refs (e.g. 1920x1080)");
-    #[rustfmt::skip]
-    println!("  --scale <N>                    Preview: render every test at N times its own size (keeps aspect) into tmp/, no compare, no refs (N > 0, e.g. 2 or 1.5)");
-    println!("  --benchmark                    Measure render time for each test");
-    println!("  --verbose, -v                  Print each test name as it runs");
-    #[rustfmt::skip]
-    println!("  --min-ssim <F>                 Minimum mean-SSIM score to accept as a pass, F in [0, 1]");
-    println!("  --help, -h                     Show this help");
+fn parse_resolution(value: &str) -> Option<ImageSize> {
+    let (width, height) = value.split_once('x')?;
+    let width: u32 = width.parse().ok()?;
+    let height: u32 = height.parse().ok()?;
+    ImageSize::new(width, height).ok()
 }
 
-/// Set the run mode, exiting with a conflict message that names both flags if
-/// one was already set (only one of --update-refs / --create-refs / --scale /
-/// --resolution is allowed per run).
-fn set_run_mode(slot: &mut Option<(RunMode, &'static str)>, mode: RunMode, flag: &'static str) {
-    if let Some((_, existing)) = slot {
-        eprintln!("{flag} conflicts with {existing}: you can only set one run mode at a time");
-        std::process::exit(1);
+fn parse_scale(value: &str) -> Option<f32> {
+    let (nothing, scale) = value.split_once('*')?;
+    if !nothing.is_empty() {
+        return None;
     }
-    *slot = Some((mode, flag));
-}
+    let scale: f32 = scale.parse().ok()?;
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
 
-fn parse_resolution(value: &str) -> std::result::Result<ImageSize, String> {
-    let (width, height) = value
-        .split_once('x')
-        .ok_or_else(|| format!("expected WxH like 1920x1080, got {value:?}"))?;
-    let width: u32 = width
-        .parse()
-        .map_err(|e| format!("invalid width in {value:?}: {e}"))?;
-    let height: u32 = height
-        .parse()
-        .map_err(|e| format!("invalid height in {value:?}: {e}"))?;
-    if width == 0 || height == 0 {
-        return Err(format!("width and height must be > 0, got {value:?}"));
-    }
-    Ok(ImageSize { width, height })
+    Some(scale)
 }

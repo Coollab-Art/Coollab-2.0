@@ -1,0 +1,166 @@
+//! Executes discovered tests: compiles each of a test's sources once, renders
+//! every variant's frames headlessly with it, and either compares against a
+//! reference, writes one, or dumps a preview to `tmp/` (per `RunMode`). Entry
+//! point: [`run_tests`], configured by [`TestRunConfig`]. The test vocabulary it
+//! operates on lives in `test_definition`.
+
+mod outcome;
+mod produced;
+mod source;
+mod timing;
+mod variant;
+
+pub use outcome::TestsSummary;
+
+use crate::RunMode;
+use crate::test_definition::TestDef;
+use colored::Colorize;
+use indicatif::{ProgressBar, ProgressStyle};
+use outcome::{PreviewOutcome, TestOutcome, TestResult};
+use runtime::Runtime;
+use source::run_test;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::io::IsTerminal;
+use std::path::Path;
+use timing::{TestTiming, print_benchmark_results};
+
+/// Configuration shared by every layer of a test run. Built once in `main` and
+/// threaded by reference all the way down; the leaf comparison helpers take only
+/// the fields they need (`tmp_dir`) rather than the whole config.
+pub struct TestRunConfig<'a> {
+    pub reference_dir: &'a Path,
+    /// Read references from here instead of `reference_dir`, and render each frame
+    /// at that reference's own size (`--refs-override`). Compare-mode only, and
+    /// never written to. No fallback to `reference_dir`: a frame with no image here
+    /// is simply not part of this comparison, which is what lets an image be dropped
+    /// from the set once we match it - see `152-Model Reference Sets.md`.
+    pub refs_override: Option<&'a Path>,
+    pub tmp_dir: &'a Path,
+    pub run_mode: RunMode,
+    pub verbose: bool,
+    pub benchmark: bool,
+    pub graph_dump: Option<usize>,
+    pub graph_ignore: &'a [String],
+}
+
+impl TestRunConfig<'_> {
+    /// Where references are read from. Writing always targets `reference_dir`,
+    /// which is safe because `--refs-override` is rejected in the write modes.
+    pub(super) fn reference_dir_to_read(&self) -> &Path {
+        self.refs_override.unwrap_or(self.reference_dir)
+    }
+}
+
+/// Runs every test and returns the results, plus the set of file names written
+/// into `tmp/` (tmp is flat) so the caller can delete stale leftovers.
+pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, HashSet<OsString>) {
+    let mut summary = TestsSummary::default();
+    let mut all_timings: Vec<TestTiming> = Vec::new();
+    let mut runtime = Runtime::new_headless();
+    let mut tmp_files_created: HashSet<OsString> = HashSet::new();
+
+    // Every source renders every variant and every one of its frames, so the
+    // source count is the one uniform multiplier - frame counts already vary from
+    // variant to variant.
+    let total = tests
+        .iter()
+        .map(|def| {
+            def.sources.len()
+                * def
+                    .variants
+                    .iter()
+                    .map(|variant| variant.frames.len())
+                    .sum::<usize>()
+        })
+        .sum::<usize>();
+
+    // Progress bar only makes sense for a TTY (local dev). In CI / piped output
+    // its ANSI cursor-clear escapes can wipe the failure lines we print in
+    // between bar redraws, hiding the per-test SSIM scores from the CI log.
+    // None when not a TTY: callers use plain println instead.
+    let progress_bar: Option<ProgressBar> = std::io::stderr()
+        .is_terminal()
+        .then(|| make_progress_bar(total as u64));
+
+    for test in tests {
+        let (results, timings) = run_test(
+            &mut runtime,
+            test,
+            config,
+            &progress_bar,
+            &mut tmp_files_created,
+        );
+        all_timings.extend(timings);
+
+        for result in &results {
+            summary.record(result);
+            if let Some(line) = format_result_line(result, config.verbose) {
+                match &progress_bar {
+                    Some(progress_bar) => progress_bar.println(line),
+                    None => println!("{line}"),
+                }
+            }
+        }
+    }
+    if let Some(progress_bar) = &progress_bar {
+        progress_bar.finish_and_clear();
+    }
+
+    if config.benchmark {
+        print_benchmark_results(&all_timings);
+    }
+
+    (summary, tmp_files_created)
+}
+
+fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
+    let name = result.display_name.bold();
+    match &result.outcome {
+        TestOutcome::Passed { ssim } => verbose.then(|| {
+            let score = match ssim {
+                Some(ssim) => format!(" (SSIM {ssim:.3})"),
+                None => String::new(),
+            };
+            format!("  {}: {name}{score}", "SUCCESS".green())
+        }),
+        TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
+        TestOutcome::MissingReference => Some(format!(
+            "  {}: {name}: run with --create-refs to generate it",
+            "MISSING REFERENCE".yellow()
+        )),
+        // Verbose-only: an override set is *expected* to be partial, so on a big one
+        // these would drown the failures that are the point of the run.
+        TestOutcome::NotInReferenceSet => {
+            verbose.then(|| format!("  {}: {name}", "NOT IN REFERENCE SET".dimmed()))
+        }
+        TestOutcome::ReferenceCreated => None,
+        // The image line only reports a size, so it stays out of the way unless
+        // asked for; the text one carries the snapshot itself, which is the whole
+        // thing a preview run was started to look at.
+        TestOutcome::Preview(PreviewOutcome::Image { rendered_size }) => verbose.then(|| {
+            format!(
+                "  {}: {name} ({}x{})",
+                "PREVIEW".cyan(),
+                rendered_size.width(),
+                rendered_size.height(),
+            )
+        }),
+        TestOutcome::Preview(PreviewOutcome::Text(text)) => {
+            let line = format!("  {}: {name}", "PREVIEW".cyan());
+            Some(match text {
+                Some(text) => format!("{line}\n{text}"),
+                None => line,
+            })
+        }
+    }
+}
+
+fn make_progress_bar(total: u64) -> ProgressBar {
+    let progress_bar = ProgressBar::new(total);
+    let style = ProgressStyle::with_template("[{bar:30}] {pos}/{len}: {msg}")
+        .unwrap() // unwrap() is safe: hardcoded template, parses at startup or never
+        .progress_chars("=> ");
+    progress_bar.set_style(style);
+    progress_bar
+}

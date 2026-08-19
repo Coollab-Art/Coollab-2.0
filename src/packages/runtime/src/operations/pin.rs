@@ -1,82 +1,131 @@
-//! Typed pins plus the IR and lowered index/reference types. An `InputPin<T>`
-//! references one `OutputPin<T>` (same data type `T`), so mis-wiring - e.g.
-//! plugging an image into a value pin - is a Rust compile error. Fine-grained
-//! `Value` kinds (Float vs Path) are still checked at resolution time, not here.
-//! The IR addresses producers by `IrPinRef` (a `NodeIndex`, no op/source
-//! distinction); `lower` classifies each node into the `OpSequenceDesc`'s
-//! operation/source `OutputPinRef`. See `85-IrGraph and OpList.md` and
-//! `91-IrNode Unification.md`.
-
-use std::marker::PhantomData;
-
-/// Index of a node in `IrnGraph::nodes` (the editable IR; operations and sources
-/// are not distinguished here - that is `lower`'s job).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NodeIndex(pub usize);
-
-/// Where an IR input pin gets its value: node `node`, output `output`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IrPinRef {
-    pub node: NodeIndex,
-    pub output: usize,
-}
-
-impl IrPinRef {
-    /// A reference to a node's first (today: only) output.
-    pub fn new(node: NodeIndex) -> Self {
-        Self { node, output: 0 }
-    }
-}
-
-/// Index of an operation in `OpSequenceDesc::operations` (topological order).
+/// Index of an operation in `RtFunctionDesc::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
 
-/// Index of a source in `OpSequenceDesc::sources` (an unordered pool).
+/// Index of a source in `RtFunctionDesc::sources` (an unordered pool).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SourceIndex(pub usize);
 
-/// Where a lowered input pin gets its value: a cached operation output (which
+/// Where a generated input pin gets its value: a cached operation output (which
 /// creates a toposort edge + is gathered), or a source resolved on reference (no
-/// edge). The lowered counterpart of `IrPinRef`.
+/// edge). The generated counterpart of compiler's `OutputPinAddress`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutputPinRef {
     Operation { op: OpIndex, output: usize },
     Source(SourceIndex),
 }
 
+/// The kind of typing an IR pin/producer carries: a `Dty*` marker (data type
+/// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
+/// type fixed when the pin is created, stored as a `DataType`). `Stored` is the
+/// per-pin payload that yields the data type: `()` for a `Dty*` marker (it
+/// comes from `WithDataType::DATA_TYPE`), `DataType` for `TypedAtConstruction`.
+pub trait PinKind {
+    type Stored: Copy + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
+    fn data_type_of(stored: &Self::Stored) -> DataType;
+    /// The metadata a fresh pin of this kind carries before any explicit
+    /// `with_metadata`: a registered Rust enum's marker builds its real dropdown
+    /// (`EnumValueBridge::dropdown_metadata`), other value kinds use their
+    /// metadata type's defaults, non-value kinds (Image, Buffer, ...) carry
+    /// `None`. See `133-ISF Inputs as Boundary Ports.md`.
+    fn default_metadata(stored: &Self::Stored) -> Option<values::prelude::ValueMetadata>;
+}
+
+/// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
+/// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
+/// with the `TypedAtConstruction` impl.
+macro_rules! impl_static_pin_kind {
+    ($($marker:ident),* $(,)?) => { pastey::paste! { $(
+        impl WithDataType for [<Dty $marker>] { const DATA_TYPE: DataType = DataType::$marker; }
+        impl PinKind for [<Dty $marker>] {
+            type Stored = ();
+            fn data_type_of(_: &()) -> DataType { DataType::$marker }
+            fn default_metadata(_: &()) -> Option<values::prelude::ValueMetadata> {
+                DataType::$marker.default_metadata()
+            }
+        }
+    )* } };
+}
+
+/// One `DataType::default_metadata` match arm. Split out so the `Enum` variant
+/// (matched by its literal identifier) can opt out: a dropdown's options are its
+/// domain and there is no meaningful `EnumMetadata::default()`.
+macro_rules! value_kind_default_metadata {
+    (Enum, $meta:ty) => {
+        None
+    };
+    ($variant:ident, $meta:ty) => {
+        Some(ValueMetadata::$variant(<$meta>::default()))
+    };
+}
+
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
-/// on `InputPin`/`OutputPin` gives compile-time wiring safety; the value-kind
-/// markers (`Float`, `Path`, `Enum`, ...) are generated from
-/// `for_each_value_variant!` so they stay in sync with `Value`. The non-value
-/// data types (`Image`, `UniformBuffer`, ...) are spelled out.
+/// on `InputPin`/`OutputPin` gives compile-time wiring safety. Markers are
+/// free-standing `Dty`-prefixed structs rather than a module named `dtype`, so
+/// a registered Rust enum's marker (`DtyResizePlacement`) can be emitted at the
+/// enum's own definition site by `#[derive(EnumDataType)]` - a module could
+/// not be reopened from there. The value-kind markers (`DtyFloat`, `DtyPath`,
+/// `DtyEnum`, ...) are generated from `for_each_value_variant!` so they stay
+/// in sync with `Value`; the non-value data types (`DtyImage`,
+/// `DtyUniformBuffer`, ...) are spelled out. Each marker implements `PinKind`
+/// here (per marker, not blanket over `WithDataType`, which would
+/// coherence-conflict with the `TypedAtConstruction` impl). See
+/// `124-Typed Enum Pins.md`.
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        pub mod dtype {
-            // Data types that are not CPU `Value`s.
-            #[derive(Debug, Clone, Copy)] pub struct Image;
-            #[derive(Debug, Clone, Copy)] pub struct UniformBuffer;
-            #[derive(Debug, Clone, Copy)] pub struct Buffer;
-            #[derive(Debug, Clone, Copy)] pub struct MultiChannelBuffer;
-            #[derive(Debug, Clone, Copy)] pub struct Shader;
-            #[derive(Debug, Clone, Copy)] pub struct RenderPipeline;
-            #[derive(Debug, Clone, Copy)] pub struct FontSystem;
-            #[derive(Debug, Clone, Copy)] pub struct TextLayout;
-            #[derive(Debug, Clone, Copy)] pub struct GlyphAtlas;
-            // One marker per `Value` kind.
-            $( #[derive(Debug, Clone, Copy)] pub struct $variant; )*
+        // Data types that are not CPU `Value`s.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyImage;
+        // A depth texture. Distinct from `DtyImage` because it can't be sampled
+        // as a filterable-float image (needs `texture_depth_2d`) - typing it
+        // turns a wgpu validation crash into a connect-time error. Runtime still
+        // carries it as `Data::Image` (the format distinguishes it). See
+        // `127-Depth Texture Type.md`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepth;
+        // The raw contents of a file. Deliberately not a `Value` kind: a `Value`
+        // is serialized into project files and hashed every frame, which a
+        // multi-megabyte blob has no business being.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyComputePipeline;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroupLayout;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroup;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtySampler;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyIndexBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyColorAttachment;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthStencilAttachment;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyFontSystem;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyTextLayout;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyGlyphAtlas;
+        // One marker per `Value` kind.
+        pastey::paste! {
+            $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
         }
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum DataType {
             Image,
+            Depth,
+            Bytes,
             UniformBuffer,
             Buffer,
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
+            ComputePipeline,
+            BindGroupLayout,
+            BindGroup,
+            Sampler,
+            IndexBuffer,
+            VertexBuffer,
+            ColorAttachment,
+            DepthStencilAttachment,
             FontSystem,
             TextLayout,
             GlyphAtlas,
@@ -87,16 +136,9 @@ macro_rules! define_pin_data_types {
         pub trait WithDataType {
             const DATA_TYPE: DataType;
         }
-        impl WithDataType for dtype::Image { const DATA_TYPE: DataType = DataType::Image; }
-        impl WithDataType for dtype::UniformBuffer { const DATA_TYPE: DataType = DataType::UniformBuffer; }
-        impl WithDataType for dtype::Buffer { const DATA_TYPE: DataType = DataType::Buffer; }
-        impl WithDataType for dtype::MultiChannelBuffer { const DATA_TYPE: DataType = DataType::MultiChannelBuffer; }
-        impl WithDataType for dtype::Shader { const DATA_TYPE: DataType = DataType::Shader; }
-        impl WithDataType for dtype::RenderPipeline { const DATA_TYPE: DataType = DataType::RenderPipeline; }
-        impl WithDataType for dtype::FontSystem { const DATA_TYPE: DataType = DataType::FontSystem; }
-        impl WithDataType for dtype::TextLayout { const DATA_TYPE: DataType = DataType::TextLayout; }
-        impl WithDataType for dtype::GlyphAtlas { const DATA_TYPE: DataType = DataType::GlyphAtlas; }
-        $( impl WithDataType for dtype::$variant { const DATA_TYPE: DataType = DataType::$variant; } )*
+
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphAtlas);
+        $( impl_static_pin_kind!($variant); )*
 
         impl DataType {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.
@@ -105,47 +147,22 @@ macro_rules! define_pin_data_types {
                     $( values::prelude::Value::$variant(..) => DataType::$variant, )*
                 }
             }
+
+            /// The metadata to use for a pin of this type when none was supplied.
+            /// `None` for the non-value data types (Image, Buffer, BindGroup, ...),
+            /// which no `Value` - and therefore no variable - can ever drive, and
+            /// for `Enum`, whose options (its domain) are unknowable from the bare
+            /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
+            /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
+            pub fn default_metadata(self) -> Option<values::prelude::ValueMetadata> {
+                use values::prelude::*;
+                match self {
+                    $( DataType::$variant => value_kind_default_metadata!($variant, $meta), )*
+                    // Every non-value data type, present and future, is not value-drivable.
+                    _ => None,
+                }
+            }
         }
     };
 }
 values::for_each_value_variant!(define_pin_data_types);
-
-/// A consumer's typed input. In the lowered `OpSequenceDesc` it is always
-/// plugged (`from` is concrete); the editable IR uses its own optional pin type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct InputPin<T> {
-    pub from: OutputPinRef,
-    data_type: PhantomData<T>,
-}
-
-impl<T> InputPin<T> {
-    pub fn new(from: OutputPinRef) -> Self {
-        Self {
-            from,
-            data_type: PhantomData,
-        }
-    }
-}
-
-/// A producer's typed output handle in the editable IR, used by the typed
-/// connect API to enforce that an `OutputPin<T>` only feeds an `IrInputPin<T>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OutputPin<T> {
-    pub from: IrPinRef,
-    data_type: PhantomData<T>,
-}
-
-impl<T> OutputPin<T> {
-    pub fn new(from: IrPinRef) -> Self {
-        Self {
-            from,
-            data_type: PhantomData,
-        }
-    }
-}
-
-impl<T> From<OutputPin<T>> for IrPinRef {
-    fn from(pin: OutputPin<T>) -> Self {
-        pin.from
-    }
-}

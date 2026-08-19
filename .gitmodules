@@ -7,3 +7,7 @@
 [submodule "obsidian-vault/Coollab/private-notes"]
 	path = obsidian-vault/Coollab/private-notes
 	url = https://github.com/Coollab-Art/private-notes.git
+[submodule "src-external/assimp"]
+	path = src-external/assimp
+	url = https://github.com/killianguilland/assimp.git
+	branch = feature/gltf-mesh-quantization

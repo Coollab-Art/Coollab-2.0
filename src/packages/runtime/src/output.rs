@@ -15,6 +15,18 @@ impl Deref for PreviewRect {
     }
 }
 
+/// A frame not reaching the output is routine, not a failure - the surface may
+/// have nothing to give us this tick - so it arrives here rather than as an `Err`.
+#[derive(Debug, Clone, Copy)]
+pub enum PresentOutcome {
+    Presented,
+    /// No frame was available (the surface timed out, or the window is occluded).
+    /// Skip this one and try again; there is nothing to fix.
+    NoFrameAvailable,
+    /// The surface is stale or was lost. Reconfigure (or recreate) it, then retry.
+    SurfaceOutOfDate,
+}
+
 /// Where the runtime sends its rendered frames (window surface, screen, NDI,
 /// future video file...). Each implementation owns whatever resources it
 /// needs to publish a `wgpu::TextureView` of the rendered frame.
@@ -24,7 +36,7 @@ pub trait Output: Send + Sync + std::fmt::Debug {
         ctx: &WgpuContext,
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
-    ) -> Option<()>;
+    ) -> Result<PresentOutcome>;
 }
 
 /// `Output` implementation that blits to the runtime's main wgpu surface
@@ -58,12 +70,24 @@ impl Output for WindowOutput {
         ctx: &WgpuContext,
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
-    ) -> Option<()> {
+    ) -> Result<PresentOutcome> {
+        let surface = ctx.surface.as_ref().ok_or(
+            "WindowOutput needs a WgpuContext with a surface - it cannot present in headless mode",
+        )?;
         // Exit as early as possible if no texture is available for rendering
-        let frame = match ctx.surface.as_ref()?.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(tex)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
-            _ => return None,
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            // TODO(Runtime) `Suboptimal` only recommends reconfiguring; its texture is fine to present, but maybe we should reconfigure nonetheless?
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                return Ok(PresentOutcome::NoFrameAvailable);
+            }
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                return Ok(PresentOutcome::SurfaceOutOfDate);
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause".into());
+            }
         };
         let mut encoder = ctx
             .device
@@ -78,12 +102,15 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            Some(preview_rect.0),
-            true, // Shaders output sRGB
+            BlitSettings {
+                dst_rect: preview_rect.0,
+                filter: wgpu::FilterMode::Linear,
+                src_is_srgb: true,
+            },
         );
 
-        ctx.queue.submit([encoder.finish()]);
+        ctx.submit(encoder)?;
         frame.present();
-        Some(())
+        Ok(PresentOutcome::Presented)
     }
 }

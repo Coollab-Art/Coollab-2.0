@@ -2,6 +2,8 @@
 
 *2026 April 2*
 
+*Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - describes the old RuntimeGraph/RuntimeGraphDesc index model, replaced by the IrGraph -> OpSequence pipeline.*
+
 It was annoying to have to map IDs to petgraph's indices. We now use indices everywhere, so there is no need for a conversion anymore.
 
 ## Alternatives Considered

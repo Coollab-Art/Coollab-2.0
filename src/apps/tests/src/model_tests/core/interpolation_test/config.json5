@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/InterpolationTest
+[
+  {
+    "variables": {
+      "target": [0, 2.9, 0], // [x, y, z]
+      "orbit": [18.4, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

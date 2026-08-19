@@ -18,7 +18,9 @@ The UI was freezing when switching scenes in the Switcher, and also when adding 
 
 ### Implementation
 
-Added `preload()` method to the `RuntimeNode` trait (default no-op). `RtnLoadImage` caches its `ImageData` after first load and implements `preload()` to load eagerly. `RtnSwitcher` delegates `preload()` to ALL subgraphs. `Runtime::set_runtime_graph()` calls `preload()` after graph creation. (`preload()` later took a `PreloadContext` instead of a bare `&mut ImageLibrary`, so nodes resolve their input pins - including variable-driven paths - at preload time; see `90-LoadImage Path Pin and Preload Context.md`.)
+~~Added `preload()` method to the `RuntimeNode` trait (default no-op). `RtnLoadImage` caches its `ImageData` after first load and implements `preload()` to load eagerly. `RtnSwitcher` delegates `preload()` to ALL subgraphs. `Runtime::set_runtime_graph()` calls `preload()` after graph creation. (`preload()` later took a `PreloadContext` instead of a bare `&mut ImageLibrary`, so nodes resolve their input pins - including variable-driven paths - at preload time; see `90-LoadImage Path Pin and Preload Context.md`.)~~
+
+Superseded by `148-Load Image Split.md`: both halves of this mechanism are gone. The per-op cache is redundant now that the executor skips a pure op whose version matches its `op_caches` entry (`98-Pure Operations and Derived Versioning.md`), and `preload` itself was a degraded copy of the executor's loop - it could not resolve an upstream op's output, compute a version, or touch GPU state. The replacement is one real `execute` with side effects suppressed at graph-set time, which also warms pipeline compilation (Problem 1's diagnosis - that a scene switch re-does work - stands; only the mechanism changed). The eviction the problem describes is also moot: the path-keyed image library is deleted.
 
 ## Problem 2: Render threads held Blackboard lock too long
 

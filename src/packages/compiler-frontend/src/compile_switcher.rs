@@ -1,10 +1,14 @@
+//! DISABLED (not compiled - its `mod` declaration in `lib.rs` is commented out)
+//! pending the full layer/linker redesign, together with `link.rs`. It predates
+//! the IR design; its only consumer (`editor-dioxus`) is excluded from the
+//! workspace. It targets APIs from before the composite-node model, so re-enabling it means updating it.
+
 use crate::isf;
 use crate::link::{link_chain, link_modifier_chain_onto};
-use compiler_backend::ir::*;
-use runtime::operations::prelude::TimeField;
+use compiler::ir::*;
+use runtime::operations::prelude::{DtyTime, TimeComponent, TimeUnit};
 use std::path::Path;
 use utils::Result;
-use utils::{format_base36, stable_hash_two_strings};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -42,15 +46,15 @@ pub struct SwitcherSource {
 }
 
 pub struct CompiledSwitcher {
-    /// The fully compiled top-level graph (the `IrnGraph` IR), ready to lower
-    /// and hand to `Runtime::set_op_sequence`.
-    pub graph: IrnGraph,
+    /// The fully compiled top-level graph (the `IrGraph` IR), ready to codegen
+    /// and hand to `Runtime::set_rt_function`.
+    pub graph: IrGraph,
     /// All variables from all scenes and post-layers, for Blackboard registration.
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
 pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<CompiledSwitcher> {
-    let mut top_graph = IrnGraph::default();
+    let mut top_graph = IrGraph::new();
     let mut all_variables = Vec::new();
 
     // Compile each scene into its own subgraph.
@@ -63,7 +67,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         subgraphs.push(scene_node);
     }
 
-    let switcher = IrnSwitcher {
+    let switcher = DtnSwitcher {
         label: Some("Switcher".to_owned()),
         subgraphs,
         active_subgraph_variable_id: source.active_subgraph_variable_id.clone(),
@@ -73,10 +77,10 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
             .clone(),
     };
 
-    let switcher_node_id = top_graph.add_node(switcher);
+    let switcher = top_graph.add_node(switcher);
 
     if source.post_layers.is_empty() {
-        top_graph.set_output(switcher_node_id);
+        top_graph.set_output(switcher);
     } else {
         // The first post-layer is conventionally a Modifier consuming the
         // switcher's output (which contradicts link_chain's "leading
@@ -86,7 +90,7 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
         let mut post_ctx = IrConstructionCtx::default();
         let post_modules = compile_layers(&source.post_layers, nodes_base, &mut post_ctx)?;
         let final_output =
-            link_modifier_chain_onto(&mut top_graph, switcher_node_id.into(), post_modules)?;
+            link_modifier_chain_onto(&mut top_graph, switcher, post_modules, &mut post_ctx)?;
         top_graph.set_output(final_output);
         all_variables.extend(post_ctx.variables().iter().cloned());
     }
@@ -98,8 +102,8 @@ pub fn compile_switcher(source: &SwitcherSource, nodes_base: &Path) -> Result<Co
 }
 
 /// Layer 0 must be a Generator; subsequent layers must be Modifiers (per
-/// `link_chain`'s contract). Returns the scene as a single (not-yet-lowered)
-/// `IrNode` for embedding as an `IrnSwitcher` subgraph, plus its Blackboard
+/// `link_chain`'s contract). Returns the scene as a single (not-yet-generated)
+/// `IrNode` for embedding as an `DtnSwitcher` subgraph, plus its Blackboard
 /// variables.
 fn compile_scene(
     scene: &Scene,
@@ -110,7 +114,7 @@ fn compile_scene(
     let mut ctx = IrConstructionCtx::default();
     let layers = compile_layers(&scene.layers, nodes_base, &mut ctx)?;
     let scene_node =
-        link_chain(layers).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
+        link_chain(layers, &mut ctx).map_err(|error| format!("Scene '{}': {error}", scene.name))?;
     let variables = ctx.variables().to_vec();
     Ok((scene_node, variables))
 }
@@ -141,15 +145,9 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
         .and_then(|name| name.to_str())
         .unwrap_or("video");
 
-    let time_variable_id = VariableId(format!(
-        "VideoTime@{}",
-        format_base36(stable_hash_two_strings(
-            &video_path.to_string_lossy(),
-            "TIME",
-        ))
-    ));
+    let time_variable_id = VariableId::stable("VideoTime", &video_path.to_string_lossy(), "TIME");
 
-    let mut graph = IrnGraph::default();
+    let mut graph = IrGraph::new();
     ctx.register_variable(
         time_variable_id.clone(),
         NamedVariable {
@@ -158,19 +156,25 @@ fn compile_video(video_path: &Path, ctx: &mut IrConstructionCtx) -> Result<IrNod
         },
     );
 
-    // The video reads its playback time through a pin, fed by a Time source on the
-    // variable registered above (so a Switcher can still reset that variable).
-    let time_source = graph.add_node(IrnTime::new(time_variable_id, TimeField::Time));
+    // The video reads its playback time through a pin, fed by the Time variable
+    // registered above (so a Switcher can still reset that variable), converted
+    // to float seconds.
+    let time = graph.add_node(DtnVariable::<DtyTime>::new(time_variable_id));
+    let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
+    convert.time.connect(time);
+    let time_source = graph.add_node(convert);
 
     // The video node produces frames at the video's native resolution. The runtime
     // fits the graph output to the requested render_size at the output boundary
     // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
     // no resize node is needed here.
-    let mut video = IrnVideoPlayer::new(video_path.to_path_buf());
-    video.label = Some(file_name.to_owned());
-    video.input_pins.time.connect(time_source);
-    let video_node = graph.add_node(video);
-    graph.set_output(video_node);
+    let video = {
+        let mut video = DtnVideoPlayer::new(video_path.to_path_buf());
+        video.label = Some(file_name.to_owned());
+        video.time.connect(time_source);
+        graph.add_node(video)
+    };
+    graph.set_output(video);
     graph.label = Some(file_name.to_owned());
 
     Ok(graph.into_node())

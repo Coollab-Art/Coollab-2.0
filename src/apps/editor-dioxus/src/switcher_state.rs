@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use compiler_frontend::compile_switcher;
+use compiler::gpu_helpers::compile_switcher;
 use variables::prelude::*;
 
 pub struct SwitcherState {
@@ -138,10 +138,9 @@ impl SwitcherState {
             .map_err(|error| error.to_string())?;
 
         // Update Blackboard variables (fast), then release the lock before the slow
-        // set_op_sequence() call so the UI and render threads aren't blocked.
-        // We snapshot it for preload (which resolves variable-driven inputs).
+        // set_rt_function() call so the UI and render threads aren't blocked.
         // See `60-Lock Contention and Image Preloading.md`.
-        let blackboard_snapshot = {
+        {
             let mut blackboard = blackboard.lock().unwrap_or_else(|e| e.into_inner());
 
             // Preserve system variables, clear the rest
@@ -189,13 +188,11 @@ impl SwitcherState {
                 }
                 blackboard.register(id.clone(), variable.clone());
             }
-
-            blackboard.clone()
-        };
+        }
 
         let mut runtime = runtime.lock().unwrap_or_else(|e| e.into_inner());
         runtime
-            .set_op_sequence(&compiled.graph_desc, &blackboard_snapshot)
+            .set_rt_function(&compiled.graph_desc)
             .map_err(|e| e.to_string())
     }
 }

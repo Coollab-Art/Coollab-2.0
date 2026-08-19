@@ -1,0 +1,42 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MetalRoughSpheres
+//
+// The only model test that declares a render size, for two reasons at once:
+//  - it is a grid of spheres sweeping metallic against roughness, so at the
+//    default 128x96 each sphere is a few pixels and the gradient it exists to
+//    show is gone;
+//  - it is the only one that is not square, so it is the only place an aspect
+//    ratio or projection bug can show up - and a wrong aspect turns these
+//    circles into ellipses, which is as legible as a failure gets.
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "variables": {
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true
+    }
+  },
+  {
+    "name": "hdr",
+    "width": 1920,
+    "height": 1080,
+    "variables": {
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true,
+      // "lighting": "src/model_tests/spruit_sunrise_1k_HDR.hdr"
+    }
+  },
+  {
+    "name": "ldr",
+    "width": 1920,
+    "height": 1080,
+    "variables": {
+      "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
+      // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
+      // "renderSkybox": true,
+      // "lighting": "src/model_tests/spruit_sunrise_1k_LDR.jpg"
+    }
+  }
+]

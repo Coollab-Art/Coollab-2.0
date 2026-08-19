@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md`
 
-use crate::graph::OpSequence;
+use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
@@ -10,10 +10,8 @@ use variables::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpSwitcherDesc {
     pub label: Option<String>,
-    pub scenes: Vec<OpSequenceDesc>,
+    pub scenes: Vec<RtFunctionDesc>,
     pub active_subgraph_variable_id: VariableId,
-    /// Variable IDs per scene, used to reset Time/FrameIndex on scene change.
-    pub variables_per_subgraph: Vec<Vec<VariableId>>,
     /// Bool variable controlling whether Time/FrameIndex reset on scene change.
     pub reset_time_on_scene_change_variable_id: VariableId,
 }
@@ -27,14 +25,17 @@ impl OpSwitcherDesc {
     }
 }
 
-/// Runtime materialization of `OpSwitcherDesc`. Owns one `OpSequence` per
+/// Runtime materialization of `OpSwitcherDesc`. Owns one `RtFunction` per
 /// scene and forwards execution to whichever subgraph is currently selected
 /// via the active-subgraph variable. Resets Time/FrameIndex on scene change.
 #[derive(Debug)]
 pub struct OpSwitcher {
     label: String,
-    subgraphs: Vec<OpSequence>,
+    subgraphs: Vec<RtFunction>,
     active_subgraph_variable_id: VariableId,
+    /// Each scene's own variables, so a scene change can reset its
+    /// Time/FrameIndex. Derived from the scene descs - a compilation unit
+    /// declares its variables, so nobody has to keep a parallel list in sync.
     variables_per_subgraph: Vec<Vec<VariableId>>,
     reset_time_on_scene_change_variable_id: VariableId,
     previous_active_index: Option<usize>,
@@ -44,13 +45,23 @@ impl OpSwitcher {
     pub fn new(wgpu: &WgpuContext, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(OpSequence::new(wgpu, scene_desc)?);
+            subgraphs.push(RtFunction::new(wgpu, scene_desc)?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
             subgraphs,
             active_subgraph_variable_id: desc.active_subgraph_variable_id.clone(),
-            variables_per_subgraph: desc.variables_per_subgraph.clone(),
+            variables_per_subgraph: desc
+                .scenes
+                .iter()
+                .map(|scene| {
+                    scene
+                        .all_variables()
+                        .into_iter()
+                        .map(|(id, _)| id.clone())
+                        .collect()
+                })
+                .collect(),
             reset_time_on_scene_change_variable_id: desc
                 .reset_time_on_scene_change_variable_id
                 .clone(),
@@ -69,7 +80,7 @@ impl OpSwitcher {
         };
 
         // Wrap index if out of bounds
-        let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i32);
+        let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i64);
         index as usize
     }
 
@@ -109,12 +120,6 @@ impl Operation for OpSwitcher {
         &self.label // TODO(Switcher) should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
     }
 
-    fn preload(&mut self, ctx: &mut PreloadContext) {
-        for subgraph in &mut self.subgraphs {
-            subgraph.preload(ctx);
-        }
-    }
-
     fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         let current_index = self.active_subgraph_index(variables);
         let scene_changed = self.previous_active_index != Some(current_index);
@@ -141,15 +146,21 @@ impl Operation for OpSwitcher {
         Ok(OpVersion::AlwaysChanges)
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Data> {
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
-            return Ok(Data::Image(ctx.image_library.get_flat_color(
+            // A switcher with nothing to switch between still owes its consumer an
+            // image, so it makes a transparent one - which needs a size, and a
+            // graph producing a value has none.
+            let render_size = ctx
+                .render_size
+                .ok_or("An empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either. Give the switcher a scene.")?;
+            return Ok(vec![Data::Image(ctx.flat_colors.get(
                 0.,
                 0.,
                 0.,
                 0.,
-                ctx.render_size,
-            )));
+                render_size,
+            ))]);
         }
 
         let index = self.active_subgraph_index(ctx.variables);
@@ -158,8 +169,9 @@ impl Operation for OpSwitcher {
         // Switcher's scene subgraphs are generators (no parent inputs).
         subgraph.execute(&[], &mut ctx.shared_context())?;
 
-        subgraph
+        let data = subgraph
             .output_data()
-            .ok_or_else(|| "Switcher subgraph has no output".into())
+            .ok_or("Switcher subgraph has no output")?;
+        Ok(vec![data])
     }
 }

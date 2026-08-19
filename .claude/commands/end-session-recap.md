@@ -12,15 +12,15 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 
 **Mental model:** the cut is **settled vs open**. A *settled* hard decision - what we chose, the alternatives, why - goes in a post-mortem, even if the code isn't written yet (a fresh agent may implement it later; mark it design-time). Anything still *open* - leaning but not decided, researching, a TODO, an idea - goes in Obsidian until it settles. A settled-but-unimplemented decision lands in **both**: the post-mortem (rationale + rejected alternatives) and an Obsidian TODO (so the pending implementation is tracked) - run both `/post-mortem` and `/obsidian-note`.
 
-| Finding                                                                                                                                      | Destination                                                                                    | How                                                 |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Hard decision that's **settled** (alternatives considered, rejected, chosen) - implemented, or firmly decided even if not yet built          | `post-mortems/`                                                                                | Run `/post-mortem`                                  |
-| TODO or HACK tied to a specific line or block of code                                                                                        | The source file itself                                                                         | Add a `// TODO` or `// HACK` comment inline         |
-| Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code) | `obsidian-vault/Coollab/`                                                                      | Run `/obsidian-note`                                |
-| Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code)                            | Vault items + in-code comments                                                                 | Run `/todos-cleanup`                                |
-| Coding rule we want to follow, OR surprising library behavior / hidden invariant                                                             | `CODING_GUIDELINES.md` (right subsection, or `## Gotchas`)                                     | Run `/learnings`                                    |
-| Architecture / code-structure documentation                                                                                                  | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination) |
-| Personal quirk specific to this user (e.g. "never edit `wip.md`")                                                                            | `memory/MEMORY.md`                                                                             | Apply the auto-memory rules from the system prompt  |
+| Finding                                                                                                                                                                                    | Destination                                                                                    | How                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Hard decision that's **settled** and was **genuinely contested** (a rejected alternative a future agent would plausibly re-propose) - implemented, or firmly decided even if not yet built | `post-mortems/`                                                                                | Run `/post-mortem` (it skips uncontested decisions) |
+| TODO or HACK tied to a specific line or block of code                                                                                                                                      | The source file itself                                                                         | Add a `// TODO` or `// HACK` comment inline         |
+| Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code)                                               | `obsidian-vault/Coollab/`                                                                      | Run `/obsidian-note`                                |
+| Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code)                                                                          | Vault items + in-code comments                                                                 | Run `/todos-cleanup`                                |
+| Coding rule we want to follow, OR surprising library behavior / hidden invariant                                                                                                           | the `guidelines/` folder (main file or subsystem file, right subsection or `## Gotchas`)       | Run `/learnings`                                    |
+| Architecture / code-structure documentation                                                                                                                                                | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination) |
+| Personal quirk specific to this user (e.g. "never edit `wip.md`")                                                                                                                          | `memory/MEMORY.md`                                                                             | Apply the auto-memory rules from the system prompt  |
 
 A single session typically produces multiple findings across several buckets. Don't try to batch them - invoke each specialized command per finding (or per cluster of related findings going to the same destination), so each gets the attention its rules require.
 
@@ -36,18 +36,18 @@ For every file modified this session, verify related documentation still matches
 2. **Crate-level `//!` blocks.** If `lib.rs` was changed in a way that affects what the crate is for (new entry point, removed pattern, restructured ownership), re-read the `//!` block.
 3. **Co-located `README.md`.** Scan any `README.md` in the same directory or parent-up-to-crate-root for references to the changed file or its symbols.
 
-### Pass 2 - AGENTS.md, CODING_GUIDELINES.md, GETTING_STARTED.md, TDD.md sweep (broader, every recap)
+### Pass 2 - AGENTS.md, guidelines/, GETTING_STARTED.md sweep (broader, every recap)
 
-AGENTS.md (and the `CODING_GUIDELINES.md` it `@`-imports) is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
+AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `guidelines/*.md` area files) is the single source of truth (auto-loaded by Claude Code via CLAUDE.md's `@`-import; also surfaced to humans via GETTING_STARTED.md). Stale entries have outsized impact. Don't trust that they'll be caught by Pass 1 - an entry can go stale because *other* sessions changed the surrounding code, not the session you're recapping. Sweep:
 
 1. **Repo layout.** Did any top-level folder appear, disappear, or get renamed? Are the descriptions still accurate?
 2. **Apps and packages.** Is each listed app still present in `src/apps/`, with the right status (active / deprecated / local-only)? Are the listed `src/packages/` entries complete? Is the "only create a new package when..." rule still phrased correctly given current usage?
 3. **Common commands** (AGENTS.md). Are the `cargo build` / `cargo run` / `cargo run -p tests` examples still correct?
 4. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
-5. **Coding Guidelines** (`CODING_GUIDELINES.md`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
-6. **Gotchas** (`CODING_GUIDELINES.md`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
+5. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
+6. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
 7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, FFmpeg install). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
-8. **TDD.md** explains the workflow of using the test framework to develop new features. Are the steps still up to date? Is how the test framework works still described accurately?
+8. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
 
@@ -60,7 +60,7 @@ Tell the user, in this order:
 
 ## 4. Test sweep
 
-1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
+1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
 ## 5. Code review
@@ -68,6 +68,14 @@ Tell the user, in this order:
 - Invoke the `/code-review` skill on the work done this session.
 - Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
 - **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 4, redo it if things have changed significantly).
+- Once the user says they are done reviewing, and before that final tests + clippy pass, **format every changed Rust file** - this is the *only* point in a session where anything is formatted (`guidelines/GENERAL.md`). Three things this recipe gets right, all easy to break:
+  - `--edition 2024` is required - bare `rustfmt` defaults to 2015, which mis-sorts imports and errors on let-chains.
+  - **Never** fall back to `cargo fmt --all`: it formats all packages *and their local path-based dependencies*, which reformats the `src-external/` forks. If it happens, revert with `git -C src-external/<fork> checkout -- .`.
+  - Run it from the **repo root**, not `src/`: git prints repo-root-relative paths whatever the cwd, so from `src/` none of them would resolve.
+
+  ```bash
+  { git diff --name-only --diff-filter=d HEAD -- '*.rs'; git ls-files --others --exclude-standard -- '*.rs'; } | sort -u | grep -v '^src-external/' | xargs -r rustfmt --edition 2024
+  ```
 
 ## 6. Split-candidate flag
 

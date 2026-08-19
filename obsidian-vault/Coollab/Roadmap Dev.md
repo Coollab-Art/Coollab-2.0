@@ -1,55 +1,116 @@
-## Cleanup
+## Tests
 
-### Tests
+- when several refs from our source are not the same, do we dump all of them in tmp ?
+- and it seems to be a bug , when you try to --create-refs for a multisource test it says ref does not exist and you should create it with --create-refs
 
-- to test some irnodes that don't output an image, maybe they can output text into a text file and we snapshot that ? Would be great.
-- rename --resolution to --preview_res (and --preview_scale) (or unify --preview, with then either res or scale: `--preview 1920x1080` or `--preview *2` (or just `--preview` for tests that output text, or if you are fine with rendering at normal test size, just want to output in tmp folder for checking, without updating refs yet)) (make enum Preview(Resolution, Scale, Unspecified))
-- when we have the preview image open on a side panel in vscode, running the preview makes it close the image because it deletes the file before recreating. Would be nice to not delete the file so it doesn't close
-
-- test json should allow to override default SSIM (eg for audio_fft for now which is slightly non-deterministic) (though this is bad practice to allow non-1 SSIM, tests should always be deterministic)
 - setup tests for all the new features
-- How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
-- Multithread: each test is a task, run on a thread pool
+  - test the Switcher
+  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
+  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
+
+- "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
 
 ## IrGraph
 
+### Cleanups
+
+- move tests folder outside of apps, and move test-pattern-generator inside tests
+
+- only pass texture size if the ISF shader actually needs it?
+
 - rename input_pins as inpin ? and outpin ?
-- rename IrGraphTests to IrTests + update documentation (needs to produce an Ir, does not necessarily have to go though IrnGraph)
-- maybe IrTests actually return the Function rather than the IR ? (but how about the declaration of variables that need to be added to the blackboard? Maybe a type that holds the function + list of variables ?)
-- the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do connect_raw(moving_disk) if we knew moving_disk as a single output pin of Image
+
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+
+- One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
+
+- update the AGENTS.md section about compiler and runtime to talk about the new concepts.
+  - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
+- aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
+```rust
+/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
+/// arrives through a pin each frame), so it *is* the desc. See
+/// `91-IrNode Unification.md`.
+pub type OpComputePass = OpComputePassDesc;
+```
+
+- To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
+- Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
+- Compiler frontend should basically never use IrnVariable.
+- And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
+
+- We might still need some ordering between side effects, eg if a node writes a variable and another reads it
+
+- For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
+- Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
+
+### 3D renderer
+
+- need to support various texture format (rgba8, rgba_float32 etc) for hdr textures
+
+- really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
+
+- **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
+	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.
+
+- the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
+  - maybe it to setup proper profiling / benchmarking setup?
+
+### Text
+
+- embed the test font in the repo instead of using a globally installed one
+- make a test "text" group
+- in text test, don't use var, use constant when possible
+- should have both load font and embedded font, and end with a DecodeFont node with bytes coming either from loaded file content or embedded data
+- how do we handle locales ?
+- have our own default font instead of relying on the cosmic text default (whic i think falls back to default system font)
+- make the pins Optional for all the small text config like letter  spacing, line height etc
+- handle texts that are written top to bottom instead of left to right ? They should overflow when going above a certain height instead of width in the left to right case
+- 0 = unbounded => no, make it another option / when the pin is Non it means unbounded
+- the unit should not be a separate pin, it should be a new TextSize value type, storing its unit (probably TextSize gets generalized to our single Size type in the future)
+- currently PlainTextToReachText applies the same settings (color, size) to the whole text, how do we have different parts of the text having different settings ? Markdown probably does already something like that. Maybe we just concateneta pieces of PlainTextToReachText together ? to create a single text from blocks of text that each have their single setting
+- rich char should also be able to configure which font it uses, and then the ShapeText doesn't receive the font system, it's instead a "global" var in the runtime, and each char has a lightweight ref (our Font data type) to the font it wants to use 
+- should GenerateFontAtlas be a node ? Or should the atlas just be a hidden global variable that some nodes access internally ?
+- currently one char = one cosmic text span, we should benchmark to make sure it's not a perf problem. If it is the ShapeText node should group consecutive chars with the same attributes into a single span
+- rename TextGlyph ? It contains its computed position in the layout so it's more than just a glyph ?
+- op_rener_text: keep the part that creates the mesh as an atomic node, and render_text becomes a composite node that uses normal pass nodes etc, + the text mesher node
+- text animations are currently hardcoded ops, we need to be able to express them as a composite node instead : this requires being able to loop over all chars (do we do a Map algorithm ? need to decide how we do loops in coollab), and how to edit on field of the RichChar struct, maybe same compose/decompose that we have for image size, but in this case it's like 8 fields, and if we want to just change translation it's cumbersome to plug all the other pins one to one between the decompose and the compose, being able to make a copy and mutate just the field we want would be nicer, but reasks the mutability question. Or maybe we do something similar to the rust ..Defualt::default() syntax where all unspecified fields take the field from the otehr value. IN graph syntax: a node that takes a RichChar, and has optional pins for all the fields, and if you set one pin it overrides the value in the input RichChar. But it's not enough for our case, we want to know the initial translation and modify it, not just blindly overwrite it. Maybe we have optinoal subgraphs for each field that epxlains how to modify it ? Or maybe we just keep the pin override, and plug into it : the same initial RichChar->ExtractTranslationComponent->Translate ? 
+- the markdown parser is missinh headings syntax, strikethough, etc ? maybe bots of html? 
+- check the ref images to make sure the features behave as we expect
+
+### Pin semantic
+
+- In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
+=> indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
+=> and what the fuck is VideoTime?
+
+- maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
+
+- Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
+- Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
+
+- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike IVec2 - and `Uint`/`UVec2` no longer exist at all, see [[Variable]])
+  - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
+  - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin** (EDIT: now that we have DataGraph/Node, maybe the semantic only lives there and not on the IrGraph, which makes it more okay ?)
+
+- the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do the runtime-checked `try_connect(moving_disk)` if we knew moving_disk as a single output pin of Image (the check would move to compile time)
+
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+
 - maybe RenderSize just become one normal input of the graph, in case you want your graph to produce images. This makes non-image graphs (eg one that just outputs a string) not having to be coupled with that RenderSize concept. It's very good that RenderSize is a pin because we might want to render a specific subgraph at half resolution, so it's good that it's not reading from a global RenderSize variable, but instead has an explicit input.
-  - The auto-resize to render size at the end of the OpSequence that the runtime currently does probably disappears ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
-  - Nodes like a gen ai that always renders at 500x500 would not have a RenderSize pin. If we want to control RenderSize we would have to explicitly place a Resize node. Some .mod too would never necessarily be able to respect the RenderSize
+  - The auto-resize to render size at the end of the OpSequence that the runtime currently does probably disappear ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
+  - Nodes like a gen ai that always renders at 500x500 would not have a RenderSize pin. If we want to control RenderSize we would have to explicitly place a Resize node. Some .mod too would not necessarily be able to respect the RenderSize
   - A node that splits the screen in 4 and renders 4 different scenes in each corner, can tell each scene to render at half resolution.
 - Probably Time and FrameIndex (and CurrentDate) too become explicit pins on the Node, this way we can choose how we control them (eg a Switcher can decide to have one FrameIndex per scene, or not, and reset it by itself when switching scene). This pushes towards a Pin Semantic rather than one global Node Signature. Since eg the snapshot tests when something that take a RenderSize and outputs an Image, but then if there is a Time pin we will provide the necessary info, same for FrameIndex, CurrentDate etc. And some nodes will not have those pins if they don't need that info, and then we can still use them. So the Snapshot Test will need to iterate over all the pins with semantics, and provide each of them if they are requested. This is a much nicer design than global Variables.
 - Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
-- Replace BoundaryPort with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
+- Replace the graph's input pins with DtnGraphInputs and DtnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during codegen it will not cause problem with runtime caching
 
-- rename OpSequence to Function (or RtFunction? to make the distinction with Ir stuff which are pure description / source code) (or what is the compiled-side name for a function ? Because a function is usually the source code thing, but i think it's also the name of the actual thing in the assembly) (or ExecutableFunction, but too verbose ? more confusing than clarifying ? but that's what it is : an actual concrete object you can execute, with inputs and outputs) : this is what a IrNode compiles down to : an executable function, that has inputs and outputs. Each snapshot test produces an IrNode (either RenderSize->Image or ()->String), which then gets compiled to a function, then we execute that function with the right parameters
-- we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+### Test IrGraph features, introduce loops
 
-- ConstantSource is awkward. Isn't IrnConstant enough ? If we really need the type-erased version, at least don't call it ConstantSource, call it something more similar to IrnConstant
-
-- Make a helper in the compiler-frontend to create a render pass : we just pass two string for vertex and fragment shader, and it creates the string constant nodes, going into shader nodes, going into pipeline node. Could also handle creation of bind groups ? Will be very useful because we will very often create shaders with compile-time known strings (eg for 3D rendering)
-- on the IrNodes / Operations everything should be a pin ! Evertyhing should be configurable by the frontend. Make it an IMPORTANT guideline
-
-- nodes with dyamic number of pins (renderpass)
-- The IrnUBO should type check, make sure the pins plugged in match what the actualy shader uses (otherwise bug when we try to pass ImageSize (ivec2) as a vec2 in the shader)
-
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
-
-- would be nice, when the enum comes from the rust enum, that the data type indicates it instead of just saying Enum:
-pub placement: IrInputPin<dtype::Enum>,
-pub filter: IrInputPin<dtype::Enum>,
-- Crate rename runtime_desc → operation_desc
-- rename OpLoadImageDesc -> OpDesc_LoadImage
-- rename OpSequence -> Executable / ByteCode ?
-- Code review the resize_image test
-
-- split again the irnodes folder in to gpu, text, etc, because there will be many many irnodes (eg all the text transformations like making uppercase (unless we always do them via script ?))
-- One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
-- code-review lower.rs
+- i think a loop is gonna be an Ir node that takes a subgraph for the body, and a subgraph for the continuation condition (tricky the continuation condition might want state (the index of a for loop) or access to various external info (the size of a given image in JFA)). Or maybe we don't do imperative loops, just map, filter, reduce etc ? And how does it work when JFA wants to keep passing the same image into the loop and mutate it each iteration ?
 
 - Next step : build features that exercise the new compiler and runtime structure : not features that simply need a new Operation, but features that are purely on the compiler side and then get lowered to a LlGraph with a few ops:
   - JumpFloodingAlgorithm is a great use case. A few tricky things:
@@ -58,15 +119,40 @@ pub filter: IrInputPin<dtype::Enum>,
       - This also starts to beg the question of generating shader code from the UiGraph, so we are connecting with what Coollab v1 did and maybe start bridging that gap
   - Bloom is a great use case too : just spawn a few ImageDownscale ops (in a loop, with a dynamic amount of iterations) Probably simpler than JFA as it does not introduce the notion of SDF, just the notion of Loop
 - all our small logic and arithmetic ops (eg taking render size and dividing it by two, or looping until a texture size is 1, etc) should they be expressed via a scripting language ? Probably not we don't want to spawn a Lua interpreter if we know at compile time that we just want to divide a number by 2 (Script are great for custom user-defined complex number processing pipelines). So we probably need an efficient way to represent them for the runtime. The are kind of ops, but still quite different from the current ones : no heavy calculation, no need for caching, they just output one number / bool, not a full image or buffer. In some sense they are similar to the ValueSources : they produce a Value that doesn't need caching. Maybe we should revisit our design and have ValueSources be normal ops that put a value into a register. Some ops need caching, others don't and that's okay maybe ? Also : is a register really a nice perf gain ? or simplicity gain ? Maybe we can use another concept. Anyways, we need a way to express compute the bool "is image.width > 1" and then pass that bool as a loop condition / jump statement condition. Or maybe we need a completely other level than the OpList ? Maybe these two concepts do not mix well together ? (big computation intensive ops, and small computation ops) Though it would be nice to unify them.
+- Bokeh blur
 
-- todo: internal warning if the preload of an image fails (eg because the variable can't be found yet. This shouldn't happen ideally)
+### UI for IrGraph
 
-- update the AGENTS.md section about compiler and runtime to talk about the new concepts
+- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+  - Also allow to create/edit IrGraphs from that UI
 
-### Error logging / debug options
+## Compiler backend
 
+- code-review lower.rs
+- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
+
+## Runtime
+
+- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
+
+## Profiling / Benchmark
+
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
+- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
+- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
+  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+
+## Error logging / debug options
+
+- Debug Option is just a Variable in a blackboard ? (probably not the main blackboard, but another on the side) We can reuse the Even type for buttons Debug Opt, and Boolean for toggle Debug Opts
 - read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
+- Revisit the guideline saying we should both debug_assert then return an Err, it's annoying sometimes
 - setup proper error handling system
 - maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
 - `dir_has_entries` should return an internal error when dir is not found / no right to read
@@ -91,40 +177,36 @@ pub filter: IrInputPin<dtype::Enum>,
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
 
-### Comm
+## Comm
 
-- review instagram posts for 2.0 announcement
-- enable blog + make insta post
-- maybe release date plus tard que l'été, genre décembre (Noël)? ca laisse le temps de faire monter la hype, les gens se disent pas "ah bah ça sort gratuit dans 2 mois de toute façon", et aussi d'après mon community manager (eva) l'été c'est pas le meilleur moment pour faire du crowdfunding, les gens sont en vacances, ils sont moins sur les réseaux, etc Et puis ça nous laisse plus de temps pour bien dev le truc x)
-- post (blog + RS) "meet the team", faire une présentation de moi, de benoit, et de tous les stagiaries ! Et d'anaïs !
-
-- mettre logo coollab dans tous les matériaux de comm ?
-- donner les accès drive coollab à Claude, pour qu'il puisse m'aider à organiser les vidéos ? Et / ou faire en sorte qu'il ait plus facilement accès aux matériau de comm, et qu'il sache qui fait quoi (où est la banière qu'on utilise partout, etc)
-  - Passer toutes les images du drive sur le monorepo Coollab ? La place devrait être ok (c'est cb de stockage git lfs gratuit ? est-ce qu'on en a même besoin ? Est-ce qu'on va atteindre la limite de taille repo github ?) Et on garde juste les vidéos sur le drive, puisque de toute façon Claude pourra pas les utiliser. En tout cas au moins faire que Claude puisse m'aider à upload les images sur le drive. Mais je pense qu'avoir tout dans un repo git est pratique pour moi
-- setup un workflow pour que Claude m'aide à faire des jolis posts pour les différents réseaux sociaux ? Ou juste faire les matériaux image/vidéo et après je passe à Benôit et il gère ?
-  - Et écrire des articles de blog, et les cross-post sur patreon (etc ? maybe mastodon ? maybe making short teaser post on instagram with images of the new features ?) Et aussi discord "dev news" pour les trucs plus tech
-  - chaque post teaser / new feature doit dire "Try it now in early access" et donner lier vers patreon / crowdfunding, ou lien pour wishlist sur steam (on met en gratuit sur steam, juste on dit aux gens de wishlist pour que ça fasse de la comm sur steam si ils nous mettent en avant pck on a plein de wishlist? et puis ça)
-  - Et il faut avant chaque post avoir build la nouvelle version beta pour que les gens puissent la tester immédiatement
-  - Bouger le wording de description Coollab ici pour que Claude sache le réutiliser (avec des versions plus ou moins détaillées) Aussi ça pourrait être bien si il connaît tous les endroits où on a mis ce wording (alternatives.to, etc) pour pouvoir l'update dès qu'on le change, ou au moins me dire d'aller l'update. Lister tous nos sites/comptes à Claude pour qu'il ait le full pitcure.
-- voir avec claude pour décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?) avec claude ça devient réaliste de cross-post et de gérer plein de platformes. Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
+- décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?). Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
 - consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
-- maybe split AGENTS.md into a file dedicated to code, and one dedicated to comm / website ? we already have the website/README for website instructions
+- create the Steam page
+  - **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
+  - **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
+  - When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
+
+## Cleanup
+
+Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
+- Telemetry -> but people don't like it
+- Launcher -> for later, for now people can buy on steam to get auto-updates
+- Button "Report bug" that sends us the logs and a message from the user, and their project file
+- Project save (with retrocompatibility ?)
+- User Settings
+- Les Commandes il faut les mettre en place relativement tôt, et les tester
+- Command Palette is very nice, with fuzzy search, and recent commands
+- Profiler
 
 ##
 
-- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
-  - Also allow to create/edit IrGraphs from that UI
 - Generate node thumbnails
 
-### Docs
+## Docs
 
 - reorganize structure of the docs folder ?
 
-### Profiling
-
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-
-### Pull Request / publish
+## Pull Request / publish
 
 - publish ISF extension
   - add ISF icon to vscode extension once vidvox answers
@@ -134,6 +216,10 @@ pub filter: IrInputPin<dtype::Enum>,
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
+
+## Editor
+
+- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
 
 ##
 
@@ -149,7 +235,7 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - make a crate with all our wrapper ui on top of egui, so we can reuse it in all gui apps (test app? player?)
 - Coollab on Raspberry Pi !
   - [This model is the cheapest](https://raspberrypi.dk/en/product/raspberry-pi-5-1gb/), just need to check if 1GB of Ram is enough to run Coollab (especially when loading some images, and doing some python cpu stuff (can we run python on raspberry ? Or do we stay limited to Lua ?)) NB: all Raspberry 5 have the same GPU
-  - Dow e need to make a build of Coollafor RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
+  - Dow e need to make a build of Coollab for RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
 - Output cleanup:
   - remove or fix Screen mode
   - configure color space
@@ -176,7 +262,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
   - remove fallback_image_path
 - start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
-- Reuse Group 0 bind group across passes: create an operation responsible for creating the bind group (separate from the one creating the uniform buffer)
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
 - for switcher node we should have a Subgraph node. Maybe then we remove the IrGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing an IrGraph for each Output, either we store a `dyn Operation`, or we hardcode the fact that it's always a `Subgraph`
 - Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
@@ -213,8 +298,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Output to wifi (LED)
 - Choose a [[License]]
 - Color Ramp
-	- Handling bind groups for textures and buffers in the IrGraph
-	- IrGraph with several shader passes
 	- Color Spaces
 		- I need to learn more about HDR. Are there things I need to think about now to prepare support in the future?
 		- And learn about OCIO

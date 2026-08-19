@@ -1,0 +1,26 @@
+[
+    // Placement on horizontal (16:9) source rendered at default 4:3.
+    { name: "imghorizontal_fit",     variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit",     filter: "Linear" } },
+    { name: "imghorizontal_fit_x",   variables: { source: "test-images/test_pattern_horizontal.png", placement: "FitX",    filter: "Linear" } },
+    { name: "imghorizontal_fit_y",   variables: { source: "test-images/test_pattern_horizontal.png", placement: "FitY",    filter: "Linear" } },
+    { name: "imghorizontal_stretch", variables: { source: "test-images/test_pattern_horizontal.png", placement: "Stretch", filter: "Linear" } },
+
+    // Placement on vertical (9:16) source rendered at default 4:3.
+    { name: "imgvertical_fit",     variables: { source: "test-images/test_pattern_vertical.png", placement: "Fit",     filter: "Linear" } },
+    { name: "imgvertical_fit_x",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitX",    filter: "Linear" } },
+    { name: "imgvertical_fit_y",   variables: { source: "test-images/test_pattern_vertical.png", placement: "FitY",    filter: "Linear" } },
+    { name: "imgvertical_stretch", ssim: 0.975, variables: { source: "test-images/test_pattern_vertical.png", placement: "Stretch", filter: "Linear" } },
+
+    // Filter. Both directions need an extreme ratio to tell the filters apart -
+    // at a mild one Linear and Nearest agree closely enough that swapping them
+    // could pass SSIM, and the picture is unreadable to a human either way.
+    // - downscale renders the 1280x720 horizontal pattern at 64x36 (~/20 ratio).
+    //   Deliberately NOT bigger: a larger output is a milder downscale, which is
+    //   exactly what would weaken this case.
+    // - upscale renders the 64x36 small pattern at 512x384 (8x), where the
+    //   nearest-neighbour blocks and the linear ramps are unmistakable.
+    { name: "filter_downscale_linear",  width: 64,  height: 36,  variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit", filter: "Linear" } },
+    { name: "filter_downscale_nearest", width: 64,  height: 36,  variables: { source: "test-images/test_pattern_horizontal.png", placement: "Fit", filter: "Nearest" } },
+    { name: "filter_upscale_linear",    width: 512, height: 384, variables: { source: "test-images/test_pattern_small.png",      placement: "Fit", filter: "Linear" } },
+    { name: "filter_upscale_nearest",   width: 512, height: 384, variables: { source: "test-images/test_pattern_small.png",      placement: "Fit", filter: "Nearest" } },
+]

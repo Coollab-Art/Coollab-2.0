@@ -55,7 +55,7 @@ fn draw_gradient_bar(ui: &mut egui::Ui, gradient: &ColorGradient) -> Rect {
     painter.rect_stroke(
         rect,
         0.0,
-        egui::Stroke::new(1.0, Color32::from_gray(80)),
+        egui::Stroke::new(1.0_f32, Color32::from_gray(80)),
         egui::StrokeKind::Outside,
     );
 
@@ -116,7 +116,7 @@ fn draw_stop_markers(
             triangle_points.to_vec(),
             fill_color,
             egui::Stroke::new(
-                if is_selected { 2.0 } else { 1.0 },
+                if is_selected { 2.0_f32 } else { 1.0_f32 },
                 if is_selected {
                     Color32::WHITE
                 } else {
@@ -281,10 +281,10 @@ fn color_data_to_color32(color: ColorValue) -> Color32 {
 }
 
 fn color32_to_color_data(color: Color32) -> ColorValue {
-    ColorValue {
-        r: color.r() as f32 / 255.0,
-        g: color.g() as f32 / 255.0,
-        b: color.b() as f32 / 255.0,
-        a: color.a() as f32 / 255.0,
-    }
+    ColorValue::new(
+        color.r() as f32 / 255.0,
+        color.g() as f32 / 255.0,
+        color.b() as f32 / 255.0,
+        color.a() as f32 / 255.0,
+    )
 }

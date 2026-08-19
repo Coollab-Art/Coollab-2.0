@@ -1,5 +1,5 @@
-use crate::test_definition::TestDef;
 use crate::Result;
+use crate::test_definition::TestDef;
 use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
@@ -8,16 +8,19 @@ pub enum Kind {
     Isf,
     #[strum(serialize = "shadertoy")]
     Shadertoy,
-    #[strum(serialize = "irgraph")]
-    IrnGraph,
+    #[strum(serialize = "model")]
+    Model,
+    #[strum(serialize = "graph")]
+    Graph,
 }
 
 impl Kind {
-    pub fn tests(self) -> Vec<TestDef> {
+    pub fn tests(self) -> Result<Vec<TestDef>> {
         match self {
             Kind::Isf => crate::isf_tests::tests(),
             Kind::Shadertoy => crate::shadertoy_tests::tests(),
-            Kind::IrnGraph => crate::irgraph_tests::tests(),
+            Kind::Model => crate::model_tests::tests(),
+            Kind::Graph => crate::graph_tests::tests(),
         }
     }
 
@@ -28,6 +31,7 @@ impl Kind {
                 "unknown test kind '{arg}'. Use one of: {}",
                 Self::accepted_args()
             )
+            .into()
         })
     }
 

@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenCloth
+[
+  {
+    "variables": {
+      "target": [0, 0.015, 0], // [x, y, z]
+      "orbit": [0.059, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

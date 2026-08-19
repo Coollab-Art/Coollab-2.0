@@ -1,0 +1,9 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SimpleSparseAccessor
+[
+  {
+    "variables": {
+      "target": [3, 2, 0], // [x, y, z]
+      "orbit": [9, 0, 90] // [radius, theta_degrees, phi_degrees]
+    }
+  }
+]

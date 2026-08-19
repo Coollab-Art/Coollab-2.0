@@ -6,6 +6,10 @@ Coollab is a node-based generative art software. Its goals are to be very easy a
 
 V1 had a single node-based UI where each node corresponded to a small bit of shader code, generating one big shader. V2 generalizes this with multiple rendering passes, and also things executing on the CPU (some nodes will contain Lua/Python code instead of GLSL).
 
+## IMPORTANT GUIDELINE
+
+This codebase is still being designed, it's the time were we allow ourselves to change everything all the time, in order to converge to the best design possible. DON'T TAKE ANYTHING FOR GRANTED, question everything, don't accept something just because it is how the codebase currently does it. Always try to find the BEST design, NOT the one that takes the least effort and changes the less things. Don't be afraid of big refactors.
+
 ## Getting Started
 
 The instructions for first-time setup of the dev environment are in `GETTING_STARTED.md`.
@@ -13,18 +17,21 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 ## Workflow
 
 - After implementing a plan, ALWAYS **automatically** run `/end-session-recap` immediately. Most sessions produce something worth capturing — a learning, a gotcha, a post-mortem, a vault note, a TODO cleanup — so the default is to recap. Skip only for trivial work with nothing to dispatch (a one-line typo fix, a rename with no surprises).
+- **A plan's last step is "run `/end-session-recap`", not the individual dispatches.** Noting during planning that some finding will want a vault note or a post-mortem is useful — keep it, as a *hint to the recap* ("things already known to belong in the recap"), never as a numbered step to execute inline. Writing those documents while implementing gets them written before the work that would change them, and it bypasses the specialized commands' own rules (`/post-mortem`'s "was this genuinely contested?" bar, `/obsidian-note`'s file-choice conventions), which the recap applies by invoking them properly.
 - Commits use a [gitmoji](https://gitmoji.dev/) prefix. See [docs/Dev/gitmoji.md](docs/Dev/gitmoji.md) for the subset we use.
 
 ## Repo layout
 
 - `src/` - Cargo workspace (all apps and packages). **Run cargo commands from here** (i.e. `cd src` *then* `cargo run -p tests`)
-- `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, etc.). Kept separate to avoid workspace conflicts.
+- `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, assimp, etc.). Kept separate to avoid workspace conflicts.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas.
 - `post-mortems/` - decision logs for hard problems, alternatives considered and why they were rejected, etc.
+- `guidelines/` - the coding rules and gotchas. `GENERAL.md` is auto-loaded into context; the other files are on-demand subsystem deep-dives, read the relevant one before working in that area.
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
-- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
+- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice).
+- `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs the `scripts/` checks + clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
 
 ## Apps and packages
@@ -33,7 +40,7 @@ Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
-- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow in [TDD.md](TDD.md)
+- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow and test-authoring rules in [guidelines/testing.md](guidelines/testing.md). Contains one non-Rust tool: `isf-reference-compare/` renders our ISF tests through the reference ISF implementation. Reach for it **rarely** - only when we're unsure what official ISF does and reading the VVISF-GL source hasn't settled it; it's an investigation tool, not part of the normal test loop, and the web reference it uses has known bugs. Read its README first.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 - `test-pattern-generator` - utility that generates the images used by the snapshot tests.
@@ -48,34 +55,45 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
-   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler-frontend`, `compiler-backend`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
+   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
 
-2. **Compiler** - split into two crates around the `IrnGraph`/`Ir` boundary (see `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`):
-   - **Frontend** (`src/packages/compiler-frontend`) - app-specific. Takes the project the user created in the UI (ISF shaders, switchers, linked modules) and generates an `IrnGraph` (the editable intermediate graph; a graph is itself a node), registering its variables into an `IrConstructionCtx` that finishes into an inert `Ir`. Does the heavy-lifting of converting high-level user representations into Runtime operations (loading an image, opening a webcam, doing a GPU draw call, etc.). A different app supplies its own frontend; the irgraph tests bypass it entirely by building an `IrnGraph` by hand.
-   - **Backend** (`src/packages/compiler-backend`) - app-agnostic and shareable (MapGyver, etc.). Owns the `Ir`/`IrnGraph` types as its input contract, (later) optimizes the graph, and `lower`s it to an `OpSequenceDesc` (the wgpu-free, flat executable form). `compiler-frontend` depends on `compiler-backend`.
-   - Both are decoupled from wgpu details
+2. **Compiler** (`src/packages/compiler`) - app-agnostic and shareable (MapGyver, etc.), decoupled from wgpu details. Its phases have exact names, not interchangeable in code, comments or docs:
+
+   ```
+                       compiler                      |            runtime
+   DataGraph --expand--> IrGraph --codegen--> RtFunctionDesc --instantiate--> RtFunction
+   ```
+
+   **expand** turns any DataNode into IrNodes in an `IrGraph` (composites become atomics); **codegen** turns one `IrGraph` into an `RtFunctionDesc`; **compile** is the composition (expand -> optimize -> codegen), run once *per compilation unit* - the root plus each gated container - so it produces a tree of descs. **Compilation ends at the desc**: instantiation is the runtime's side of the `Desc` boundary, not a compiler phase. See `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`.
+
+   Frontend and backend are *phases inside this crate*, not separate crates - `isf`/`shadertoy`/`glsl` parse foreign shader formats into nodes, `ir` owns the `IrGraph` and its codegen. Nodes come in three families: `ir::ir_nodes` (the atomics - one per `IrNode` variant, mirroring `runtime`'s `operations`), the per-domain composite modules (`gpu_helpers` for GPU plumbing - `DtnAllInOneFullscreenPass`, `DtnAllInOneMeshPass`, `DtnAllInOneComputePass`, `DtnInitialColorAttachment`, ...; `image` for `DtnLoadImage`, `DtnSquareRenderSize`), and the whole-renderer / shader-importer composites in `renderer_3d`, `isf` and `shadertoy`. Only the atomics survive expansion. `shader_interface` joins the two halves: it reflects a `naga::Module`'s declared bindings, vertex attributes, fragment outputs and compute workgroup size and turns them into IR nodes, so a pass composite never hard-codes a binding or an attachment slot. The graph-authoring vocabulary shared by all of them lives in `data_graph` (the `DataNode` trait family, `DataGraph`) and `pin`. Blackboard variables ride on the `DtnVariable` nodes that read them and land on each unit's desc, so compilation stays inert - nothing activates until the app seeds a store from `desc.all_variables()`.
+
+   - **`src/packages/compiler-frontend`** - the Coollab-specific frontend: turns the state the user authored in the UI (node library, node graphs, layers, switchers) into a `DataGraph` for `compiler` to compile. Deliberately thin - anything an app other than Coollab would want belongs in `compiler`. Today it holds only the node library (`nodeslib`) and the disabled layer stack. The graph tests skip it entirely, hand-building a `DataGraph` from `compiler`'s nodes.
 
 3. **Runtime** (`src/packages/runtime`)
    - Creates GPU objects, opens webcams, creates Python interpreter, etc.
-   - Runs the `OpSequenceDesc` the backend produces by instantiating it into a live `OpSequence` (operations executed in topological order, plus a source pool resolved on reference)
+   - Runs the `RtFunctionDesc` the backend produces by instantiating it into a live `RtFunction` (operations executed in topological order, plus a source pool resolved on reference)
    - Should be as simple as possible, "close to the metal"
    - Is a simple executor - UI preferences (e.g. device selection) belong to the UI layer, not the Runtime
    - **All low-level real-time rendering features belong here** (NDI output, GPU readback, etc.)
 
 ### Desc Pattern
 
-Many objects have two versions:
-- A `Desc` (descriptor) generated by the Compiler, without coupling to wgpu
-- The actual object created by the Runtime from the descriptor
-- Example: `BindGroupDesc` -> `BindGroup`
+`*Desc` means exactly one thing: **the not-yet-instantiated form of a runtime (`Rt`) object**. The whole family lives in `runtime/src/operations/` and is reachable from `RtFunctionDesc` (the `OperationDesc` enum, one `Op*Desc` per operation, plus support types like `BindGroupEntryDesc`); the Compiler produces them without coupling to wgpu, and the Runtime instantiates them (`BindGroupDesc` -> `BindGroup`). **IR-level description types carry no `Desc` suffix** - `ir::BindGroupLayout`, `UboLayout`.
 
-### Data vs Value
+### Data vs Value vs ShaderType
 
-`Data` (in `runtime`) is the node-flow union (`Value` + images/buffers); `Value` is the CPU value vocabulary (float, bool, string, etc.). Keep the two terms distinct. See `85-IrGraph and OpList.md`.
+Three distinct terms, all in `runtime`:
 
-@CODING_GUIDELINES.md
+- `Data` is the node-flow union (`Value` + images/buffers). See `85-IrGraph and OpList.md`.
+- `Value` is the CPU **authoring** vocabulary (float, bool, string, ...) - what a user wires on a pin. It is **64-bit** (`Float` is f64, `Int` is i64) and has no unsigned integer: one signed `Int` covers both. `DataType` is its type-level view.
+- `ShaderType` is the **representation** vocabulary - the 32-bit `float`/`int`/`uint`/`vec*`/`mat*` a shader declares a uniform field to be, reflected off the shader itself. `ShaderType::authoring_data_type()` says which `DataType` feeds it (many-to-one: `int` and `uint` both take `Int`), and `write_ubo_bytes` is the single place the narrowing happens.
+
+See `162-Value Widths and Shader Types.md`.
+
+@guidelines/GENERAL.md
 
 ## Rules for agents
 
-- The Obsidian vault (`obsidian-vault/Coollab/`) is read-only outside the `/obsidian-note` and `/todos-cleanup` commands. Don't edit it directly.
+- When editing the Obsidian vault (`obsidian-vault/Coollab/`), follow the conventions of the `/obsidian-note` command (read `.claude/commands/obsidian-note.md` first).
 - `private/` is gitignored and is where each dev keeps their own personal scraps (e.g. `wip.md`). Don't edit other devs' files in here.

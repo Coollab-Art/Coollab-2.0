@@ -11,7 +11,7 @@ use std::hash::Hasher;
 /// See `86-Enum Value Model.md` (and `58-MIDI Controller.md`, `85-IrGraph and OpList.md`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EnumValue {
-    as_int: Option<i32>,
+    as_int: Option<i64>,
     as_string: Option<String>,
 }
 
@@ -70,7 +70,7 @@ impl EnumValue {
     /// rejected: the ISF spec passes it to the shader anyways. Duplicate
     /// ints resolve to the first match's label (the label is display-only; the
     /// shader reads the int either way).
-    pub fn from_int(as_int: i32, options: &[EnumOption]) -> Self {
+    pub fn from_int(as_int: i64, options: &[EnumOption]) -> Self {
         let as_string = options
             .iter()
             .find(|option| option.as_int == as_int)
@@ -83,7 +83,7 @@ impl EnumValue {
 
     /// The underlying int sent to shaders, if known. `None` for a label-only
     /// selection (a rust-native enum, or a label with no matching option).
-    pub fn as_int(&self) -> Option<i32> {
+    pub fn as_int(&self) -> Option<i64> {
         self.as_int
     }
 
@@ -113,7 +113,7 @@ impl EnumValue {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct EnumOption {
-    pub as_int: i32,
+    pub as_int: i64,
     pub as_string: String,
 }
 
@@ -124,33 +124,65 @@ pub struct EnumMetadata {
     pub options: Vec<EnumOption>,
 }
 
+impl EnumMetadata {
+    pub fn default_value(&self) -> EnumValue {
+        self.default.clone()
+    }
+}
+
+// Deliberately no `Default for EnumMetadata`: the options are the value's
+// domain, and a dropdown with none is meaningless. Build metadata from the
+// options (or via `EnumValueBridge::dropdown_metadata`).
+
 /// Bridges a Rust enum to its `ValueWithMetadata::Enum` representation in both
 /// directions, so the two can't drift: the enum is the single source of truth
 /// for the dropdown's labels. Derive it with `#[derive(EnumValueBridge)]`,
 /// not by hand. A rust-native enum is **label-canonical**: its values are
 /// label-only (no int), and it resolves back via `from_label`.
 pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
+    /// The enum's type name, for error messages.
+    const NAME: &'static str;
     /// All variants, in dropdown order.
     fn variants() -> &'static [Self];
     /// The variant's Rust identifier - also the key `from_label` matches on.
     fn label(self) -> &'static str;
     fn from_label(label: &str) -> Option<Self>;
 
-    /// An `Enum` value selected at `self` (label-only), with dropdown metadata
-    /// built from this enum's variants (labels are the variant names).
-    fn to_value_with_metadata(self) -> ValueWithMetadata {
-        let options: Vec<EnumOption> = Self::variants()
+    /// The dropdown entries built from this enum's variants, in order (labels
+    /// are the variant names).
+    fn dropdown_options() -> Vec<EnumOption> {
+        Self::variants()
             .iter()
             .enumerate()
             .map(|(index, variant)| EnumOption {
-                as_int: index as i32,
+                as_int: index as i64,
                 as_string: variant.label().to_owned(),
             })
-            .collect();
+            .collect()
+    }
+
+    /// Dropdown metadata with the first variant selected as the default - what
+    /// a pin of this enum type carries. The options are always derived here,
+    /// never supplied per pin: `resolve` matches labels back against
+    /// `variants()`, so a hand-written list could not round-trip. `None` for an
+    /// uninhabited enum (no variant to default to).
+    fn dropdown_metadata() -> Option<EnumMetadata> {
+        let options = Self::dropdown_options();
+        let default = EnumValue::from_option(options.first()?);
+        Some(EnumMetadata {
+            default,
+            identity: None,
+            options,
+        })
+    }
+
+    /// An `Enum` value selected at `self` (label-only), with dropdown metadata
+    /// built from this enum's variants (labels are the variant names).
+    fn to_value_with_metadata(self) -> ValueWithMetadata {
         let metadata = EnumMetadata {
             default: EnumValue::label_only(self.label()),
             identity: None,
-            options,
+            options: Self::dropdown_options(),
         };
         ValueWithMetadata::Enum(EnumValue::label_only(self.label()), metadata)
     }
@@ -200,7 +232,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
 mod tests {
     use super::*;
 
-    fn make_options(values: &[(i32, &str)]) -> Vec<EnumOption> {
+    fn make_options(values: &[(i64, &str)]) -> Vec<EnumOption> {
         values
             .iter()
             .map(|(as_int, as_string)| EnumOption {

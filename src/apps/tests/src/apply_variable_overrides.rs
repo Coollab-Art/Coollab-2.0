@@ -60,14 +60,12 @@ fn apply_json_to_value(
         ValueWithMetadata::Float(value, _meta) => {
             value.0 = json_value
                 .as_f64()
-                .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?
-                as f32;
+                .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?;
         }
         ValueWithMetadata::Int(value, _meta) => {
             value.0 = json_value
                 .as_i64()
-                .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?
-                as i32;
+                .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?;
         }
         ValueWithMetadata::Enum(value, meta) => {
             // A number selects by value (`as_int` - what the shader reads); a
@@ -75,7 +73,7 @@ fn apply_json_to_value(
             // sends it to the shader anyways), but an off-list label is a
             // typo and gives a hard error.
             if let Some(as_int) = json_value.as_i64() {
-                *value = EnumValue::from_int(as_int as i32, &meta.options);
+                *value = EnumValue::from_int(as_int, &meta.options);
             } else if let Some(label) = json_value.as_str() {
                 let resolved = EnumValue::from_label(label, &meta.options)
                     .map_err(|error| format!("Enum variable {error}"))?;
@@ -104,81 +102,47 @@ fn apply_json_to_value(
             }
         }
         ValueWithMetadata::Vec2(value, _meta) => {
-            let arr = json_value
-                .as_array()
-                .ok_or_else(|| format!("Expected an array for Vec2 variable, got {json_value}"))?;
-            if arr.len() != 2 {
-                return Err(format!(
-                    "Vec2 variable expects [x, y] array, got {} elements",
-                    arr.len()
-                )
-                .into());
-            }
-            let x = arr[0].as_f64().ok_or("Vec2 x component is not a number")? as f32;
-            let y = arr[1].as_f64().ok_or("Vec2 y component is not a number")? as f32;
-            value.0 = glam::Vec2::new(x, y);
+            value.0 = glam::DVec2::from_array(floats(json_value, "Vec2")?);
+        }
+        ValueWithMetadata::Vec3(value, _meta) => {
+            value.0 = glam::DVec3::from_array(floats(json_value, "Vec3")?);
         }
         ValueWithMetadata::Vec4(value, _meta) => {
-            let arr = json_value
-                .as_array()
-                .ok_or_else(|| format!("Expected an array for Vec4 variable, got {json_value}"))?;
-            if arr.len() != 4 {
-                return Err(format!(
-                    "Vec4 variable expects [x, y, z, w] array, got {} elements",
-                    arr.len()
-                )
-                .into());
-            }
-            let x = arr[0].as_f64().ok_or("Vec4 x component is not a number")? as f32;
-            let y = arr[1].as_f64().ok_or("Vec4 y component is not a number")? as f32;
-            let z = arr[2].as_f64().ok_or("Vec4 z component is not a number")? as f32;
-            let w = arr[3].as_f64().ok_or("Vec4 w component is not a number")? as f32;
-            *value = Vec4Value::new(x, y, z, w);
+            value.0 = glam::DVec4::from_array(floats(json_value, "Vec4")?);
+        }
+        ValueWithMetadata::IVec2(value, _meta) => {
+            value.0 = glam::I64Vec2::from_array(ints(json_value, "IVec2")?);
+        }
+        ValueWithMetadata::IVec3(value, _meta) => {
+            value.0 = glam::I64Vec3::from_array(ints(json_value, "IVec3")?);
+        }
+        ValueWithMetadata::IVec4(value, _meta) => {
+            value.0 = glam::I64Vec4::from_array(ints(json_value, "IVec4")?);
+        }
+        ValueWithMetadata::Mat3(value, _meta) => {
+            value.0 = glam::DMat3::from_cols_array_2d(&matrix_columns(json_value, "Mat3")?);
+        }
+        ValueWithMetadata::Mat4(value, _meta) => {
+            value.0 = glam::DMat4::from_cols_array_2d(&matrix_columns(json_value, "Mat4")?);
         }
         ValueWithMetadata::Color(value, _meta) => {
-            let arr = json_value
-                .as_array()
-                .ok_or_else(|| format!("Expected an array for Color variable, got {json_value}"))?;
-            if arr.len() != 4 {
-                return Err(format!(
-                    "Color variable expects [r, g, b, a] array, got {} elements",
-                    arr.len()
-                )
-                .into());
-            }
-            value.r = arr[0].as_f64().ok_or("Color component 0 is not a number")? as f32;
-            value.g = arr[1].as_f64().ok_or("Color component 1 is not a number")? as f32;
-            value.b = arr[2].as_f64().ok_or("Color component 2 is not a number")? as f32;
-            value.a = arr[3].as_f64().ok_or("Color component 3 is not a number")? as f32;
+            let [r, g, b, a] = floats(json_value, "Color")?;
+            (value.r, value.g, value.b, value.a) = (r as f32, g as f32, b as f32, a as f32);
         }
         ValueWithMetadata::Date(value, _meta) => {
-            let arr = json_value
-                .as_array()
-                .ok_or_else(|| format!("Expected an array for Date variable, got {json_value}"))?;
-            if arr.len() != 4 {
-                return Err(format!(
-                    "Date variable expects [year, month, day, seconds] array, got {} elements",
-                    arr.len()
-                )
-                .into());
-            }
-            let year = arr[0].as_f64().ok_or("Date year is not a number")? as f32;
-            let month = arr[1].as_f64().ok_or("Date month is not a number")? as f32;
-            let day = arr[2].as_f64().ok_or("Date day is not a number")? as f32;
-            let seconds = arr[3].as_f64().ok_or("Date seconds is not a number")? as f32;
-            value.0 = glam::Vec4::new(year, month, day, seconds);
+            // [year, month, day, seconds].
+            value.0 = glam::DVec4::from_array(floats(json_value, "Date")?);
         }
         ValueWithMetadata::Time(value, _meta) => {
             let seconds = json_value
                 .as_f64()
-                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?
-                as f32;
-            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
+                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?;
+            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds as f32));
         }
         ValueWithMetadata::FrameIndex(value, _meta) => {
             let frame_index = json_value.as_i64().ok_or_else(|| {
                 format!("Expected an integer for FrameIndex variable, got {json_value}")
-            })? as i32;
+            })?;
             value.set_frame_index(frame_index);
         }
         ValueWithMetadata::String(value, _meta) => {
@@ -194,19 +158,11 @@ fn apply_json_to_value(
             *value = PathValue::new(path);
         }
         ValueWithMetadata::ImageSize(value, _meta) => {
-            let arr = json_value.as_array().ok_or_else(|| {
-                format!("Expected an array for ImageSize variable, got {json_value}")
-            })?;
-            if arr.len() != 2 {
-                return Err(format!(
-                    "ImageSize variable expects [width, height] array, got {} elements",
-                    arr.len()
-                )
-                .into());
-            }
-            let width = arr[0].as_u64().ok_or("ImageSize width is not an integer")? as u32;
-            let height = arr[1].as_u64().ok_or("ImageSize height is not an integer")? as u32;
-            value.0 = utils::ImageSize { width, height };
+            let [width, height] = ints(json_value, "ImageSize")?;
+            let dimension = |value: i64| {
+                u32::try_from(value).map_err(|_| format!("{value} is not a valid image dimension"))
+            };
+            value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
         ValueWithMetadata::RichText(_, _) => {
             // Cannot be overridden by JSON yet
@@ -215,6 +171,64 @@ fn apply_json_to_value(
     }
 
     Ok(())
+}
+
+/// Parse a JSON array of exactly `N` numbers, erroring with `type_name` in the message.
+fn numeric_components<const N: usize, T>(
+    json_value: &serde_json::Value,
+    type_name: &str,
+    parse: impl Fn(&serde_json::Value) -> Option<T>,
+) -> utils::Result<[T; N]> {
+    let elements = json_value
+        .as_array()
+        .ok_or_else(|| format!("Expected an array for {type_name} variable, got {json_value}"))?
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            parse(item).ok_or_else(|| format!("{type_name} component {i} is not a number").into())
+        })
+        .collect::<utils::Result<Vec<T>>>()?;
+    let element_count = elements.len();
+    elements.try_into().map_err(|_| {
+        format!("{type_name} variable expects {N} elements, got {element_count}").into()
+    })
+}
+
+fn floats<const N: usize>(
+    json_value: &serde_json::Value,
+    type_name: &str,
+) -> utils::Result<[f64; N]> {
+    numeric_components(json_value, type_name, serde_json::Value::as_f64)
+}
+
+fn ints<const N: usize>(
+    json_value: &serde_json::Value,
+    type_name: &str,
+) -> utils::Result<[i64; N]> {
+    numeric_components(json_value, type_name, serde_json::Value::as_i64)
+}
+
+/// Parse an `N`x`N` matrix written **row-major** (`[[m00, m01, ..], [m10, ..], ..]`
+/// so it reads like the math), returning it as glam's column-major 2D storage
+/// (`columns[c][r]`) for `Mat*::from_cols_array_2d`.
+fn matrix_columns<const N: usize>(
+    json_value: &serde_json::Value,
+    type_name: &str,
+) -> utils::Result<[[f64; N]; N]> {
+    let rows = json_value.as_array().ok_or_else(|| {
+        format!("Expected an array of rows for {type_name} variable, got {json_value}")
+    })?;
+    if rows.len() != N {
+        return Err(format!("{type_name} variable expects {N} rows, got {}", rows.len()).into());
+    }
+    let mut columns = [[0.0f64; N]; N];
+    for (r, row) in rows.iter().enumerate() {
+        let row = floats::<N>(row, type_name)?;
+        for (c, element) in row.into_iter().enumerate() {
+            columns[c][r] = element;
+        }
+    }
+    Ok(columns)
 }
 
 #[cfg(test)]
@@ -226,7 +240,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, label)| EnumOption {
-                as_int: i as i32,
+                as_int: i as i64,
                 as_string: (*label).to_owned(),
             })
             .collect();
@@ -278,6 +292,54 @@ mod tests {
         assert!(apply_json_to_value(&mut value, &serde_json::json!("green")).is_err());
         apply_json_to_value(&mut value, &serde_json::json!(2)).unwrap();
         assert_eq!(enum_index(&value), 2);
+    }
+
+    #[test]
+    fn uint_override_reads_a_non_negative_integer() {
+        let mut value = ValueWithMetadata::Int(IntValue(0), IntMetadata::default());
+        apply_json_to_value(&mut value, &serde_json::json!(42)).unwrap();
+        match value {
+            ValueWithMetadata::Int(value, _) => assert_eq!(value.0, 42),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn ivec3_override_reads_an_integer_array() {
+        let mut value =
+            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
+        apply_json_to_value(&mut value, &serde_json::json!([1, -2, 3])).unwrap();
+        match value {
+            ValueWithMetadata::IVec3(value, _) => assert_eq!(value.0, glam::I64Vec3::new(1, -2, 3)),
+            _ => unreachable!(),
+        }
+    }
+
+    /// A matrix is written row-major (natural math order); `transpose` reads
+    /// its rows back out as the flat row-major array we fed in.
+    #[test]
+    fn mat3_override_reads_row_major_rows() {
+        let mut value =
+            ValueWithMetadata::Mat3(Mat3Value(glam::DMat3::ZERO), Mat3Metadata::default());
+        apply_json_to_value(
+            &mut value,
+            &serde_json::json!([[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]]),
+        )
+        .unwrap();
+        match value {
+            ValueWithMetadata::Mat3(value, _) => assert_eq!(
+                value.0.transpose().to_cols_array(),
+                [0., 1., 2., 3., 4., 5., 6., 7., 8.]
+            ),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn vector_override_with_wrong_length_errors() {
+        let mut value =
+            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
+        assert!(apply_json_to_value(&mut value, &serde_json::json!([1, 2])).is_err());
     }
 
     #[test]
