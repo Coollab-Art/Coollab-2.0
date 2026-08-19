@@ -229,13 +229,53 @@ impl Lowering {
                         })),
                 )
             }
+            IrNode::AnimateTextRotate(op) => {
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                let duration = self.resolve_pin(view, memo, &op.input_pins.duration)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.input_pins.delay_per_char)?;
+                let rotation_distance = self.resolve_pin(view, memo, &op.input_pins.rotation_distance)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::AnimateTextRotate(OpAnimateTextRotateDesc {
+                            label: op.label.clone(),
+                            text: InputPin::new(text),
+                            time: InputPin::new(time),
+                            duration: InputPin::new(duration),
+                            delay_per_char: InputPin::new(delay_per_char),
+                            rotation_distance: InputPin::new(rotation_distance),
+                        })),
+                )
+            }
+            IrNode::AnimateTextScale(op) => {
+                let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
+                let time = self.resolve_pin(view, memo, &op.input_pins.time)?;
+                let duration = self.resolve_pin(view, memo, &op.input_pins.duration)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.input_pins.delay_per_char)?;
+                let start_scale = self.resolve_pin(view, memo, &op.input_pins.start_scale)?;
+                let end_scale = self.resolve_pin(view, memo, &op.input_pins.end_scale)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::AnimateTextScale(OpAnimateTextScaleDesc {
+                            label: op.label.clone(),
+                            text: InputPin::new(text),
+                            time: InputPin::new(time),
+                            duration: InputPin::new(duration),
+                            delay_per_char: InputPin::new(delay_per_char),
+                            start_scale: InputPin::new(start_scale),
+                            end_scale: InputPin::new(end_scale),
+                        })),
+                )
+            }
             IrNode::ShapeText(op) => {
                 let font_system = self.resolve_pin(view, memo, &op.input_pins.font_system)?;
                 let text = self.resolve_pin(view, memo, &op.input_pins.text)?;
                 let line_height_multiplier = self.resolve_pin(view, memo, &op.input_pins.line_height_multiplier)?;
                 let letter_spacing = self.resolve_pin(view, memo, &op.input_pins.letter_spacing)?;
+                let letter_spacing_unit = self.resolve_pin(view, memo, &op.input_pins.letter_spacing_unit)?;
                 let alignment = self.resolve_pin(view, memo, &op.input_pins.alignment)?;
                 let max_width = self.resolve_pin(view, memo, &op.input_pins.max_width)?;
+                let max_width_unit = self.resolve_pin(view, memo, &op.input_pins.max_width_unit)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::ShapeText(OpShapeTextDesc {
@@ -244,8 +284,10 @@ impl Lowering {
                             text: InputPin::new(text),
                             line_height_multiplier: InputPin::new(line_height_multiplier),
                             letter_spacing: InputPin::new(letter_spacing),
+                            letter_spacing_unit: InputPin::new(letter_spacing_unit),
                             alignment: InputPin::new(alignment),
                             max_width: InputPin::new(max_width),
+                            max_width_unit: InputPin::new(max_width_unit),
                         })),
                 )
             }
@@ -593,7 +635,9 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::RenderSize(_)
         | IrNode::CurrentDate(_)
         | IrNode::GraphInput(_)
-        | IrNode::AnimateTextFall(_) => false,
+        | IrNode::AnimateTextFall(_)
+        | IrNode::AnimateTextRotate(_)
+        | IrNode::AnimateTextScale(_) => false,
     }
 }
 

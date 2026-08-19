@@ -2,6 +2,8 @@ pub use crate::operations::gpu_desc::*;
 // Re-export the per-operation `Op*Desc` defined in their operation files so the
 // rest of the crate sees them alongside the ones from `operation_desc`.
 pub use crate::operations::frame_history_id::FrameHistoryId;
+pub use crate::operations::op_animate_text_rotate::{OpAnimateTextRotate, OpAnimateTextRotateDesc};
+pub use crate::operations::op_animate_text_scale::{OpAnimateTextScale, OpAnimateTextScaleDesc};
 pub use crate::operations::op_audio_input::OpAudioInputDesc;
 pub use crate::operations::op_audio_volume::OpAudioVolumeDesc;
 pub use crate::operations::op_convert::{convert_value, is_convertible, OpConvertDesc};

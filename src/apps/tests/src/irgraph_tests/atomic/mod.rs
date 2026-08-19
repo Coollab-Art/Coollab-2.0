@@ -30,4 +30,6 @@ irgraph_tests!(
     text_markdown,
     text_markdown_font,
     text_animation,
+    text_animation_rotate,
+    text_animation_combined,
 );

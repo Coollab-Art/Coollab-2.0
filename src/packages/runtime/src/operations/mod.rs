@@ -8,7 +8,9 @@
 //! the IR moved to `compiler`).
 
 mod gpu_desc;
-mod op_animate_text_fall;
+pub mod op_animate_text_fall;
+pub mod op_animate_text_rotate;
+pub mod op_animate_text_scale;
 mod op_audio_input;
 mod op_audio_volume;
 mod op_convert;
@@ -45,6 +47,7 @@ mod source;
 mod typed_value;
 
 pub use op_animate_text_fall::*;
+pub use op_animate_text_rotate::*;
 pub use op_audio_input::*;
 pub use op_audio_volume::*;
 pub use op_convert::*;

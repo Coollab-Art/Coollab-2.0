@@ -29,7 +29,7 @@ pub fn test() -> Result<Ir> {
         NamedVariable {
             name: "size".to_owned(),
             value: ValueWithMetadata::Float(
-                FloatValue(20.0),
+                FloatValue(5.0),
                 FloatMetadata::default(),
             ),
         },
@@ -179,6 +179,8 @@ pub fn test() -> Result<Ir> {
     shape_text.input_pins.font_system.connect(graph.add_node(load_font1));
     shape_text.input_pins.line_height_multiplier.connect(lh_mult_node);
     shape_text.input_pins.letter_spacing.connect(letter_spacing_node);
+    shape_text.input_pins.letter_spacing_unit.connect(unit_node);
+    shape_text.input_pins.max_width_unit.connect(unit_node);
     shape_text.input_pins.alignment.connect(alignment_node);
     shape_text.input_pins.max_width.connect(max_width_node);
     let shape_text_node = graph.add_node(shape_text);

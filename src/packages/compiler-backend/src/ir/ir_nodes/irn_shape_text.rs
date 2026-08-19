@@ -14,8 +14,10 @@ pub struct ShapeTextPins {
     pub text: IrInputPin<dtype::RichText>,
     pub line_height_multiplier: IrInputPin<dtype::Float>,
     pub letter_spacing: IrInputPin<dtype::Float>,
+    pub letter_spacing_unit: IrInputPin<dtype::String>,
     pub alignment: IrInputPin<dtype::Enum>,
     pub max_width: IrInputPin<dtype::Float>,
+    pub max_width_unit: IrInputPin<dtype::String>,
 }
 
 

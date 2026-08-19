@@ -28,10 +28,12 @@ pub struct OpShapeTextDesc {
     pub text: InputPin<values::prelude::RichTextValue>,
     pub line_height_multiplier: InputPin<f32>,
     pub letter_spacing: InputPin<f32>,
+    pub letter_spacing_unit: InputPin<String>,
     pub alignment: InputPin<dtype::Enum>,
     /// Maximum line width in pixels. Values <= 0 mean unbounded (no wrapping,
     /// alignment has no visible effect).
     pub max_width: InputPin<f32>,
+    pub max_width_unit: InputPin<String>,
 }
 
 impl OpShapeTextDesc {
@@ -41,8 +43,10 @@ impl OpShapeTextDesc {
             self.text.from,
             self.line_height_multiplier.from,
             self.letter_spacing.from,
+            self.letter_spacing_unit.from,
             self.alignment.from,
             self.max_width.from,
+            self.max_width_unit.from,
         ]
     }
 }
@@ -73,8 +77,10 @@ impl Operation for OpShapeText {
         let text_value = ctx.resolve_value(self.desc.text.from)?;
         let lh_mult_value = ctx.resolve_value(self.desc.line_height_multiplier.from)?;
         let ls_value = ctx.resolve_value(self.desc.letter_spacing.from)?;
-        let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment)?;
+        let ls_unit_value = ctx.resolve_value(self.desc.letter_spacing_unit.from)?;
+        let alignment: TextAlign = resolve_enum(ctx, self.desc.alignment.clone())?;
         let max_width_value = ctx.resolve_value(self.desc.max_width.from)?;
+        let mw_unit_value = ctx.resolve_value(self.desc.max_width_unit.from)?;
 
         let font_system_arc = match font_system_data {
             Data::FontSystem(fs) => fs,
@@ -92,9 +98,17 @@ impl Operation for OpShapeText {
             Value::Float(f) => f.0,
             _ => return Err("OpShapeText: Expected Float input for letter_spacing".into()),
         };
+        let letter_spacing_unit = match ls_unit_value {
+            Value::String(s) => s.0.to_lowercase(),
+            _ => return Err("OpShapeText: Expected String input for letter_spacing_unit".into()),
+        };
         let max_width = match max_width_value {
             Value::Float(f) => f.0,
             _ => return Err("OpShapeText: Expected Float input for max_width".into()),
+        };
+        let max_width_unit = match mw_unit_value {
+            Value::String(s) => s.0.to_lowercase(),
+            _ => return Err("OpShapeText: Expected String input for max_width_unit".into()),
         };
 
         // Construct full string and keep track of byte mapping
@@ -113,11 +127,17 @@ impl Operation for OpShapeText {
         // Use a default metrics for the buffer, each span will override it
         let mut buffer = cosmic_text::Buffer::new(&mut font_system, cosmic_text::Metrics::new(16.0, 16.0 * line_height_multiplier));
         
-        let width = if max_width > 0.0 { Some(max_width) } else { None };
-        buffer.set_size(width, None);
-
         let canvas_h = ctx.render_size.height.max(1) as f32;
         let base_font_size = 16.0; // Standard base size for em/rem
+
+        let max_width_px = match max_width_unit.as_str() {
+            "vh" => (max_width / 100.0) * canvas_h,
+            "em" => max_width * base_font_size,
+            _ => max_width, // px or fallback
+        };
+
+        let width = if max_width_px > 0.0 { Some(max_width_px) } else { None };
+        buffer.set_size(width, None);
 
         // Build spans
         let mut spans = Vec::with_capacity(rich_text.len());
@@ -133,11 +153,17 @@ impl Operation for OpShapeText {
                 values::prelude::FontUnit::Em => rich_char.font_size * base_font_size,
             };
 
+            let letter_spacing_px = match letter_spacing_unit.as_str() {
+                "vh" => (letter_spacing / 100.0) * canvas_h,
+                "em" => letter_spacing * pixel_size, // Relative to the character's font size
+                _ => letter_spacing, // px or fallback
+            };
+
             let attrs = cosmic_text::Attrs::new()
                 .weight(if rich_char.bold { cosmic_text::Weight::BOLD } else { cosmic_text::Weight::NORMAL })
                 .style(if rich_char.italic { cosmic_text::Style::Italic } else { cosmic_text::Style::Normal })
                 .metrics(cosmic_text::Metrics::new(pixel_size, pixel_size * line_height_multiplier))
-                .letter_spacing(letter_spacing);
+                .letter_spacing(letter_spacing_px);
             
             spans.push((span_str, attrs));
         }

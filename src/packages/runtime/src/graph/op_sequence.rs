@@ -233,6 +233,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::PlainTextToRichText(desc) => Box::new(OpPlainTextToRichText::new(desc)),
         OperationDesc::MarkdownToRichText(desc) => Box::new(OpMarkdownToRichText::new(desc)),
         OperationDesc::AnimateTextFall(desc) => Box::new(OpAnimateTextFall::new(desc)),
+        OperationDesc::AnimateTextRotate(desc) => Box::new(OpAnimateTextRotate::new(desc)),
+        OperationDesc::AnimateTextScale(desc) => Box::new(OpAnimateTextScale::new(desc)),
         OperationDesc::ShapeText(desc) => Box::new(OpShapeText::new(desc)),
         OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
         OperationDesc::ExtractGlyphAtlasImage(desc) => Box::new(OpExtractGlyphAtlasImage::new(desc)),
