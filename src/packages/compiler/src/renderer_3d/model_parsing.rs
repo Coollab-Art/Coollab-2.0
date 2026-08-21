@@ -196,6 +196,25 @@ pub struct ModelData {
     pub lights: Vec<LightData>,
 }
 
+impl ModelData {
+    pub fn bounding_box(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        let mut min = glam::Vec3::splat(f32::MAX);
+        let mut max = glam::Vec3::splat(f32::MIN);
+        let mut has_vertices = false;
+
+        for mesh in &self.meshes {
+            for chunk in mesh.positions.chunks_exact(3) {
+                let v = glam::Vec3::new(chunk[0], chunk[1], chunk[2]);
+                min = min.min(v);
+                max = max.max(v);
+                has_vertices = true;
+            }
+        }
+
+        has_vertices.then_some((min, max))
+    }
+}
+
 pub fn parse_model(path: &Path) -> Result<ModelData, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,

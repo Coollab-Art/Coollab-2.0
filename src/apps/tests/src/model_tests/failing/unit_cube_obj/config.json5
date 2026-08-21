@@ -10,9 +10,5 @@
 // deleted. The fix is in the importer, see the TODO(3D) in `compiler`'s
 // `model_parsing.rs`; an mtl declaring white would hide it.
 [
-  {
-    "variables": {
-      "orbit": [2.4, 30, 60] // [radius, theta_degrees, phi_degrees]
-    }
-  }
+  {}
 ]
