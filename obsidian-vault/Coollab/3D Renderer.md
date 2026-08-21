@@ -47,3 +47,5 @@
 ### Rendering and model loading issues - TODOs
 - Fix unsupported image formats in models: Tests like `assimp_duck` fail at `DecodeImage` because they use formats like `.tga` that Coollab doesn't currently support.
 	- **Solution:** Enable additional format feature flags (e.g. `tga`, `bmp`) in the `image` crate backend, or add decoders for missing formats.
+- Remove the PRE_TRANSFORM_VERTICES assimp flag and compute the position ourselves (each mesh has a transform matrix relative to its parent in the scene) so that we can support animations properly
+- Different formats use different axis for the "up" direction. Assimp is supposed to take care of that but it doesn't seem to work at the moment (see: wuson test)
