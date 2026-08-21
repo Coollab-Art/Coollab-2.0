@@ -1,0 +1,35 @@
+# Blender 5.0.0 MTL File: 'CubeTraps.blend'
+# www.blender.org
+
+newmtl Material.005
+Ka 0.500000 0.500000 0.500000
+Kd 1.000000 0.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Ns Proyecto nuevo(4).png
+
+newmtl Metallic.001
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd Proyecto nuevo(2).png
+map_Ns Proyecto nuevo(4).png
+map_refl Proyecto nuevo(4).png
+map_Bump -bm 1.000000 image0011.png
+
+newmtl Rough.002
+Ns 0.000000
+Ka 1.000000 1.000000 1.000000
+Kd 1.000000 1.000000 0.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Bump -bm 1.000000 image0011.png

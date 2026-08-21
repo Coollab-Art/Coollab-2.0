@@ -44,3 +44,6 @@
 - I'd like to take some [[Text]], [[Extrude]] it into a 3d object, and then radius the corners so the face of the letter is rounded into the sides, kinda like a bubble effect.
 ### TODOs
 - How do we handle coordinate conventions ? Some meshes will be Z-up, other Y-up, and left vs right handed
+### Rendering and model loading issues - TODOs
+- Fix unsupported image formats in models: Tests like `assimp_duck` fail at `DecodeImage` because they use formats like `.tga` that Coollab doesn't currently support.
+	- **Solution:** Enable additional format feature flags (e.g. `tga`, `bmp`) in the `image` crate backend, or add decoders for missing formats.

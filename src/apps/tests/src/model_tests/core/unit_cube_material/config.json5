@@ -2,9 +2,5 @@
 // declared color. Only the formats that can express a material are sources here
 // - PLY and STL cannot, which is why they stay at the geometry level.
 [
-  {
-    "variables": {
-      "orbit": [2.4, 30, 60] // [radius, theta_degrees, phi_degrees]
-    }
-  }
+  {}
 ]
