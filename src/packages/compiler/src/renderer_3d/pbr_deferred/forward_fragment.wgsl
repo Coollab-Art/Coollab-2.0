@@ -98,7 +98,7 @@ fn main(
     let em_raw = textureSample(t_emissive, s_emissive, in.uv);
     let em_tex = vec4<f32>(srgb_to_linear(em_raw.rgb), em_raw.a);
 
-    let albedo_alpha = material.base_color.a * bc_tex.a;
+    var albedo_alpha = material.base_color.a * bc_tex.a;
     let is_masked = (material.flags & 2u) != 0u;
     if is_masked && albedo_alpha < material.alpha_cutoff {
         discard;
@@ -116,16 +116,23 @@ fn main(
     let tbn = mat3x3<f32>(t, b, n);
     let mapped_normal = normalize(tbn * (nm_tex.xyz * 2.0 - 1.0));
 
-    let albedo = material.base_color.rgb * bc_tex.rgb;
+    let raw_albedo = material.base_color.rgb * bc_tex.rgb;
     let metallic = material.metallic * mr_tex.b;
+    let F0 = mix(vec3<f32>(0.04), raw_albedo, metallic);
+    
+    let has_transmission = (material.flags & 4u) != 0u;
+    if has_transmission {
+        let luminance = dot(raw_albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        albedo_alpha = 1.0 - luminance;
+    }
+    
+    let albedo = raw_albedo * albedo_alpha;
     let roughness = max(material.roughness * mr_tex.g, 0.04);
-    let emissive = material.emissive.rgb * em_tex.rgb;
+    let emissive = material.emissive.rgb * em_tex.rgb * albedo_alpha;
 
     let world_pos = in.world_position.xyz;
     let V = normalize(camera.eye_pos - world_pos);
     let NdotV = max(dot(mapped_normal, V), 0.0);
-    
-    let F0 = mix(vec3<f32>(0.04), albedo, metallic);
 
     var Lo = vec3<f32>(0.0);
     

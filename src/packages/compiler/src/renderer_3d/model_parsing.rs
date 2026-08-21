@@ -40,6 +40,7 @@ pub struct PbrMaterial {
     pub double_sided: bool,
     pub is_masked: bool,
     pub is_transparent: bool,
+    pub has_transmission: bool,
     pub alpha_cutoff: f32,
 }
 
@@ -59,11 +60,21 @@ impl GltfMaterialExt for asset_importer::Material {
     }
 
     fn is_transparent(&self) -> bool {
-        self.get_string_property_str("$mat.gltf.alphaMode")
+        let is_blend = self.get_string_property_str("$mat.gltf.alphaMode")
             .ok()
             .flatten()
             .as_deref()
-            == Some("BLEND")
+            == Some("BLEND");
+            
+        let has_transmission = self.get_float_property_str("$mat.transmission.factor")
+            .ok()
+            .flatten()
+            .unwrap_or(0.0) > 0.0;
+            
+        let has_opacity = self.opacity().unwrap_or(1.0) < 1.0;
+        
+        let transparent = is_blend || has_transmission || has_opacity;
+        transparent
     }
 
     fn alpha_cutoff(&self) -> f32 {
@@ -89,6 +100,7 @@ impl Default for PbrMaterial {
             double_sided: false,
             is_masked: false,
             is_transparent: false,
+            has_transmission: false,
             alpha_cutoff: 0.5,
         }
     }
@@ -314,6 +326,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
                 let opacity = mat.opacity().unwrap_or(1.0);
                 pbr_mat.base_color = [diffuse.x, diffuse.y, diffuse.z, opacity];
             }
+            
+            pbr_mat.has_transmission = mat.get_float_property_str("$mat.transmission.factor").ok().flatten().unwrap_or(0.0) > 0.0;
 
             pbr_mat.metallic = mat.metallic_factor().unwrap_or(0.0);
 

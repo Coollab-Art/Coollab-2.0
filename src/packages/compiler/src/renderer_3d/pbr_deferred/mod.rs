@@ -359,7 +359,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 };
 
                 let mut color_state = wgpu::ColorTargetState::from(COMPOSITE_FORMAT);
-                color_state.blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
                 pass.add_color_target("composite", color_state, attachment)?;
 
                 let depth_attachment = {
@@ -725,6 +725,9 @@ fn connect_material(
     }
     if material.is_masked {
         flags |= 2;
+    }
+    if material.has_transmission {
+        flags |= 4;
     }
     pass.input_pin("flags")?
         .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
