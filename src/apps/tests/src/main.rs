@@ -69,7 +69,7 @@ use run_tests::{TestRunConfig, run_tests};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
-use utils::ImageSize;
+use utils::{ImageSize, plural_suffix};
 
 use crate::parse_cli_args::parse_cli_args;
 
@@ -143,7 +143,7 @@ fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let plural = if tests.len() == 1 { "" } else { "s" };
+    let plural = plural_suffix(tests.len());
     let preview_count = 5;
     let names: Vec<&str> = tests
         .iter()
@@ -186,16 +186,25 @@ fn run() -> Result<ExitCode> {
     remove_files_if(&tmp_dir, |file_name| !tmp_files_created.contains(file_name));
 
     // Print summary
+    // Missing references force a FAILURE exit in every mode, so every mode's
+    // summary has to be able to say so.
+    let missing_references = || {
+        (summary.missing_references > 0).then(|| {
+            format!(
+                "{} missing reference{}",
+                summary.missing_references,
+                plural_suffix(summary.missing_references)
+            )
+            .yellow()
+            .to_string()
+        })
+    };
     match args.run_mode {
         RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
             let references = format!(
                 "{} reference{} created",
                 summary.references_created,
-                if summary.references_created == 1 {
-                    ""
-                } else {
-                    "s"
-                }
+                plural_suffix(summary.references_created)
             )
             .green()
             .to_string();
@@ -204,7 +213,11 @@ fn run() -> Result<ExitCode> {
             } else {
                 format!("{} failed", summary.failed)
             };
-            println!("Results: {references}, {failed}");
+            print!("Results: {references}, {failed}");
+            if let Some(missing) = missing_references() {
+                print!(", {missing}");
+            }
+            println!();
         }
         // Preview mode needs no "Results" line - the cyan "Previews saved in ..."
         // line below points the dev at the output.
@@ -221,18 +234,7 @@ fn run() -> Result<ExitCode> {
                 format!("{} failed", summary.failed)
             };
             print!("Results: {passed}, {failed}");
-            if summary.missing_references > 0 {
-                let missing = format!(
-                    "{} missing reference{}",
-                    summary.missing_references,
-                    if summary.missing_references == 1 {
-                        ""
-                    } else {
-                        "s"
-                    }
-                )
-                .yellow()
-                .to_string();
+            if let Some(missing) = missing_references() {
                 print!(", {missing}");
             }
             // How much of the override set this run actually covered - the number a
@@ -252,19 +254,24 @@ fn run() -> Result<ExitCode> {
 
     let tmp_dir_link = utils::file_link_in_terminal(&tmp_dir);
     let tmp_message = match args.run_mode {
-        RunMode::Compare => utils::dir_has_entries(&tmp_dir).then(|| {
-            format!("Check differences in {tmp_dir_link}")
-                .yellow()
-                .bold()
-                .to_string()
-        }),
+        // The write modes reach here too: only a test's first source writes its
+        // reference, the rest are compared against it, so a disagreement between
+        // sources lands in `tmp/` during an `--update-refs` run just as it would
+        // during a comparison.
+        RunMode::Compare | RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
+            utils::dir_has_entries(&tmp_dir).then(|| {
+                format!("Check differences in {tmp_dir_link}")
+                    .yellow()
+                    .bold()
+                    .to_string()
+            })
+        }
         RunMode::Preview(_) => Some({
             format!("Previews saved in {tmp_dir_link}")
                 .cyan()
                 .bold()
                 .to_string()
         }),
-        RunMode::UpdateRefs | RunMode::CreateMissingRefs => None,
     };
     if let Some(message) = tmp_message {
         println!("{message}");

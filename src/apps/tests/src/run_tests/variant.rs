@@ -9,6 +9,7 @@ use super::timing::VariantTiming;
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::DEFAULT_SSIM;
+use crate::reference_files::reference_is_usable;
 use crate::test_definition::{TestOutput, Variant};
 use crate::{PreviewSize, RunMode};
 use indicatif::ProgressBar;
@@ -55,7 +56,7 @@ pub(super) fn run_single_variant(
     };
 
     // Writing the shared reference is the first source's job alone, so for every
-    // other one a write mode becomes a comparison against what it wrote.
+    // other one a write mode becomes a comparison against what it just wrote.
     let run_mode = match role {
         ReferenceRole::Writer => config.run_mode,
         ReferenceRole::Reader => match config.run_mode {
@@ -101,7 +102,13 @@ pub(super) fn run_single_variant(
         let read_path = config.reference_dir_to_read().join(&reference_path);
         let write_path = config.reference_dir.join(&reference_path);
 
-        if run_mode == RunMode::CreateMissingRefs && write_path.exists() {
+        // `--create-refs` fills in the blanks and touches nothing else, so a frame
+        // that already has a usable reference is skipped for *every* source, not
+        // just the writer: a reader compared here would be graded against a
+        // reference this run never wrote. Usable rather than merely present, so a
+        // corrupt one can be regenerated at all. Both halves: `158-Test Sources.md`.
+        if config.run_mode == RunMode::CreateMissingRefs && reference_is_usable(&write_path, output)
+        {
             continue;
         }
 

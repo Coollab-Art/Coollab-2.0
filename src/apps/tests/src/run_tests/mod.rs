@@ -95,7 +95,7 @@ pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, 
 
         for result in &results {
             summary.record(result);
-            if let Some(line) = format_result_line(result, config.verbose) {
+            if let Some(line) = format_result_line(result, config.run_mode, config.verbose) {
                 match &progress_bar {
                     Some(progress_bar) => progress_bar.println(line),
                     None => println!("{line}"),
@@ -114,7 +114,7 @@ pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, 
     (summary, tmp_files_created)
 }
 
-fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
+fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> Option<String> {
     let name = result.display_name.bold();
     match &result.outcome {
         TestOutcome::Passed { ssim } => verbose.then(|| {
@@ -125,10 +125,22 @@ fn format_result_line(result: &TestResult, verbose: bool) -> Option<String> {
             format!("  {}: {name}{score}", "SUCCESS".green())
         }),
         TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
-        TestOutcome::MissingReference => Some(format!(
-            "  {}: {name}: run with --create-refs to generate it",
-            "MISSING REFERENCE".yellow()
-        )),
+        // Advising `--create-refs` inside a run that already is one would send the
+        // dev in a circle. There, the reference is missing because the source that
+        // owns it never wrote one - all of a test's sources share a single reference
+        // and only the first writes it, so a later source is what reports the hole
+        // the first one left.
+        TestOutcome::MissingReference => Some(match run_mode {
+            RunMode::Compare | RunMode::Preview(_) => format!(
+                "  {}: {name}: run with --create-refs to generate it",
+                "MISSING REFERENCE".yellow()
+            ),
+            RunMode::UpdateRefs | RunMode::CreateMissingRefs => format!(
+                "  {}: {name}: its reference was not written - fix the failure reported \
+                 above for this test's first source, which is the one that writes it",
+                "MISSING REFERENCE".yellow()
+            ),
+        }),
         // Verbose-only: an override set is *expected* to be partial, so on a big one
         // these would drown the failures that are the point of the run.
         TestOutcome::NotInReferenceSet => {

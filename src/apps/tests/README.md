@@ -100,7 +100,7 @@ What that rule is *not* is licence to edit an input until it agrees. OBJ sits ou
 Two consequences worth knowing:
 
 - **Every key a variant overrides must exist in every source** (an unmatched key is a hard error). A source that ignored one would render two variants identically while they are compared against two different references. A variable a *single* source declares privately is fine - just keep it out of `config.json5`, the way `load_image`'s `test_from_variable` does.
-- **In the write modes only the first source writes** the shared reference; the others are immediately compared against what it wrote, so `--update-refs` reports a disagreement between sources rather than silently keeping whichever ran last.
+- **In the write modes only the first source writes** the shared reference; the others are immediately compared against what it wrote, so `--update-refs` reports a disagreement between sources rather than silently keeping whichever ran last. A frame `--create-refs` skips because it already has a usable reference is skipped for *every* source, so no source is ever compared against a reference the run did not itself write.
 
 Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a failure says which one broke; references never do.
 
