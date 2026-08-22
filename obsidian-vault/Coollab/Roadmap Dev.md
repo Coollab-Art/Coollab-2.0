@@ -1,8 +1,5 @@
 ## Tests
 
-- when several refs from our source are not the same, do we dump all of them in tmp ?
-- and it seems to be a bug , when you try to --create-refs for a multisource test it says ref does not exist and you should create it with --create-refs
-
 - setup tests for all the new features
   - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
@@ -154,9 +151,9 @@ pub type OpComputePass = OpComputePassDesc;
 - Debug Option is just a Variable in a blackboard ? (probably not the main blackboard, but another on the side) We can reuse the Even type for buttons Debug Opt, and Boolean for toggle Debug Opts
 - read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
-- Revisit the guideline saying we should both debug_assert then return an Err, it's annoying sometimes
 - setup proper error handling system
 - maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
+	- the editor has no error-surfacing UI at all: everything goes to `tracing`. An internal error (`utils::is_internal`) should be visibly distinguishable from a user error
 - `dir_has_entries` should return an internal error when dir is not found / no right to read
 - always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
 - "debug options" system (claude should feel free to create some, also it can use them for debugging (need a way to enable / disable them programmatically) Claude should know the list of them to know the debugging tools available to it when it needs to debug something) ((cf `69-MCP - HTTP - AI Agent Integration.md`))

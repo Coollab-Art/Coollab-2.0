@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hasher};
 use tracing::debug;
-use utils::Error;
+use utils::{Error, internal};
 use values::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -167,12 +167,10 @@ impl Uniform {
 /// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
 fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
     let mismatch = || -> Error {
-        let message = format!(
-            "a {} value reached a uniform field declared '{shader_type}' (compiler bug: a conversion was skipped)",
+        internal!(
+            "a {} value reached a uniform field declared '{shader_type}' - a conversion was skipped",
             value.variant_name()
-        );
-        debug_assert!(false, "{message}");
-        Error::from(message)
+        )
     };
     match shader_type {
         ShaderType::Float => {
@@ -318,6 +316,7 @@ fn as_shader_uint(value: i64) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use utils::is_internal;
 
     fn bytes_of(value: &Value, shader_type: ShaderType) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
@@ -372,7 +371,13 @@ mod tests {
         // Each column is 3 values then a zero pad.
         assert_eq!(floats, vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]);
     }
+
+    /// A wrong-kind value is a compiler bug (`connect_uniforms`' pin type check
+    /// is what prevents it), so it must degrade to an internal error instead of
+    /// encoding garbage into the buffer.
+    #[test]
+    fn a_wrong_kind_value_is_an_internal_error() {
+        let error = bytes_of(&Value::Bool(BoolValue(true)), ShaderType::Mat3).unwrap_err();
+        assert!(is_internal(&error));
+    }
 }
-// No test for a wrong-kind value: that path is a compiler bug and trips a
-// `debug_assert!`, so it cannot be exercised in a debug test run. The pin type
-// check in `connect_uniforms` is what actually prevents it.

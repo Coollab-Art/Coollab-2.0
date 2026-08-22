@@ -16,6 +16,16 @@ Ou trop technique pour un premier post ? Ptet le merge avec ISF pour alléger un
 
 ## Text renderer
 
+## Our Roadmap
+
+- ✅ Build the engine
+- 🚧 UI (tease the cool new node library UI ? Or in a separate post?)
+- 📝 Beta
+- 📝 VJing UI, switcher
+- 📝 Re-build v1 graph feature
+
+(explain we are re-doing everything in Rust, so everything has to be re-done (UI, v1 graph), but that's what we want anyways because we are improving everything, redesigning better with the experience we have)
+
 ## Showcase the team
 
 Make one post per member, where they briefly say who they are and what they do.

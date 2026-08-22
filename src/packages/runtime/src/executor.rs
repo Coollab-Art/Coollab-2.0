@@ -332,14 +332,15 @@ impl Runtime {
     }
 
     /// Call once per frame, before rendering.
-    pub fn update_variables(&mut self, variables: &mut dyn VariableStore) {
+    pub fn update_variables(&mut self, variables: &mut dyn VariableStore) -> Result<()> {
         // See `65-Time and FrameIndex Variable Types.md`.
         let real_delta_time = self.compute_real_delta_time();
-        Self::update_time(variables, real_delta_time);
+        Self::update_time(variables, real_delta_time)?;
         Self::update_frame_index(variables);
         Self::update_date(variables);
         self.sequence.on_before_frame(variables);
         // TODO(Runtime) Event
+        Ok(())
     }
 
     /// Returns 0 on the first call. Result is in nanoseconds.
@@ -354,7 +355,10 @@ impl Runtime {
     }
 
     #[instrument(skip(variables))]
-    fn update_time(variables: &mut dyn VariableStore, real_delta_time_in_nanoseconds: i64) {
+    fn update_time(
+        variables: &mut dyn VariableStore,
+        real_delta_time_in_nanoseconds: i64,
+    ) -> Result<()> {
         let global_time_speed = match variables.get(VariableIdRef::new(
             crate::system_variables::GLOBAL_TIME_SPEED_ID,
         )) {
@@ -362,12 +366,13 @@ impl Runtime {
                 value: ValueWithMetadata::Float(value, _),
                 ..
             }) => value.0,
+            // A setup error, not a bug on our side: whoever owns the blackboard
+            // must seed it before driving time.
             _ => {
-                debug_assert!(
-                    false,
-                    "global_time_speed system variable missing or wrong type - the blackboard owner must register it via register_system_variables"
+                return Err(
+                    "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
+                        .into(),
                 );
-                1.0
             }
         };
 
@@ -398,6 +403,7 @@ impl Runtime {
                 );
             }
         });
+        Ok(())
     }
 
     fn update_frame_index(variables: &mut dyn VariableStore) {

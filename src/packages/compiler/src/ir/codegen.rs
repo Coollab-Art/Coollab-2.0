@@ -16,7 +16,7 @@ use crate::ir;
 use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use utils::Result;
+use utils::{Result, internal};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
@@ -107,11 +107,12 @@ impl Codegen {
                 output: pin.output,
             }),
             GeneratedNode::Single(reference) => {
-                debug_assert!(
-                    pin.output == 0,
-                    "single-output producer addressed at output {} (compiler bug)",
-                    pin.output
-                );
+                if pin.output != 0 {
+                    return Err(internal!(
+                        "single-output producer addressed at output {}",
+                        pin.output
+                    ));
+                }
                 Ok(reference)
             }
         }

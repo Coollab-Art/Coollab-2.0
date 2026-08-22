@@ -4,7 +4,7 @@
 
 use super::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use super::ast_helpers::is_varying_storage;
-use utils::Result;
+use utils::{Result, internal};
 
 /// Which foreign-GLSL fixes to apply, passed to [`apply_foreign_glsl_fixes`]. No
 /// `Default` is deliberate: each field is an explicit choice (see `79-GLSL AST.md`).
@@ -26,7 +26,6 @@ pub fn apply_foreign_glsl_fixes(
     stage: naga::ShaderStage,
     fixes: ForeignGlslFixes,
 ) -> Result<()> {
-    // TODO(Error) since this is a dev bug, it shouldn't be reported as a Result, but maybe as a panic instead or something similar ?
     if fixes.opengl_to_vulkan {
         opengl_to_vulkan(translation_unit, stage);
     }
@@ -85,8 +84,10 @@ pub fn rewrite_varyings(
     let direction = match stage {
         naga::ShaderStage::Fragment => glsl_ast::StorageQualifierData::In,
         naga::ShaderStage::Vertex => glsl_ast::StorageQualifierData::Out,
-        _ => {
-            return Err("Varyings only apply to vertex/fragment shaders, not this stage.".into()); // TODO(Error) give the name of the stage
+        stage => {
+            return Err(internal!(
+                "varyings only apply to vertex/fragment shaders, not to {stage:?}"
+            ));
         }
     };
 

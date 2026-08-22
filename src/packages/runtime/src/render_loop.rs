@@ -150,7 +150,10 @@ fn run(
                 // See `60-Lock Contention and Image Preloading.md`.
                 let bb_snapshot = if config.is_time_driver {
                     let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-                    rt.update_variables(&mut *bb);
+                    if let Err(error) = rt.update_variables(&mut *bb) {
+                        // Keep rendering: a frame with stale time beats a frozen window.
+                        tracing::error!("Variable update error: {error}");
+                    }
                     bb.clone()
                 } else {
                     let bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());

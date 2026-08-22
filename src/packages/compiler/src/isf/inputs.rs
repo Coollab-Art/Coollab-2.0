@@ -15,6 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 use utils::Result;
 use utils::contains_keyword;
+use utils::internal;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -465,7 +466,7 @@ pub(super) fn input_pin_of_isf_input(
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
 /// Image/audio variants are handled as texture nodes elsewhere and must not reach
-/// here (the caller filters them out) - guarded with `debug_assert` + `Err`.
+/// here (the caller filters them out).
 fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadata> {
     Ok(match meta {
         isf::Metadata::Float {
@@ -548,11 +549,9 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
         isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
             // Handled as texture nodes, not value input ports - the caller filters
             // these out before calling here.
-            debug_assert!(
-                false,
+            return Err(internal!(
                 "value_metadata_from_isf_metadata called with an image/audio input"
-            );
-            return Err("image and audio inputs are not value inputs".into());
+            ));
         }
     })
 }

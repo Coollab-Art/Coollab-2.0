@@ -3,6 +3,7 @@ use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_
 use crate::prelude::*;
 use image::GenericImageView;
 use std::sync::Mutex;
+use utils::internal;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ColorSpace {
@@ -344,8 +345,9 @@ impl ImageData {
             cache.push(texture.clone());
             return Ok(texture);
         }
-        debug_assert!(false, "ImageData has no data at all (neither cpu nor gpu)");
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     /// Returns a GPU texture in the exact requested format
@@ -375,8 +377,9 @@ impl ImageData {
             // TODO(Image) proper GPU->GPU format conversion via a blit render pass
             todo!()
         }
-        debug_assert!(false, "ImageData has no data at all (neither cpu nor gpu)");
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     /// Returns an RGBA8 image, downloading from GPU if necessary.

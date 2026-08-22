@@ -38,7 +38,7 @@ pub(super) fn produce_up_to_target_frame(
     benchmark: bool,
 ) -> Result<(Produced, Option<Duration>)> {
     let advance = |runtime: &mut Runtime, blackboard: &mut Blackboard| -> Result<()> {
-        runtime.update_variables(blackboard);
+        runtime.update_variables(blackboard)?;
         match render_size {
             Some(render_size) => {
                 runtime.render(blackboard, render_size)?;
@@ -56,7 +56,7 @@ pub(super) fn produce_up_to_target_frame(
         *current_frame += 1;
     }
 
-    runtime.update_variables(blackboard);
+    runtime.update_variables(blackboard)?;
     let start = benchmark.then(Instant::now);
     let produced = match render_size {
         Some(render_size) => {
