@@ -1,3 +1,10 @@
+### Final rush
+
+- blog article
+- fix the PR? Some meshes don't render properly after decompression?
+- take notes about all the next steps?
+- many small fixes ?
+
 ### Features
 
 - [[Ambient Occlusion]]
