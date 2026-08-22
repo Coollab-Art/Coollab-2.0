@@ -40,10 +40,10 @@ impl Operation for OpImageSizeComponentDesc {
             .into());
         };
         let component = match self.component {
-            ImageSizeComponent::Width => size.0.width,
-            ImageSizeComponent::Height => size.0.height,
+            ImageSizeComponent::Width => size.0.width(),
+            ImageSizeComponent::Height => size.0.height(),
         };
-        Ok(vec![Data::Value(Value::Uint(UintValue(component)))])
+        Ok(vec![Data::Value(Value::Int(IntValue(component.into())))])
     }
 
     fn kind(&self) -> OpKind {

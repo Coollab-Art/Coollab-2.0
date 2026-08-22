@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct FrameIndexValue {
-    frame_index: i32,
+    frame_index: i64,
     /// Tracks whether this variable has been updated at least once.
     /// Used to skip the first increment so the first frame sees frame_index=0 (ISF spec).
     /// Also reset to false by Switcher on scene change.
@@ -17,11 +17,11 @@ impl FrameIndexValue {
         has_been_updated: false,
     };
 
-    pub fn frame_index(&self) -> i32 {
+    pub fn frame_index(&self) -> i64 {
         self.frame_index
     }
 
-    pub fn set_frame_index(&mut self, value: i32) {
+    pub fn set_frame_index(&mut self, value: i64) {
         self.frame_index = value;
     }
 

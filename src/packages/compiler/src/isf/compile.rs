@@ -241,7 +241,7 @@ struct ShaderCodeBuildOutput {
     code_builder: ShaderCodeBuilder,
     uniforms: UniformProducers,
     shared_image_entries: Vec<SharedImageEntry>,
-    /// The boundary-port producer of each value input, keyed by the name the
+    /// The producer connected to each value input pin, keyed by the name the
     /// shader code (and render-size expressions) use.
     value_input_producers: HashMap<String, OutputPin<TypedAtConstruction>>,
 }

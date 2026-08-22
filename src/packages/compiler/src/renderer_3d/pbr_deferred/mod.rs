@@ -1,8 +1,8 @@
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnAllInOneComputePass, DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnConstantSampler,
-    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, NO_ANISOTROPY,
+    DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{
@@ -21,7 +21,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, ImageSizeValue, PathValue, UintValue, Vec4Value};
+use values::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -47,9 +47,9 @@ struct IblResources {
     brdf_lut_sampler: OutputPin<DtySampler>,
 }
 
-/// Deferred PBR: one G-buffer `DtnAllInOneMeshPass` per mesh writing albedo / normal
+/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
 /// / composite plus depth, followed by SSAO compute and blur passes, then a single
-/// `DtnAllInOneFullscreenPass` accumulating light into the composite target. Outputs the lit image.
+/// `DtnFullscreenPass` accumulating light into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
@@ -112,13 +112,12 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let irradiance_image = {
             let mut pass = DtnAllInOneComputePass::new(include_str!("./irradiance_compute.wgsl"))?;
             pass.label = Some("IBL Irradiance Compute".into());
-            let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize {
-                width: 64,
-                height: 32,
-            })));
+            let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(
+                utils::ImageSize::new(64, 32)?,
+            )));
             pass.output_size.connect(irr_size);
-            let count_x = graph.add_node(DtnConstant::new(UintValue(64)));
-            let count_y = graph.add_node(DtnConstant::new(UintValue(32)));
+            let count_x = graph.add_node(DtnConstant::new(IntValue(64)));
+            let count_y = graph.add_node(DtnConstant::new(IntValue(32)));
             pass.invocation_count_x.connect(count_x);
             pass.set_invocation_count_y(count_y);
             pass.input_pin("t_environment")?.connect(env_image)?;
@@ -141,15 +140,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         let mut prefiltered_images = Vec::new();
         let prefilter_wgsl = include_str!("./prefilter_compute.wgsl");
-        let prefilter_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize {
-            width: 256,
-            height: 128,
-        })));
-        let pf_count_x = graph.add_node(DtnConstant::new(UintValue(256)));
-        let pf_count_y = graph.add_node(DtnConstant::new(UintValue(128)));
+        let prefilter_size = graph.add_node(DtnConstant::new(ImageSizeValue(
+            utils::ImageSize::new(256, 128)?,
+        )));
+        let pf_count_x = graph.add_node(DtnConstant::new(IntValue(256)));
+        let pf_count_y = graph.add_node(DtnConstant::new(IntValue(128)));
 
         for i in 0..5 {
-            let roughness = (i as f32) / 4.0;
+            let roughness = (i as f64) / 4.0;
             let mut pass = DtnAllInOneComputePass::new(prefilter_wgsl)?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size.connect(prefilter_size);
@@ -216,7 +214,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             }
         }
 
-        let mut pass_template = DtnAllInOneMeshPass::new(
+        let mut pass_template = DtnMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
         )?;
@@ -284,12 +282,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             connect_material(graph, &mut pass, mesh, render_size)?;
 
             let vertex_count = mesh.vertex_count();
-            pass.add_vertex_buffer(
+            pass.add_baked_vertex_buffer(
+                graph,
                 &["position"],
                 wgpu::VertexStepMode::Vertex,
                 mesh.positions.clone(),
             )?;
-            pass.add_vertex_buffer(
+            pass.add_baked_vertex_buffer(
+                graph,
                 &["normal"],
                 wgpu::VertexStepMode::Vertex,
                 mesh.normals.clone(),
@@ -300,9 +300,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 ("bitangent", mesh.bitangents.clone(), 3),
             ] {
                 let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
-                pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
+                pass.add_baked_vertex_buffer(
+                    graph,
+                    &[attribute],
+                    wgpu::VertexStepMode::Vertex,
+                    data,
+                )?;
             }
-            pass.indices = mesh.indices.clone();
+            if let Some(indices) = mesh.indices.clone() {
+                pass.set_baked_indices(graph, indices);
+            }
 
             previous_pass = Some(graph.add_node(pass)?);
         }
@@ -341,7 +348,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let ssao_frag = include_str!("./ssao_fragment.wgsl")
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
-        let mut ssao_pass = DtnAllInOneFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
+        let mut ssao_pass = DtnFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
         ssao_pass.label = Some("SSAO Compute".into());
         ssao_pass.render_size.connect(render_size);
         ssao_pass.input_pin("t_world_position")?.connect(gbuffer.output_pin_named("world_position")?)?;
@@ -357,7 +364,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ssao_pass.input_pin("radius")?.connect(ao_radius)?;
         ssao_pass.input_pin("bias")?.connect(ao_bias)?;
         ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
-        let kernel_size_val = graph.add_node(DtnConstant::new(UintValue(ssao_kernel_size as u32)));
+        let kernel_size_val = graph.add_node(DtnConstant::new(IntValue(ssao_kernel_size as i64)));
         ssao_pass.input_pin("kernel_size")?.connect(kernel_size_val)?;
         let ssao_attachment = {
             let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
@@ -368,7 +375,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ssao_pass.color_attachment.connect(ssao_attachment);
         let ssao_image = graph.add_node(ssao_pass)?;
 
-        let mut blur_pass = DtnAllInOneFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), wgpu::TextureFormat::R8Unorm)?;
+        let mut blur_pass = DtnFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), wgpu::TextureFormat::R8Unorm)?;
         blur_pass.label = Some("SSAO Blur".into());
         blur_pass.render_size.connect(render_size);
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
@@ -414,7 +421,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let combined_frag = format!("{}\n{}", pbr_funcs, forward_frag);
 
             let mut forward_template =
-                DtnAllInOneMeshPass::new(include_str!("./gbuffer_vertex.wgsl"), &combined_frag)?;
+                DtnMeshPass::new(include_str!("./gbuffer_vertex.wgsl"), &combined_frag)?;
             forward_template.primitive_state = wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 polygon_mode: wgpu::PolygonMode::Fill,
@@ -482,23 +489,23 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 // Bind dynamic lights for forward pass
                 for (li, l) in self.model_data.lights.iter().enumerate() {
-                    let type_val = UintValue(l.light_type);
-                    let pos_val = Vec4Value(glam::Vec4::new(
+                    let type_val = IntValue(l.light_type.into());
+                    let pos_val = vec4_value(glam::Vec4::new(
                         l.position[0],
                         l.position[1],
                         l.position[2],
                         0.0,
                     ));
-                    let dir_val = Vec4Value(glam::Vec4::new(
+                    let dir_val = vec4_value(glam::Vec4::new(
                         l.direction[0],
                         l.direction[1],
                         l.direction[2],
                         0.0,
                     ));
                     let color_val =
-                        Vec4Value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-                    let range_val = FloatValue(l.range);
-                    let angles_val = Vec4Value(glam::Vec4::new(
+                        vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
+                    let range_val = FloatValue(l.range.into());
+                    let angles_val = vec4_value(glam::Vec4::new(
                         l.inner_cone_angle,
                         l.outer_cone_angle,
                         0.0,
@@ -520,12 +527,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
 
                 let vertex_count = mesh.vertex_count();
-                pass.add_vertex_buffer(
+                pass.add_baked_vertex_buffer(
+                    graph,
                     &["position"],
                     wgpu::VertexStepMode::Vertex,
                     mesh.positions.clone(),
                 )?;
-                pass.add_vertex_buffer(
+                pass.add_baked_vertex_buffer(
+                    graph,
                     &["normal"],
                     wgpu::VertexStepMode::Vertex,
                     mesh.normals.clone(),
@@ -536,9 +545,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     ("bitangent", mesh.bitangents.clone(), 3),
                 ] {
                     let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
-                    pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
+                    pass.add_baked_vertex_buffer(
+                        graph,
+                        &[attribute],
+                        wgpu::VertexStepMode::Vertex,
+                        data,
+                    )?;
                 }
-                pass.indices = mesh.indices.clone();
+                if let Some(indices) = mesh.indices.clone() {
+                    pass.set_baked_indices(graph, indices);
+                }
 
                 let executed_pass = graph.add_node(pass)?;
                 current_image = executed_pass.output_pin_named("composite")?;
@@ -621,7 +637,7 @@ fn skybox_pass(
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass =
-        DtnAllInOneFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE_FORMAT)?;
+        DtnFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Skybox".into());
     pass.render_size.connect(render_size);
     pass.input_pin("t_lit")?.connect(lit_image)?;
@@ -632,7 +648,7 @@ fn skybox_pass(
     pass.input_pin("render_skybox")?.connect(convert_to_if_needed(
         graph,
         render_skybox,
-        DataType::Uint,
+        DataType::Int,
     )?)?;
 
     let composite = {
@@ -654,7 +670,7 @@ fn tonemapping_pass(
     linear_image: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass =
-        DtnAllInOneFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
+        DtnFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Tonemapping".into());
     pass.render_size.connect(render_size);
     pass.input_pin("t_linear")?.connect(linear_image)?;
@@ -693,7 +709,7 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = DtnAllInOneFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -738,22 +754,22 @@ fn lighting_pass(
 
     // Feed lights to the lighting pass
     for (i, l) in lights.iter().enumerate() {
-        let type_val = UintValue(l.light_type);
-        let pos_val = Vec4Value(glam::Vec4::new(
+        let type_val = IntValue(l.light_type.into());
+        let pos_val = vec4_value(glam::Vec4::new(
             l.position[0],
             l.position[1],
             l.position[2],
             0.0,
         ));
-        let dir_val = Vec4Value(glam::Vec4::new(
+        let dir_val = vec4_value(glam::Vec4::new(
             l.direction[0],
             l.direction[1],
             l.direction[2],
             0.0,
         ));
-        let color_val = Vec4Value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-        let range_val = FloatValue(l.range);
-        let angles_val = Vec4Value(glam::Vec4::new(
+        let color_val = vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
+        let range_val = FloatValue(l.range.into());
+        let angles_val = vec4_value(glam::Vec4::new(
             l.inner_cone_angle,
             l.outer_cone_angle,
             0.0,
@@ -794,7 +810,7 @@ fn lighting_pass(
 
 fn connect_material(
     graph: &mut IrGraph,
-    pass: &mut DtnAllInOneMeshPass,
+    pass: &mut DtnMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<()> {
@@ -804,21 +820,21 @@ fn connect_material(
     // own type - a Color would need an explicit convert node in between.
     pass.input_pin("base_color")?
         .connect(
-            graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::from_array(
+            graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::from_array(
                 material.base_color,
             )))),
         )?;
     pass.input_pin("emissive")?
-        .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::new(
+        .connect(graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::new(
             material.emissive[0],
             material.emissive[1],
             material.emissive[2],
             1.0,
         )))))?;
     pass.input_pin("metallic")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic.into()))))?;
     pass.input_pin("roughness")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness.into()))))?;
 
     let mut flags: u32 = 0;
     if material.unlit {
@@ -831,11 +847,13 @@ fn connect_material(
         flags |= 4;
     }
     pass.input_pin("flags")?
-        .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
+        .connect(graph.add_node(DtnConstant::new(IntValue(flags.into()))))?;
     pass.input_pin("alpha_cutoff")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff.into()))))?;
     pass.input_pin("occlusion_strength")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.occlusion_strength))))?;
+        .connect(graph.add_node(DtnConstant::new(FloatValue(
+            material.occlusion_strength.into(),
+        ))))?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
@@ -911,4 +929,10 @@ fn flat_fallback_image(
     flat.color.connect(graph.add_node(DtnConstant::new(color)));
     flat.size.connect(render_size);
     graph.add_node(flat)
+}
+
+/// Model data is f32 (that is what the importer produces), while the value
+/// vocabulary is f64 - widen at this one boundary.
+fn vec4_value(value: glam::Vec4) -> Vec4Value {
+    Vec4Value(value.as_dvec4())
 }

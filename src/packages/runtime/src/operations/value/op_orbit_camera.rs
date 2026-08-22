@@ -46,16 +46,16 @@ impl Operation for OpOrbitCameraDesc {
         let phi_rad = orbit.z.to_radians();
 
         let radius_sin_phi = radius * phi_rad.sin();
-        let eye = glam::Vec3::new(
+        let eye = glam::DVec3::new(
             radius_sin_phi * theta_rad.sin() + target.x,
             radius * phi_rad.cos() + target.y,
             radius_sin_phi * theta_rad.cos() + target.z,
         );
 
-        let aspect = render_size.0.width as f32 / render_size.0.height as f32;
-        let fov_y = 45.0_f32.to_radians();
-        let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::Y);
-        let proj = glam::Mat4::perspective_rh(fov_y, aspect, 0.001, 10000.0);
+        let aspect = render_size.0.width() as f64 / render_size.0.height() as f64;
+        let fov_y = 45.0_f64.to_radians();
+        let view = glam::DMat4::look_at_rh(eye, target, glam::DVec3::Y);
+        let proj = glam::DMat4::perspective_rh(fov_y, aspect, 0.001, 10000.0);
         let view_proj = proj * view;
 
         let inv_view_proj = view_proj.inverse();

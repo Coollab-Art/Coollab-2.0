@@ -38,14 +38,14 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         // now (matches ISF). Make it a config field on the desc when a use case
         // wants a different layout (one row, interleaved, transposed, ...).
         let (width, height) = (buffer.num_samples(), buffer.num_channels());
-        if width == 0 || height == 0 {
-            return Err("MultiChannelBufferToImage: buffer has no data".into());
-        }
+        let size = ImageSize::new(width, height).map_err(|error| {
+            format!("MultiChannelBufferToImage: the buffer has no data ({error})")
+        })?;
 
         let texture = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
             &TextureSpec {
-                size: ImageSize { width, height },
+                size,
                 format: wgpu::TextureFormat::R32Float,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 mip_level_count: 1,

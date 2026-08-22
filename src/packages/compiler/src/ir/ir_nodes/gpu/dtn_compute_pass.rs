@@ -50,10 +50,10 @@ pub struct DtnComputePass {
     /// Each one's name becomes the matching output pin's name.
     #[data_node(pin_in = "size")]
     pub(crate) storage_outputs: Vec<StorageOutputSlot>,
-    pub workgroup_count_x: InputPin<DtyUint>,
+    pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
-    pub(crate) workgroup_count_y: Option<InputPin<DtyUint>>,
-    pub(crate) workgroup_count_z: Option<InputPin<DtyUint>>,
+    pub(crate) workgroup_count_y: Option<InputPin<DtyInt>>,
+    pub(crate) workgroup_count_z: Option<InputPin<DtyInt>>,
 }
 
 impl DtnComputePass {

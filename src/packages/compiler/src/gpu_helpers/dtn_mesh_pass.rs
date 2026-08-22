@@ -3,14 +3,14 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, VertexAttributes};
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyUint, ShaderStage,
+    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyIndexBuffer, DtyInt,
+    DtyVertexBuffer, IndexData, ShaderStage,
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::UintValue;
 
 /// One draw of one mesh, as a composite node - the vertex-buffer sibling of
-/// `DtnAllInOneFullscreenPass`. `new` reflects both shader stages: the bind-group
+/// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
 /// interface becomes one flat, name-addressed pin per shader entry (a texture, a
 /// sampler, or an individual uniform-buffer field, reached through the inherited
 /// `DataNode::input_pin(name)`), the vertex stage's `@location` inputs become the
@@ -21,7 +21,7 @@ use values::prelude::UintValue;
 /// It also builds the pipeline, layouts and bind groups it needs, but it is named
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
-/// let mut pass = DtnAllInOneMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+/// let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
 /// pass.render_size.connect(render_size);
 /// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
@@ -30,7 +30,7 @@ use values::prelude::UintValue;
 /// ```
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
-pub struct DtnAllInOneMeshPass {
+pub struct DtnMeshPass {
     pub label: Option<String>,
     /// Defaults to filled triangles, no culling.
     pub primitive_state: wgpu::PrimitiveState,
@@ -49,11 +49,11 @@ pub struct DtnAllInOneMeshPass {
     /// The drawn range. All four absent by default, and the pass then draws
     /// every vertex and instance its buffers hold; connect one to draw a
     /// sub-range, or to animate it from a variable.
-    pub(crate) vertex_start: Option<InputPin<DtyUint>>,
-    pub(crate) vertex_end: Option<InputPin<DtyUint>>,
-    pub(crate) instance_start: Option<InputPin<DtyUint>>,
-    pub(crate) instance_end: Option<InputPin<DtyUint>>,
-    pub indices: Option<Vec<u32>>,
+    pub(crate) vertex_start: Option<InputPin<DtyInt>>,
+    pub(crate) vertex_end: Option<InputPin<DtyInt>>,
+    pub(crate) instance_start: Option<InputPin<DtyInt>>,
+    pub(crate) instance_end: Option<InputPin<DtyInt>>,
+    pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     vertex_wgsl: String,
     fragment_wgsl: String,
     interface: ShaderInterface,
@@ -62,7 +62,8 @@ pub struct DtnAllInOneMeshPass {
     /// In `add_vertex_buffer` order, which is the slot each buffer binds at: the
     /// pipeline's layouts and the pass's buffers are both built from this one
     /// list, so the two cannot fall out of step.
-    vertex_buffers: Vec<VertexBufferSpec>,
+    #[data_node(pin_in = "buffer")]
+    vertex_buffers: Vec<VertexBufferSlot>,
     /// The fragment stage's `@location` outputs - the color targets this pass
     /// must feed, and what `add_color_target` resolves a name against.
     color_outputs: ColorOutputs,
@@ -75,11 +76,11 @@ pub struct DtnAllInOneMeshPass {
 }
 
 #[derive(Debug, Clone)]
-struct VertexBufferSpec {
+struct VertexBufferSlot {
     /// Indices into `vertex_attributes`.
     attributes: Vec<usize>,
     step_mode: wgpu::VertexStepMode,
-    data: Vec<f32>,
+    buffer: InputPin<DtyVertexBuffer>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,7 +91,7 @@ struct ColorTarget {
     attachment: InputPin<DtyColorAttachment>,
 }
 
-impl DtnAllInOneMeshPass {
+impl DtnMeshPass {
     /// Reflects both stages into the pass's pins - see the type's docs. Errs if
     /// either shader doesn't compile, if the vertex stage declares an input this
     /// can't feed from a float buffer, or if two shader entries flatten to the
@@ -111,12 +112,11 @@ impl DtnAllInOneMeshPass {
             Self::DECLARED_PIN_NAMES,
         )?;
 
-        Ok(dtn_all_in_one_mesh_pass_with_pins!({
+        Ok(dtn_mesh_pass_with_pins!({
             label: None,
             primitive_state: wgpu::PrimitiveState::default(),
             depth_stencil_state: None,
             inputs,
-            indices: None,
             vertex_wgsl: vertex_wgsl.to_owned(),
             fragment_wgsl: fragment_wgsl.to_owned(),
             interface,
@@ -201,7 +201,8 @@ impl DtnAllInOneMeshPass {
     /// Feed one vertex buffer, holding `attributes` interleaved in the order
     /// given - a single name for the common one-attribute-per-buffer case.
     /// Offsets and stride are derived from the attributes' reflected component
-    /// counts.
+    /// counts, and the buffer states its own element count, so nothing here
+    /// needs to know how the data is packed in memory.
     ///
     /// Errs on an empty list, an attribute the shader doesn't declare, or one
     /// already fed by another buffer.
@@ -209,8 +210,65 @@ impl DtnAllInOneMeshPass {
         &mut self,
         attributes: &[&str],
         step_mode: wgpu::VertexStepMode,
+        producer: OutputPin<DtyVertexBuffer>,
+    ) -> Result<()> {
+        let attributes = self.verified_attributes(attributes)?;
+        self.push_vertex_buffer(attributes, step_mode, producer);
+        Ok(())
+    }
+
+    /// The per-frame `add_vertex_buffer` with names already resolved, so the baked
+    /// path can resolve once and reuse the indices to derive its element count.
+    fn push_vertex_buffer(
+        &mut self,
+        attributes: Vec<usize>,
+        step_mode: wgpu::VertexStepMode,
+        producer: OutputPin<DtyVertexBuffer>,
+    ) {
+        let mut buffer = InputPin::new(self.vertex_attributes.names(&attributes));
+        buffer.connect(producer);
+        self.vertex_buffers.push(VertexBufferSlot {
+            attributes,
+            step_mode,
+            buffer,
+        });
+    }
+
+    /// Feed one vertex buffer from data baked into the graph: builds the
+    /// `DtnVertexBuffer` holding it, with the element count the shader's declared
+    /// attribute widths imply, and connects it.
+    ///
+    /// This is the only thing the baked path needs that a caller cannot do
+    /// itself - the reflection that turns `data.len()` into an element count
+    /// lives here - which is why it is a method taking a graph rather than a
+    /// separate node. Errs on the same three things `add_vertex_buffer` does,
+    /// plus data the attributes' widths do not divide.
+    pub fn add_baked_vertex_buffer(
+        &mut self,
+        graph: &mut impl GraphBuilder,
+        attributes: &[&str],
+        step_mode: wgpu::VertexStepMode,
         data: Vec<f32>,
     ) -> Result<()> {
+        let attributes = self.verified_attributes(attributes)?;
+        let element_count = self.vertex_attributes.element_count(&attributes, &data)?;
+        let mut vertex_buffer = DtnVertexBuffer::new(data, element_count);
+        vertex_buffer.label = Some(self.vertex_attributes.names(&attributes));
+        let producer = graph.add_node(vertex_buffer);
+        self.push_vertex_buffer(attributes, step_mode, producer);
+        Ok(())
+    }
+
+    /// Indices baked into the graph, as the counterpart to `set_index_buffer`.
+    pub fn set_baked_indices(&mut self, graph: &mut impl GraphBuilder, indices: IndexData) {
+        let mut index_buffer = DtnIndexBuffer::new(indices);
+        index_buffer.label = self.label.clone();
+        self.set_index_buffer(graph.add_node(index_buffer));
+    }
+
+    /// Attribute names to indices, rejecting a name the shader doesn't declare
+    /// and one another buffer already feeds - shared by both entry points.
+    fn verified_attributes(&self, attributes: &[&str]) -> Result<Vec<usize>> {
         let attributes = self.vertex_attributes.resolve(attributes)?;
         for index in &attributes {
             if self
@@ -225,13 +283,7 @@ impl DtnAllInOneMeshPass {
                 .into());
             }
         }
-
-        self.vertex_buffers.push(VertexBufferSpec {
-            attributes,
-            step_mode,
-            data,
-        });
-        Ok(())
+        Ok(attributes)
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -254,7 +306,7 @@ impl DtnAllInOneMeshPass {
     }
 }
 
-impl TypedDataNode for DtnAllInOneMeshPass {
+impl TypedDataNode for DtnMeshPass {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Mesh Pass").to_owned();
@@ -285,11 +337,7 @@ impl TypedDataNode for DtnAllInOneMeshPass {
         // whatever the fragment shader declared at `@location(N)`.
         let color_order = self.verified_color_order()?;
 
-        let counts = verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
-        let element_count = match &self.indices {
-            Some(indices) => indices.len() as u32,
-            None => counts.vertices,
-        };
+        verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
 
         // A render pass writes through attachments, never storage textures, so
         // the reflected storage list is always empty here.
@@ -300,7 +348,7 @@ impl TypedDataNode for DtnAllInOneMeshPass {
         // TODO(Compiler) a renderer chaining one pass per mesh gets one copy of
         // these per mesh - identical shader modules, layouts and pipeline, since
         // only the buffers and material differ. Deduplicating identical nodes
-        // belongs in the optimize phase (it would serve DtnAllInOneFullscreenPass too),
+        // belongs in the optimize phase (it would serve DtnFullscreenPass too),
         // not in a "share your pipeline" knob on this node.
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
@@ -349,41 +397,28 @@ impl TypedDataNode for DtnAllInOneMeshPass {
             }
             // Same list the layouts came from, so the Nth buffer binds the slot
             // the Nth layout describes.
-            for buffer in self.vertex_buffers {
-                let mut vertex_buffer = DtnVertexBuffer::new();
-                vertex_buffer.label = Some(self.vertex_attributes.names(&buffer.attributes));
-                vertex_buffer.data = buffer.data;
-                let vertex_buffer = graph.add_node(vertex_buffer);
-                render_pass.add_vertex_buffer(vertex_buffer);
+            for slot in self.vertex_buffers {
+                render_pass.add_vertex_buffer(slot.buffer.require_producer()?);
             }
-            if let Some(indices) = self.indices {
-                let mut index_buffer = DtnIndexBuffer::new();
-                index_buffer.label = Some(label_prefix);
-                index_buffer.data = indices;
-                render_pass.set_index_buffer(graph.add_node(index_buffer));
+            if let Some(pin) = self.index_buffer {
+                render_pass.set_index_buffer(pin.require_producer()?);
             }
 
+            // Each draw-range pin is forwarded only when the caller added it.
+            // Absent means "everything the buffers hold", which the pass resolves
+            // at execute from the counts the buffers carry - so there is no count
+            // to compute, and nothing here to get wrong.
             if let Some(pin) = self.vertex_start {
                 render_pass.set_vertex_start(draw_range_producer(&pin)?);
             }
-            render_pass.vertex_end.connect(match self.vertex_end {
-                Some(pin) => draw_range_producer(&pin)?,
-                None => graph.add_node(DtnConstant::new(UintValue(element_count))),
-            });
+            if let Some(pin) = self.vertex_end {
+                render_pass.set_vertex_end(draw_range_producer(&pin)?);
+            }
             if let Some(pin) = self.instance_start {
                 render_pass.set_instance_start(draw_range_producer(&pin)?);
             }
-            match (self.instance_end, counts.instances) {
-                (Some(pin), _) => {
-                    render_pass.set_instance_end(draw_range_producer(&pin)?);
-                }
-                (None, Some(instances)) => {
-                    render_pass
-                        .set_instance_end(graph.add_node(DtnConstant::new(UintValue(instances))));
-                }
-                // No instanced buffer and no override: leave it absent, and the
-                // pass draws its single implicit instance.
-                (None, None) => {}
+            if let Some(pin) = self.instance_end {
+                render_pass.set_instance_end(draw_range_producer(&pin)?);
             }
 
             graph.add_node(render_pass)
@@ -395,7 +430,7 @@ impl TypedDataNode for DtnAllInOneMeshPass {
 /// The producer wired into an optional draw-range pin. Absent (`None`) is how the
 /// caller says "draw everything", so a pin that exists and is unplugged is a
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
-fn draw_range_producer(pin: &InputPin<DtyUint>) -> Result<OutputPin<DtyUint>> {
+fn draw_range_producer(pin: &InputPin<DtyInt>) -> Result<OutputPin<DtyInt>> {
     pin.producer().ok_or_else(|| {
         format!(
             "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",
@@ -405,28 +440,20 @@ fn draw_range_producer(pin: &InputPin<DtyUint>) -> Result<OutputPin<DtyUint>> {
     })
 }
 
-/// How much the buffers say there is to draw: the count every per-vertex buffer
-/// agrees on, and the one every per-instance buffer agrees on (absent when the
-/// shader has no instanced attribute).
-struct DrawCounts {
-    vertices: u32,
-    instances: Option<u32>,
-}
-
-/// Checks each attribute is fed exactly once and that the buffers agree, within
-/// each step mode, on how many elements they hold. The two step modes are
-/// independent - 3 vertices and 5 instances is a normal instanced draw.
+/// Checks each attribute the vertex stage declares is fed by exactly one buffer.
+/// Whether the buffers *agree* on how many elements they hold is checked at
+/// execute instead, where a per-frame buffer's count is also known.
 fn verify_vertex_buffers(
     attributes: &VertexAttributes,
-    buffers: &[VertexBufferSpec],
-) -> Result<DrawCounts> {
+    buffers: &[VertexBufferSlot],
+) -> Result<()> {
     // TODO(Compiler) a vertex stage that generates its geometry from
     // @builtin(vertex_index) alone is bufferless without being fullscreen, and is
     // inexpressible today. Supporting it means dropping this check and requiring
     // `vertex_end`, since with no attribute there is no count to derive.
     if attributes.is_empty() {
         return Err(
-            "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnAllInOneFullscreenPass if you wanted its built-in fullscreen triangle".into(),
+            "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnFullscreenPass if you wanted its built-in fullscreen triangle".into(),
         );
     }
     for index in 0..attributes.len() {
@@ -442,33 +469,14 @@ fn verify_vertex_buffers(
         }
     }
 
-    let mut vertices = None;
-    let mut instances = None;
-    for buffer in buffers {
-        let count = attributes.element_count(&buffer.attributes, &buffer.data)?;
-        let agreed = match buffer.step_mode {
-            wgpu::VertexStepMode::Vertex => &mut vertices,
-            wgpu::VertexStepMode::Instance => &mut instances,
-        };
-        match agreed {
-            None => *agreed = Some(count),
-            Some(expected) if *expected != count => {
-                return Err(format!(
-                    "the '{}' vertex buffer covers {count} elements, but another {:?}-step buffer covers {expected}",
-                    attributes.names(&buffer.attributes),
-                    buffer.step_mode
-                )
-                .into());
-            }
-            Some(_) => {}
-        }
+    if !buffers
+        .iter()
+        .any(|buffer| buffer.step_mode == wgpu::VertexStepMode::Vertex)
+    {
+        return Err("the pass has no per-vertex buffer - it would draw no vertices".into());
     }
 
-    Ok(DrawCounts {
-        vertices: vertices
-            .ok_or("the pass has no per-vertex buffer - it would draw no vertices")?,
-        instances,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
@@ -477,7 +485,7 @@ mod tests {
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::ir::{DtnRenderSize, codegen};
-    use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+    use runtime::operations::prelude::{IndexData, MipmapMode, OperationDesc, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
 
     const VERTEX: &str = r"
@@ -534,6 +542,12 @@ fn main(
 fn main() -> @location(0) vec4f { return vec4f(1.0); }
 ";
 
+    /// A stand-in geometry producer: these tests are about the pass's wiring, and
+    /// what fills the buffer is another node's business.
+    fn vertex_buffer_producer() -> OutputPin<DtyVertexBuffer> {
+        OutputPin::new(OutputPinAddress::new(NodeIndex(0)))
+    }
+
     fn color_attachment_producer() -> OutputPin<TypedAtConstruction> {
         OutputPin::new_typed(
             OutputPinAddress::new(NodeIndex(0)),
@@ -546,7 +560,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     /// deliberately *not* pins - they carry CPU data, fed by `add_vertex_buffer`.
     #[test]
     fn reflects_both_stages_into_typed_pins() {
-        let pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        let pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -570,7 +584,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     #[test]
     fn a_binding_named_like_a_declared_pin_errs() {
         assert!(
-            DtnAllInOneMeshPass::new(
+            DtnMeshPass::new(
                 VERTEX,
                 r"
 @group(0) @binding(0) var render_size: texture_2d<f32>;
@@ -588,21 +602,33 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn feeding_an_undeclared_attribute_errs() {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
         assert!(
-            pass.add_vertex_buffer(&["tangent"], wgpu::VertexStepMode::Vertex, vec![0.0; 3])
-                .is_err()
+            pass.add_vertex_buffer(
+                &["tangent"],
+                wgpu::VertexStepMode::Vertex,
+                vertex_buffer_producer()
+            )
+            .is_err()
         );
     }
 
     #[test]
     fn an_attribute_fed_twice_errs() {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
-            .unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        pass.add_vertex_buffer(
+            &["position"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
         assert!(
-            pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
-                .is_err()
+            pass.add_vertex_buffer(
+                &["position"],
+                wgpu::VertexStepMode::Vertex,
+                vertex_buffer_producer()
+            )
+            .is_err()
         );
     }
 
@@ -622,62 +648,35 @@ fn main() -> @location(0) vec4f {
         assert!(IrGraph::new().add_node(pass).is_err());
     }
 
-    /// The two step modes count independently: a mesh drawn many times has far
-    /// more instances than vertices, and neither constrains the other.
-    #[test]
-    fn per_vertex_and_per_instance_counts_are_independent() {
-        let mut pass = DtnAllInOneMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
-            .unwrap();
-        pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, vec![0.0; 10])
-            .unwrap();
-
-        let counts = verify_vertex_buffers(&pass.vertex_attributes, &pass.vertex_buffers).unwrap();
-        assert_eq!(counts.vertices, 3);
-        assert_eq!(counts.instances, Some(5));
-    }
-
-    /// Within one step mode they must agree - buffers of different lengths mean
-    /// the caller mismatched its data.
-    #[test]
-    fn disagreeing_counts_within_a_step_mode_err() {
-        let mut pass = DtnAllInOneMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 6]) // 2 vertices
-            .unwrap();
-        pass.add_vertex_buffer(
-            &["uv", "normal"],
-            wgpu::VertexStepMode::Vertex,
-            vec![0.0; 15],
-        ) // 3
-        .unwrap();
-        assert!(verify_vertex_buffers(&pass.vertex_attributes, &pass.vertex_buffers).is_err());
-    }
-
-    #[test]
-    fn vertex_data_not_divisible_by_the_element_size_errs() {
-        let mut pass = DtnAllInOneMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 7])
-            .unwrap();
-        assert!(verify_vertex_buffers(&pass.vertex_attributes, &pass.vertex_buffers).is_err());
-    }
-
     #[test]
     fn a_pass_with_no_per_vertex_buffer_errs() {
-        let mut pass = DtnAllInOneMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["offset"], wgpu::VertexStepMode::Instance, vec![0.0; 6])
-            .unwrap();
-        // `position` is unfed, so this errors before the count check - but either
-        // way the pass must refuse to draw nothing.
-        assert!(verify_vertex_buffers(&pass.vertex_attributes, &pass.vertex_buffers).is_err());
+        let mut pass = DtnMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT).unwrap();
+        pass.add_vertex_buffer(
+            &["offset"],
+            wgpu::VertexStepMode::Instance,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
+        // `position` is unfed, so this errors on coverage - but either way the
+        // pass must refuse to draw nothing.
+        assert!(IrGraph::new().add_node(pass).is_err());
     }
 
     #[test]
     fn a_pass_rendering_into_nothing_errs() {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
-            .unwrap();
-        pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
-            .unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        pass.add_vertex_buffer(
+            &["position"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
+        pass.add_vertex_buffer(
+            &["uv"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
         assert!(IrGraph::new().add_node(pass).is_err());
     }
 
@@ -689,8 +688,12 @@ fn main() -> @location(0) vec4f {
     #[test]
     fn an_added_but_unplugged_draw_range_pin_errs() {
         let mut pass = drawable_pass();
-        pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
-            .unwrap();
+        pass.add_vertex_buffer(
+            &["uv"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
         pass.add_color_target(
             "out",
             wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -729,7 +732,7 @@ fn main() -> @location(0) vec4f {
     /// fragment stage writes no `@location`, matching the empty color targets.
     #[test]
     fn a_depth_only_pass_needs_no_color_target() {
-        let mut pass = DtnAllInOneMeshPass::new(
+        let mut pass = DtnMeshPass::new(
             PACKED_VERTEX,
             r"
 @fragment
@@ -740,7 +743,7 @@ fn main() {}
         pass.add_vertex_buffer(
             &["position", "uv", "normal"],
             wgpu::VertexStepMode::Vertex,
-            vec![0.0; 8 * 2],
+            vertex_buffer_producer(),
         )
         .unwrap();
         pass.render_size
@@ -777,12 +780,12 @@ fn main() -> GBuffer {
 }
 ";
 
-    fn mrt_pass() -> DtnAllInOneMeshPass {
-        let mut pass = DtnAllInOneMeshPass::new(PACKED_VERTEX, MRT_FRAGMENT).unwrap();
+    fn mrt_pass() -> DtnMeshPass {
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, MRT_FRAGMENT).unwrap();
         pass.add_vertex_buffer(
             &["position", "uv", "normal"],
             wgpu::VertexStepMode::Vertex,
-            vec![0.0; 8 * 2],
+            vertex_buffer_producer(),
         )
         .unwrap();
         pass.render_size
@@ -887,7 +890,7 @@ fn main() -> GBuffer {
     /// the caller's label is free - and names the output pin.
     #[test]
     fn an_unnamed_single_output_takes_the_callers_label() {
-        let mut pass = DtnAllInOneMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
         pass.add_color_target(
             "whatever",
             wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -903,7 +906,9 @@ fn main() -> GBuffer {
     }
 
     /// End to end, with every reflected pin wired: the pass codegens, so the
-    /// reflected vertex layouts, buffers and bind groups all line up.
+    /// reflected vertex layouts, buffers and bind groups all line up. Note no
+    /// `vertex_end` is connected - an indexed draw reads the count off the index
+    /// buffer at execute, which is what lets per-frame geometry work at all.
     #[test]
     fn a_fully_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
@@ -935,7 +940,7 @@ fn main() -> GBuffer {
         };
 
         let mesh_pass = {
-            let mut pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
+            let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
             pass.render_size.connect(render_size);
             pass.add_color_target(
                 "out",
@@ -953,7 +958,7 @@ fn main() -> GBuffer {
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::Vec4::ONE))))
+                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::ONE))))
                 .unwrap();
             pass.input_pin("roughness")
                 .unwrap()
@@ -961,15 +966,16 @@ fn main() -> GBuffer {
                 .unwrap();
             pass.input_pin("view_proj")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Mat4Value(glam::Mat4::IDENTITY))))
+                .connect(graph.add_node(DtnConstant::new(Mat4Value(glam::DMat4::IDENTITY))))
                 .unwrap();
-            // Interleaved, so codegen sees a multi-attribute layout too.
-            pass.add_vertex_buffer(
-                &["position", "uv"],
-                wgpu::VertexStepMode::Vertex,
-                vec![0.0; 5 * 3],
-            )
-            .unwrap();
+            // Interleaved, so codegen sees a multi-attribute layout too, and fed
+            // by a real buffer node so the whole edge is exercised.
+            let vertices = graph.add_node(DtnVertexBuffer::new(vec![0.0; 5 * 2], 2));
+            pass.add_vertex_buffer(&["position", "uv"], wgpu::VertexStepMode::Vertex, vertices)
+                .unwrap();
+            pass.set_index_buffer(
+                graph.add_node(DtnIndexBuffer::new(IndexData::U32(vec![0, 1, 0]))),
+            );
             graph.add_node(pass).unwrap()
         };
         graph.set_output(mesh_pass.output_pin_named("out").unwrap());
@@ -977,25 +983,116 @@ fn main() -> GBuffer {
         assert!(codegen(&graph).is_ok());
     }
 
-    /// A pass with `position` fed but `uv` still missing.
-    fn drawable_pass() -> DtnAllInOneMeshPass {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX, FRAGMENT).unwrap();
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, vec![0.0; 9])
+    /// The baked path resolves names as the caller hands over the data, so a typo
+    /// errors there rather than at expansion.
+    #[test]
+    fn feeding_an_undeclared_attribute_errs_at_the_baked_call() {
+        let mut graph = IrGraph::new();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        assert!(
+            pass.add_baked_vertex_buffer(
+                &mut graph,
+                &["postion"],
+                wgpu::VertexStepMode::Vertex,
+                vec![0.0; 9],
+            )
+            .is_err()
+        );
+    }
+
+    /// The shader's declared attribute widths are the contract baked data must
+    /// meet: 11 floats is not a whole number of `vec3 + vec2` elements. This is
+    /// the only place that check lives, now that the count travels with the
+    /// buffer rather than being agreed at expansion.
+    #[test]
+    fn baked_data_the_attributes_do_not_divide_errs() {
+        let mut graph = IrGraph::new();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        assert!(
+            pass.add_baked_vertex_buffer(
+                &mut graph,
+                &["position", "uv"],
+                wgpu::VertexStepMode::Vertex,
+                vec![0.0; 11],
+            )
+            .is_err()
+        );
+    }
+
+    /// The count each buffer carries is derived from the reflected widths, not
+    /// from the caller: 15 floats of interleaved `vec3 + vec2` is 3 elements, and
+    /// 9 floats of `vec3` is 3 too.
+    #[test]
+    fn a_baked_buffer_carries_its_reflected_element_count() {
+        let mut graph = IrGraph::new();
+        let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
+        pass.render_size.connect(graph.add_node(DtnRenderSize));
+        pass.add_baked_vertex_buffer(
+            &mut graph,
+            &["position", "uv"],
+            wgpu::VertexStepMode::Vertex,
+            vec![0.0; 15],
+        )
+        .unwrap();
+        pass.add_baked_vertex_buffer(
+            &mut graph,
+            &["normal"],
+            wgpu::VertexStepMode::Vertex,
+            vec![0.0; 9],
+        )
+        .unwrap();
+        let attachment = {
+            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            attachment.size.connect(graph.add_node(DtnRenderSize));
+            attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 1.))));
+            graph.add_node(attachment).unwrap()
+        };
+        pass.add_color_target("out", wgpu::TextureFormat::Rgba8Unorm.into(), attachment)
             .unwrap();
+        let pass = graph.add_node(pass).unwrap();
+        graph.set_output(pass.output_pin_named("out").unwrap());
+
+        let desc = codegen(&graph).unwrap();
+        let counts: Vec<u32> = desc
+            .operations
+            .iter()
+            .filter_map(|op| match op {
+                OperationDesc::VertexBuffer(desc) => Some(desc.element_count),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(counts, vec![3, 3]);
+    }
+
+    /// A pass with `position` fed but `uv` still missing.
+    fn drawable_pass() -> DtnMeshPass {
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
+        pass.add_vertex_buffer(
+            &["position"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
         pass
     }
 
     /// Every attribute fed, so expansion reaches the checks a test is actually
     /// after - but nothing to render into yet.
-    fn fully_fed_pass_without_color_target() -> DtnAllInOneMeshPass {
+    fn fully_fed_pass_without_color_target() -> DtnMeshPass {
         let mut pass = drawable_pass();
-        pass.add_vertex_buffer(&["uv"], wgpu::VertexStepMode::Vertex, vec![0.0; 6])
-            .unwrap();
+        pass.add_vertex_buffer(
+            &["uv"],
+            wgpu::VertexStepMode::Vertex,
+            vertex_buffer_producer(),
+        )
+        .unwrap();
         pass
     }
 
     /// The same, with a color target attached.
-    fn fully_fed_pass() -> DtnAllInOneMeshPass {
+    fn fully_fed_pass() -> DtnMeshPass {
         let mut pass = fully_fed_pass_without_color_target();
         pass.add_color_target(
             "out",

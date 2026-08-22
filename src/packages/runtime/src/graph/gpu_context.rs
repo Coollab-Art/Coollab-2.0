@@ -361,6 +361,33 @@ impl<'a> GpuContext<'a> {
         })
     }
 
+    /// Resolve a font-system pin to its shared font system (cheap Arc clone).
+    pub fn resolve_font_system(
+        &self,
+        from: OutputPinRef,
+    ) -> Result<Arc<std::sync::Mutex<cosmic_text::FontSystem>>> {
+        self.resolve_operation_data(from, "font-system", |data| match data {
+            Data::FontSystem(font_system) => Some(font_system.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a text-layout pin to its shaped layout (cheap Arc clone).
+    pub fn resolve_text_layout(&self, from: OutputPinRef) -> Result<Arc<TextLayoutData>> {
+        self.resolve_operation_data(from, "text-layout", |data| match data {
+            Data::TextLayout(layout) => Some(layout.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a glyph-atlas pin to its atlas (cheap Arc clone).
+    pub fn resolve_glyph_info_map(&self, from: OutputPinRef) -> Result<Arc<GlyphInfoMap>> {
+        self.resolve_operation_data(from, "glyph-info-map", |data| match data {
+            Data::GlyphInfoMap(glyph_info) => Some(glyph_info.clone()),
+            _ => None,
+        })
+    }
+
     /// The shared shape of the resolvers above: such a pin must be fed by an
     /// operation, and the gathered output must hold the right `Data` variant
     /// (`extract` returns `None` on any other). `pin_kind` names the pin in the
@@ -396,23 +423,32 @@ impl<'a> GpuContext<'a> {
         self.inputs.resolve_value(from, self.variables)
     }
 
-    /// `pin_name` names the pin in the compiler-bug error, since a `Uint` pin is
-    /// otherwise indistinguishable from its siblings in the message.
-    pub fn resolve_uint(&self, pin: &InputPin<DtyUint>, pin_name: &str) -> Result<u32> {
-        match self.resolve_value(pin.from)? {
-            Value::Uint(value) => Ok(value.0),
-            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
-        }
+    /// Resolves a count pin (a workgroup count, a vertex index, ...) to the
+    /// `u32` the GPU takes. A non-`Int` value is a compiler bug; a negative or
+    /// oversized one is a user error, and both name the pin, since a count pin
+    /// is otherwise indistinguishable from its siblings in the message.
+    pub fn resolve_count(&self, pin: &InputPin<DtyInt>, pin_name: &str) -> Result<u32> {
+        let Value::Int(value) = self.resolve_value(pin.from)? else {
+            return Err(format!("{pin_name} pin fed by a non-int value (compiler bug)").into());
+        };
+        u32::try_from(value.0).map_err(|_| {
+            format!(
+                "{pin_name} is {}, but a count must be between 0 and {}",
+                value.0,
+                u32::MAX
+            )
+            .into()
+        })
     }
 
     /// `None` for an absent pin - the caller supplies that pin's identity.
-    pub fn resolve_optional_uint(
+    pub fn resolve_optional_count(
         &self,
-        pin: &Option<InputPin<DtyUint>>,
+        pin: &Option<InputPin<DtyInt>>,
         pin_name: &str,
     ) -> Result<Option<u32>> {
         pin.as_ref()
-            .map(|pin| self.resolve_uint(pin, pin_name))
+            .map(|pin| self.resolve_count(pin, pin_name))
             .transpose()
     }
 

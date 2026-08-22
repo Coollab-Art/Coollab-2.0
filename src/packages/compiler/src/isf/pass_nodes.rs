@@ -316,7 +316,7 @@ impl IsfExpansion<'_> {
         let is_multi_pass = passes.len() > 1;
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
-        let vertex_end = graph.add_node(DtnConstant::new(UintValue(vertex_count)));
+        let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
         let mut output: Option<OutputPin<DtyImage>> = None;
         for (pass_index, ((pass, fragment_module), vertex_module)) in passes
             .iter()
@@ -415,7 +415,7 @@ impl IsfExpansion<'_> {
             let node = {
                 let mut render_pass = DtnRenderPass::new();
                 render_pass.label = Some(label);
-                render_pass.vertex_end.connect(vertex_end);
+                render_pass.set_vertex_end(vertex_end);
                 render_pass.pipeline.connect(pipeline);
                 // The render size is fed by the same `DtnIsfRenderSizeExpression` that feeds
                 // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.

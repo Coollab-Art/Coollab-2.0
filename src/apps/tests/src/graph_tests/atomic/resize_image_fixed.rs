@@ -37,10 +37,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             value: InterpolationFilter::Nearest.into(),
         },
     ));
-    let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize {
-        width: 32,
-        height: 24,
-    })));
+    let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
     let resize_image = {
         let mut resize = DtnResizeImage::new();

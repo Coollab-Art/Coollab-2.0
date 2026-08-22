@@ -8,7 +8,7 @@ use values::prelude::FloatValue;
 
 /// The depth every fresh depth buffer starts at: nothing has been drawn, so every
 /// pixel is as far away as possible and any geometry passes `Less`.
-const FAR_PLANE: f32 = 1.0;
+const FAR_PLANE: f64 = 1.0;
 
 /// A fresh depth texture of `size` and `format` wrapped in a depth attachment that
 /// clears at the pass's start - the common case for a pass that owns its depth

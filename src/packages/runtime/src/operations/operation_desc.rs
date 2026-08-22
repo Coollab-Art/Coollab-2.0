@@ -13,7 +13,11 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
-pub use super::text::{OpFloatToTextDesc, OpTextTemplateDesc};
+pub use super::text::{
+    OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc, OpFloatToTextDesc,
+    OpGenerateGlyphAtlasDesc, OpLoadFontDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc,
+    OpShapeTextDesc, OpTextMesherDesc, OpTextTemplateDesc,
+};
 pub use super::value::OpMathExpressionDesc;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
@@ -46,6 +50,15 @@ pub enum OperationDesc {
     MathExpression(OpMathExpressionDesc),
     FloatToText(OpFloatToTextDesc),
     TextTemplate(OpTextTemplateDesc),
+    LoadFont(OpLoadFontDesc),
+    PlainTextToRichText(OpPlainTextToRichTextDesc),
+    MarkdownToRichText(OpMarkdownToRichTextDesc),
+    AnimateTextFall(OpAnimateTextFallDesc),
+    AnimateTextRotate(OpAnimateTextRotateDesc),
+    AnimateTextScale(OpAnimateTextScaleDesc),
+    ShapeText(OpShapeTextDesc),
+    GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
+    TextMesher(OpTextMesherDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
     ImageSizeComponent(OpImageSizeComponentDesc),
@@ -53,7 +66,7 @@ pub enum OperationDesc {
     MultiChannelBufferToImage(OpMultiChannelBufferToImageDesc),
     Convert(OpConvertDesc),
     ConvertTimeToFloat(OpConvertTimeToFloatDesc),
-    ConvertFloatToUint(OpConvertFloatToUintDesc),
+    ConvertFloatToInt(OpConvertFloatToIntDesc),
     Switcher(OpSwitcherDesc),
     OrbitCamera(OpOrbitCameraDesc),
     AudioInput(OpAudioInputDesc),
@@ -90,6 +103,15 @@ impl OperationDesc {
             OperationDesc::MathExpression(desc) => desc.label.as_deref(),
             OperationDesc::FloatToText(desc) => desc.label.as_deref(),
             OperationDesc::TextTemplate(desc) => desc.label.as_deref(),
+            OperationDesc::LoadFont(desc) => desc.label.as_deref(),
+            OperationDesc::PlainTextToRichText(desc) => desc.label.as_deref(),
+            OperationDesc::MarkdownToRichText(desc) => desc.label.as_deref(),
+            OperationDesc::AnimateTextFall(desc) => desc.label.as_deref(),
+            OperationDesc::AnimateTextRotate(desc) => desc.label.as_deref(),
+            OperationDesc::AnimateTextScale(desc) => desc.label.as_deref(),
+            OperationDesc::ShapeText(desc) => desc.label.as_deref(),
+            OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
+            OperationDesc::TextMesher(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
             OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
@@ -97,7 +119,7 @@ impl OperationDesc {
             OperationDesc::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
             OperationDesc::Convert(desc) => desc.label.as_deref(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.label.as_deref(),
-            OperationDesc::ConvertFloatToUint(desc) => desc.label.as_deref(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.label.as_deref(),
             OperationDesc::Switcher(desc) => desc.label.as_deref(),
             OperationDesc::OrbitCamera(desc) => desc.label.as_deref(),
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
@@ -138,6 +160,15 @@ impl OperationDesc {
             | OperationDesc::MathExpression(_)
             | OperationDesc::FloatToText(_)
             | OperationDesc::TextTemplate(_)
+            | OperationDesc::LoadFont(_)
+            | OperationDesc::PlainTextToRichText(_)
+            | OperationDesc::MarkdownToRichText(_)
+            | OperationDesc::AnimateTextFall(_)
+            | OperationDesc::AnimateTextRotate(_)
+            | OperationDesc::AnimateTextScale(_)
+            | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
+            | OperationDesc::TextMesher(_)
             | OperationDesc::ResizeImage(_)
             | OperationDesc::ImageSize(_)
             | OperationDesc::ImageSizeComponent(_)
@@ -145,7 +176,7 @@ impl OperationDesc {
             | OperationDesc::MultiChannelBufferToImage(_)
             | OperationDesc::Convert(_)
             | OperationDesc::ConvertTimeToFloat(_)
-            | OperationDesc::ConvertFloatToUint(_)
+            | OperationDesc::ConvertFloatToInt(_)
             | OperationDesc::OrbitCamera(_)
             | OperationDesc::AudioInput(_)
             | OperationDesc::Fft(_)
@@ -185,6 +216,15 @@ impl OperationDesc {
             OperationDesc::MathExpression(desc) => desc.inputs(),
             OperationDesc::FloatToText(desc) => desc.inputs(),
             OperationDesc::TextTemplate(desc) => desc.inputs(),
+            OperationDesc::LoadFont(desc) => desc.inputs(),
+            OperationDesc::PlainTextToRichText(desc) => desc.inputs(),
+            OperationDesc::MarkdownToRichText(desc) => desc.inputs(),
+            OperationDesc::AnimateTextFall(desc) => desc.inputs(),
+            OperationDesc::AnimateTextRotate(desc) => desc.inputs(),
+            OperationDesc::AnimateTextScale(desc) => desc.inputs(),
+            OperationDesc::ShapeText(desc) => desc.inputs(),
+            OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),
+            OperationDesc::TextMesher(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),
             OperationDesc::ImageSizeComponent(desc) => desc.inputs(),
@@ -192,7 +232,7 @@ impl OperationDesc {
             OperationDesc::MultiChannelBufferToImage(desc) => desc.inputs(),
             OperationDesc::Convert(desc) => desc.inputs(),
             OperationDesc::ConvertTimeToFloat(desc) => desc.inputs(),
-            OperationDesc::ConvertFloatToUint(desc) => desc.inputs(),
+            OperationDesc::ConvertFloatToInt(desc) => desc.inputs(),
             OperationDesc::Switcher(desc) => desc.inputs(),
             OperationDesc::OrbitCamera(desc) => desc.inputs(),
             OperationDesc::AudioInput(desc) => desc.inputs(),

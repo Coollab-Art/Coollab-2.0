@@ -1,6 +1,6 @@
 mod dtn_constant;
 mod dtn_convert;
-mod dtn_convert_float_to_uint;
+mod dtn_convert_float_to_int;
 mod dtn_convert_time_to_float;
 mod dtn_current_date;
 mod dtn_graph_input;
@@ -13,7 +13,7 @@ mod dtn_variable;
 
 pub use dtn_constant::*;
 pub use dtn_convert::*;
-pub use dtn_convert_float_to_uint::*;
+pub use dtn_convert_float_to_int::*;
 pub use dtn_convert_time_to_float::*;
 pub use dtn_current_date::*;
 pub use dtn_graph_input::*;

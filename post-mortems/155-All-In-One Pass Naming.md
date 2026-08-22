@@ -2,6 +2,8 @@
 
 *2026 August 12*
 
+*2026 August 21: the prefix is now kept only where a composite would collide with an atomic, which is just `DtnAllInOneComputePass`; the others are `DtnFullscreenPass` and `DtnMeshPass`. See `163-Self-Describing Geometry Buffers.md`.*
+
 *Status: implemented.*
 
 `144-Mesh Pass Naming.md` settled that a composite expanding into a render pass *plus* pipeline, layouts, bind groups and uniform buffers should still be called `*Pass`, because a render pass is its contract. Adding a compute equivalent broke that: the composite's natural name, `DtnComputePass`, is also the natural name for the new *atomic* mirroring `wgpu::ComputePass`, and on the render side those two names had been kept apart only by the accident that the composites are qualified (`Fullscreen`, `Mesh`) while the atomic is not. The user asked for one word meaning "I do it all, pipeline + pass" shared by all three, so the composites became `DtnAllInOneFullscreenPass`, `DtnAllInOneMeshPass` and `DtnAllInOneComputePass`, and the atomics kept `DtnRenderPass` / `DtnRenderPipeline` and gained `DtnComputePass` / `DtnComputePipeline`. The user's own verdict: *"I'm not 100% convinced but it will do for now"* - so this is settled provisionally, and a future rename should read `144` first.

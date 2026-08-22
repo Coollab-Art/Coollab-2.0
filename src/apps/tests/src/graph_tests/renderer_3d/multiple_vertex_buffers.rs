@@ -5,7 +5,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
 use values::prelude::*;
@@ -37,15 +37,20 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
         )?;
-        pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
-        pass.add_vertex_buffer(&["color"], wgpu::VertexStepMode::Vertex, colors)?;
+        pass.add_baked_vertex_buffer(
+            &mut graph,
+            &["position"],
+            wgpu::VertexStepMode::Vertex,
+            positions,
+        )?;
+        pass.add_baked_vertex_buffer(&mut graph, &["color"], wgpu::VertexStepMode::Vertex, colors)?;
         graph.add_node(pass)
     };
 

@@ -1,4 +1,4 @@
-use runtime::operations::prelude::{MipmapMode, SamplerAddressMode, SamplerFilter};
+use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, SamplerFilter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -110,8 +110,9 @@ impl Default for PbrMaterial {
 }
 
 /// One mesh's vertex attributes, in the flat float layout a `DtnVertexBuffer`
-/// holds. No element count: it follows from `indices` and the vertex count, and
-/// a field that can contradict the buffers is worth not having.
+/// holds. No element count: the pass derives it from the shader's declared
+/// attribute widths, and a field that can contradict the buffers is worth not
+/// having.
 #[derive(Clone, Debug)]
 pub struct MeshData {
     pub positions: Vec<f32>,
@@ -119,7 +120,7 @@ pub struct MeshData {
     pub uvs: Option<Vec<f32>>,
     pub tangents: Option<Vec<f32>>,
     pub bitangents: Option<Vec<f32>>,
-    pub indices: Option<Vec<u32>>,
+    pub indices: Option<IndexData>,
     pub material: PbrMaterial,
 }
 
@@ -307,7 +308,10 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
         let indices = mesh
             .has_triangles()
             .then(|| mesh.triangle_indices_iter().collect::<Vec<u32>>())
-            .filter(|indices| !indices.is_empty());
+            .filter(|indices| !indices.is_empty())
+            // Most meshes hold well under 65536 vertices, so this halves the
+            // index buffer for almost all of them at no visual cost.
+            .map(IndexData::narrowest);
 
         let mut pbr_mat = PbrMaterial::default();
         if let Some(mat) = scene.material(mesh.material_index()) {

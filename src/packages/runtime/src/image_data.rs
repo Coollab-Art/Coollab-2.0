@@ -98,14 +98,11 @@ impl ImageData {
 
     pub fn size(&self) -> Result<ImageSize> {
         if let Some(texture) = self.gpu_cache.lock().unwrap().first() {
-            return Ok(ImageSize {
-                width: texture.width(),
-                height: texture.height(),
-            });
+            return ImageSize::new(texture.width(), texture.height());
         }
         if let Some(cpu) = &self.cpu {
             let (width, height) = cpu.0.dimensions();
-            return Ok(ImageSize { width, height });
+            return ImageSize::new(width, height);
         }
         Err("ImageData has no data at all (neither cpu nor gpu)".into())
     }
@@ -145,10 +142,7 @@ impl ImageData {
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let source = self.as_gpu_texture(ctx)?;
-        let size = ImageSize {
-            width: source.width(),
-            height: source.height(),
-        };
+        let size = ImageSize::new_clamped(source.width(), source.height());
         let destination = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
             &TextureSpec {
@@ -170,8 +164,8 @@ impl ImageData {
                 source.as_image_copy(),
                 destination.as_image_copy(),
                 wgpu::Extent3d {
-                    width: size.width,
-                    height: size.height,
+                    width: size.width(),
+                    height: size.height(),
                     depth_or_array_layers: 1,
                 },
             );
@@ -311,7 +305,7 @@ impl ImageData {
         let resized_source = cpu.0.resize_exact(dst_w.max(1), dst_h.max(1), filter_type);
 
         // Create transparent target and paste resized source at the correct position
-        let mut target = image::DynamicImage::new_rgba8(target_size.width, target_size.height);
+        let mut target = image::DynamicImage::new_rgba8(target_size.width(), target_size.height());
         let dst_x = dst_rect.x.round() as i64;
         let dst_y = dst_rect.y.round() as i64;
         image::imageops::overlay(
@@ -395,7 +389,7 @@ impl ImageData {
         // Slow path: download from GPU (submit + wait immediately)
         let pending = self.submit_readback(ctx)?;
         let data = pending.wait_and_read(&ctx.wgpu.device)?;
-        image::RgbaImage::from_raw(data.size.width, data.size.height, data.pixels)
+        image::RgbaImage::from_raw(data.size.width(), data.size.height(), data.pixels)
             .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
     }
 
@@ -443,7 +437,7 @@ impl PendingReadback {
 
         let data = buffer_slice.get_mapped_range();
         // Strip row padding
-        let mut pixels = Vec::with_capacity(self.size.pixels_count() * 4);
+        let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }
@@ -470,7 +464,7 @@ fn submit_gpu_readback(
     let staging_texture = ctx.texture_pool.acquire(
         &ctx.wgpu.device,
         &TextureSpec {
-            size: ImageSize { width, height },
+            size: ImageSize::new_clamped(width, height),
             format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             mip_level_count: 1,
@@ -492,7 +486,7 @@ fn submit_gpu_readback(
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
         BlitSettings {
-            dst_rect: Rect::from_size(ImageSize { width, height }),
+            dst_rect: Rect::from_size(ImageSize::new_clamped(width, height)),
             // Same-size blit: Nearest copies texels exactly.
             filter: wgpu::FilterMode::Nearest,
             src_is_srgb: false,
@@ -538,7 +532,7 @@ fn submit_gpu_readback(
 
     Ok(PendingReadback {
         buffer,
-        size: ImageSize { width, height },
+        size: ImageSize::new_clamped(width, height),
         unpadded_bytes_per_row,
         padded_bytes_per_row,
     })
@@ -552,7 +546,8 @@ fn convert_cpu_image_to_gpu(
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
     let img: &image::DynamicImage = img.0.as_ref();
-    let size: ImageSize = img.dimensions().into();
+    let (width, height) = img.dimensions();
+    let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
     let mip_level_count = max_mip_levels(size);
     let texture = texture_pool.acquire(
@@ -576,12 +571,12 @@ fn convert_cpu_image_to_gpu(
         &bytes,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(bytes_per_pixel * size.width),
-            rows_per_image: Some(size.height),
+            bytes_per_row: Some(bytes_per_pixel * size.width()),
+            rows_per_image: Some(size.height()),
         },
         wgpu::Extent3d {
-            width: size.width,
-            height: size.height,
+            width: size.width(),
+            height: size.height(),
             depth_or_array_layers: 1,
         },
     );

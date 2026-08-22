@@ -17,7 +17,11 @@ pub enum VariableOrigin {
     /// app seeds the blackboard from that declaration. A source materializes on
     /// reference, so a node nobody reads declares nothing - a variable exists
     /// because something consumes it.
-    Declared(NamedVariable),
+    ///
+    /// Boxed because a `NamedVariable` holds a `ValueWithMetadata`, whose
+    /// largest variant is two `DMat4`s - carrying that inline would make every
+    /// `Ambient` origin pay for it too.
+    Declared(Box<NamedVariable>),
     /// Reads a variable the app already provides - the system variables
     /// (`/Exposed/date`, `/Exposed/frame_index`, ...), which nothing in a graph
     /// declares.
@@ -40,7 +44,7 @@ impl DtnVariableDyn {
         Self {
             id,
             data_type,
-            origin: VariableOrigin::Declared(variable),
+            origin: VariableOrigin::Declared(Box::new(variable)),
         }
     }
 
@@ -92,7 +96,7 @@ impl<T: WithDataType> DtnVariable<T> {
     pub fn new(id: VariableId, variable: NamedVariable) -> Self {
         Self {
             id,
-            origin: VariableOrigin::Declared(variable),
+            origin: VariableOrigin::Declared(Box::new(variable)),
             data_type: PhantomData,
         }
     }

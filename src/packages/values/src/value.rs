@@ -1,3 +1,6 @@
+// The authoring vocabulary: 64-bit, and deliberately without an unsigned
+// integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
+// encodings are `ShaderType`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
 use utils::{Error, Result};
 
@@ -16,12 +19,9 @@ use crate::val_ivec4::*;
 use crate::val_mat3::*;
 use crate::val_mat4::*;
 use crate::val_path::*;
+use crate::val_rich_text::*;
 use crate::val_string::*;
 use crate::val_time::*;
-use crate::val_uint::*;
-use crate::val_uvec2::*;
-use crate::val_uvec3::*;
-use crate::val_uvec4::*;
 use crate::val_vec2::*;
 use crate::val_vec3::*;
 use crate::val_vec4::*;
@@ -39,7 +39,6 @@ macro_rules! for_each_value_variant {
         $callback! {
             Float => FloatValue, FloatMetadata;
             Int => IntValue, IntMetadata;
-            Uint => UintValue, UintMetadata;
             Enum => EnumValue, EnumMetadata;
             Bool => BoolValue, BoolMetadata;
             Event => EventValue, EventMetadata;
@@ -49,9 +48,6 @@ macro_rules! for_each_value_variant {
             IVec2 => IVec2Value, IVec2Metadata;
             IVec3 => IVec3Value, IVec3Metadata;
             IVec4 => IVec4Value, IVec4Metadata;
-            UVec2 => UVec2Value, UVec2Metadata;
-            UVec3 => UVec3Value, UVec3Metadata;
-            UVec4 => UVec4Value, UVec4Metadata;
             Mat3 => Mat3Value, Mat3Metadata;
             Mat4 => Mat4Value, Mat4Metadata;
             Color => ColorValue, ColorMetadata;
@@ -59,6 +55,7 @@ macro_rules! for_each_value_variant {
             Time => TimeValue, TimeMetadata;
             FrameIndex => FrameIndexValue, FrameIndexMetadata;
             String => StringValue, StringMetadata;
+            RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
             ImageSize => ImageSizeValue, ImageSizeMetadata;
         }
@@ -183,7 +180,6 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Enum(value) => value.hash_into(hasher),
         ValueRef::Float(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Int(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Uint(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Bool(value) => hasher.write_u8(value.0 as u8),
         ValueRef::Event(value) => hasher.write_u8(value.triggered() as u8),
         ValueRef::Vec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
@@ -192,9 +188,6 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::IVec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::IVec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::IVec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Mat3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Mat4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Color(value) => hasher.write(bytemuck::bytes_of(value)),
@@ -202,6 +195,19 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
         ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
         ValueRef::String(value) => hasher.write(value.0.as_bytes()),
+        ValueRef::RichText(value) => {
+            for char_data in &value.0 {
+                hasher.write_u32(char_data.character as u32);
+                hasher.write_u8(char_data.bold as u8);
+                hasher.write_u8(char_data.italic as u8);
+                hasher.write(bytemuck::bytes_of(&char_data.font_size));
+                hasher.write_u8(char_data.font_unit as u8);
+                hasher.write(bytemuck::bytes_of(&char_data.color));
+                hasher.write(bytemuck::bytes_of(&char_data.translation));
+                hasher.write(bytemuck::bytes_of(&char_data.scale));
+                hasher.write(bytemuck::bytes_of(&char_data.rotation));
+            }
+        }
         ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }
@@ -217,9 +223,8 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
     let not_a_number =
         |detail: &str| -> Error { format!("{} {detail}", value.variant_name()).into() };
     match value {
-        ValueRef::Float(value) => Ok(value.0 as f64),
+        ValueRef::Float(value) => Ok(value.0),
         ValueRef::Int(value) => Ok(value.0 as f64),
-        ValueRef::Uint(value) => Ok(value.0 as f64),
         ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
         ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
         ValueRef::FrameIndex(value) => Ok(value.frame_index() as f64),
@@ -237,16 +242,13 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::IVec2(_)
         | ValueRef::IVec3(_)
         | ValueRef::IVec4(_)
-        | ValueRef::UVec2(_)
-        | ValueRef::UVec3(_)
-        | ValueRef::UVec4(_)
         | ValueRef::Mat3(_)
         | ValueRef::Mat4(_)
         | ValueRef::Color(_)
         | ValueRef::ImageSize(_) => Err(not_a_number(
             "holds several numbers - pick a single component out of it first",
         )),
-        ValueRef::Date(_) | ValueRef::String(_) | ValueRef::Path(_) => {
+        ValueRef::Date(_) | ValueRef::String(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
             Err(not_a_number("is not a number"))
         }
     }

@@ -19,10 +19,7 @@ impl ImageSizeMetadata {
 impl Default for ImageSizeMetadata {
     fn default() -> Self {
         Self {
-            default: ImageSize {
-                width: 1920,
-                height: 1080,
-            },
+            default: ImageSize::FULL_HD,
         }
     }
 }

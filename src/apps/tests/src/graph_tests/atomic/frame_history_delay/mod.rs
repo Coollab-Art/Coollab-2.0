@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         );
         delayed_image
             .frames_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO))));
+            .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO.into()))));
         graph.add_node(delayed_image)
     };
 

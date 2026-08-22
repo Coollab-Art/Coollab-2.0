@@ -16,8 +16,8 @@ impl MonitorInfo {
         let name = self.id.name.as_deref().unwrap_or("Unknown");
         format!(
             "{name} - {w}x{h}",
-            w = self.size.width,
-            h = self.size.height
+            w = self.size.width(),
+            h = self.size.height()
         )
     }
 }
@@ -119,10 +119,7 @@ impl OutputConfig {
             id,
             name: format!("NDI {id}"),
             kind: OutputKind::Ndi {
-                size: ImageSize {
-                    width: 1920,
-                    height: 1080,
-                },
+                size: ImageSize::FULL_HD,
                 framerate: 60.0,
             },
             preview_enabled: true,
@@ -141,10 +138,7 @@ mod tests {
                 name: Some("DELL U2723QE".to_owned()),
                 position: (0, 0),
             },
-            size: ImageSize {
-                width: 3840,
-                height: 2160,
-            },
+            size: ImageSize::new(3840, 2160).unwrap(),
         };
         let label = info.display_label();
         assert!(label.contains("DELL U2723QE"));
@@ -159,10 +153,7 @@ mod tests {
                 name: None,
                 position: (100, 200),
             },
-            size: ImageSize {
-                width: 1920,
-                height: 1080,
-            },
+            size: ImageSize::new(1920, 1080).unwrap(),
         };
         let label = info.display_label();
         // Still useful to display - must include the dimensions even without a name.

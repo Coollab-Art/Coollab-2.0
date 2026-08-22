@@ -40,7 +40,7 @@ impl Default for DtnScene {
         // is what a variable plugged into the pin starts at, and the type's own
         // default is a zero orbit sitting on the target. See `156-Scene Node.md`.
         scene.orbit.metadata = Some(ValueMetadata::Vec3(Vec3Metadata {
-            default: glam::Vec3::new(1.0, 0.0, 90.0),
+            default: glam::DVec3::new(1.0, 0.0, 90.0),
             ..Default::default()
         }));
         scene.lighting.metadata = Some(ValueMetadata::Path(PathMetadata {

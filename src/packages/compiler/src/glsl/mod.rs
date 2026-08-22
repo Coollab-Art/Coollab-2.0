@@ -11,12 +11,12 @@
 pub mod ast;
 mod ast_helpers;
 mod foreign_glsl_fixes;
-mod glsl_types;
 mod to_naga;
+mod ubo_encoding;
 
 pub use ast_helpers::*;
 pub use foreign_glsl_fixes::*;
-pub use glsl_types::*;
 pub use to_naga::*;
+pub use ubo_encoding::*;
 
 pub const GLSL_VERSION: u16 = 450;

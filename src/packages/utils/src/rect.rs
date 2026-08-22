@@ -17,8 +17,8 @@ impl Rect<f32> {
         Self {
             x: 0.,
             y: 0.,
-            w: size.width as f32,
-            h: size.height as f32,
+            w: size.width() as f32,
+            h: size.height() as f32,
         }
     }
 }

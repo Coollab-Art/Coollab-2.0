@@ -1,12 +1,9 @@
 use crate::prelude::*;
 use tracing::debug;
 
-/// Returns 1 for zero-sized inputs.
 pub fn max_mip_levels(size: ImageSize) -> u32 {
-    let max_dim = size.width.max(size.height);
-    if max_dim == 0 {
-        return 1;
-    }
+    // No zero guard needed: `ImageSize` is at least 1x1 by construction.
+    let max_dim = size.width().max(size.height());
     (max_dim as f32).log2().floor() as u32 + 1
 }
 
@@ -51,8 +48,8 @@ impl TexturePool {
     pub fn acquire(&mut self, device: &wgpu::Device, spec: &TextureSpec) -> PooledTexture {
         for pooled in &self.textures {
             if Arc::strong_count(&pooled.0) == 1 // Note: `Arc::strong_count()` is safe here because execution is single-threaded.
-                && pooled.width() == spec.size.width
-                && pooled.height() == spec.size.height
+                && pooled.width() == spec.size.width()
+                && pooled.height() == spec.size.height()
                 && pooled.format() == spec.format
                 && pooled.usage().contains(spec.usage)
                 && pooled.mip_level_count() == spec.mip_level_count
@@ -64,14 +61,16 @@ impl TexturePool {
         let index = self.textures.len();
         debug!(
             "Creating PooledTexture {index} ({}x{}, {:?})",
-            spec.size.width, spec.size.height, spec.format
+            spec.size.width(),
+            spec.size.height(),
+            spec.format
         );
         let label = format!("PooledTexture {index}");
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&label),
             size: wgpu::Extent3d {
-                width: spec.size.width,
-                height: spec.size.height,
+                width: spec.size.width(),
+                height: spec.size.height(),
                 depth_or_array_layers: 1,
             },
             mip_level_count: spec.mip_level_count,

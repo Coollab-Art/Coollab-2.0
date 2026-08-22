@@ -35,7 +35,7 @@ impl Operation for OpAudioVolumeDesc {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(vec![Data::Value(Value::Float(FloatValue(rms)))])
+        Ok(vec![Data::Value(Value::Float(FloatValue(rms.into())))])
     }
 
     fn kind(&self) -> OpKind {

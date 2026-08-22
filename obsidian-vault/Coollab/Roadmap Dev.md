@@ -1,5 +1,8 @@
 ## Tests
 
+- when several refs from our source are not the same, do we dump all of them in tmp ?
+- and it seems to be a bug , when you try to --create-refs for a multisource test it says ref does not exist and you should create it with --create-refs
+
 - setup tests for all the new features
   - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
@@ -13,9 +16,7 @@
 
 ### Cleanups
 
-- remove the Boundary port term, its just a normal input pin no ?
-
-- should we really have many differnet int data types ? (int and uint, maybe also 32 vs 64 bit ?) Or just a single Int type (maybe make it 64 bit to be safe ?), and convert internally where necessary eg feeding a uint in a ubo. I like single int type, avoids having conversions eveywhere when differnet nodes use different types. But maybe i'm going down the road of scripting languages like javascript, which will be annoying in the future ? (but at least we keep distinction between int and float which is important !) Also maybe use 64 bit float only ?
+- move tests folder outside of apps, and move test-pattern-generator inside tests
 
 - only pass texture size if the ISF shader actually needs it?
 
@@ -47,6 +48,8 @@ pub type OpComputePass = OpComputePassDesc;
 
 ### 3D renderer
 
+- need to support various texture format (rgba8, rgba_float32 etc) for hdr textures
+
 - really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
 
 - **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
@@ -54,6 +57,30 @@ pub type OpComputePass = OpComputePassDesc;
 
 - the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
   - maybe it to setup proper profiling / benchmarking setup?
+
+### Text
+
+- embed the test font in the repo instead of using a globally installed one
+- make a test "text" group
+- in text test, don't use var, use constant when possible
+- should have both load font and embedded font, and end with a DecodeFont node with bytes coming either from loaded file content or embedded data
+- how do we handle locales ?
+- have our own default font instead of relying on the cosmic text default (whic i think falls back to default system font)
+- make the pins Optional for all the small text config like letter  spacing, line height etc
+- handle texts that are written top to bottom instead of left to right ? They should overflow when going above a certain height instead of width in the left to right case
+- 0 = unbounded => no, make it another option / when the pin is Non it means unbounded
+- the unit should not be a separate pin, it should be a new TextSize value type, storing its unit (probably TextSize gets generalized to our single Size type in the future)
+- the TextMarkup should be a property associated with the String ? Eg we would have a Text value that knows its markup mode?
+- currently PlainTextToReachText applies the same settings (color, size) to the whole text, how do we have different parts of the text having different settings ? Markdown probably does already something like that. Maybe we just concateneta pieces of PlainTextToReachText together ? to create a single text from blocks of text that each have their single setting
+- rich char should also be able to configure which font it uses, and then the ShapeText doesn't receive the font system, it's instead a "global" var in the runtime, and each char has a lightweight ref (our Font data type) to the font it wants to use 
+- should GenerateFontAtlas be a node ? Or should the atlas just be a hidden global variable that some nodes access internally ?
+- currently one char = one cosmic text span, we should benchmark to make sure it's not a perf problem. If it is the ShapeText node should group consecutive chars with the same attributes into a single span
+- rename TextGlyph ? It contains its computed position in the layout so it's more than just a glyph ?
+- op_rener_text: keep the part that creates the mesh as an atomic node, and render_text becomes a composite node that uses normal pass nodes etc, + the text mesher node
+- text animations are currently hardcoded ops, we need to be able to express them as a composite node instead : this requires being able to loop over all chars (do we do a Map algorithm ? need to decide how we do loops in coollab), and how to edit on field of the RichChar struct, maybe same compose/decompose that we have for image size, but in this case it's like 8 fields, and if we want to just change translation it's cumbersome to plug all the other pins one to one between the decompose and the compose, being able to make a copy and mutate just the field we want would be nicer, but reasks the mutability question. Or maybe we do something similar to the rust ..Defualt::default() syntax where all unspecified fields take the field from the otehr value. IN graph syntax: a node that takes a RichChar, and has optional pins for all the fields, and if you set one pin it overrides the value in the input RichChar. But it's not enough for our case, we want to know the initial translation and modify it, not just blindly overwrite it. Maybe we have optinoal subgraphs for each field that epxlains how to modify it ? Or maybe we just keep the pin override, and plug into it : the same initial RichChar->ExtractTranslationComponent->Translate ? 
+- the markdown parser is missinh headings syntax, strikethough, etc ? maybe bots of html? 
+- check the ref images to make sure the features behave as we expect
+- can some tests be grouped as variants of a single test? Eg all the alignment ones?
 
 ### Pin semantic
 
@@ -66,7 +93,7 @@ pub type OpComputePass = OpComputePassDesc;
 - Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
 - Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
 
-- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike UVec2)
+- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike IVec2 - and `Uint`/`UVec2` no longer exist at all, see [[Variable]])
   - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
   - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin** (EDIT: now that we have DataGraph/Node, maybe the semantic only lives there and not on the IrGraph, which makes it more okay ?)
 
@@ -81,7 +108,7 @@ pub type OpComputePass = OpComputePassDesc;
 - Probably Time and FrameIndex (and CurrentDate) too become explicit pins on the Node, this way we can choose how we control them (eg a Switcher can decide to have one FrameIndex per scene, or not, and reset it by itself when switching scene). This pushes towards a Pin Semantic rather than one global Node Signature. Since eg the snapshot tests when something that take a RenderSize and outputs an Image, but then if there is a Time pin we will provide the necessary info, same for FrameIndex, CurrentDate etc. And some nodes will not have those pins if they don't need that info, and then we can still use them. So the Snapshot Test will need to iterate over all the pins with semantics, and provide each of them if they are requested. This is a much nicer design than global Variables.
 - Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
-- Replace the graph's boundary-input pins with IrnGraphInputs and IrnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during lowering it will not cause problem with runtime caching
+- Replace the graph's input pins with DtnGraphInputs and DtnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during codegen it will not cause problem with runtime caching
 
 ### Test IrGraph features, introduce loops
 
@@ -164,6 +191,7 @@ pub type OpComputePass = OpComputePassDesc;
 ## Cleanup
 
 Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
+- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
 - Telemetry -> but people don't like it
 - Launcher -> for later, for now people can buy on steam to get auto-updates
 - Button "Report bug" that sends us the logs and a message from the user, and their project file
@@ -210,7 +238,7 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - make a crate with all our wrapper ui on top of egui, so we can reuse it in all gui apps (test app? player?)
 - Coollab on Raspberry Pi !
   - [This model is the cheapest](https://raspberrypi.dk/en/product/raspberry-pi-5-1gb/), just need to check if 1GB of Ram is enough to run Coollab (especially when loading some images, and doing some python cpu stuff (can we run python on raspberry ? Or do we stay limited to Lua ?)) NB: all Raspberry 5 have the same GPU
-  - Dow e need to make a build of Coollafor RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
+  - Dow e need to make a build of Coollab for RaspberryPi ? Or can it run the standard linux exe ? (appimage/flatpack?). Maybe we do a WASM/WASI build of Coollab to support all platforms that we don't provide native builds for directly ? => Yes it's standard linux, but ARM architecture (not x86 like most PCs) maybe we need a special build for that ?
 - Output cleanup:
   - remove or fix Screen mode
   - configure color space

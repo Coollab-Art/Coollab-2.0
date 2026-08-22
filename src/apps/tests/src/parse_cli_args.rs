@@ -156,7 +156,7 @@ fn parse_resolution(value: &str) -> Option<ImageSize> {
     let (width, height) = value.split_once('x')?;
     let width: u32 = width.parse().ok()?;
     let height: u32 = height.parse().ok()?;
-    Some(ImageSize { width, height })
+    ImageSize::new(width, height).ok()
 }
 
 fn parse_scale(value: &str) -> Option<f32> {

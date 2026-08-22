@@ -11,8 +11,10 @@ variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive"]}
 chrono = {workspace = true}
+cosmic-text = {workspace = true}
 cpal = {workspace = true}
 derivative = {workspace = true}
+etagere = {workspace = true}
 ffmpeg = {workspace = true}
 ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
 image = {workspace = true}
@@ -26,6 +28,7 @@ pollster = {workspace = true}
 raw-window-handle = {workspace = true}
 realfft = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
+sys-locale = {workspace = true}
 tracing = {workspace = true}
 walkdir = {workspace = true}
 wgpu = {workspace = true, features = ["naga-ir"]}# TODO do we still need naga-ir feature?

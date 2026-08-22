@@ -109,7 +109,7 @@ impl Operation for OpFrameHistoryRead {
 /// callers to handle gracefully (treated as a miss -> fallback), not rejected here.
 fn frames_ago_value(value: Value) -> Result<i64> {
     match value {
-        Value::Int(int) => Ok(int.0 as i64),
+        Value::Int(int) => Ok(int.0),
         other => {
             Err(format!("frames_ago pin fed by non-int value {other:?} (compiler bug)").into())
         }

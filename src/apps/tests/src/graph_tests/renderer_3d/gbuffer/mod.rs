@@ -8,14 +8,14 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnConstantSampler, DtnDepthToImage,
-    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnSideBySide, NO_ANISOTROPY,
+    DtnConstantSampler, DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide, NO_ANISOTROPY,
 };
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::{
-    DtyImage, DtyImageSize, MipmapMode, SamplerAddressModes, SamplerFilter,
+    DtyImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use values::prelude::*;
@@ -67,7 +67,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     let albedo_color_attachment = make_transparent_color_attachment(graph);
     let normal_color_attachment = make_transparent_color_attachment(graph);
 
-    let mut pass = DtnAllInOneMeshPass::new(
+    let mut pass = DtnMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
         include_str!("./gbuffer_fragment.wgsl"),
     )?;
@@ -85,12 +85,13 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
         wgpu::TextureFormat::Rgba8Unorm.into(),
         normal_color_attachment,
     )?;
-    pass.add_vertex_buffer(
+    pass.add_baked_vertex_buffer(
+        graph,
         &["position", "normal"],
         wgpu::VertexStepMode::Vertex,
         vertices,
     )?;
-    pass.indices = Some(indices);
+    pass.set_baked_indices(graph, IndexData::U32(indices));
 
     Ok(graph.add_node(pass))
 }
@@ -108,7 +109,7 @@ fn lighting_pass(
         SamplerAddressModes::default(),
     ));
 
-    let mut pass = DtnAllInOneFullscreenPass::new(
+    let mut pass = DtnFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
     )?;

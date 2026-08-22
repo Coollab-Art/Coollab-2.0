@@ -1,13 +1,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct IVec3Value(pub glam::IVec3);
+pub struct IVec3Value(pub glam::I64Vec3);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IVec3Metadata {
-    pub default: glam::IVec3,
-    pub min: Option<glam::IVec3>,
-    pub max: Option<glam::IVec3>,
+    pub default: glam::I64Vec3,
+    pub min: Option<glam::I64Vec3>,
+    pub max: Option<glam::I64Vec3>,
 }
 
 impl IVec3Metadata {
@@ -19,7 +19,7 @@ impl IVec3Metadata {
 impl Default for IVec3Metadata {
     fn default() -> Self {
         Self {
-            default: glam::IVec3::ZERO,
+            default: glam::I64Vec3::ZERO,
             min: None,
             max: None,
         }

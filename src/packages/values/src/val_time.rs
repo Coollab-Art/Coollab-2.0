@@ -80,7 +80,7 @@ impl Default for TimestepMode {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TimeMetadata {
     pub is_paused: bool,
-    pub speed: f32,
+    pub speed: f64,
     pub timestep: TimestepMode,
 }
 

@@ -77,7 +77,7 @@ impl Operation for OpPerChannel {
             {
                 Data::Buffer(buffer) => result_channels.push(buffer),
                 Data::Value(Value::Float(FloatValue(value))) => {
-                    result_channels.push(Arc::new(vec![value]))
+                    result_channels.push(Arc::new(vec![value as f32]))
                 }
                 _ => return Err("PerChannel: inner must return Buffer or a Float value".into()),
             }

@@ -8,7 +8,8 @@
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use crate::ir::{UboField, UboLayout};
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::ShaderType;
+
 use runtime::operations::wgpu;
 use std::collections::BTreeMap;
 use utils::{Result, list_by_similarity};
@@ -324,23 +325,22 @@ fn ubo_layout_from_struct(
                     .clone()
                     .ok_or_else(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
-                data_type: reflect_field_data_type(module, member.ty, block_name)?,
+                shader_type: reflect_field_shader_type(module, member.ty, block_name)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(UboLayout { size: span, fields })
 }
 
-/// Maps a UBO field's naga type to its GLSL-representation `DataType`. Only the
-/// std140 scalar/vector/matrix types that have a `Value` counterpart are
-/// supported; a type with no representation `Value` yet (e.g. `bvec`, non-square
-/// matrix) errors here rather than silently mis-serializing. Adding one is a
-/// `Value` variant + an arm here.
-fn reflect_field_data_type(
+/// Maps a UBO field's naga type to the `ShaderType` it was declared with. Only
+/// the std140 scalar/vector/matrix types are supported; anything else (`bvec`,
+/// a non-square matrix, f16/f64) errors here rather than silently
+/// mis-serializing.
+fn reflect_field_shader_type(
     module: &naga::Module,
     ty: naga::Handle<naga::ir::Type>,
     block_name: &str,
-) -> Result<DataType> {
+) -> Result<ShaderType> {
     use naga::ir::{ScalarKind, TypeInner, VectorSize};
     let inner = &module.types[ty].inner;
     let unsupported = || -> utils::Error {
@@ -348,21 +348,21 @@ fn reflect_field_data_type(
     };
     Ok(match inner {
         TypeInner::Scalar(scalar) => match scalar.kind {
-            ScalarKind::Float => DataType::Float,
-            ScalarKind::Sint => DataType::Int,
-            ScalarKind::Uint => DataType::Uint,
+            ScalarKind::Float => ShaderType::Float,
+            ScalarKind::Sint => ShaderType::Int,
+            ScalarKind::Uint => ShaderType::Uint,
             _ => return Err(unsupported()),
         },
         TypeInner::Vector { size, scalar } => match (scalar.kind, size) {
-            (ScalarKind::Float, VectorSize::Bi) => DataType::Vec2,
-            (ScalarKind::Float, VectorSize::Tri) => DataType::Vec3,
-            (ScalarKind::Float, VectorSize::Quad) => DataType::Vec4,
-            (ScalarKind::Sint, VectorSize::Bi) => DataType::IVec2,
-            (ScalarKind::Sint, VectorSize::Tri) => DataType::IVec3,
-            (ScalarKind::Sint, VectorSize::Quad) => DataType::IVec4,
-            (ScalarKind::Uint, VectorSize::Bi) => DataType::UVec2,
-            (ScalarKind::Uint, VectorSize::Tri) => DataType::UVec3,
-            (ScalarKind::Uint, VectorSize::Quad) => DataType::UVec4,
+            (ScalarKind::Float, VectorSize::Bi) => ShaderType::Vec2,
+            (ScalarKind::Float, VectorSize::Tri) => ShaderType::Vec3,
+            (ScalarKind::Float, VectorSize::Quad) => ShaderType::Vec4,
+            (ScalarKind::Sint, VectorSize::Bi) => ShaderType::IVec2,
+            (ScalarKind::Sint, VectorSize::Tri) => ShaderType::IVec3,
+            (ScalarKind::Sint, VectorSize::Quad) => ShaderType::IVec4,
+            (ScalarKind::Uint, VectorSize::Bi) => ShaderType::UVec2,
+            (ScalarKind::Uint, VectorSize::Tri) => ShaderType::UVec3,
+            (ScalarKind::Uint, VectorSize::Quad) => ShaderType::UVec4,
             _ => return Err(unsupported()),
         },
         TypeInner::Matrix {
@@ -370,8 +370,8 @@ fn reflect_field_data_type(
             rows,
             scalar,
         } if scalar.kind == ScalarKind::Float => match (columns, rows) {
-            (VectorSize::Tri, VectorSize::Tri) => DataType::Mat3,
-            (VectorSize::Quad, VectorSize::Quad) => DataType::Mat4,
+            (VectorSize::Tri, VectorSize::Tri) => ShaderType::Mat3,
+            (VectorSize::Quad, VectorSize::Quad) => ShaderType::Mat4,
             _ => return Err(unsupported()),
         },
         _ => return Err(unsupported()),
@@ -855,9 +855,12 @@ void main() { color = tint * scale; }
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.offset, field.data_type))
+                .map(|field| (field.name.as_str(), field.offset, field.shader_type))
                 .collect::<Vec<_>>(),
-            vec![("scale", 0, DataType::Float), ("tint", 16, DataType::Vec4),]
+            vec![
+                ("scale", 0, ShaderType::Float),
+                ("tint", 16, ShaderType::Vec4),
+            ]
         );
         assert_eq!(layout.size, 32);
     }
@@ -902,17 +905,17 @@ void main() { color = vec4(a + float(b) + float(c) + d.x + e.y + f.z + float(g.x
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.data_type))
+                .map(|field| (field.name.as_str(), field.shader_type))
                 .collect::<Vec<_>>(),
             vec![
-                ("a", DataType::Float),
-                ("b", DataType::Int),
-                ("c", DataType::Uint),
-                ("d", DataType::Vec2),
-                ("e", DataType::Vec3),
-                ("f", DataType::Vec4),
-                ("g", DataType::IVec2),
-                ("h", DataType::UVec4),
+                ("a", ShaderType::Float),
+                ("b", ShaderType::Int),
+                ("c", ShaderType::Uint),
+                ("d", ShaderType::Vec2),
+                ("e", ShaderType::Vec3),
+                ("f", ShaderType::Vec4),
+                ("g", ShaderType::IVec2),
+                ("h", ShaderType::UVec4),
             ]
         );
     }

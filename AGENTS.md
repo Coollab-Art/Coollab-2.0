@@ -66,7 +66,7 @@ Only create a new package when the code genuinely needs to be reused across mult
 
    **expand** turns any DataNode into IrNodes in an `IrGraph` (composites become atomics); **codegen** turns one `IrGraph` into an `RtFunctionDesc`; **compile** is the composition (expand -> optimize -> codegen), run once *per compilation unit* - the root plus each gated container - so it produces a tree of descs. **Compilation ends at the desc**: instantiation is the runtime's side of the `Desc` boundary, not a compiler phase. See `85-IrGraph and OpList.md` and `105-Graph as Node and Ir Wrapper.md`.
 
-   Frontend and backend are *phases inside this crate*, not separate crates - `isf`/`shadertoy`/`glsl` parse foreign shader formats into nodes, `ir` owns the `IrGraph` and its codegen. Nodes come in three families: `ir::ir_nodes` (the atomics - one per `IrNode` variant, mirroring `runtime`'s `operations`), the per-domain composite modules (`gpu_helpers` for GPU plumbing - `DtnAllInOneFullscreenPass`, `DtnAllInOneMeshPass`, `DtnAllInOneComputePass`, `DtnInitialColorAttachment`, ...; `image` for `DtnLoadImage`, `DtnSquareRenderSize`), and the whole-renderer / shader-importer composites in `renderer_3d`, `isf` and `shadertoy`. Only the atomics survive expansion. `shader_interface` joins the two halves: it reflects a `naga::Module`'s declared bindings, vertex attributes, fragment outputs and compute workgroup size and turns them into IR nodes, so a pass composite never hard-codes a binding or an attachment slot. The graph-authoring vocabulary shared by all of them lives in `data_graph` (the `DataNode` trait family, `DataGraph`) and `pin`. Blackboard variables ride on the `DtnVariable` nodes that read them and land on each unit's desc, so compilation stays inert - nothing activates until the app seeds a store from `desc.all_variables()`.
+   Frontend and backend are *phases inside this crate*, not separate crates - `isf`/`shadertoy`/`glsl` parse foreign shader formats into nodes, `ir` owns the `IrGraph` and its codegen. Nodes come in three families: `ir::ir_nodes` (the atomics - one per `IrNode` variant, mirroring `runtime`'s `operations`), the per-domain composite modules (`gpu_helpers` for GPU plumbing - `DtnFullscreenPass`, `DtnMeshPass`, `DtnAllInOneComputePass`, `DtnInitialColorAttachment`, ...; `image` for `DtnLoadImage`, `DtnSquareRenderSize`), and the whole-renderer / shader-importer composites in `renderer_3d`, `text` (`DtnRenderText`, `DtnText`), `isf` and `shadertoy`. Only the atomics survive expansion. `shader_interface` joins the two halves: it reflects a `naga::Module`'s declared bindings, vertex attributes, fragment outputs and compute workgroup size and turns them into IR nodes, so a pass composite never hard-codes a binding or an attachment slot. The graph-authoring vocabulary shared by all of them lives in `data_graph` (the `DataNode` trait family, `DataGraph`) and `pin`. Blackboard variables ride on the `DtnVariable` nodes that read them and land on each unit's desc, so compilation stays inert - nothing activates until the app seeds a store from `desc.all_variables()`.
 
    - **`src/packages/compiler-frontend`** - the Coollab-specific frontend: turns the state the user authored in the UI (node library, node graphs, layers, switchers) into a `DataGraph` for `compiler` to compile. Deliberately thin - anything an app other than Coollab would want belongs in `compiler`. Today it holds only the node library (`nodeslib`) and the disabled layer stack. The graph tests skip it entirely, hand-building a `DataGraph` from `compiler`'s nodes.
 
@@ -81,9 +81,15 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 `*Desc` means exactly one thing: **the not-yet-instantiated form of a runtime (`Rt`) object**. The whole family lives in `runtime/src/operations/` and is reachable from `RtFunctionDesc` (the `OperationDesc` enum, one `Op*Desc` per operation, plus support types like `BindGroupEntryDesc`); the Compiler produces them without coupling to wgpu, and the Runtime instantiates them (`BindGroupDesc` -> `BindGroup`). **IR-level description types carry no `Desc` suffix** - `ir::BindGroupLayout`, `UboLayout`.
 
-### Data vs Value
+### Data vs Value vs ShaderType
 
-`Data` (in `runtime`) is the node-flow union (`Value` + images/buffers); `Value` is the CPU value vocabulary (float, bool, string, etc.). Keep the two terms distinct. See `85-IrGraph and OpList.md`.
+Three distinct terms, all in `runtime`:
+
+- `Data` is the node-flow union (`Value` + images/buffers). See `85-IrGraph and OpList.md`.
+- `Value` is the CPU **authoring** vocabulary (float, bool, string, ...) - what a user wires on a pin. It is **64-bit** (`Float` is f64, `Int` is i64) and has no unsigned integer: one signed `Int` covers both. `DataType` is its type-level view.
+- `ShaderType` is the **representation** vocabulary - the 32-bit `float`/`int`/`uint`/`vec*`/`mat*` a shader declares a uniform field to be, reflected off the shader itself. `ShaderType::authoring_data_type()` says which `DataType` feeds it (many-to-one: `int` and `uint` both take `Int`), and `write_ubo_bytes` is the single place the narrowing happens.
+
+See `162-Value Widths and Shader Types.md`.
 
 @guidelines/GENERAL.md
 

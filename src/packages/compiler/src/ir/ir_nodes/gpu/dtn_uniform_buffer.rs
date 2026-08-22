@@ -26,7 +26,7 @@ pub struct DtnUniformBuffer {
     pub layout: UboLayout,
     /// Dynamic-arity: one value pin per layout field, typed from the layout.
     // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but
-    // `DtnAllInOneFullscreenPass::expand_into` assigns this wholesale to transplant
+    // `DtnFullscreenPass::expand_into` assigns this wholesale to transplant
     // already-connected pins built from the same reflected layout. Needs a
     // `set_uniforms(pins)` expressing that move first. See `136-DataNode Derive.md`.
     pub uniforms: Vec<InputPin<TypedAtConstruction>>,
@@ -40,7 +40,9 @@ impl DtnUniformBuffer {
         let pins = layout
             .fields
             .iter()
-            .map(|field| InputPin::new_typed(field.name.clone(), field.data_type))
+            .map(|field| {
+                InputPin::new_typed(field.name.clone(), field.shader_type.authoring_data_type())
+            })
             .collect();
         Self {
             label: None,
@@ -71,15 +73,15 @@ mod tests {
     use crate::ir::{DtnConstant, IntoOutputPin, IrGraph, UboField};
     use values::prelude::FloatValue;
 
-    fn layout(fields: Vec<(&str, DataType)>) -> UboLayout {
+    fn layout(fields: Vec<(&str, ShaderType)>) -> UboLayout {
         UboLayout {
             size: 0,
             fields: fields
                 .into_iter()
-                .map(|(name, data_type)| UboField {
+                .map(|(name, shader_type)| UboField {
                     name: name.to_owned(),
                     offset: 0,
-                    data_type,
+                    shader_type,
                 })
                 .collect(),
         }
@@ -91,11 +93,19 @@ mod tests {
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.data_type(), DataType::Float);
         pin.connect(producer).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
+    }
+
+    /// A shader's `uint` field is authored with the same signed `Int` as its
+    /// `int` field - the many-to-one collapse that removed the `Uint` value.
+    #[test]
+    fn an_unsigned_field_is_authored_as_a_signed_int() {
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Uint)]));
+        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::Int);
     }
 
     /// A mismatched producer is rejected by the pin's connect-time type check:
@@ -105,7 +115,7 @@ mod tests {
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::IVec2)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
 
@@ -115,8 +125,10 @@ mod tests {
     fn connect_uniforms_wires_every_field_and_rejects_a_mismatch() {
         let mut graph = IrGraph::new();
         let float = graph.add_node(DtnConstant::new(FloatValue(0.0)));
-        let mut ubo =
-            DtnUniformBuffer::new(layout(vec![("a", DataType::Float), ("b", DataType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![
+            ("a", ShaderType::Float),
+            ("b", ShaderType::Float),
+        ]));
         ubo.connect_uniforms(vec![
             ("b".to_owned(), float.into_output_pin()),
             ("a".to_owned(), float.into_output_pin()),
@@ -128,7 +140,7 @@ mod tests {
                 .all(|pin| pin.from == Some(float.address))
         );
 
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Image)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::IVec2)]));
         assert!(
             ubo.connect_uniforms(vec![("a".to_owned(), float.into_output_pin())])
                 .is_err()
@@ -138,7 +150,7 @@ mod tests {
     /// An unknown field name is rejected at lookup.
     #[test]
     fn unknown_field_is_rejected() {
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", DataType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
         assert!(ubo.input_pin("missing").is_err());
     }
 }

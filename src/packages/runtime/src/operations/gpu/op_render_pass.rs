@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::vertex_buffer_data::VertexBufferData;
 use values::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -16,10 +17,14 @@ pub struct OpRenderPassDesc {
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
-    pub vertex_start: Option<InputPin<DtyUint>>,
-    pub vertex_end: InputPin<DtyUint>,
-    pub instance_start: Option<InputPin<DtyUint>>,
-    pub instance_end: Option<InputPin<DtyUint>>,
+    pub vertex_start: Option<InputPin<DtyInt>>,
+    /// The (exclusive) upper bound of the drawn range. Absent means "draw
+    /// everything the buffers hold", which each buffer can answer for itself:
+    /// the index count when indices are bound, else the count the per-vertex
+    /// buffers agree on. Connect it to draw a sub-range or to animate one.
+    pub vertex_end: Option<InputPin<DtyInt>>,
+    pub instance_start: Option<InputPin<DtyInt>>,
+    pub instance_end: Option<InputPin<DtyInt>>,
 }
 
 impl OpRenderPassDesc {
@@ -40,7 +45,9 @@ impl OpRenderPassDesc {
         if let Some(ib) = &self.index_buffer {
             inputs.push(ib.from);
         }
-        inputs.push(self.vertex_end.from);
+        if let Some(ve) = &self.vertex_end {
+            inputs.push(ve.from);
+        }
         if let Some(vs) = &self.vertex_start {
             inputs.push(vs.from);
         }
@@ -145,17 +152,45 @@ impl OpRenderPassDesc {
                 (None, None, None)
             };
 
-        let vertex_end = ctx.resolve_uint(&self.vertex_end, "vertex_end")?;
+        // No pin = "everything the buffers hold", and each buffer knows how much
+        // that is: an indexed draw counts indices, otherwise the per-vertex
+        // buffers must agree. A connected pin always wins, so a sub-range or an
+        // animated range stays expressible.
+        let vertex_end = match ctx.resolve_optional_count(&self.vertex_end, "vertex_end")? {
+            Some(count) => count,
+            None => match &index_buffer_data {
+                Some(indices) => indices.index_count,
+                None => self.agreed_element_count(
+                    &vertex_buffers_data,
+                    &pipeline_data.vertex_step_modes,
+                    wgpu::VertexStepMode::Vertex,
+                    "vertex_end",
+                )?,
+            },
+        };
         let vertex_start = ctx
-            .resolve_optional_uint(&self.vertex_start, "vertex_start")?
+            .resolve_optional_count(&self.vertex_start, "vertex_start")?
             .unwrap_or(0);
-        // No pin = the identity range: a single, non-instanced draw.
         let instance_start = ctx
-            .resolve_optional_uint(&self.instance_start, "instance_start")?
+            .resolve_optional_count(&self.instance_start, "instance_start")?
             .unwrap_or(0);
-        let instance_end = ctx
-            .resolve_optional_uint(&self.instance_end, "instance_end")?
-            .unwrap_or(1);
+        // No pin and no per-instance buffer = the identity range: a single,
+        // non-instanced draw. With such a buffer, its length is the count.
+        let instance_end = match ctx.resolve_optional_count(&self.instance_end, "instance_end")? {
+            Some(count) => count,
+            None if pipeline_data
+                .vertex_step_modes
+                .contains(&wgpu::VertexStepMode::Instance) =>
+            {
+                self.agreed_element_count(
+                    &vertex_buffers_data,
+                    &pipeline_data.vertex_step_modes,
+                    wgpu::VertexStepMode::Instance,
+                    "instance_end",
+                )?
+            }
+            None => 1,
+        };
 
         // Render pass + mipmap generation
         {
@@ -195,15 +230,26 @@ impl OpRenderPassDesc {
             for (group_index, bind_group) in &bind_groups {
                 render_pass.set_bind_group(*group_index, bind_group, &[]);
             }
-            for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
-                render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
-            }
-            if let Some(index_buffer) = index_buffer_data {
-                render_pass
-                    .set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(vertex_start..vertex_end, 0, instance_start..instance_end);
-            } else {
-                render_pass.draw(vertex_start..vertex_end, instance_start..instance_end);
+            // An empty range draws nothing, so skip the binds too - which is also
+            // what keeps a per-frame producer that wrote no geometry (text with no
+            // visible glyph) from tripping `wgpu::Buffer::slice`'s panic on an
+            // empty buffer. The pass itself still ran, so its attachments are
+            // cleared either way.
+            if vertex_end > vertex_start && instance_end > instance_start {
+                for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
+                    render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
+                }
+                if let Some(index_buffer) = index_buffer_data {
+                    render_pass
+                        .set_index_buffer(index_buffer.buffer.slice(..), index_buffer.format);
+                    render_pass.draw_indexed(
+                        vertex_start..vertex_end,
+                        0,
+                        instance_start..instance_end,
+                    );
+                } else {
+                    render_pass.draw(vertex_start..vertex_end, instance_start..instance_end);
+                }
             }
         }
 
@@ -240,6 +286,46 @@ fn consume_attachment(
         ..Default::default()
     });
     Ok((copy, view))
+}
+
+impl OpRenderPassDesc {
+    /// How many elements the buffers of one step mode hold, for an absent
+    /// `vertex_end` / `instance_end`. They must agree: two buffers advancing at
+    /// the same rate but holding different counts cannot both be drawn in full,
+    /// and guessing which one the author meant would silently draw the wrong
+    /// geometry. Slot N's step mode comes from the pipeline, which is where the
+    /// vertex layouts live.
+    fn agreed_element_count(
+        &self,
+        buffers: &[VertexBufferData],
+        step_modes: &[wgpu::VertexStepMode],
+        wanted: wgpu::VertexStepMode,
+        pin_name: &str,
+    ) -> Result<u32> {
+        let mut agreed: Option<u32> = None;
+        for (index, buffer) in buffers.iter().enumerate() {
+            if step_modes.get(index) != Some(&wanted) {
+                continue;
+            }
+            match agreed {
+                None => agreed = Some(buffer.element_count),
+                Some(count) if count == buffer.element_count => {}
+                Some(count) => {
+                    return Err(format!(
+                        "the {wanted:?}-step vertex buffers disagree on how many elements they hold ({count} and {}), so '{pin_name}' cannot be derived - connect it to say how much to draw",
+                        buffer.element_count
+                    )
+                    .into());
+                }
+            }
+        }
+        agreed.ok_or_else(|| {
+            format!(
+                "'{pin_name}' is not connected and there is no {wanted:?}-step vertex buffer to derive it from - connect it to say how much to draw"
+            )
+            .into()
+        })
+    }
 }
 
 impl Operation for OpRenderPass {

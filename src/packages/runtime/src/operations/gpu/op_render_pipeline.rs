@@ -84,6 +84,11 @@ impl Operation for OpRenderPipeline {
         )?;
         Ok(vec![Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,
+            vertex_step_modes: self
+                .vertex_buffer_layouts
+                .iter()
+                .map(|layout| layout.step_mode)
+                .collect(),
         }))])
     }
 

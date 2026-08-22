@@ -1,6 +1,7 @@
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hasher};
 use tracing::debug;
+use utils::Error;
 use values::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -11,6 +12,9 @@ pub struct UniformDesc {
     /// Byte offset inside the buffer.
     pub offset: u32,
     pub from: OutputPinRef,
+    /// What the shader declared this field as - the encoding the resolved value
+    /// is narrowed into. Reflected off the shader, not inferred from the value.
+    pub shader_type: ShaderType,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +130,7 @@ impl Operation for OpUniformBuffer {
 struct Uniform {
     offset: u32,
     from: OutputPinRef,
+    shader_type: ShaderType,
 }
 
 impl Uniform {
@@ -133,6 +138,7 @@ impl Uniform {
         Self {
             offset: desc.offset,
             from: desc.from,
+            shader_type: desc.shader_type,
         }
     }
 
@@ -140,7 +146,7 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
         let value = ctx.resolve_value(self.from)?;
-        write_ubo_bytes((&value).into(), out)
+        write_ubo_bytes((&value).into(), self.shader_type, out)
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<u64> {
@@ -150,52 +156,223 @@ impl Uniform {
     }
 }
 
-/// Serializes a value into its std140 bytes. Only the GLSL-representation types
-/// reach here: the UBO speaks the shader's declared types, and a logical value
-/// (a `Bool`, `Color`, `Time`, ...) is bridged to its representation by an
-/// inserted `Convert` node during graph build. A logical value reaching here
-/// means a conversion was skipped - a compiler bug, surfaced as an error. See
-/// `118-UBO Field Type Checking.md`.
-fn write_ubo_bytes(value: ValueRef, buffer: &mut Vec<u8>) -> Result<()> {
-    match value {
-        ValueRef::Float(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Int(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Uint(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Vec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Vec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Vec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec2(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec3(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::UVec4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        ValueRef::Mat3(value) => {
+/// Serializes a value into the std140 bytes of a field declared `shader_type`.
+///
+/// **The one place the 64-bit authoring types narrow to their 32-bit shader
+/// encodings.** A value out of the target's range is a user error and returns
+/// `Err` rather than truncating. A value of the wrong *kind* is a compiler bug -
+/// `connect_uniforms` rejects a producer whose data type isn't the field's
+/// `authoring_data_type`, and logical values (`Bool`, `Color`, `Time`, ...) are
+/// bridged by a `Convert` node during graph build. See
+/// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
+fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
+    let mismatch = || -> Error {
+        let message = format!(
+            "a {} value reached a uniform field declared '{shader_type}' (compiler bug: a conversion was skipped)",
+            value.variant_name()
+        );
+        debug_assert!(false, "{message}");
+        Error::from(message)
+    };
+    match shader_type {
+        ShaderType::Float => {
+            let ValueRef::Float(value) = value else {
+                return Err(mismatch());
+            };
+            buffer.extend_from_slice(bytemuck::bytes_of(&(value.0 as f32)));
+        }
+        ShaderType::Int => {
+            let ValueRef::Int(value) = value else {
+                return Err(mismatch());
+            };
+            buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_int(value.0)?));
+        }
+        ShaderType::Uint => {
+            let ValueRef::Int(value) = value else {
+                return Err(mismatch());
+            };
+            buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_uint(value.0)?));
+        }
+        ShaderType::Vec2 => {
+            let ValueRef::Vec2(value) = value else {
+                return Err(mismatch());
+            };
+            write_floats(buffer, value.0.to_array());
+        }
+        ShaderType::Vec3 => {
+            let ValueRef::Vec3(value) = value else {
+                return Err(mismatch());
+            };
+            write_floats(buffer, value.0.to_array());
+        }
+        ShaderType::Vec4 => {
+            let ValueRef::Vec4(value) = value else {
+                return Err(mismatch());
+            };
+            write_floats(buffer, value.0.to_array());
+        }
+        ShaderType::IVec2 => {
+            let ValueRef::IVec2(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_int)?;
+        }
+        ShaderType::IVec3 => {
+            let ValueRef::IVec3(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_int)?;
+        }
+        ShaderType::IVec4 => {
+            let ValueRef::IVec4(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_int)?;
+        }
+        ShaderType::UVec2 => {
+            let ValueRef::IVec2(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_uint)?;
+        }
+        ShaderType::UVec3 => {
+            let ValueRef::IVec3(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_uint)?;
+        }
+        ShaderType::UVec4 => {
+            let ValueRef::IVec4(value) = value else {
+                return Err(mismatch());
+            };
+            write_ints(buffer, value.0.to_array(), as_shader_uint)?;
+        }
+        ShaderType::Mat3 => {
+            let ValueRef::Mat3(value) = value else {
+                return Err(mismatch());
+            };
             // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
             // (glam packs a Mat3 as 3 tight vec3s, which is *not* the std140
             // layout, so pad each column explicitly.)
             for column in value.0.to_cols_array_2d() {
-                buffer.extend_from_slice(bytemuck::bytes_of(&column));
+                for component in column {
+                    buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
+                }
                 buffer.extend_from_slice(&[0u8; 4]);
             }
         }
-        ValueRef::Mat4(value) => buffer.extend_from_slice(bytemuck::bytes_of(&value.0)),
-        // Logical types never reach a UBO directly (see the doc comment): a
-        // Convert node bridges them to a representation type at graph build.
-        ValueRef::Enum(_)
-        | ValueRef::Bool(_)
-        | ValueRef::Event(_)
-        | ValueRef::Color(_)
-        | ValueRef::Date(_)
-        | ValueRef::Time(_)
-        | ValueRef::FrameIndex(_)
-        | ValueRef::ImageSize(_)
-        | ValueRef::String(_)
-        | ValueRef::Path(_) => {
-            let message = "a logical value reached a uniform buffer without being converted to its GLSL representation";
-            debug_assert!(false, "{message}");
-            return Err(message.into());
+        ShaderType::Mat4 => {
+            let ValueRef::Mat4(value) = value else {
+                return Err(mismatch());
+            };
+            for component in value.0.to_cols_array() {
+                buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
+            }
         }
     }
     Ok(())
 }
+
+fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
+    for component in components {
+        buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
+    }
+}
+
+/// `narrow` is [`as_shader_int`] or [`as_shader_uint`] - the signedness the
+/// shader declared.
+fn write_ints<const N: usize, T: bytemuck::Pod>(
+    buffer: &mut Vec<u8>,
+    components: [i64; N],
+    narrow: impl Fn(i64) -> Result<T>,
+) -> Result<()> {
+    for component in components {
+        buffer.extend_from_slice(bytemuck::bytes_of(&narrow(component)?));
+    }
+    Ok(())
+}
+
+/// Shaders have no 64-bit integers, so an authored `Int` narrows here. Out of
+/// range is a user error (a variable can drive any value), not a bug.
+fn as_shader_int(value: i64) -> Result<i32> {
+    i32::try_from(value).map_err(|_| {
+        format!(
+            "{value} does not fit in a shader 'int' ({} to {})",
+            i32::MIN,
+            i32::MAX
+        )
+        .into()
+    })
+}
+
+fn as_shader_uint(value: i64) -> Result<u32> {
+    u32::try_from(value).map_err(|_| {
+        format!(
+            "{value} does not fit in a shader 'uint' (0 to {})",
+            u32::MAX
+        )
+        .into()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes_of(value: &Value, shader_type: ShaderType) -> Result<Vec<u8>> {
+        let mut buffer = Vec::new();
+        write_ubo_bytes(value.into(), shader_type, &mut buffer)?;
+        Ok(buffer)
+    }
+
+    /// The whole point of a signed 64-bit `Int`: it covers `u32` exactly, so
+    /// collapsing the old `Uint` value into it lost no range.
+    #[test]
+    fn the_full_uint_range_reaches_an_unsigned_field() {
+        let widest = Value::Int(IntValue(u32::MAX.into()));
+        assert_eq!(
+            bytes_of(&widest, ShaderType::Uint).unwrap(),
+            u32::MAX.to_ne_bytes()
+        );
+    }
+
+    /// Out of range is a user error, and must not wrap silently - that is what
+    /// buys the 64-bit authoring types their safety.
+    #[test]
+    fn an_out_of_range_int_errors_rather_than_wrapping() {
+        assert!(bytes_of(&Value::Int(IntValue(-1)), ShaderType::Uint).is_err());
+        assert!(
+            bytes_of(
+                &Value::Int(IntValue(i64::from(u32::MAX) + 1)),
+                ShaderType::Uint
+            )
+            .is_err()
+        );
+        assert!(
+            bytes_of(
+                &Value::Int(IntValue(i64::from(i32::MAX) + 1)),
+                ShaderType::Int
+            )
+            .is_err()
+        );
+        assert!(bytes_of(&Value::Int(IntValue(i32::MAX.into())), ShaderType::Int).is_ok());
+    }
+
+    /// std140 pads each `mat3` column (a vec3) to 16 bytes, which glam does not
+    /// do - 48 tight bytes would silently misalign columns 1 and 2.
+    #[test]
+    fn mat3_columns_are_padded_to_sixteen_bytes() {
+        let matrix = glam::DMat3::from_cols_array(&[1., 2., 3., 4., 5., 6., 7., 8., 9.]);
+        let bytes = bytes_of(&Value::Mat3(Mat3Value(matrix)), ShaderType::Mat3).unwrap();
+        assert_eq!(bytes.len(), 48);
+        let floats: Vec<f32> = bytes
+            .chunks_exact(4)
+            .map(|chunk| f32::from_ne_bytes(chunk.try_into().unwrap()))
+            .collect();
+        // Each column is 3 values then a zero pad.
+        assert_eq!(floats, vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]);
+    }
+}
+// No test for a wrong-kind value: that path is a compiler bug and trips a
+// `debug_assert!`, so it cannot be exercised in a debug test run. The pin type
+// check in `connect_uniforms` is what actually prevents it.

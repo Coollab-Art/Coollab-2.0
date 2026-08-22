@@ -51,7 +51,7 @@ impl Operation for OpDepthStencilAttachmentDesc {
                     )
                     .into());
                 };
-                wgpu::LoadOp::Clear(clear.0)
+                wgpu::LoadOp::Clear(clear.0 as f32)
             }
             None => wgpu::LoadOp::Load,
         };

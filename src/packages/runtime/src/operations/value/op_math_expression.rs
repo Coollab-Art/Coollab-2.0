@@ -90,7 +90,7 @@ impl Operation for OpMathExpression {
                 )
                 .into());
             };
-            context.var(meval_variable(index), float.0 as f64);
+            context.var(meval_variable(index), float.0);
         }
 
         let result = meval::eval_str_with_context(&self.expression, &context).map_err(|e| {
@@ -100,7 +100,7 @@ impl Operation for OpMathExpression {
             )
         })?;
         // Precision loss only happens here, at the f32 boundary.
-        Ok(vec![Data::Value(Value::Float(FloatValue(result as f32)))])
+        Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
     }
 
     fn kind(&self) -> OpKind {

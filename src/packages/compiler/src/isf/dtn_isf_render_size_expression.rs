@@ -77,7 +77,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
         let mut dimension = |graph: &mut IrGraph,
                              expression: &Option<DimensionExpression>,
                              component: ImageSizeComponent|
-         -> Result<OutputPin<DtyUint>> {
+         -> Result<OutputPin<DtyInt>> {
             let Some(expression) = expression else {
                 return Ok(render_size.pixels(graph, component));
             };
@@ -99,7 +99,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
                 }
                 graph.add_node(math)
             };
-            let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Round); // Round, to match the official implementation
+            let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round); // Round, to match the official implementation
             rounded.float.connect(evaluated);
             Ok(graph.add_node(rounded))
         };
@@ -127,7 +127,7 @@ struct RenderSizeComponents {
 
 #[derive(Default)]
 struct ComponentNodes {
-    pixels: Option<OutputPin<DtyUint>>,
+    pixels: Option<OutputPin<DtyInt>>,
     as_float: Option<OutputPin<DtyFloat>>,
 }
 
@@ -137,7 +137,7 @@ impl RenderSizeComponents {
     }
 
     /// The dimension as a pixel count, which is what an `ImageSize` is made of.
-    fn pixels(&mut self, graph: &mut IrGraph, component: ImageSizeComponent) -> OutputPin<DtyUint> {
+    fn pixels(&mut self, graph: &mut IrGraph, component: ImageSizeComponent) -> OutputPin<DtyInt> {
         let size = *self
             .size
             .get_or_insert_with(|| graph.add_node(DtnRenderSize));
@@ -150,7 +150,7 @@ impl RenderSizeComponents {
     }
 
     /// The same dimension for an expression to do arithmetic on, through the
-    /// explicit `Uint -> Float` convert a `DtnMathExpression` pin requires.
+    /// explicit `Int -> Float` convert a `DtnMathExpression` pin requires.
     fn as_float(
         &mut self,
         graph: &mut IrGraph,
@@ -161,7 +161,7 @@ impl RenderSizeComponents {
         }
         let pixels = self.pixels(graph, component);
         let as_float = {
-            let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+            let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
             convert.input.connect(pixels)?;
             graph.add_node(convert)
         };

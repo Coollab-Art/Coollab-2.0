@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Vec3Value(pub glam::Vec3);
+pub struct Vec3Value(pub glam::DVec3);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Vec3Metadata {
-    pub default: glam::Vec3,
-    pub identity: Option<glam::Vec3>,
-    pub min: Option<glam::Vec3>,
-    pub max: Option<glam::Vec3>,
+    pub default: glam::DVec3,
+    pub identity: Option<glam::DVec3>,
+    pub min: Option<glam::DVec3>,
+    pub max: Option<glam::DVec3>,
 }
 
 impl Vec3Metadata {
@@ -20,7 +20,7 @@ impl Vec3Metadata {
 impl Default for Vec3Metadata {
     fn default() -> Self {
         Self {
-            default: glam::Vec3::ZERO,
+            default: glam::DVec3::ZERO,
             identity: None,
             min: None,
             max: None,

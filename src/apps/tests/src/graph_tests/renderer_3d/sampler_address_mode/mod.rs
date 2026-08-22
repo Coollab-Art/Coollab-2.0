@@ -6,7 +6,7 @@
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneFullscreenPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
@@ -58,8 +58,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let fullscreen_pass = {
-        let mut pass =
-            DtnAllInOneFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some("Address Mode".into());
         pass.render_size.connect(render_size);
         pass.color_attachment.connect(color_attachment);

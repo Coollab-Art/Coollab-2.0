@@ -208,15 +208,15 @@ fn render_size(
                 reference_path.display()
             )
         })?;
-        return Ok(ImageSize { width, height });
+        return Ok(ImageSize::new(width, height)?);
     }
     let declared = variant.render_size();
     Ok(match config.run_mode {
         RunMode::Preview(PreviewSize::Resolution(size)) => size,
-        RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize {
-            width: ((declared.width as f32 * scale).round() as u32).max(1),
-            height: ((declared.height as f32 * scale).round() as u32).max(1),
-        },
+        RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize::new_clamped(
+            (declared.width() as f32 * scale).round() as u32,
+            (declared.height() as f32 * scale).round() as u32,
+        ),
         RunMode::Preview(PreviewSize::Unspecified)
         | RunMode::Compare
         | RunMode::UpdateRefs
@@ -237,7 +237,7 @@ fn build_test_blackboard(desc: &RtFunctionDesc, variant: &Variant) -> Result<Bla
     blackboard.for_each_mut(&mut |_, named_variable| {
         match &mut named_variable.value {
             ValueWithMetadata::Date(value, metadata) => {
-                *value = DateValue(glam::Vec4::new(
+                *value = DateValue(glam::DVec4::new(
                     2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
                 ));
                 metadata.auto_update = false;

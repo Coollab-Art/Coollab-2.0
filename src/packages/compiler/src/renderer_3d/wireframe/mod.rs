@@ -1,5 +1,5 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
+use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::MeshData;
@@ -19,7 +19,7 @@ const DARK_GREY: ColorValue = ColorValue {
     a: 1.0,
 };
 
-/// One line-mode `DtnAllInOneMeshPass` per mesh, each loading the previous pass's
+/// One line-mode `DtnMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnWireframeRenderer {
@@ -52,7 +52,7 @@ impl TypedDataNode for DtnWireframeRenderer {
         let eye_pos = self.eye_pos.require_producer()?;
 
         // Everything the meshes share, configured once and cloned per draw.
-        let mut pass_template = DtnAllInOneMeshPass::new(
+        let mut pass_template = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;
@@ -80,8 +80,15 @@ impl TypedDataNode for DtnWireframeRenderer {
             };
             pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
 
-            pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, mesh.positions)?;
-            pass.indices = mesh.indices;
+            pass.add_baked_vertex_buffer(
+                graph,
+                &["position"],
+                wgpu::VertexStepMode::Vertex,
+                mesh.positions,
+            )?;
+            if let Some(indices) = mesh.indices {
+                pass.set_baked_indices(graph, indices);
+            }
 
             previous_pass = Some(graph.add_node(pass)?);
         }

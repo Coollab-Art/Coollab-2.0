@@ -1,0 +1,28 @@
+use crate::data_graph::DataNode;
+use crate::ir::impl_ir_node;
+use crate::pin::InputPin;
+use runtime::operations::prelude::*;
+
+/// Per-character scale-in: each character's scale eases from `start_scale` to
+/// `end_scale` (about its own center, multiplicative so chained scale
+/// animations compose), staggered by `delay_per_char` seconds.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnAnimateTextScale {
+    pub label: Option<String>,
+    pub text: InputPin<DtyRichText>,
+    /// Time in seconds.
+    pub time: InputPin<DtyFloat>,
+    /// How long each character's scaling lasts, in seconds.
+    pub duration: InputPin<DtyFloat>,
+    pub delay_per_char: InputPin<DtyFloat>,
+    pub start_scale: InputPin<DtyFloat>,
+    pub end_scale: InputPin<DtyFloat>,
+}
+
+impl DtnAnimateTextScale {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl_ir_node!(boxed DtnAnimateTextScale => RichText, AnimateTextScale);

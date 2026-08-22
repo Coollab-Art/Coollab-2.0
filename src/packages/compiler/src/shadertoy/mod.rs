@@ -4,7 +4,9 @@ use crate::ir::{
 };
 use crate::pin::{IntoOutputPin, OutputPin, OutputPinSpec};
 use runtime::operations::{
-    prelude::{DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, TimeComponent, TimeUnit},
+    prelude::{
+        DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, ShaderType, TimeComponent, TimeUnit,
+    },
     wgpu,
 };
 use utils::{Error, Result, contains_keyword};
@@ -16,13 +18,13 @@ use variables::prelude::{NamedVariable, VariableId};
 
 use crate::convert::convert_to_if_needed;
 use crate::glsl::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, data_type_of_glsl_type,
-    glsl_to_naga_module, naga_module_to_wgsl,
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
+    naga_module_to_wgsl,
 };
-use crate::gpu_helpers::{DtnAllInOneFullscreenPass, DtnInitialColorAttachment};
+use crate::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 
 /// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
-/// reflected back out of the compiled fragment by `DtnAllInOneFullscreenPass`,
+/// reflected back out of the compiled fragment by `DtnFullscreenPass`,
 /// which turns each field into a pin the uniform producers connect to by name.
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
@@ -142,7 +144,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             add_builtin_uniform(
                 code_builder,
                 uniforms,
-                "float",
+                ShaderType::Float,
                 "iTime",
                 producer,
                 graph_desc,
@@ -156,7 +158,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             add_builtin_uniform(
                 code_builder,
                 uniforms,
-                "float",
+                ShaderType::Float,
                 "iTimeDelta",
                 producer,
                 graph_desc,
@@ -172,7 +174,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
             add_builtin_uniform(
                 code_builder,
                 uniforms,
-                "float",
+                ShaderType::Float,
                 "iFrameRate",
                 producer,
                 graph_desc,
@@ -195,7 +197,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            "int",
+            ShaderType::Int,
             "iFrame",
             producer,
             graph_desc,
@@ -209,7 +211,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            "vec4",
+            ShaderType::Vec4,
             "iDate",
             producer,
             graph_desc,
@@ -220,7 +222,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            "vec4",
+            ShaderType::Vec4,
             "iMouse",
             producer,
             graph_desc,
@@ -235,7 +237,7 @@ pub(super) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            "vec2", // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
+            ShaderType::Vec2, // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
             graph_desc,
@@ -245,19 +247,19 @@ pub(super) fn add_builtin_shadertoy_uniforms(
 }
 
 /// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. `glsl_type` is the field's declared representation type; a producer
-/// of a different type gets an explicit `DtnConvertTo` inserted here (e.g. a
-/// `FrameIndex` feeding an `int`).
+/// feeds it. A producer whose authoring type isn't the one `shader_type` is fed
+/// by gets an explicit `DtnConvertTo` inserted here (e.g. a `FrameIndex`
+/// feeding an `int`).
 fn add_builtin_uniform(
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    glsl_type: &str,
+    shader_type: ShaderType,
     isf_name: &str,
     producer: impl IntoOutputPin,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    code_builder.add_ubo_fields(&format!("{glsl_type} {isf_name};\n"));
-    let producer = convert_to_if_needed(graph, producer, data_type_of_glsl_type(glsl_type)?)?;
+    code_builder.add_ubo_fields(&format!("{shader_type} {isf_name};\n"));
+    let producer = convert_to_if_needed(graph, producer, shader_type.authoring_data_type())?;
     uniforms.push((isf_name.to_owned(), producer));
     Ok(())
 }
@@ -351,7 +353,7 @@ impl TypedDataNode for DtnShadertoy {
         // The composite reflects the same UBO block out of the fragment WGSL and
         // builds it, so each `uniforms` producer connects to its field by name.
         let mut pass =
-            DtnAllInOneFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
+            DtnFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
         pass.label = Some(format!("'{isf_name}'"));
         let render_size = graph.add_node(DtnRenderSize);
         pass.render_size.connect(render_size);

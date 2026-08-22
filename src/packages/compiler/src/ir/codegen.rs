@@ -163,8 +163,7 @@ impl Codegen {
                     .collect::<Result<Vec<_>>>()?;
                 let index_buffer =
                     self.resolve_optional_pin(view, memo, &render_pass.index_buffer)?;
-                let vertex_end =
-                    InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
+                let vertex_end = self.resolve_optional_pin(view, memo, &render_pass.vertex_end)?;
                 let vertex_start =
                     self.resolve_optional_pin(view, memo, &render_pass.vertex_start)?;
                 let instance_end =
@@ -437,6 +436,7 @@ impl Codegen {
                 OperationDesc::VertexBuffer(OpVertexBufferDesc {
                     label: op.label.clone(),
                     data: op.data.clone(),
+                    element_count: op.element_count,
                 }),
             )),
             IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
@@ -472,6 +472,7 @@ impl Codegen {
                     uniforms.push(UniformDesc {
                         offset: field.offset,
                         from,
+                        shader_type: field.shader_type,
                     });
                 }
                 op_ref(
@@ -530,6 +531,155 @@ impl Codegen {
                             label: op.label.clone(),
                             template: op.template.clone(),
                             named_inputs,
+                        })),
+                )
+            }
+            IrNode::LoadFont(op) => {
+                let path = self.resolve_pin(view, memo, &op.path)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::LoadFont(OpLoadFontDesc {
+                            label: op.label.clone(),
+                            path: InputPin::new(path),
+                        })),
+                )
+            }
+            IrNode::PlainTextToRichText(op) => {
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let style = self.resolve_rich_text_style(
+                    view,
+                    memo,
+                    &op.font_size,
+                    &op.font_unit,
+                    &op.color,
+                )?;
+                op_ref(self.out.add_operation(OperationDesc::PlainTextToRichText(
+                    OpPlainTextToRichTextDesc {
+                        label: op.label.clone(),
+                        text: InputPin::new(text),
+                        style,
+                    },
+                )))
+            }
+            IrNode::MarkdownToRichText(op) => {
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let style = self.resolve_rich_text_style(
+                    view,
+                    memo,
+                    &op.font_size,
+                    &op.font_unit,
+                    &op.color,
+                )?;
+                op_ref(self.out.add_operation(OperationDesc::MarkdownToRichText(
+                    OpMarkdownToRichTextDesc {
+                        label: op.label.clone(),
+                        text: InputPin::new(text),
+                        style,
+                    },
+                )))
+            }
+            IrNode::AnimateTextFall(op) => {
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                let duration = self.resolve_pin(view, memo, &op.duration)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
+                let fall_distance = self.resolve_pin(view, memo, &op.fall_distance)?;
+                op_ref(self.out.add_operation(OperationDesc::AnimateTextFall(
+                    OpAnimateTextFallDesc {
+                        label: op.label.clone(),
+                        text: InputPin::new(text),
+                        time: InputPin::new(time),
+                        duration: InputPin::new(duration),
+                        delay_per_char: InputPin::new(delay_per_char),
+                        fall_distance: InputPin::new(fall_distance),
+                    },
+                )))
+            }
+            IrNode::AnimateTextRotate(op) => {
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                let duration = self.resolve_pin(view, memo, &op.duration)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
+                let rotation_distance = self.resolve_pin(view, memo, &op.rotation_distance)?;
+                op_ref(self.out.add_operation(OperationDesc::AnimateTextRotate(
+                    OpAnimateTextRotateDesc {
+                        label: op.label.clone(),
+                        text: InputPin::new(text),
+                        time: InputPin::new(time),
+                        duration: InputPin::new(duration),
+                        delay_per_char: InputPin::new(delay_per_char),
+                        rotation_distance: InputPin::new(rotation_distance),
+                    },
+                )))
+            }
+            IrNode::AnimateTextScale(op) => {
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let time = self.resolve_pin(view, memo, &op.time)?;
+                let duration = self.resolve_pin(view, memo, &op.duration)?;
+                let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
+                let start_scale = self.resolve_pin(view, memo, &op.start_scale)?;
+                let end_scale = self.resolve_pin(view, memo, &op.end_scale)?;
+                op_ref(self.out.add_operation(OperationDesc::AnimateTextScale(
+                    OpAnimateTextScaleDesc {
+                        label: op.label.clone(),
+                        text: InputPin::new(text),
+                        time: InputPin::new(time),
+                        duration: InputPin::new(duration),
+                        delay_per_char: InputPin::new(delay_per_char),
+                        start_scale: InputPin::new(start_scale),
+                        end_scale: InputPin::new(end_scale),
+                    },
+                )))
+            }
+            IrNode::ShapeText(op) => {
+                let font_system = self.resolve_pin(view, memo, &op.font_system)?;
+                let text = self.resolve_pin(view, memo, &op.text)?;
+                let line_height_multiplier =
+                    self.resolve_pin(view, memo, &op.line_height_multiplier)?;
+                let letter_spacing = self.resolve_pin(view, memo, &op.letter_spacing)?;
+                let letter_spacing_unit = self.resolve_pin(view, memo, &op.letter_spacing_unit)?;
+                let alignment = self.resolve_pin(view, memo, &op.alignment)?;
+                let max_width = self.resolve_pin(view, memo, &op.max_width)?;
+                let max_width_unit = self.resolve_pin(view, memo, &op.max_width_unit)?;
+                let render_size = self.resolve_pin(view, memo, &op.render_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ShapeText(OpShapeTextDesc {
+                            label: op.label.clone(),
+                            font_system: InputPin::new(font_system),
+                            text: InputPin::new(text),
+                            line_height_multiplier: InputPin::new(line_height_multiplier),
+                            letter_spacing: InputPin::new(letter_spacing),
+                            letter_spacing_unit: InputPin::new(letter_spacing_unit),
+                            alignment: InputPin::new(alignment),
+                            max_width: InputPin::new(max_width),
+                            max_width_unit: InputPin::new(max_width_unit),
+                            render_size: InputPin::new(render_size),
+                        })),
+                )
+            }
+            IrNode::GenerateGlyphAtlas(op) => {
+                let font_system = self.resolve_pin(view, memo, &op.font_system)?;
+                let layout = self.resolve_pin(view, memo, &op.layout)?;
+                op_ref(self.out.add_operation(OperationDesc::GenerateGlyphAtlas(
+                    OpGenerateGlyphAtlasDesc {
+                        label: op.label.clone(),
+                        font_system: InputPin::new(font_system),
+                        layout: InputPin::new(layout),
+                    },
+                )))
+            }
+            IrNode::TextMesher(op) => {
+                let layout = self.resolve_pin(view, memo, &op.layout)?;
+                let glyph_info = self.resolve_pin(view, memo, &op.glyph_info)?;
+                let render_size = self.resolve_pin(view, memo, &op.render_size)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::TextMesher(OpTextMesherDesc {
+                            label: op.label.clone(),
+                            layout: InputPin::new(layout),
+                            glyph_info: InputPin::new(glyph_info),
+                            render_size: InputPin::new(render_size),
                         })),
                 )
             }
@@ -661,10 +811,10 @@ impl Codegen {
                     },
                 )))
             }
-            IrNode::ConvertFloatToUint(op) => {
+            IrNode::ConvertFloatToInt(op) => {
                 let float = self.resolve_pin(view, memo, &op.float)?;
-                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToUint(
-                    OpConvertFloatToUintDesc {
+                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToInt(
+                    OpConvertFloatToIntDesc {
                         label: op.label.clone(),
                         rounding: op.rounding,
                         float: InputPin::new(float),
@@ -748,7 +898,7 @@ impl Codegen {
                     }
                     self.out
                         .variables
-                        .push((source.id.clone(), variable.clone()));
+                        .push((source.id.clone(), (**variable).clone()));
                 }
                 GeneratedNode::Single(OutputPinRef::Source(
                     self.out.add_source(Source::Variable(source.id.clone())),
@@ -792,6 +942,26 @@ impl Codegen {
             .from()
             .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name()))?;
         self.resolve_pin_ref(view, memo, from)
+    }
+
+    /// Resolve the styling pins shared by the text-to-rich-text conversion nodes
+    /// into the runtime's `RichTextStyle`.
+    fn resolve_rich_text_style(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        font_size: &dyn InputPinView,
+        font_unit: &dyn InputPinView,
+        color: &dyn InputPinView,
+    ) -> Result<RichTextStyle> {
+        let font_size = self.resolve_pin(view, memo, font_size)?;
+        let font_unit = self.resolve_pin(view, memo, font_unit)?;
+        let color = self.resolve_pin(view, memo, color)?;
+        Ok(RichTextStyle {
+            font_size: InputPin::new(font_size),
+            font_unit: InputPin::new(font_unit),
+            color: InputPin::new(color),
+        })
     }
 
     /// Resolve an optional input pin to its generated pin: absent stays `None`,
@@ -1111,6 +1281,15 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::MathExpression(_)
         | IrNode::FloatToText(_)
         | IrNode::TextTemplate(_)
+        | IrNode::LoadFont(_)
+        | IrNode::PlainTextToRichText(_)
+        | IrNode::MarkdownToRichText(_)
+        | IrNode::AnimateTextFall(_)
+        | IrNode::AnimateTextRotate(_)
+        | IrNode::AnimateTextScale(_)
+        | IrNode::ShapeText(_)
+        | IrNode::GenerateGlyphAtlas(_)
+        | IrNode::TextMesher(_)
         | IrNode::ResizeImage(_)
         | IrNode::ImageSize(_)
         | IrNode::ImageSizeComponent(_)
@@ -1118,7 +1297,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::MultiChannelBufferToImage(_)
         | IrNode::Convert(_)
         | IrNode::ConvertTimeToFloat(_)
-        | IrNode::ConvertFloatToUint(_)
+        | IrNode::ConvertFloatToInt(_)
         | IrNode::Switcher(_)
         | IrNode::OrbitCamera(_)
         | IrNode::AudioInput(_)
@@ -1138,7 +1317,7 @@ fn is_operation(node: &IrNode) -> bool {
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use values::prelude::{ColorValue, IntValue, PathValue, UintValue};
+    use values::prelude::{ColorValue, IntValue, PathValue};
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
@@ -1166,9 +1345,7 @@ mod tests {
         render_pass
             .render_size
             .connect(graph.add_node(DtnRenderSize));
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
             color_attachment.image.connect(image).unwrap();
@@ -1195,10 +1372,11 @@ mod tests {
         render_pass.add_color_attachment("color", graph.add_node(color_attachment));
     }
 
-    /// `vertex_end` is a required pin, so leaving it unplugged is a codegen
-    /// error (nothing tells the pass how many elements to draw).
+    /// An *absent* `vertex_end` is legal - the pass counts its buffers at
+    /// execute - but a pin that was added and left unplugged is a forgotten
+    /// connection, which is always a codegen error.
     #[test]
-    fn render_pass_without_vertex_end_errors() {
+    fn render_pass_with_unplugged_vertex_end_errors() {
         let mut graph = IrGraph::new();
         let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
@@ -1215,6 +1393,7 @@ mod tests {
             .render_size
             .connect(graph.add_node(DtnRenderSize));
         attach_color_attachment(&mut graph, &mut render_pass);
+        render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
         assert!(codegen(&graph).is_err());
@@ -1691,9 +1870,7 @@ mod tests {
         let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1830,9 +2007,7 @@ mod tests {
         render_pass
             .render_size
             .connect(graph.add_node(DtnRenderSize));
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -1963,9 +2138,7 @@ mod tests {
             render_pass
                 .render_size
                 .connect(graph.add_node(DtnRenderSize));
-            render_pass
-                .vertex_end
-                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -2042,9 +2215,7 @@ mod tests {
             render_pass
                 .render_size
                 .connect(graph.add_node(DtnRenderSize));
-            render_pass
-                .vertex_end
-                .connect(graph.add_node(DtnConstant::new(UintValue(3))));
+            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -2221,12 +2392,12 @@ mod tests {
                 UboField {
                     name: "a".to_owned(),
                     offset: 0,
-                    data_type: DataType::Float,
+                    shader_type: ShaderType::Float,
                 },
                 UboField {
                     name: "b".to_owned(),
                     offset: 16,
-                    data_type: DataType::Vec4,
+                    shader_type: ShaderType::Vec4,
                 },
             ],
         };
@@ -2272,7 +2443,7 @@ mod tests {
                 fields: vec![UboField {
                     name: "a".to_owned(),
                     offset: 0,
-                    data_type: DataType::Float,
+                    shader_type: ShaderType::Float,
                 }],
             });
             ubo.uniforms = vec![pin];
@@ -2293,7 +2464,7 @@ mod tests {
             let mut width = DtnImageSizeComponent::new(ImageSizeComponent::Width);
             width.size.connect(graph.add_node(DtnRenderSize));
             let pixels = graph.add_node(width);
-            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Uint);
+            let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
             as_float.input.connect(pixels).unwrap();
             graph.add_node(as_float)
         };
@@ -2394,7 +2565,7 @@ mod tests {
         ));
     }
 
-    /// A `Float -> Uint` conversion carries its rounding policy into the desc,
+    /// A `Float -> Int` conversion carries its rounding policy into the desc,
     /// rather than going through the generic parameterless convert.
     #[test]
     fn codegens_float_to_uint_with_its_rounding() {
@@ -2402,7 +2573,7 @@ mod tests {
 
         let float = graph.add_node(test_variable("scale", DataType::Float));
         let rounded = {
-            let mut rounded = DtnConvertFloatToUint::new(RoundingMode::Round);
+            let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
             rounded.float.connect(float).unwrap();
             graph.add_node(rounded)
         };
@@ -2413,10 +2584,10 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::ConvertFloatToUint(desc) => Some(desc),
+                OperationDesc::ConvertFloatToInt(desc) => Some(desc),
                 _ => None,
             })
-            .expect("expected a ConvertFloatToUint operation");
+            .expect("expected a ConvertFloatToInt operation");
         assert!(matches!(desc.rounding, RoundingMode::Round));
     }
 }

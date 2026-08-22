@@ -55,7 +55,7 @@ impl Operation for OpFloatToTextDesc {
     }
 }
 
-fn float_as_text(value: f32, format: FloatTextFormat) -> String {
+fn float_as_text(value: f64, format: FloatTextFormat) -> String {
     match format {
         FloatTextFormat::Shortest => format!("{value}"),
         FloatTextFormat::Decimals(decimals) => format!("{value:.*}", decimals as usize),

@@ -24,6 +24,7 @@ pub mod output_configuration;
 mod prelude;
 pub mod render_loop;
 mod system_variables;
+mod text_data;
 mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;

@@ -54,7 +54,7 @@ impl Operation for OpConvertTimeToFloatDesc {
             .into());
         };
         Ok(vec![Data::Value(Value::Float(FloatValue(
-            time_component_as_f32(time, self.component, self.unit),
+            time_component_as_f64(time, self.component, self.unit),
         )))])
     }
 
@@ -67,7 +67,7 @@ impl Operation for OpConvertTimeToFloatDesc {
     }
 }
 
-fn time_component_as_f32(time: &TimeValue, component: TimeComponent, unit: TimeUnit) -> f32 {
+fn time_component_as_f64(time: &TimeValue, component: TimeComponent, unit: TimeUnit) -> f64 {
     match component {
         TimeComponent::Time => in_unit(time.time_in_seconds_f64(), unit),
         TimeComponent::DeltaTime => in_unit(time.delta_time_in_seconds_f64(), unit),
@@ -76,11 +76,10 @@ fn time_component_as_f32(time: &TimeValue, component: TimeComponent, unit: TimeU
     }
 }
 
-fn in_unit(seconds: f64, unit: TimeUnit) -> f32 {
-    // Precision loss only happens here, at the f32 boundary.
+fn in_unit(seconds: f64, unit: TimeUnit) -> f64 {
     match unit {
-        TimeUnit::Seconds => seconds as f32,
-        TimeUnit::Milliseconds => (seconds * 1_000.) as f32,
+        TimeUnit::Seconds => seconds,
+        TimeUnit::Milliseconds => seconds * 1_000.,
     }
 }
 
@@ -98,11 +97,11 @@ mod tests {
     fn extracts_time_in_the_requested_unit() {
         let time = time_after(1_500_000_000); // 1.5s
         assert_eq!(
-            time_component_as_f32(&time, TimeComponent::Time, TimeUnit::Seconds),
+            time_component_as_f64(&time, TimeComponent::Time, TimeUnit::Seconds),
             1.5
         );
         assert_eq!(
-            time_component_as_f32(&time, TimeComponent::Time, TimeUnit::Milliseconds),
+            time_component_as_f64(&time, TimeComponent::Time, TimeUnit::Milliseconds),
             1500.
         );
     }
@@ -111,16 +110,16 @@ mod tests {
     fn frame_rate_is_the_inverse_of_delta_time() {
         let time = time_after(250_000_000); // first update: delta = 0.25s
         assert_eq!(
-            time_component_as_f32(&time, TimeComponent::DeltaTime, TimeUnit::Seconds),
+            time_component_as_f64(&time, TimeComponent::DeltaTime, TimeUnit::Seconds),
             0.25
         );
         assert_eq!(
-            time_component_as_f32(&time, TimeComponent::FrameRate, TimeUnit::Seconds),
+            time_component_as_f64(&time, TimeComponent::FrameRate, TimeUnit::Seconds),
             4.
         );
         // Milliseconds bases the rate on delta-in-ms: 0.25s = 250ms -> 1/250.
         assert_eq!(
-            time_component_as_f32(&time, TimeComponent::FrameRate, TimeUnit::Milliseconds),
+            time_component_as_f64(&time, TimeComponent::FrameRate, TimeUnit::Milliseconds),
             1. / 250.
         );
     }
