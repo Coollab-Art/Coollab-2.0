@@ -14,7 +14,7 @@
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
-      // "renderSkybox": true
+      "render_skybox": true
     }
   },
   {
@@ -24,8 +24,8 @@
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
-      // "renderSkybox": true,
-      // "lighting": "src/model_tests/spruit_sunrise_1k_HDR.hdr"
+      "render_skybox": true,
+      "lighting": "src/model_tests/spruit_sunrise_1k_HDR.hdr"
     }
   },
   {
@@ -35,8 +35,8 @@
     "variables": {
       "orbit": [12, 0, 90], // [radius, theta_degrees, phi_degrees]
       // TODO(3D) re-enable once the skybox pass reads these - nothing does yet, so the override is rejected
-      // "renderSkybox": true,
-      // "lighting": "src/model_tests/spruit_sunrise_1k_LDR.jpg"
+      "render_skybox": true,
+      "lighting": "src/model_tests/spruit_sunrise_1k_LDR.jpg"
     }
   }
 ]

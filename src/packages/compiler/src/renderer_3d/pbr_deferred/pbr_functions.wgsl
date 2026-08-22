@@ -46,6 +46,20 @@ fn fresnelSchlick(cosTheta: f32, F0: vec3<f32>) -> vec3<f32> {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+fn fresnelSchlickRoughness(cosTheta: f32, F0: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return F0 + (max(vec3<f32>(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+fn directionToEquirectangularUV(v: vec3<f32>) -> vec2<f32> {
+    let normalized_v = normalize(v);
+    var uv = vec2<f32>(
+        atan2(normalized_v.z, normalized_v.x) / (2.0 * PI) + 0.5,
+        asin(normalized_v.y) / PI + 0.5
+    );
+    uv.y = 1.0 - uv.y;
+    return uv;
+}
+
 fn get_light_radiance(
     light_type: u32,
     light_pos: vec3<f32>,

@@ -1,8 +1,10 @@
+use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
     DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
+use crate::image::DtnLoadImage;
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
     DtnFlatColorImage, DtnLoadFile, IrGraph, default_depth_stencil_state,
@@ -14,12 +16,12 @@ use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyImageSize, DtyMat4, DtyVec3, MipmapMode, SamplerAddressModes,
-    SamplerFilter,
+    DataType, DtyBool, DtyImage, DtyImageSize, DtyMat4, DtyPath, DtySampler, DtyVec3, MipmapMode,
+    SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, IntValue, PathValue, Vec4Value};
+use values::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -35,15 +37,31 @@ const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
 
 const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
 
+#[derive(Clone)]
+struct IblResources {
+    irradiance_image: OutputPin<DtyImage>,
+    irradiance_sampler: OutputPin<DtySampler>,
+    prefiltered_images: Vec<OutputPin<DtyImage>>,
+    prefiltered_sampler: OutputPin<DtySampler>,
+    brdf_lut_image: OutputPin<DtyImage>,
+    brdf_lut_sampler: OutputPin<DtySampler>,
+}
+
 /// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
-/// / composite plus depth, then a single `DtnFullscreenPass` accumulating light
-/// into the composite target. Outputs the lit image.
+/// / composite plus depth, followed by SSAO compute and blur passes, then a single
+/// `DtnFullscreenPass` accumulating light into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMat4>,
     pub eye_pos: InputPin<DtyVec3>,
+    pub inv_view_proj: InputPin<DtyMat4>,
+    pub lighting: InputPin<DtyPath>,
+    pub render_skybox: InputPin<DtyBool>,
+    pub ao_radius: InputPin<runtime::operations::prelude::DtyFloat>,
+    pub ao_intensity: InputPin<runtime::operations::prelude::DtyFloat>,
+    pub ao_bias: InputPin<runtime::operations::prelude::DtyFloat>,
     model_data: ModelData,
 }
 
@@ -67,7 +85,125 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let render_size = self.render_size.require_producer()?;
         let view_proj = self.view_proj.require_producer()?;
         let eye_pos = self.eye_pos.require_producer()?;
+        let inv_view_proj = self.inv_view_proj.require_producer()?;
+        let lighting = self.lighting.require_producer()?;
+        let render_skybox = self.render_skybox.require_producer()?;
+        let ao_radius = self.ao_radius.require_producer()?;
+        let ao_intensity = self.ao_intensity.require_producer()?;
+        let ao_bias = self.ao_bias.require_producer()?;
 
+        // --- IBL Resources Setup ---
+        let env_image = {
+            let mut load = DtnLoadImage::new();
+            load.path.connect(lighting);
+            graph.add_node(load)?
+        };
+        let env_sampler = graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear,
+            MipmapMode::Linear,
+            NO_ANISOTROPY,
+            SamplerAddressModes {
+                u: SamplerAddressMode::Repeat,
+                v: SamplerAddressMode::Clamp,
+                w: SamplerAddressMode::Clamp,
+            },
+        ));
+
+        let irradiance_image = {
+            let mut pass = DtnAllInOneComputePass::new(include_str!("./irradiance_compute.wgsl"))?;
+            pass.label = Some("IBL Irradiance Compute".into());
+            let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(
+                utils::ImageSize::new(64, 32)?,
+            )));
+            pass.output_size.connect(irr_size);
+            let count_x = graph.add_node(DtnConstant::new(IntValue(64)));
+            let count_y = graph.add_node(DtnConstant::new(IntValue(32)));
+            pass.invocation_count_x.connect(count_x);
+            pass.set_invocation_count_y(count_y);
+            pass.input_pin("t_environment")?.connect(env_image)?;
+            pass.input_pin("s_environment")?.connect(env_sampler)?;
+            graph
+                .add_node(pass)?
+                .output_pin_named("output_irradiance")?
+                .try_typed::<DtyImage>()?
+        };
+        let irradiance_sampler = graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear,
+            MipmapMode::Off,
+            NO_ANISOTROPY,
+            SamplerAddressModes {
+                u: SamplerAddressMode::Repeat,
+                v: SamplerAddressMode::Clamp,
+                w: SamplerAddressMode::Clamp,
+            },
+        ));
+
+        let mut prefiltered_images = Vec::new();
+        let prefilter_wgsl = include_str!("./prefilter_compute.wgsl");
+        let prefilter_size = graph.add_node(DtnConstant::new(ImageSizeValue(
+            utils::ImageSize::new(256, 128)?,
+        )));
+        let pf_count_x = graph.add_node(DtnConstant::new(IntValue(256)));
+        let pf_count_y = graph.add_node(DtnConstant::new(IntValue(128)));
+
+        for i in 0..5 {
+            let roughness = (i as f64) / 4.0;
+            let mut pass = DtnAllInOneComputePass::new(prefilter_wgsl)?;
+            pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
+            pass.output_size.connect(prefilter_size);
+            pass.invocation_count_x.connect(pf_count_x);
+            pass.set_invocation_count_y(pf_count_y);
+            pass.input_pin("t_environment")?.connect(env_image)?;
+            pass.input_pin("s_environment")?.connect(env_sampler)?;
+            let roughness_const = graph.add_node(DtnConstant::new(FloatValue(roughness)));
+            pass.input_pin("roughness")?.connect(roughness_const)?;
+            let out = graph
+                .add_node(pass)?
+                .output_pin_named("output_prefiltered")?
+                .try_typed::<DtyImage>()?;
+            prefiltered_images.push(out);
+        }
+
+        let prefiltered_sampler = graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear,
+            MipmapMode::Off,
+            NO_ANISOTROPY,
+            SamplerAddressModes {
+                u: SamplerAddressMode::Repeat,
+                v: SamplerAddressMode::Clamp,
+                w: SamplerAddressMode::Clamp,
+            },
+        ));
+
+        let brdf_lut_image = {
+            let bytes = graph.add_node(DtnEmbeddedFile::new(std::sync::Arc::new(
+                include_bytes!("./brdf_lut.png").to_vec(),
+            )));
+            let mut decode = DtnDecodeImage::new();
+            decode.data.connect(bytes);
+            graph.add_node(decode)
+        };
+        let brdf_lut_sampler = graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear,
+            MipmapMode::Off,
+            NO_ANISOTROPY,
+            SamplerAddressModes {
+                u: SamplerAddressMode::Clamp,
+                v: SamplerAddressMode::Clamp,
+                w: SamplerAddressMode::Clamp,
+            },
+        ));
+
+        let ibl = IblResources {
+            irradiance_image,
+            irradiance_sampler,
+            prefiltered_images,
+            prefiltered_sampler,
+            brdf_lut_image,
+            brdf_lut_sampler,
+        };
+
+        // --- G-Buffer Pass ---
         let mut opaque_meshes = Vec::new();
         let mut transparent_meshes = Vec::new();
         for (i, mesh) in self.model_data.meshes.iter().enumerate() {
@@ -179,15 +315,100 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         }
 
         let gbuffer = previous_pass.ok_or("the model has no opaque meshes to render")?;
+        let depth_buffer = gbuffer.output_pin_named("depth")?;
+
+        // --- SSAO Pass ---
+        let ssao_kernel_size = 32;
+        let mut kernel_str = format!("var<private> kernel: array<vec3<f32>, {ssao_kernel_size}> = array<vec3<f32>, {ssao_kernel_size}>(\n");
+        let mut seed = 1337u32;
+        let mut rand_f32 = || -> f32 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as f32) / (u32::MAX as f32)
+        };
+        for i in 0..ssao_kernel_size {
+            let sample = glam::Vec3::new(
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 0.9 + 0.1,
+            ).normalize() * (0.1 + 0.9 * (i as f32 / ssao_kernel_size as f32).powi(2));
+            kernel_str.push_str(&format!("    vec3<f32>({:.5}, {:.5}, {:.5}),\n", sample.x, sample.y, sample.z));
+        }
+        kernel_str.push_str(");\n\n");
+
+        let mut noise_str = "var<private> noise: array<vec2<f32>, 16> = array<vec2<f32>, 16>(\n".to_string();
+        for _ in 0..16 {
+            let sample = glam::Vec2::new(
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 2.0 - 1.0,
+            ).normalize();
+            noise_str.push_str(&format!("    vec2<f32>({:.5}, {:.5}),\n", sample.x, sample.y));
+        }
+        noise_str.push_str(");");
+
+        let ssao_frag = include_str!("./ssao_fragment.wgsl")
+            .replace("// {SSAO_KERNEL}", &kernel_str)
+            .replace("// {SSAO_NOISE}", &noise_str);
+        let mut ssao_pass = DtnFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
+        ssao_pass.label = Some("SSAO Compute".into());
+        ssao_pass.render_size.connect(render_size);
+        ssao_pass.input_pin("t_world_position")?.connect(gbuffer.output_pin_named("world_position")?)?;
+        ssao_pass.input_pin("s_world_position")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        ssao_pass.input_pin("t_normal")?.connect(gbuffer.output_pin_named("normal_roughness")?)?;
+        ssao_pass.input_pin("s_normal")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        ssao_pass.input_pin("view_proj")?.connect(view_proj)?;
+        ssao_pass.input_pin("eye_pos")?.connect(eye_pos)?;
+        ssao_pass.input_pin("radius")?.connect(ao_radius)?;
+        ssao_pass.input_pin("bias")?.connect(ao_bias)?;
+        ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
+        let kernel_size_val = graph.add_node(DtnConstant::new(IntValue(ssao_kernel_size as i64)));
+        ssao_pass.input_pin("kernel_size")?.connect(kernel_size_val)?;
+        let ssao_attachment = {
+            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            initial.size.connect(render_size);
+            initial.clear_color.connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+            graph.add_node(initial)?
+        };
+        ssao_pass.color_attachment.connect(ssao_attachment);
+        let ssao_image = graph.add_node(ssao_pass)?;
+
+        let mut blur_pass = DtnFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), wgpu::TextureFormat::R8Unorm)?;
+        blur_pass.label = Some("SSAO Blur".into());
+        blur_pass.render_size.connect(render_size);
+        blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
+        blur_pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        blur_pass.input_pin("t_world_position")?.connect(gbuffer.output_pin_named("world_position")?)?;
+        blur_pass.input_pin("s_world_position")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        blur_pass.input_pin("t_normal")?.connect(gbuffer.output_pin_named("normal_roughness")?)?;
+        blur_pass.input_pin("s_normal")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        let blur_attachment = {
+            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            initial.size.connect(render_size);
+            initial.clear_color.connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+            graph.add_node(initial)?
+        };
+        blur_pass.color_attachment.connect(blur_attachment);
+        let ao_texture = graph.add_node(blur_pass)?;
+
         let mut current_image = lighting_pass(
             graph,
             render_size,
             &gbuffer,
             eye_pos,
             &self.model_data.lights,
+            &ibl,
+            ao_texture,
         )?
         .into_output_pin();
-        let depth_buffer = gbuffer.output_pin_named("depth")?;
 
         if !transparent_meshes.is_empty() {
             let (light_bindings, light_evaluations) =
@@ -235,7 +456,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 };
 
                 let mut color_state = wgpu::ColorTargetState::from(COMPOSITE_FORMAT);
-                color_state.blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
                 pass.add_color_target("composite", color_state, attachment)?;
 
                 let depth_attachment = {
@@ -246,6 +467,25 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 pass.set_depth_stencil_attachment(depth_attachment);
 
                 connect_material(graph, &mut pass, mesh, render_size)?;
+
+                // Feed IBL resources to forward pass
+                pass.input_pin("t_irradiance")?
+                    .connect(ibl.irradiance_image)?;
+                pass.input_pin("s_irradiance")?
+                    .connect(ibl.irradiance_sampler)?;
+                for (j, pf_img) in ibl.prefiltered_images.iter().enumerate() {
+                    pass.input_pin(&format!("t_prefiltered_{j}"))?
+                        .connect(*pf_img)?;
+                }
+                pass.input_pin("s_prefiltered")?
+                    .connect(ibl.prefiltered_sampler)?;
+                pass.input_pin("t_brdf_lut")?.connect(ibl.brdf_lut_image)?;
+                pass.input_pin("s_brdf_lut")?
+                    .connect(ibl.brdf_lut_sampler)?;
+                pass.input_pin("t_ao")?.connect(ao_texture)?;
+                pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+                    SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+                )))?;
 
                 // Bind dynamic lights for forward pass
                 for (li, l) in self.model_data.lights.iter().enumerate() {
@@ -321,7 +561,18 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             }
         }
 
-        tonemapping_pass(graph, render_size, current_image)
+        let skybox_image = skybox_pass(
+            graph,
+            render_size,
+            current_image,
+            env_image,
+            env_sampler,
+            inv_view_proj,
+            eye_pos,
+            render_skybox,
+        )?;
+
+        tonemapping_pass(graph, render_size, skybox_image.into_output_pin())
     }
 }
 
@@ -374,6 +625,45 @@ fn generate_light_bindings(active_light_count: usize) -> (String, String) {
     (light_bindings, light_evaluations)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn skybox_pass(
+    graph: &mut IrGraph,
+    render_size: OutputPin<DtyImageSize>,
+    lit_image: OutputPin<TypedAtConstruction>,
+    env_image: OutputPin<DtyImage>,
+    env_sampler: OutputPin<DtySampler>,
+    inv_view_proj: OutputPin<DtyMat4>,
+    eye_pos: OutputPin<DtyVec3>,
+    render_skybox: OutputPin<DtyBool>,
+) -> Result<OutputPin<DtyImage>> {
+    let mut pass =
+        DtnFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE_FORMAT)?;
+    pass.label = Some("Skybox".into());
+    pass.render_size.connect(render_size);
+    pass.input_pin("t_lit")?.connect(lit_image)?;
+    pass.input_pin("t_environment")?.connect(env_image)?;
+    pass.input_pin("s_environment")?.connect(env_sampler)?;
+    pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
+    pass.input_pin("eye_pos")?.connect(eye_pos)?;
+    pass.input_pin("render_skybox")?.connect(convert_to_if_needed(
+        graph,
+        render_skybox,
+        DataType::Int,
+    )?)?;
+
+    let composite = {
+        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_FORMAT);
+        initial.size.connect(render_size);
+        initial
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+        graph.add_node(initial)?
+    };
+    pass.color_attachment.connect(composite);
+
+    graph.add_node(pass)
+}
+
 fn tonemapping_pass(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
@@ -407,6 +697,8 @@ fn lighting_pass(
     gbuffer: &OutputPins,
     eye_pos: OutputPin<DtyVec3>,
     lights: &[LightData],
+    ibl: &IblResources,
+    ao_texture: OutputPin<DtyImage>,
 ) -> Result<OutputPin<DtyImage>> {
     let active_light_count = lights.len();
     let (light_bindings, light_evaluations) = generate_light_bindings(active_light_count);
@@ -439,6 +731,26 @@ fn lighting_pass(
     pass.input_pin("t_world_position")?
         .connect(gbuffer.output_pin_named("world_position")?)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
+    
+    // AO
+    pass.input_pin("t_ao")?.connect(ao_texture)?;
+    pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+        SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+    )))?;
+
+    // Feed IBL resources to lighting pass
+    pass.input_pin("t_irradiance")?
+        .connect(ibl.irradiance_image)?;
+    pass.input_pin("s_irradiance")?
+        .connect(ibl.irradiance_sampler)?;
+    for (i, pf_img) in ibl.prefiltered_images.iter().enumerate() {
+        pass.input_pin(&format!("t_prefiltered_{i}"))?
+            .connect(*pf_img)?;
+    }
+    pass.input_pin("s_prefiltered")?
+        .connect(ibl.prefiltered_sampler)?;
+    pass.input_pin("t_brdf_lut")?.connect(ibl.brdf_lut_image)?;
+    pass.input_pin("s_brdf_lut")?.connect(ibl.brdf_lut_sampler)?;
 
     // Feed lights to the lighting pass
     for (i, l) in lights.iter().enumerate() {
@@ -531,10 +843,17 @@ fn connect_material(
     if material.is_masked {
         flags |= 2;
     }
+    if material.has_transmission {
+        flags |= 4;
+    }
     pass.input_pin("flags")?
         .connect(graph.add_node(DtnConstant::new(IntValue(flags.into()))))?;
     pass.input_pin("alpha_cutoff")?
         .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff.into()))))?;
+    pass.input_pin("occlusion_strength")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(
+            material.occlusion_strength.into(),
+        ))))?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
@@ -548,6 +867,7 @@ fn connect_material(
         ),
         ("normal", &material.normal_texture, FLAT_NORMAL),
         ("emissive", &material.emissive_texture, WHITE),
+        ("occlusion", &material.occlusion_texture, WHITE),
     ] {
         let (image, sampler) = match texture {
             Some(texture) => (

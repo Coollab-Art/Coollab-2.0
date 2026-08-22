@@ -13,13 +13,16 @@ fn aces_film(x: vec3<f32>) -> vec3<f32> {
 @fragment
 fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let tc = vec2<i32>(coord.xy);
-    let linear_color = textureLoad(t_linear, tc, 0).rgb;
+    let sample = textureLoad(t_linear, tc, 0);
+    if (sample.a <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
     
     // Tone mapping (ACES)
-    let mapped_color = aces_film(linear_color);
+    let mapped_color = aces_film(sample.rgb);
     
     // Gamma correction
     let final_color = pow(mapped_color, vec3<f32>(1.0 / 2.2));
     
-    return vec4<f32>(final_color, 1.0);
+    return vec4<f32>(final_color, sample.a);
 }

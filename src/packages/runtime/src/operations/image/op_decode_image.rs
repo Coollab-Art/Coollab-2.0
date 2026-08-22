@@ -27,10 +27,16 @@ impl Operation for OpDecodeImageDesc {
         let image = image::load_from_memory(&bytes).map_err(|e| {
             format!("Failed to decode image: {e} - the data may be corrupt, or in a format we do not support")
         })?;
-        // No flipv(): wgpu textures have Y=0 at top, matching image file convention.
-        // The Y-flip for OpenGL-convention shaders is handled in the sampling
-        // functions (IMG_NORM_PIXEL, IMG_PIXEL).
-        let image_data = ImageData::from_cpu(CpuImage(Arc::new(image)), ColorSpace::Srgb);
+        let is_hdr = matches!(
+            image,
+            image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
+        );
+        let color_space = if is_hdr {
+            ColorSpace::LinearRgb
+        } else {
+            ColorSpace::Srgb
+        };
+        let image_data = ImageData::from_cpu(CpuImage(Arc::new(image)), color_space);
         Ok(vec![Data::Image(image_data)])
     }
 
