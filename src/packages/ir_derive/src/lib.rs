@@ -44,7 +44,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   pin comes into being - so those names are field identifiers too;
 /// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a node
 ///   whose remaining pins are built from data and must not collide with them
-///   (`DtnAllInOneFullscreenPass` and `DtnAllInOneMeshPass`, reflecting a shader's interface).
+///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
 ///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
 /// `108-Pin-Model Overhaul.md`.

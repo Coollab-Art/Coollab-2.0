@@ -1,6 +1,16 @@
+use crate::EnumValueBridge;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+/// What a font size / spacing / width number is measured in: pixels, percent of
+/// the canvas height, or multiples of the character's own font size.
+///
+/// An `Enum` value rather than a string, so a graph cannot carry an unrecognized
+/// unit at all. The matching `DtyFontUnit` pin marker is hand-written in
+/// `runtime` instead of derived here: `EnumDataType` emits `::runtime::` paths,
+/// and `values` cannot depend on `runtime`.
+#[derive(
+    Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, EnumValueBridge,
+)]
 pub enum FontUnit {
     #[default]
     Px,
@@ -37,11 +47,15 @@ impl Default for RichChar {
     }
 }
 
+/// One entry per character, not per styled range - see
+/// `165-RichText and Per-Character Animation.md`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct RichTextValue(pub Vec<RichChar>);
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct RichTextMetadata {
+    /// Unread until the styled-text widget exists - it is what will tell that
+    /// widget to be a text area rather than a single line. Not dead code.
     pub is_multiline: bool,
 }
 

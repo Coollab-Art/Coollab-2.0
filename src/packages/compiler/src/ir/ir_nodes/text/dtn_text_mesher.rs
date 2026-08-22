@@ -1,0 +1,34 @@
+use crate::data_graph::{DataNode, StaticOutputs};
+use crate::ir::impl_ir_node;
+use crate::pin::{InputPin, OutputPin};
+use runtime::operations::prelude::*;
+
+/// Turns a shaped text and its atlas placement into drawable geometry: one quad
+/// per glyph, centered in `render_size`, with each glyph's translation, scale and
+/// rotation baked into the vertex positions.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnTextMesher {
+    pub label: Option<String>,
+    pub layout: InputPin<DtyTextLayout>,
+    pub glyph_info: InputPin<DtyGlyphInfoMap>,
+    /// The canvas to center the text in. Feed it `DtnRenderSize`.
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl DtnTextMesher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Both buffers always exist (empty text simply yields empty ones) and each
+/// carries its own element count, so a pass drawing them needs no separate
+/// count. The interleaving behind `vertex_buffer` is documented on `OpTextMesher`
+/// and matched by the attribute names `DtnRenderText` states.
+#[derive(StaticOutputs)]
+pub struct TextMesherOutputs {
+    pub vertex_buffer: OutputPin<DtyVertexBuffer>,
+    pub index_buffer: OutputPin<DtyIndexBuffer>,
+}
+
+impl_ir_node!(boxed DtnTextMesher => outputs TextMesherOutputs, TextMesher);

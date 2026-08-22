@@ -13,14 +13,12 @@ pub struct DtnShapeText {
     pub text: InputPin<DtyRichText>,
     pub line_height_multiplier: InputPin<DtyFloat>,
     pub letter_spacing: InputPin<DtyFloat>,
-    /// One of `"px"`, `"vh"`, `"em"` (case-insensitive; anything else falls
-    /// back to pixels).
-    pub letter_spacing_unit: InputPin<DtyString>,
+    pub letter_spacing_unit: InputPin<DtyFontUnit>,
     pub alignment: InputPin<DtyTextAlign>,
     /// Maximum line width. Values <= 0 mean unbounded (no wrapping, alignment
     /// has no visible effect).
     pub max_width: InputPin<DtyFloat>,
-    pub max_width_unit: InputPin<DtyString>,
+    pub max_width_unit: InputPin<DtyFontUnit>,
     /// What the `Vh` units are relative to. Feed it `DtnRenderSize`.
     pub render_size: InputPin<DtyImageSize>,
 }

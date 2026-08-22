@@ -51,9 +51,9 @@ impl Operation for OpLoadFont {
                     format!("Failed to load font from {}: {e}", canonical.display())
                 })?;
                 let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
-                self.font_system = Some(Arc::new(Mutex::new(
-                    FontSystem::new_with_locale_and_db(locale, db),
-                )));
+                self.font_system = Some(Arc::new(Mutex::new(FontSystem::new_with_locale_and_db(
+                    locale, db,
+                ))));
             }
         }
         let font_system = self

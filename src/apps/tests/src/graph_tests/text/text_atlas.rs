@@ -12,12 +12,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let font_system = {
         let mut font = DtnLoadFont::new();
-        font.path.connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+        font.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
         graph.add_node(font)
     };
 
     // Shared by the font size, the letter spacing and the max width.
-    let unit = graph.add_node(DtnConstant::new(StringValue("vh".to_owned())));
+    let unit = graph.add_node(DtnConstant::new(FontUnit::Vh));
 
     let rich_text = {
         let mut rich_text = DtnPlainTextToRichText::new();
@@ -65,13 +66,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(atlas)
     };
 
-    let atlas_image = {
-        let mut atlas_image = DtnExtractGlyphAtlasImage::new();
-        atlas_image.atlas.connect(atlas);
-        graph.add_node(atlas_image)
-    };
-
-    graph.set_output(atlas_image);
+    graph.set_output(atlas.image);
 
     Ok(Box::new(graph))
 }

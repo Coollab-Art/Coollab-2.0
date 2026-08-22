@@ -62,9 +62,7 @@ impl Operation for OpAnimateTextFallDesc {
             char_index += 1;
         }
 
-        Ok(vec![Data::Value(Value::RichText(RichTextValue(
-            rich_text,
-        )))])
+        Ok(vec![Data::Value(Value::RichText(RichTextValue(rich_text)))])
     }
 
     fn kind(&self) -> OpKind {

@@ -1,3 +1,4 @@
+use crate::operations::text::font_unit_pin::{DtyFontUnit, resolve_font_unit};
 use crate::prelude::*;
 use values::prelude::{FontUnit, Value};
 
@@ -7,9 +8,7 @@ use values::prelude::{FontUnit, Value};
 #[derive(Debug, Clone)]
 pub struct RichTextStyle {
     pub font_size: InputPin<DtyFloat>,
-    /// One of `"px"`, `"vh"`, `"em"` (case-insensitive; anything else falls back
-    /// to pixels).
-    pub font_unit: InputPin<DtyString>,
+    pub font_unit: InputPin<DtyFontUnit>,
     pub color: InputPin<DtyColor>,
 }
 
@@ -29,24 +28,13 @@ impl RichTextStyle {
         let Value::Float(font_size) = ctx.resolve_value(self.font_size.from)? else {
             return Err("rich-text style expects a Float for font_size".into());
         };
-        let Value::String(font_unit) = ctx.resolve_value(self.font_unit.from)? else {
-            return Err("rich-text style expects a String for font_unit".into());
-        };
         let Value::Color(color) = ctx.resolve_value(self.color.from)? else {
             return Err("rich-text style expects a Color input".into());
         };
         Ok(ResolvedRichTextStyle {
             font_size: font_size.0 as f32,
-            font_unit: parse_font_unit(&font_unit.0),
+            font_unit: resolve_font_unit(ctx, &self.font_unit)?,
             color: [color.r, color.g, color.b, color.a],
         })
-    }
-}
-
-pub fn parse_font_unit(unit: &str) -> FontUnit {
-    match unit.to_lowercase().as_str() {
-        "vh" => FontUnit::Vh,
-        "em" => FontUnit::Em,
-        _ => FontUnit::Px,
     }
 }

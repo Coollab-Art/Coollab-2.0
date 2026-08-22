@@ -1,0 +1,159 @@
+use crate::data_graph::{DataNode, TypedDataNode};
+use crate::gpu_helpers::{
+    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY,
+};
+use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec};
+use runtime::operations::prelude::{
+    DataType, DtyGlyphInfoMap, DtyImage, DtyImageSize, DtyTextLayout, MipmapMode,
+    SamplerAddressModes, SamplerFilter,
+};
+use runtime::operations::wgpu;
+use utils::Result;
+use values::prelude::ColorValue;
+
+/// sRGB, so the hardware encodes on store and decodes on sample; the glyph
+/// coverage blending in between happens in linear space.
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
+/// quad per glyph, alpha-blended, with each glyph's translation, scale and
+/// rotation already baked into the geometry by `DtnTextMesher`.
+///
+/// Takes the atlas's two outputs separately because that is what its two
+/// consumers want - the mesher reads the uv rects, the pass binds the bitmap.
+/// See `164-Text Rendering as IR Nodes.md`.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnRenderText {
+    pub label: Option<String>,
+    pub layout: InputPin<DtyTextLayout>,
+    pub glyph_info: InputPin<DtyGlyphInfoMap>,
+    /// The atlas bitmap, sampled per glyph.
+    pub atlas: InputPin<DtyImage>,
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl DtnRenderText {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::Image)]
+    }
+}
+
+impl TypedDataNode for DtnRenderText {
+    type Outputs = Result<OutputPin<DtyImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let render_size = self.render_size.require_producer()?;
+
+        let geometry = {
+            let mut mesher = DtnTextMesher::new();
+            mesher.layout.connect(self.layout.require_producer()?);
+            mesher
+                .glyph_info
+                .connect(self.glyph_info.require_producer()?);
+            mesher.render_size.connect(render_size);
+            graph.add_node(mesher)
+        };
+
+        let color_attachment = {
+            let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+            attachment.size.connect(render_size);
+            // Transparent, so the text composites over whatever it is drawn onto.
+            attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+            graph.add_node(attachment)?
+        };
+
+        let pass = {
+            let mut pass = DtnMeshPass::new(
+                include_str!("./vertex.wgsl"),
+                include_str!("./fragment.wgsl"),
+            )?;
+            pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
+            pass.render_size.connect(render_size);
+            pass.add_color_target(
+                "color",
+                wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                },
+                color_attachment,
+            )?;
+            // The names, and their order, are what the reflection turns into this
+            // buffer's layout - and what has to agree with `OpTextMesher`'s
+            // interleaving, since a per-frame buffer states its own element count
+            // and so has no float total for reflection to check. The unit test
+            // below pins the layout the two share.
+            pass.add_vertex_buffer(
+                &["position", "uv", "color"],
+                wgpu::VertexStepMode::Vertex,
+                geometry.vertex_buffer,
+            )?;
+            pass.set_index_buffer(geometry.index_buffer);
+            // `vertex_end` deliberately unconnected: the index buffer knows how
+            // many indices it holds, so the pass draws all of them.
+            pass.input_pin("t_atlas")?
+                .connect(self.atlas.require_producer()?)?;
+            pass.input_pin("s_atlas")?.connect(graph.add_node(
+                // Linear, unmipped: the atlas is sampled roughly 1:1 and holds
+                // tightly packed glyphs, so a mip chain would bleed neighbours in.
+                DtnConstantSampler::new(
+                    SamplerFilter::Linear,
+                    MipmapMode::Off,
+                    NO_ANISOTROPY,
+                    SamplerAddressModes::default(),
+                ),
+            ))?;
+            graph.add_node(pass)?
+        };
+        pass.output_pin_named("color")?.try_typed::<DtyImage>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shader_interface::VertexAttributes;
+
+    /// `OpTextMesher` writes `[position.xy, uv.xy, color.rgba]` per vertex, and
+    /// nothing checks that against the shader at build time - a per-frame buffer
+    /// states its own element count, so there is no float total to divide. This
+    /// pins the layout the two agree on: 32 bytes per vertex, the three
+    /// attributes at 0, 8 and 16.
+    #[test]
+    fn the_reflected_vertex_layout_matches_the_mesher_interleaving() {
+        let module = naga::front::wgsl::parse_str(include_str!("./vertex.wgsl")).unwrap();
+        let attributes = VertexAttributes::reflect(&module).unwrap();
+        let indices = attributes.resolve(&["position", "uv", "color"]).unwrap();
+        let layout = attributes
+            .buffer_layout(&indices, wgpu::VertexStepMode::Vertex)
+            .unwrap();
+
+        assert_eq!(layout.array_stride, 32);
+        assert_eq!(
+            layout
+                .attributes
+                .iter()
+                .map(|attribute| (attribute.offset, attribute.format))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, wgpu::VertexFormat::Float32x2),
+                (8, wgpu::VertexFormat::Float32x2),
+                (16, wgpu::VertexFormat::Float32x4),
+            ]
+        );
+    }
+
+    /// Every pin is required, so a forgotten connection is a build error rather
+    /// than an empty render.
+    #[test]
+    fn an_unwired_pin_errs() {
+        assert!(IrGraph::new().add_node(DtnRenderText::new()).is_err());
+    }
+}

@@ -65,7 +65,7 @@ macro_rules! define_convert_to {
                 | DataType::DepthStencilAttachment
                 | DataType::FontSystem
                 | DataType::TextLayout
-                | DataType::GlyphAtlas => {
+                | DataType::GlyphInfoMap => {
                     return Err(format!("cannot convert a value to {to:?}").into());
                 }
             })

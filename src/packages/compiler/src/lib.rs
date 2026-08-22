@@ -24,7 +24,7 @@
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
 //!   `runtime`'s `operations`. These *are* the IR.
 //! - `gpu_helpers` / `image` - composites standing for a piece of GPU rendering
-//!   plumbing (`DtnAllInOneFullscreenPass`, `DtnAllInOneMeshPass`, `DtnInitialColorAttachment`,
+//!   plumbing (`DtnFullscreenPass`, `DtnMeshPass`, `DtnInitialColorAttachment`,
 //!   ...) or for an image-domain operation (`DtnLoadImage`,
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `isf` / `shadertoy` / `renderer_3d` - composites standing for a whole
@@ -60,6 +60,7 @@ pub mod pin;
 pub mod renderer_3d;
 pub mod shader_interface;
 pub mod shadertoy;
+pub mod text;
 
 pub use compile::{compile, expand, verify_signature};
 pub use plug_inputs::*;

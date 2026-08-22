@@ -1,7 +1,7 @@
 use crate::audio::MultiChannelBufferData;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
-use crate::text_data::{GlyphAtlasData, TextLayoutData};
+use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::{Arc, Mutex};
 use values::prelude::Value;
@@ -34,7 +34,7 @@ pub enum Data {
     /// mutates the font data itself.
     FontSystem(Arc<Mutex<cosmic_text::FontSystem>>),
     TextLayout(Arc<TextLayoutData>),
-    GlyphAtlas(Arc<GlyphAtlasData>),
+    GlyphInfoMap(Arc<GlyphInfoMap>),
 }
 
 /// The raw contents of a file, before anything has interpreted them. Not a
@@ -82,6 +82,13 @@ pub struct CompiledShader {
 #[derive(Clone, Debug)]
 pub struct RenderPipelineData {
     pub pipeline: wgpu::RenderPipeline,
+    /// Slot N's step mode, from the pipeline's own vertex buffer layouts. The
+    /// render pass needs it to tell a per-vertex buffer from a per-instance one
+    /// when it resolves an absent `vertex_end` / `instance_end`, and the
+    /// pipeline is where that fact already lives - deliberately *only* the step
+    /// modes, not the strides, so the pass still cannot derive a count from a
+    /// buffer's byte size (see `141-Geometry Pass Node.md`).
+    pub vertex_step_modes: Vec<wgpu::VertexStepMode>,
 }
 
 /// A linked compute pipeline produced by `OpComputePipeline`.

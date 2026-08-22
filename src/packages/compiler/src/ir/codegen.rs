@@ -163,8 +163,7 @@ impl Codegen {
                     .collect::<Result<Vec<_>>>()?;
                 let index_buffer =
                     self.resolve_optional_pin(view, memo, &render_pass.index_buffer)?;
-                let vertex_end =
-                    InputPin::new(self.resolve_pin(view, memo, &render_pass.vertex_end)?);
+                let vertex_end = self.resolve_optional_pin(view, memo, &render_pass.vertex_end)?;
                 let vertex_start =
                     self.resolve_optional_pin(view, memo, &render_pass.vertex_start)?;
                 let instance_end =
@@ -437,6 +436,7 @@ impl Codegen {
                 OperationDesc::VertexBuffer(OpVertexBufferDesc {
                     label: op.label.clone(),
                     data: op.data.clone(),
+                    element_count: op.element_count,
                 }),
             )),
             IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
@@ -669,28 +669,16 @@ impl Codegen {
                     },
                 )))
             }
-            IrNode::ExtractGlyphAtlasImage(op) => {
-                let atlas = self.resolve_pin(view, memo, &op.atlas)?;
-                op_ref(
-                    self.out
-                        .add_operation(OperationDesc::ExtractGlyphAtlasImage(
-                            OpExtractGlyphAtlasImageDesc {
-                                label: op.label.clone(),
-                                atlas: InputPin::new(atlas),
-                            },
-                        )),
-                )
-            }
-            IrNode::RenderText(op) => {
+            IrNode::TextMesher(op) => {
                 let layout = self.resolve_pin(view, memo, &op.layout)?;
-                let atlas = self.resolve_pin(view, memo, &op.atlas)?;
+                let glyph_info = self.resolve_pin(view, memo, &op.glyph_info)?;
                 let render_size = self.resolve_pin(view, memo, &op.render_size)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::RenderText(OpRenderTextDesc {
+                        .add_operation(OperationDesc::TextMesher(OpTextMesherDesc {
                             label: op.label.clone(),
                             layout: InputPin::new(layout),
-                            atlas: InputPin::new(atlas),
+                            glyph_info: InputPin::new(glyph_info),
                             render_size: InputPin::new(render_size),
                         })),
                 )
@@ -1301,8 +1289,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::AnimateTextScale(_)
         | IrNode::ShapeText(_)
         | IrNode::GenerateGlyphAtlas(_)
-        | IrNode::ExtractGlyphAtlasImage(_)
-        | IrNode::RenderText(_)
+        | IrNode::TextMesher(_)
         | IrNode::ResizeImage(_)
         | IrNode::ImageSize(_)
         | IrNode::ImageSizeComponent(_)
@@ -1358,9 +1345,7 @@ mod tests {
         render_pass
             .render_size
             .connect(graph.add_node(DtnRenderSize));
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
             color_attachment.image.connect(image).unwrap();
@@ -1387,10 +1372,11 @@ mod tests {
         render_pass.add_color_attachment("color", graph.add_node(color_attachment));
     }
 
-    /// `vertex_end` is a required pin, so leaving it unplugged is a codegen
-    /// error (nothing tells the pass how many elements to draw).
+    /// An *absent* `vertex_end` is legal - the pass counts its buffers at
+    /// execute - but a pin that was added and left unplugged is a forgotten
+    /// connection, which is always a codegen error.
     #[test]
-    fn render_pass_without_vertex_end_errors() {
+    fn render_pass_with_unplugged_vertex_end_errors() {
         let mut graph = IrGraph::new();
         let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
@@ -1407,6 +1393,7 @@ mod tests {
             .render_size
             .connect(graph.add_node(DtnRenderSize));
         attach_color_attachment(&mut graph, &mut render_pass);
+        render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
         assert!(codegen(&graph).is_err());
@@ -1883,9 +1870,7 @@ mod tests {
         let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
         render_pass.render_size.connect(render_size);
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -2022,9 +2007,7 @@ mod tests {
         render_pass
             .render_size
             .connect(graph.add_node(DtnRenderSize));
-        render_pass
-            .vertex_end
-            .connect(graph.add_node(DtnConstant::new(IntValue(3))));
+        render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
@@ -2155,9 +2138,7 @@ mod tests {
             render_pass
                 .render_size
                 .connect(graph.add_node(DtnRenderSize));
-            render_pass
-                .vertex_end
-                .connect(graph.add_node(DtnConstant::new(IntValue(3))));
+            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());
@@ -2234,9 +2215,7 @@ mod tests {
             render_pass
                 .render_size
                 .connect(graph.add_node(DtnRenderSize));
-            render_pass
-                .vertex_end
-                .connect(graph.add_node(DtnConstant::new(IntValue(3))));
+            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
             graph.set_output(pass.output_pin().unwrap());

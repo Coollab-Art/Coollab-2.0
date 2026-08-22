@@ -498,7 +498,6 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::LoadFont(_)
         | OperationDesc::ShapeText(_)
         | OperationDesc::GenerateGlyphAtlas(_)
-        | OperationDesc::ExtractGlyphAtlasImage(_)
-        | OperationDesc::RenderText(_) => None,
+        | OperationDesc::TextMesher(_) => None,
     }
 }

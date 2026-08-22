@@ -3,76 +3,39 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
+use compiler::text::{DtnText, TextMarkup};
 use runtime::operations::prelude::TextAlign;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let font_system = {
-        let mut font = DtnLoadFont::new();
-        font.path.connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
-        graph.add_node(font)
-    };
-
-    // Shared by the font size, the letter spacing and the max width.
-    let unit = graph.add_node(DtnConstant::new(StringValue("vh".to_owned())));
-
-    let rich_text = {
-        let mut rich_text = DtnPlainTextToRichText::new();
-        rich_text.text.connect(graph.add_node(DtnConstant::new(StringValue(
+    let text = {
+        let mut text = DtnText::new(TextMarkup::Plain);
+        text.text.connect(graph.add_node(DtnConstant::new(StringValue(
             "This text has negative letter spacing (-0.3 EM).\nNotice how characters are drawn slightly closer together.".to_owned(),
         ))));
-        rich_text
-            .font_size
+        text.font_path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+        text.font_size
             .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
-        rich_text.font_unit.connect(unit);
-        rich_text
-            .color
+        text.color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(1., 1., 1., 1.))));
-        graph.add_node(rich_text)
-    };
-
-    let render_size = graph.add_node(DtnRenderSize);
-
-    let layout = {
-        let mut shape = DtnShapeText::new();
-        shape.font_system.connect(font_system);
-        shape.text.connect(rich_text);
-        shape
-            .line_height_multiplier
+        text.line_height_multiplier
             .connect(graph.add_node(DtnConstant::new(FloatValue(1.2))));
-        shape
-            .letter_spacing
+        text.letter_spacing
             .connect(graph.add_node(DtnConstant::new(FloatValue(-0.3))));
-        shape.letter_spacing_unit.connect(unit);
-        shape
-            .alignment
+        text.alignment
             .connect(graph.add_node(DtnConstant::new(TextAlign::Left)));
-        shape
-            .max_width
+        text.max_width
             .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
-        shape.max_width_unit.connect(unit);
-        shape.render_size.connect(render_size);
-        graph.add_node(shape)
+        text.unit
+            .connect(graph.add_node(DtnConstant::new(FontUnit::Vh)));
+        text.render_size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(text)
     };
 
-    let atlas = {
-        let mut atlas = DtnGenerateGlyphAtlas::new();
-        atlas.font_system.connect(font_system);
-        atlas.layout.connect(layout);
-        graph.add_node(atlas)
-    };
-
-    let text_image = {
-        let mut render = DtnRenderText::new();
-        render.layout.connect(layout);
-        render.atlas.connect(atlas);
-        render.render_size.connect(render_size);
-        graph.add_node(render)
-    };
-
-    graph.set_output(text_image);
+    graph.set_output(text);
 
     Ok(Box::new(graph))
 }

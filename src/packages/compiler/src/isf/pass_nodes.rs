@@ -415,7 +415,7 @@ impl IsfExpansion<'_> {
             let node = {
                 let mut render_pass = DtnRenderPass::new();
                 render_pass.label = Some(label);
-                render_pass.vertex_end.connect(vertex_end);
+                render_pass.set_vertex_end(vertex_end);
                 render_pass.pipeline.connect(pipeline);
                 // The render size is fed by the same `DtnIsfRenderSizeExpression` that feeds
                 // this pass's RENDERSIZE shared-UBO field, so the expression is evaluated once.

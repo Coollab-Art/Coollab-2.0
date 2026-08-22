@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnAllInOneFullscreenPass, DtnAllInOneMeshPass, DtnConstantSampler, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, NO_ANISOTROPY,
+    DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
@@ -35,8 +35,8 @@ const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
 
 const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
 
-/// Deferred PBR: one G-buffer `DtnAllInOneMeshPass` per mesh writing albedo / normal
-/// / composite plus depth, then a single `DtnAllInOneFullscreenPass` accumulating light
+/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
+/// / composite plus depth, then a single `DtnFullscreenPass` accumulating light
 /// into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
@@ -78,7 +78,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             }
         }
 
-        let mut pass_template = DtnAllInOneMeshPass::new(
+        let mut pass_template = DtnMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
         )?;
@@ -146,12 +146,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             connect_material(graph, &mut pass, mesh, render_size)?;
 
             let vertex_count = mesh.vertex_count();
-            pass.add_vertex_buffer(
+            pass.add_baked_vertex_buffer(
+                graph,
                 &["position"],
                 wgpu::VertexStepMode::Vertex,
                 mesh.positions.clone(),
             )?;
-            pass.add_vertex_buffer(
+            pass.add_baked_vertex_buffer(
+                graph,
                 &["normal"],
                 wgpu::VertexStepMode::Vertex,
                 mesh.normals.clone(),
@@ -162,9 +164,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 ("bitangent", mesh.bitangents.clone(), 3),
             ] {
                 let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
-                pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
+                pass.add_baked_vertex_buffer(
+                    graph,
+                    &[attribute],
+                    wgpu::VertexStepMode::Vertex,
+                    data,
+                )?;
             }
-            pass.indices = mesh.indices.clone();
+            if let Some(indices) = mesh.indices.clone() {
+                pass.set_baked_indices(graph, indices);
+            }
 
             previous_pass = Some(graph.add_node(pass)?);
         }
@@ -191,7 +200,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let combined_frag = format!("{}\n{}", pbr_funcs, forward_frag);
 
             let mut forward_template =
-                DtnAllInOneMeshPass::new(include_str!("./gbuffer_vertex.wgsl"), &combined_frag)?;
+                DtnMeshPass::new(include_str!("./gbuffer_vertex.wgsl"), &combined_frag)?;
             forward_template.primitive_state = wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 polygon_mode: wgpu::PolygonMode::Fill,
@@ -278,12 +287,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
 
                 let vertex_count = mesh.vertex_count();
-                pass.add_vertex_buffer(
+                pass.add_baked_vertex_buffer(
+                    graph,
                     &["position"],
                     wgpu::VertexStepMode::Vertex,
                     mesh.positions.clone(),
                 )?;
-                pass.add_vertex_buffer(
+                pass.add_baked_vertex_buffer(
+                    graph,
                     &["normal"],
                     wgpu::VertexStepMode::Vertex,
                     mesh.normals.clone(),
@@ -294,9 +305,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     ("bitangent", mesh.bitangents.clone(), 3),
                 ] {
                     let data = data.unwrap_or_else(|| vec![0.0; vertex_count * components]);
-                    pass.add_vertex_buffer(&[attribute], wgpu::VertexStepMode::Vertex, data)?;
+                    pass.add_baked_vertex_buffer(
+                        graph,
+                        &[attribute],
+                        wgpu::VertexStepMode::Vertex,
+                        data,
+                    )?;
                 }
-                pass.indices = mesh.indices.clone();
+                if let Some(indices) = mesh.indices.clone() {
+                    pass.set_baked_indices(graph, indices);
+                }
 
                 let executed_pass = graph.add_node(pass)?;
                 current_image = executed_pass.output_pin_named("composite")?;
@@ -362,7 +380,7 @@ fn tonemapping_pass(
     linear_image: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass =
-        DtnAllInOneFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
+        DtnFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Tonemapping".into());
     pass.render_size.connect(render_size);
     pass.input_pin("t_linear")?.connect(linear_image)?;
@@ -399,7 +417,7 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = DtnAllInOneFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -480,7 +498,7 @@ fn lighting_pass(
 
 fn connect_material(
     graph: &mut IrGraph,
-    pass: &mut DtnAllInOneMeshPass,
+    pass: &mut DtnMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<()> {

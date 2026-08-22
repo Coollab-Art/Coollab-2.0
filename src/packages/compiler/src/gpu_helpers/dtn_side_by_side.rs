@@ -41,7 +41,7 @@ impl TypedDataNode for DtnSideBySide {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends the compositing pass into `graph`, returning the combined image.
     /// All image pins must be connected (`add_image` connects on the spot).
-    // TODO(Compiler) reimplement over `DtnAllInOneFullscreenPass` with N WGSL texture
+    // TODO(Compiler) reimplement over `DtnFullscreenPass` with N WGSL texture
     // bindings. Generating ISF is the only reason a `gpu_helpers` node reaches
     // into `isf`, and it drags the whole ISF pipeline into a debug helper.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {

@@ -7,35 +7,36 @@
 //!
 //! The text *rendering* pipeline also lives here:
 //! `OpLoadFont -> (OpPlainTextToRichText | OpMarkdownToRichText) ->
-//! [OpAnimateText*] -> OpShapeText -> OpGenerateGlyphAtlas -> OpRenderText`.
+//! [OpAnimateText*] -> OpShapeText -> OpGenerateGlyphAtlas -> OpTextMesher`, whose
+//! geometry the `DtnRenderText` composite's mesh pass then draws.
 
 mod easing;
+mod font_unit_pin;
 mod op_animate_text_fall;
 mod op_animate_text_rotate;
 mod op_animate_text_scale;
-mod op_extract_glyph_atlas_image;
 mod op_float_to_text;
 mod op_generate_glyph_atlas;
 mod op_load_font;
 mod op_markdown_to_rich_text;
 mod op_plain_text_to_rich_text;
-mod op_render_text;
 mod op_shape_text;
+mod op_text_mesher;
 mod op_text_template;
 mod rich_text_style;
 mod template;
 
+pub use font_unit_pin::*;
 pub use op_animate_text_fall::*;
 pub use op_animate_text_rotate::*;
 pub use op_animate_text_scale::*;
-pub use op_extract_glyph_atlas_image::*;
 pub use op_float_to_text::*;
 pub use op_generate_glyph_atlas::*;
 pub use op_load_font::*;
 pub use op_markdown_to_rich_text::*;
 pub use op_plain_text_to_rich_text::*;
-pub use op_render_text::*;
 pub use op_shape_text::*;
+pub use op_text_mesher::*;
 pub use op_text_template::*;
 pub use rich_text_style::*;
 pub use template::*;

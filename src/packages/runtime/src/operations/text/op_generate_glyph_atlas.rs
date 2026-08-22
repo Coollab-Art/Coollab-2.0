@@ -23,7 +23,7 @@ pub struct OpGenerateGlyphAtlas {
     allocator: etagere::AtlasAllocator,
     image: image::RgbaImage,
     swash_cache: cosmic_text::SwashCache,
-    glyph_infos: HashMap<cosmic_text::CacheKey, GlyphInfo>,
+    glyph_infos: GlyphInfoMap,
     last_atlas_data: Option<ImageData>,
 }
 
@@ -42,7 +42,7 @@ impl OpGenerateGlyphAtlas {
             allocator: etagere::AtlasAllocator::new(etagere::size2(ATLAS_SIZE, ATLAS_SIZE)),
             image: image::RgbaImage::new(ATLAS_SIZE as u32, ATLAS_SIZE as u32),
             swash_cache: cosmic_text::SwashCache::new(),
-            glyph_infos: HashMap::new(),
+            glyph_infos: GlyphInfoMap::new(),
             last_atlas_data: None,
         }
     }
@@ -119,7 +119,8 @@ impl Operation for OpGenerateGlyphAtlas {
                             image::Rgba([255, 255, 255, image.data[i]])
                         }
                     };
-                    self.image.put_pixel((ox + x) as u32, (oy + y) as u32, color);
+                    self.image
+                        .put_pixel((ox + x) as u32, (oy + y) as u32, color);
                 }
             }
 
@@ -145,18 +146,21 @@ impl Operation for OpGenerateGlyphAtlas {
         let atlas_image = match (&self.last_atlas_data, is_dirty) {
             (Some(image), false) => image.clone(),
             _ => {
-                let cpu_image =
-                    CpuImage(Arc::new(image::DynamicImage::ImageRgba8(self.image.clone())));
+                let cpu_image = CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
+                    self.image.clone(),
+                )));
                 let image = ImageData::from_cpu(cpu_image, ColorSpace::LinearRgb);
                 self.last_atlas_data = Some(image.clone());
                 image
             }
         };
 
-        Ok(vec![Data::GlyphAtlas(Arc::new(GlyphAtlasData {
-            image: atlas_image,
-            glyph_infos: self.glyph_infos.clone(),
-        }))])
+        // In `GlyphAtlasOutputs` field order - the compiler-side struct is the
+        // mirror of this list, and `runtime` cannot see it to check.
+        Ok(vec![
+            Data::Image(atlas_image),
+            Data::GlyphInfoMap(Arc::new(self.glyph_infos.clone())),
+        ])
     }
 
     fn kind(&self) -> OpKind {

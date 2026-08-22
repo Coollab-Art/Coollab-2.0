@@ -1,6 +1,6 @@
-use crate::data_graph::DataNode;
+use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
 
 /// Rasterizes the glyphs of a shaped text into a packed atlas bitmap. The atlas
@@ -18,4 +18,15 @@ impl DtnGenerateGlyphAtlas {
     }
 }
 
-impl_ir_node!(DtnGenerateGlyphAtlas => GlyphAtlas, GenerateGlyphAtlas);
+/// The bitmap and the uv rects are always both present and always come from the
+/// same rasterization, so they are named fields rather than a producer set - and
+/// sharing one `VersionedOutputs` is what keeps them from ever being a frame
+/// apart. The image is an ordinary `Image`, so the render pass binds it like any
+/// texture and any image node can inspect it.
+#[derive(StaticOutputs)]
+pub struct GlyphAtlasOutputs {
+    pub image: OutputPin<DtyImage>,
+    pub glyph_info: OutputPin<DtyGlyphInfoMap>,
+}
+
+impl_ir_node!(boxed DtnGenerateGlyphAtlas => outputs GlyphAtlasOutputs, GenerateGlyphAtlas);

@@ -10,9 +10,7 @@ pub struct DtnMarkdownToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,
     pub font_size: InputPin<DtyFloat>,
-    /// One of `"px"`, `"vh"`, `"em"` (case-insensitive; anything else falls
-    /// back to pixels).
-    pub font_unit: InputPin<DtyString>,
+    pub font_unit: InputPin<DtyFontUnit>,
     pub color: InputPin<DtyColor>,
 }
 

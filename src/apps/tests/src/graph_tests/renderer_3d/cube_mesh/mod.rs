@@ -1,12 +1,13 @@
-//! The baseline `DtnAllInOneMeshPass`: one interleaved position+normal vertex buffer, an
+//! The baseline `DtnMeshPass`: one interleaved position+normal vertex buffer, an
 //! index buffer, and a single color target - no depth, no second pass. A shaded
 //! cube on a transparent background; the simplest thing that proves the mesh
 //! path works, so a failure here means a failure everywhere downstream.
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
+use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -26,7 +27,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let mesh_pass = {
         let (vertices, indices) = cube_mesh();
-        let mut pass = DtnAllInOneMeshPass::new(
+        let mut pass = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;
@@ -36,12 +37,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
         )?;
-        pass.add_vertex_buffer(
+        pass.add_baked_vertex_buffer(
+            &mut graph,
             &["position", "normal"],
             wgpu::VertexStepMode::Vertex,
             vertices,
         )?;
-        pass.indices = Some(indices);
+        pass.set_baked_indices(&mut graph, IndexData::U32(indices));
         graph.add_node(pass)
     };
 

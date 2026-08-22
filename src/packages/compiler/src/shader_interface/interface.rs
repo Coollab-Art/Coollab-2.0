@@ -3,8 +3,8 @@
 //! individual field of a uniform-buffer - plus the storage textures it *writes*,
 //! which get no pin because the pass allocates them
 //! (`154-Compute Storage Outputs.md`).
-//! Shared by the pass composites (`DtnAllInOneFullscreenPass`,
-//! `DtnAllInOneMeshPass`, `DtnAllInOneComputePass`) so a pass's pin surface is
+//! Shared by the pass composites (`DtnFullscreenPass`,
+//! `DtnMeshPass`, `DtnAllInOneComputePass`) so a pass's pin surface is
 //! derived in exactly one place; see `141-Geometry Pass Node.md`.
 
 use super::BindGroupLayouts;

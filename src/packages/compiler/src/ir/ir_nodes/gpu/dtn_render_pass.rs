@@ -23,7 +23,7 @@ pub struct DtnRenderPass {
     /// `@location(N)`, and must line up with the connected pipeline's Nth
     /// `color_targets` entry. This node holds no shader to check that against -
     /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
-    /// by hand owns the correspondence. `DtnAllInOneMeshPass` is the composite that
+    /// by hand owns the correspondence. `DtnMeshPass` is the composite that
     /// reflects the fragment stage and resolves attachments by name, and it is
     /// what feeds these in location order. See `147-Color Attachments by Name.md`.
     ///
@@ -33,9 +33,12 @@ pub struct DtnRenderPass {
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     /// The (inclusive) lower bound of the drawn range. Unset = 0.
     pub(crate) vertex_start: Option<InputPin<DtyInt>>,
-    /// The (exclusive) upper bound of the drawn range.
-    /// When vertex_start is not set or set to 0, this corresponds to the number of vertices drawn.
-    pub vertex_end: InputPin<DtyInt>,
+    /// The (exclusive) upper bound of the drawn range; with `vertex_start` unset
+    /// or 0, this is the number of vertices (or indices) drawn. Absent means
+    /// "everything the buffers hold", which each buffer answers for itself -
+    /// the index count when indices are bound, else the count the per-vertex
+    /// buffers agree on. Connect it for a sub-range or an animated one.
+    pub(crate) vertex_end: Option<InputPin<DtyInt>>,
     pub(crate) instance_start: Option<InputPin<DtyInt>>,
     pub(crate) instance_end: Option<InputPin<DtyInt>>,
 }

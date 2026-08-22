@@ -1,5 +1,5 @@
+use crate::operations::text::font_unit_pin::{DtyFontUnit, resolve_font_unit};
 use crate::operations::text::op_animate_text_fall::resolve_float;
-use crate::operations::text::rich_text_style::parse_font_unit;
 use crate::prelude::*;
 use runtime_derive::EnumDataType;
 use values::EnumValueBridge;
@@ -35,14 +35,12 @@ pub struct OpShapeTextDesc {
     pub text: InputPin<DtyRichText>,
     pub line_height_multiplier: InputPin<DtyFloat>,
     pub letter_spacing: InputPin<DtyFloat>,
-    /// One of `"px"`, `"vh"`, `"em"` (case-insensitive; anything else falls back
-    /// to pixels).
-    pub letter_spacing_unit: InputPin<DtyString>,
+    pub letter_spacing_unit: InputPin<DtyFontUnit>,
     pub alignment: InputPin<DtyTextAlign>,
     /// Maximum line width. Values <= 0 mean unbounded (no wrapping, alignment
     /// has no visible effect).
     pub max_width: InputPin<DtyFloat>,
-    pub max_width_unit: InputPin<DtyString>,
+    pub max_width_unit: InputPin<DtyFontUnit>,
     /// What the `Vh` units are relative to. Fed by `DtnRenderSize` (an op never
     /// reads the render size ambiently).
     pub render_size: InputPin<DtyImageSize>,
@@ -80,15 +78,8 @@ impl Operation for OpShapeTextDesc {
         let line_height_multiplier =
             resolve_float(ctx, &self.line_height_multiplier, "line_height_multiplier")?;
         let letter_spacing = resolve_float(ctx, &self.letter_spacing, "letter_spacing")?;
-        let Value::String(letter_spacing_unit) = ctx.resolve_value(self.letter_spacing_unit.from)?
-        else {
-            return Err("Shape-Text expects a String for letter_spacing_unit".into());
-        };
         let alignment: TextAlign = ctx.resolve_enum(self.alignment.from)?;
         let max_width = resolve_float(ctx, &self.max_width, "max_width")?;
-        let Value::String(max_width_unit) = ctx.resolve_value(self.max_width_unit.from)? else {
-            return Err("Shape-Text expects a String for max_width_unit".into());
-        };
         let render_size = ctx.resolve_image_size(&self.render_size, "render_size")?;
         let canvas_height = render_size.height().max(1) as f32;
 
@@ -123,7 +114,11 @@ impl Operation for OpShapeTextDesc {
             cosmic_text::Metrics::new(BASE_FONT_SIZE, BASE_FONT_SIZE * line_height_multiplier),
         );
 
-        let max_width_px = as_pixels(max_width, parse_font_unit(&max_width_unit.0), BASE_FONT_SIZE);
+        let max_width_px = as_pixels(
+            max_width,
+            resolve_font_unit(ctx, &self.max_width_unit)?,
+            BASE_FONT_SIZE,
+        );
         buffer.set_size(
             if max_width_px > 0.0 {
                 Some(max_width_px)
@@ -134,7 +129,9 @@ impl Operation for OpShapeTextDesc {
         );
 
         // One span per RichChar (cosmic-text merges adjacent identical spans
-        // internally, so this costs the same as fewer, bigger spans).
+        // internally, so this costs the same as fewer, bigger spans). See
+        // `165-RichText and Per-Character Animation.md`.
+        let letter_spacing_unit = resolve_font_unit(ctx, &self.letter_spacing_unit)?;
         let mut spans = Vec::with_capacity(rich_text.len());
         let mut current_byte = 0;
         for rich_char in rich_text.iter() {
@@ -144,11 +141,7 @@ impl Operation for OpShapeTextDesc {
 
             let pixel_size = as_pixels(rich_char.font_size, rich_char.font_unit, BASE_FONT_SIZE);
             // `Em` letter spacing is relative to the character's own font size.
-            let letter_spacing_px = as_pixels(
-                letter_spacing,
-                parse_font_unit(&letter_spacing_unit.0),
-                pixel_size,
-            );
+            let letter_spacing_px = as_pixels(letter_spacing, letter_spacing_unit, pixel_size);
 
             let attrs = cosmic_text::Attrs::new()
                 .weight(if rich_char.bold {
@@ -171,7 +164,7 @@ impl Operation for OpShapeTextDesc {
         }
 
         buffer.set_rich_text(
-            spans.into_iter(),
+            spans,
             &cosmic_text::Attrs::new(),
             cosmic_text::Shaping::Advanced,
             None,
@@ -200,16 +193,28 @@ impl Operation for OpShapeTextDesc {
                     None => ([0.0, 0.0], [1.0, 1.0], 0.0, [1.0, 1.0, 1.0, 1.0]),
                 };
 
+                // Fold the span color cosmic-text resolved into the RichChar's
+                // own (which the animate nodes multiply into), so the glyph
+                // carries one final color and nothing downstream meets a
+                // cosmic-text type.
+                let span_color = match glyph.color_opt {
+                    Some(color) => [
+                        color.r() as f32 / 255.0,
+                        color.g() as f32 / 255.0,
+                        color.b() as f32 / 255.0,
+                        color.a() as f32 / 255.0,
+                    ],
+                    None => [1.0, 1.0, 1.0, 1.0],
+                };
                 glyphs.push(TextGlyph {
                     physical_x: physical.x as f32,
                     physical_y: physical.y as f32,
                     line_y: run.line_y,
                     cache_key: physical.cache_key,
-                    color_opt: glyph.color_opt,
                     translation,
                     scale,
                     rotation,
-                    color,
+                    color: std::array::from_fn(|i| span_color[i] * color[i]),
                 });
                 max_x = max_x.max(physical.x as f32 + glyph.w);
             }

@@ -6,6 +6,7 @@ use crate::Result;
 use crate::graph_tests::boldonse_font;
 use compiler::data_graph::*;
 use compiler::ir::*;
+use compiler::text::DtnRenderText;
 use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
 use values::prelude::*;
 use variables::prelude::*;
@@ -21,7 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     // Shared by the font size, the letter spacing and the max width.
-    let unit = graph.add_node(DtnConstant::new(StringValue("vh".to_owned())));
+    let unit = graph.add_node(DtnConstant::new(FontUnit::Vh));
 
     let rich_text = {
         let mut rich_text = DtnPlainTextToRichText::new();
@@ -101,7 +102,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let text_image = {
         let mut render = DtnRenderText::new();
         render.layout.connect(layout);
-        render.atlas.connect(atlas);
+        render.glyph_info.connect(atlas.glyph_info);
+        render.atlas.connect(atlas.image);
         render.render_size.connect(render_size);
         graph.add_node(render)
     };

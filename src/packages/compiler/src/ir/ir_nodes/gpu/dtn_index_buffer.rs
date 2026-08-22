@@ -2,15 +2,18 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone, Default, DataNode)]
+/// Indices baked into the graph. `IndexData` carries its own width, so the
+/// format a draw binds with can never disagree with the bytes.
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnIndexBuffer {
     pub label: Option<String>,
-    pub data: Vec<u32>,
+    pub data: IndexData,
 }
 
 impl DtnIndexBuffer {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(data: IndexData) -> Self {
+        Self { label: None, data }
     }
 }
 

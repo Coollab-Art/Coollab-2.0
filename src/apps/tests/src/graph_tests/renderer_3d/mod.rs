@@ -10,6 +10,11 @@ graph_tests!(
     depth_buffer,
     depth_only,
     gbuffer,
+    index_format {
+        test_u16,
+        test_u32,
+        test_narrowest
+    },
     instancing,
     line_topology,
     multiple_vertex_buffers,

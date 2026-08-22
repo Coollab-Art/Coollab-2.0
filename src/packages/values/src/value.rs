@@ -207,7 +207,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
                 hasher.write(bytemuck::bytes_of(&char_data.scale));
                 hasher.write(bytemuck::bytes_of(&char_data.rotation));
             }
-        },
+        }
         ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }

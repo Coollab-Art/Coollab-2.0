@@ -1,8 +1,8 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
     OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpIndexBuffer, OpLoadFont, OpMathExpression,
-    OpPerChannel, OpRenderText, OpResizeImage, OpSwitcher, OpTextTemplate, OpUniformBuffer,
-    OpVertexBuffer, OpVideoPlayer,
+    OpPerChannel, OpResizeImage, OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVertexBuffer,
+    OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -223,8 +223,7 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::AnimateTextScale(desc) => Box::new(desc.clone()),
         OperationDesc::ShapeText(desc) => Box::new(desc.clone()),
         OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
-        OperationDesc::ExtractGlyphAtlasImage(desc) => Box::new(desc.clone()),
-        OperationDesc::RenderText(desc) => Box::new(OpRenderText::new(desc)),
+        OperationDesc::TextMesher(desc) => Box::new(desc.clone()),
         OperationDesc::ResizeImage(desc) => Box::new(OpResizeImage::new(desc)),
         OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
         OperationDesc::ImageSizeComponent(desc) => Box::new(desc.clone()),

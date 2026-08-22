@@ -8,11 +8,11 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnAllInOneMeshPass, DtnInitialColorAttachment, DtnInitialDepthStencilAttachment,
+    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
 };
 use compiler::ir::*;
 use compiler::pin::*;
-use runtime::operations::prelude::DtyImageSize;
+use runtime::operations::prelude::{DtyImageSize, IndexData};
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -47,8 +47,7 @@ fn near_yellow_triangle(
         graph.add_node(attachment)
     };
 
-    let mut pass =
-        DtnAllInOneMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
+    let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
     pass.label = Some("Near yellow triangle".into());
     pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
@@ -58,7 +57,8 @@ fn near_yellow_triangle(
         wgpu::TextureFormat::Rgba8Unorm.into(),
         color_attachment,
     )?;
-    pass.add_vertex_buffer(
+    pass.add_baked_vertex_buffer(
+        graph,
         &["position"],
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -94,8 +94,7 @@ fn far_blue_quad(
         graph.add_node(attachment)
     };
 
-    let mut pass =
-        DtnAllInOneMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
+    let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
     pass.label = Some("Far blue quad".into());
     pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
@@ -105,7 +104,8 @@ fn far_blue_quad(
         wgpu::TextureFormat::Rgba8Unorm.into(),
         color_attachment,
     )?;
-    pass.add_vertex_buffer(
+    pass.add_baked_vertex_buffer(
+        graph,
         &["position"],
         wgpu::VertexStepMode::Vertex,
         vec![
@@ -115,7 +115,7 @@ fn far_blue_quad(
             -1.0, 1.0, 0.6, //
         ],
     )?;
-    pass.indices = Some(vec![0, 1, 2, 0, 2, 3]);
+    pass.set_baked_indices(graph, IndexData::U32(vec![0, 1, 2, 0, 2, 3]));
 
     Ok(graph.add_node(pass))
 }

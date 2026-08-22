@@ -14,10 +14,9 @@ pub use super::gpu::{
 pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
 pub use super::text::{
-    OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc,
-    OpExtractGlyphAtlasImageDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpLoadFontDesc,
-    OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpRenderTextDesc, OpShapeTextDesc,
-    OpTextTemplateDesc,
+    OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc, OpFloatToTextDesc,
+    OpGenerateGlyphAtlasDesc, OpLoadFontDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc,
+    OpShapeTextDesc, OpTextMesherDesc, OpTextTemplateDesc,
 };
 pub use super::value::OpMathExpressionDesc;
 
@@ -59,8 +58,7 @@ pub enum OperationDesc {
     AnimateTextScale(OpAnimateTextScaleDesc),
     ShapeText(OpShapeTextDesc),
     GenerateGlyphAtlas(OpGenerateGlyphAtlasDesc),
-    ExtractGlyphAtlasImage(OpExtractGlyphAtlasImageDesc),
-    RenderText(OpRenderTextDesc),
+    TextMesher(OpTextMesherDesc),
     ResizeImage(OpResizeImageDesc),
     ImageSize(OpImageSizeDesc),
     ImageSizeComponent(OpImageSizeComponentDesc),
@@ -113,8 +111,7 @@ impl OperationDesc {
             OperationDesc::AnimateTextScale(desc) => desc.label.as_deref(),
             OperationDesc::ShapeText(desc) => desc.label.as_deref(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
-            OperationDesc::ExtractGlyphAtlasImage(desc) => desc.label.as_deref(),
-            OperationDesc::RenderText(desc) => desc.label.as_deref(),
+            OperationDesc::TextMesher(desc) => desc.label.as_deref(),
             OperationDesc::ResizeImage(desc) => desc.label.as_deref(),
             OperationDesc::ImageSize(desc) => desc.label.as_deref(),
             OperationDesc::ImageSizeComponent(desc) => desc.label.as_deref(),
@@ -171,8 +168,7 @@ impl OperationDesc {
             | OperationDesc::AnimateTextScale(_)
             | OperationDesc::ShapeText(_)
             | OperationDesc::GenerateGlyphAtlas(_)
-            | OperationDesc::ExtractGlyphAtlasImage(_)
-            | OperationDesc::RenderText(_)
+            | OperationDesc::TextMesher(_)
             | OperationDesc::ResizeImage(_)
             | OperationDesc::ImageSize(_)
             | OperationDesc::ImageSizeComponent(_)
@@ -228,8 +224,7 @@ impl OperationDesc {
             OperationDesc::AnimateTextScale(desc) => desc.inputs(),
             OperationDesc::ShapeText(desc) => desc.inputs(),
             OperationDesc::GenerateGlyphAtlas(desc) => desc.inputs(),
-            OperationDesc::ExtractGlyphAtlasImage(desc) => desc.inputs(),
-            OperationDesc::RenderText(desc) => desc.inputs(),
+            OperationDesc::TextMesher(desc) => desc.inputs(),
             OperationDesc::ResizeImage(desc) => desc.inputs(),
             OperationDesc::ImageSize(desc) => desc.inputs(),
             OperationDesc::ImageSizeComponent(desc) => desc.inputs(),

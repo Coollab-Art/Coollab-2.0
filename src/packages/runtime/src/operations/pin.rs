@@ -100,7 +100,7 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthStencilAttachment;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyFontSystem;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyTextLayout;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyGlyphAtlas;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyGlyphInfoMap;
         // One marker per `Value` kind.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -128,7 +128,7 @@ macro_rules! define_pin_data_types {
             DepthStencilAttachment,
             FontSystem,
             TextLayout,
-            GlyphAtlas,
+            GlyphInfoMap,
             $( $variant, )*
         }
 
@@ -137,7 +137,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphAtlas);
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {

@@ -10,10 +10,11 @@ pub use crate::operations::frame_history::{
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
-    DtySamplerAddressMode, DtySamplerFilter, MipmapMode, OpBindGroupDesc, OpBindGroupLayoutDesc,
-    OpComputePipelineDesc, OpRenderPipelineDesc, OpSamplerDesc, OpShaderModuleDesc,
-    OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc, SamplerAddressMode,
-    SamplerAddressModes, SamplerFilter, StorageOutputDesc, UniformDesc, VertexBufferLayoutDesc,
+    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupDesc,
+    OpBindGroupLayoutDesc, OpComputePipelineDesc, OpRenderPipelineDesc, OpSamplerDesc,
+    OpShaderModuleDesc, OpUniformBufferDesc, OpUninitializedDepth, OpUninitializedDepthDesc,
+    SamplerAddressMode, SamplerAddressModes, SamplerFilter, StorageOutputDesc, UniformDesc,
+    VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};
@@ -25,12 +26,11 @@ pub use crate::operations::rt_function_desc::RtFunctionDesc;
 pub use crate::operations::shader_type::ShaderType;
 pub use crate::operations::source::Source;
 pub use crate::operations::text::{
-    DtyTextAlign, FloatTextFormat, OpAnimateTextFallDesc, OpAnimateTextRotateDesc,
-    OpAnimateTextScaleDesc, OpExtractGlyphAtlasImageDesc, OpFloatToTextDesc,
-    OpGenerateGlyphAtlasDesc, OpLoadFontDesc, OpMarkdownToRichTextDesc,
-    OpPlainTextToRichTextDesc, OpRenderTextDesc, OpShapeTextDesc, OpTextTemplateDesc,
-    RichTextStyle, TemplateSegment, TextAlign, TextTemplateInput, names_used_in_template,
-    parse_template,
+    DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFallDesc, OpAnimateTextRotateDesc,
+    OpAnimateTextScaleDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpLoadFontDesc,
+    OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpShapeTextDesc, OpTextMesherDesc,
+    OpTextTemplateDesc, RichTextStyle, TemplateSegment, TextAlign, TextTemplateInput,
+    names_used_in_template, parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{

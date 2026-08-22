@@ -381,9 +381,9 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Resolve a glyph-atlas pin to its atlas (cheap Arc clone).
-    pub fn resolve_glyph_atlas(&self, from: OutputPinRef) -> Result<Arc<GlyphAtlasData>> {
-        self.resolve_operation_data(from, "glyph-atlas", |data| match data {
-            Data::GlyphAtlas(atlas) => Some(atlas.clone()),
+    pub fn resolve_glyph_info_map(&self, from: OutputPinRef) -> Result<Arc<GlyphInfoMap>> {
+        self.resolve_operation_data(from, "glyph-info-map", |data| match data {
+            Data::GlyphInfoMap(glyph_info) => Some(glyph_info.clone()),
             _ => None,
         })
     }
