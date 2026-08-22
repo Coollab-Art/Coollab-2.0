@@ -65,6 +65,14 @@
   --navbar-clearance: 4.5em;
 }
 
+/* Width of every left sidebar (docs + blog). The stock theme declares this at
+   300px from the docs layout's CSS module, which can be loaded after this file
+   - hence the doubled `:root` to outrank it. Set it globally rather than on the
+   sidebars: the docs main column sizes itself from the same var. */
+:root:root {
+  --doc-sidebar-width: 260px;
+}
+
 /* For readability concerns, you should choose a lighter palette in dark mode. */
 [data-theme="dark"] {
   --ifm-color-primary: #30a7f5;
@@ -281,6 +289,37 @@ footer .icon-tooltip::after {
 }
 
 /* === Responsive === */
+
+/* Infima swaps to the hamburger at 996px, so between 997px and ~1080px the
+   full desktop navbar (5 links + 6 social icons + Download) has to fit in a
+   window it doesn't naturally fit in - it used to overlap the logo. Compact
+   the paddings and the icons there instead of dropping any item. */
+@media (min-width: 997px) and (max-width: 1080px) {
+  .navbar {
+    padding: 0 1rem;
+  }
+
+  .navbar__items:not(.navbar__items--right) .navbar__link {
+    padding-left: 0.5em;
+    padding-right: 0.5em;
+  }
+
+  .navbar__link[href="/Download"] {
+    padding-left: 1em;
+    padding-right: 1em;
+  }
+
+  .navbar__items--right,
+  .navbar-socials {
+    gap: 0.35rem;
+  }
+
+  .navbar .iconBtn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
 @media (max-width: 768px) {
   .navbar__brand {
     margin-right: 0;

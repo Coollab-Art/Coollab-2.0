@@ -10,6 +10,11 @@
   .sidebarContainer {
     display: block;
     width: var(--doc-sidebar-width);
+    /* The post column is a `width: 100%` flex sibling, so without this the
+       container gets shrunk below the sidebar width - while the fixed viewport
+       inside it keeps the full width, letting long titles spill past the
+       border. */
+    flex-shrink: 0;
     border-right: 1px solid var(--ifm-toc-border-color);
   }
 
@@ -22,7 +27,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    width: var(--doc-sidebar-width);
+    width: 100%;
     overflow-y: auto;
     padding-left: 1rem;
     padding-right: 1rem;
@@ -46,6 +51,8 @@
 .sidebarItemLink {
   color: var(--ifm-font-color-base);
   display: block;
+  /* A title can contain a word longer than the sidebar is wide. */
+  overflow-wrap: break-word;
 }
 
 .sidebarItemLink:hover {
