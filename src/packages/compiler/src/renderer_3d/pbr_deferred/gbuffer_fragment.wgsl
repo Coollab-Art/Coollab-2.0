@@ -14,6 +14,7 @@ struct MaterialUniforms {
     roughness: f32,
     flags: u32,
     alpha_cutoff: f32,
+    occlusion_strength: f32,
 };
 
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
@@ -25,6 +26,8 @@ struct MaterialUniforms {
 @group(0) @binding(8) var s_normal: sampler;
 @group(0) @binding(9) var t_emissive: texture_2d<f32>;
 @group(0) @binding(10) var s_emissive: sampler;
+@group(0) @binding(11) var t_occlusion: texture_2d<f32>;
+@group(0) @binding(12) var s_occlusion: sampler;
 
 struct GBufferOutput {
     @location(0) albedo_metallic: vec4<f32>,
@@ -81,12 +84,17 @@ fn main(
         let final_color = pow(linear_color, vec3<f32>(1.0 / 2.2));
         
         out.composite = vec4<f32>(final_color, 1.0);
+        out.world_position = vec4<f32>(in.world_position.xyz, 1.0);
     } else {
         out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
         out.normal_roughness = vec4<f32>(mapped_normal, material.roughness * mr_tex.g);
         out.composite = vec4<f32>(material.emissive.rgb * em_tex.rgb, 1.0);
+        
+        let occ_val = textureSample(t_occlusion, s_occlusion, in.uv).r;
+        let baked_occ = mix(1.0, occ_val, material.occlusion_strength);
+        let safe_occ = max(baked_occ, 0.01);
+        out.world_position = vec4<f32>(in.world_position.xyz, safe_occ);
     }
-    out.world_position = in.world_position;
     
     return out;
 }

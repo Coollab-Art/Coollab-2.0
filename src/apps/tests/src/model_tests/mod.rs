@@ -66,30 +66,29 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         .map(|s| s.contains("\"orbit\"") || s.contains("\"target\""))
         .unwrap_or(false);
 
-    if !has_camera_config {
-        if let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path) {
-            if let Some((min, max)) = model.bounding_box() {
-                let center = (min + max) * 0.5;
-                let size = max - min;
-                let radius = size.length() * 1.5;
-                
-                // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
-                scene.orbit.metadata = Some(values::prelude::ValueMetadata::Vec3(
-                    values::prelude::Vec3Metadata {
-                        default: values::prelude::glam::Vec3::new(radius.max(1.0), 0.0, 90.0),
-                        ..Default::default()
-                    },
-                ));
-                
-                // Point the camera at the bounding box center
-                scene.target.metadata = Some(values::prelude::ValueMetadata::Vec3(
-                    values::prelude::Vec3Metadata {
-                        default: center,
-                        ..Default::default()
-                    },
-                ));
-            }
-        }
+    if !has_camera_config
+        && let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path)
+        && let Some((min, max)) = model.bounding_box()
+    {
+        let center = (min + max) * 0.5;
+        let size = max - min;
+        let radius = size.length() * 1.5;
+        
+        // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
+        scene.orbit.metadata = Some(values::prelude::ValueMetadata::Vec3(
+            values::prelude::Vec3Metadata {
+                default: values::prelude::glam::Vec3::new(radius.max(1.0), 0.0, 90.0),
+                ..Default::default()
+            },
+        ));
+        
+        // Point the camera at the bounding box center
+        scene.target.metadata = Some(values::prelude::ValueMetadata::Vec3(
+            values::prelude::Vec3Metadata {
+                default: center,
+                ..Default::default()
+            },
+        ));
     }
     
     scene.render_size.connect(render_size);

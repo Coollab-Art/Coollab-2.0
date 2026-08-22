@@ -22,6 +22,9 @@ struct Camera {
 @group(0) @binding(13) var t_brdf_lut: texture_2d<f32>;
 @group(0) @binding(14) var s_brdf_lut: sampler;
 
+@group(0) @binding(15) var t_ao: texture_2d<f32>;
+@group(0) @binding(16) var s_ao: sampler;
+
 fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
     let r_scaled = clamp(roughness, 0.0, 1.0) * 4.0;
     let idx = i32(floor(r_scaled));
@@ -101,7 +104,12 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
     let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);
     
-    let ambient = diffuse_ibl + specular_ibl;
+    let baked_ao = world_pos_tex.w;
+    let ssao_val = textureLoad(t_ao, tc, 0).r;
+    let ao_val = baked_ao * ssao_val;
+    
+    let spec_occlusion = saturate(pow(NdotV + ao_val, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao_val);
+    let ambient = diffuse_ibl * ao_val + specular_ibl * spec_occlusion;
     let linear_color = Lo + ambient;
     
     // Output linear HDR color

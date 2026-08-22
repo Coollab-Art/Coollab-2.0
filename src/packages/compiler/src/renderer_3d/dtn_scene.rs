@@ -3,10 +3,10 @@ use crate::ir::{DtnOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
-use runtime::operations::prelude::{DataType, DtyBool, DtyImage, DtyImageSize, DtyPath, DtyVec3};
+use runtime::operations::prelude::{DataType, DtyBool, DtyFloat, DtyImage, DtyImageSize, DtyPath, DtyVec3};
 use std::path::PathBuf;
 use utils::Result;
-use values::prelude::{BoolMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
+use values::prelude::{BoolMetadata, FloatMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
 /// Outputs the lit image. The camera pins are left for the caller to feed - see
@@ -24,6 +24,9 @@ pub struct DtnScene {
     pub lighting: InputPin<DtyPath>,
     /// Whether the background skybox is rendered.
     pub render_skybox: InputPin<DtyBool>,
+    pub ao_radius: InputPin<DtyFloat>,
+    pub ao_intensity: InputPin<DtyFloat>,
+    pub ao_bias: InputPin<DtyFloat>,
     path: PathBuf,
 }
 
@@ -46,6 +49,18 @@ impl Default for DtnScene {
         scene.render_skybox.metadata = Some(ValueMetadata::Bool(BoolMetadata {
             default: false,
             identity: None,
+        }));
+        scene.ao_radius.metadata = Some(ValueMetadata::Float(FloatMetadata {
+            default: 0.1,
+            ..Default::default()
+        }));
+        scene.ao_intensity.metadata = Some(ValueMetadata::Float(FloatMetadata {
+            default: 1.0,
+            ..Default::default()
+        }));
+        scene.ao_bias.metadata = Some(ValueMetadata::Float(FloatMetadata {
+            default: 0.0,
+            ..Default::default()
         }));
         scene
     }
@@ -73,6 +88,9 @@ impl TypedDataNode for DtnScene {
         let target = self.target.require_producer()?;
         let lighting = self.lighting.require_producer()?;
         let render_skybox = self.render_skybox.require_producer()?;
+        let ao_radius = self.ao_radius.require_producer()?;
+        let ao_intensity = self.ao_intensity.require_producer()?;
+        let ao_bias = self.ao_bias.require_producer()?;
 
         let camera = {
             let mut camera = DtnOrbitCamera::new();
@@ -89,6 +107,9 @@ impl TypedDataNode for DtnScene {
         renderer.inv_view_proj.connect(camera.inv_view_proj);
         renderer.lighting.connect(lighting);
         renderer.render_skybox.connect(render_skybox);
+        renderer.ao_radius.connect(ao_radius);
+        renderer.ao_intensity.connect(ao_intensity);
+        renderer.ao_bias.connect(ao_bias);
         graph.add_node(renderer)
     }
 }

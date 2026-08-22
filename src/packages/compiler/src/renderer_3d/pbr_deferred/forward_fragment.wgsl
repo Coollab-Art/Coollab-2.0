@@ -14,6 +14,7 @@ struct MaterialUniforms {
     roughness: f32,
     flags: u32,
     alpha_cutoff: f32,
+    occlusion_strength: f32,
 };
 
 struct Camera {
@@ -30,6 +31,8 @@ struct Camera {
 @group(0) @binding(8) var s_normal: sampler;
 @group(0) @binding(9) var t_emissive: texture_2d<f32>;
 @group(0) @binding(10) var s_emissive: sampler;
+@group(0) @binding(11) var t_occlusion: texture_2d<f32>;
+@group(0) @binding(12) var s_occlusion: sampler;
 
 // We match gbuffer_vertex.wgsl for the camera
 @group(1) @binding(0) var<uniform> camera: Camera;
@@ -46,6 +49,8 @@ struct Camera {
 @group(2) @binding(7) var s_prefiltered: sampler;
 @group(2) @binding(8) var t_brdf_lut: texture_2d<f32>;
 @group(2) @binding(9) var s_brdf_lut: sampler;
+@group(2) @binding(10) var t_ao: texture_2d<f32>;
+@group(2) @binding(11) var s_ao: sampler;
 
 fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
     let r_scaled = clamp(roughness, 0.0, 1.0) * 4.0;
@@ -152,7 +157,14 @@ fn main(
     let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
     let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);
     
-    let ambient = diffuse_ibl + specular_ibl;
+    let tc = vec2<i32>(in.clip_position.xy);
+    let ssao_val = textureLoad(t_ao, tc, 0).r;
+    let occ_val = textureSample(t_occlusion, s_occlusion, in.uv).r;
+    let baked_ao = mix(1.0, occ_val, material.occlusion_strength);
+    let ao_val = ssao_val * baked_ao;
+    
+    let spec_occlusion = saturate(pow(NdotV + ao_val, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao_val);
+    let ambient = diffuse_ibl * ao_val + specular_ibl * spec_occlusion;
     let linear_color = Lo + ambient + emissive;
     
     let is_unlit = (material.flags & 1u) != 0u;

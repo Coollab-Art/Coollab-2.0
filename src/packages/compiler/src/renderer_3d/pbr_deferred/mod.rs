@@ -48,8 +48,8 @@ struct IblResources {
 }
 
 /// Deferred PBR: one G-buffer `DtnAllInOneMeshPass` per mesh writing albedo / normal
-/// / composite plus depth, then a single `DtnAllInOneFullscreenPass` accumulating light
-/// into the composite target. Outputs the lit image.
+/// / composite plus depth, followed by SSAO compute and blur passes, then a single
+/// `DtnAllInOneFullscreenPass` accumulating light into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
@@ -59,6 +59,9 @@ pub struct DtnPbrDeferredRenderer {
     pub inv_view_proj: InputPin<DtyMat4>,
     pub lighting: InputPin<DtyPath>,
     pub render_skybox: InputPin<DtyBool>,
+    pub ao_radius: InputPin<runtime::operations::prelude::DtyFloat>,
+    pub ao_intensity: InputPin<runtime::operations::prelude::DtyFloat>,
+    pub ao_bias: InputPin<runtime::operations::prelude::DtyFloat>,
     model_data: ModelData,
 }
 
@@ -85,6 +88,9 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let inv_view_proj = self.inv_view_proj.require_producer()?;
         let lighting = self.lighting.require_producer()?;
         let render_skybox = self.render_skybox.require_producer()?;
+        let ao_radius = self.ao_radius.require_producer()?;
+        let ao_intensity = self.ao_intensity.require_producer()?;
+        let ao_bias = self.ao_bias.require_producer()?;
 
         // --- IBL Resources Setup ---
         let env_image = {
@@ -302,6 +308,90 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         }
 
         let gbuffer = previous_pass.ok_or("the model has no opaque meshes to render")?;
+        let depth_buffer = gbuffer.output_pin_named("depth")?;
+
+        // --- SSAO Pass ---
+        let ssao_kernel_size = 32;
+        let mut kernel_str = format!("var<private> kernel: array<vec3<f32>, {ssao_kernel_size}> = array<vec3<f32>, {ssao_kernel_size}>(\n");
+        let mut seed = 1337u32;
+        let mut rand_f32 = || -> f32 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as f32) / (u32::MAX as f32)
+        };
+        for i in 0..ssao_kernel_size {
+            let sample = glam::Vec3::new(
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 0.9 + 0.1,
+            ).normalize() * (0.1 + 0.9 * (i as f32 / ssao_kernel_size as f32).powi(2));
+            kernel_str.push_str(&format!("    vec3<f32>({:.5}, {:.5}, {:.5}),\n", sample.x, sample.y, sample.z));
+        }
+        kernel_str.push_str(");\n\n");
+
+        let mut noise_str = "var<private> noise: array<vec2<f32>, 16> = array<vec2<f32>, 16>(\n".to_string();
+        for _ in 0..16 {
+            let sample = glam::Vec2::new(
+                rand_f32() * 2.0 - 1.0,
+                rand_f32() * 2.0 - 1.0,
+            ).normalize();
+            noise_str.push_str(&format!("    vec2<f32>({:.5}, {:.5}),\n", sample.x, sample.y));
+        }
+        noise_str.push_str(");");
+
+        let ssao_frag = include_str!("./ssao_fragment.wgsl")
+            .replace("// {SSAO_KERNEL}", &kernel_str)
+            .replace("// {SSAO_NOISE}", &noise_str);
+        let mut ssao_pass = DtnAllInOneFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
+        ssao_pass.label = Some("SSAO Compute".into());
+        ssao_pass.render_size.connect(render_size);
+        ssao_pass.input_pin("t_world_position")?.connect(gbuffer.output_pin_named("world_position")?)?;
+        ssao_pass.input_pin("s_world_position")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        ssao_pass.input_pin("t_normal")?.connect(gbuffer.output_pin_named("normal_roughness")?)?;
+        ssao_pass.input_pin("s_normal")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        ssao_pass.input_pin("view_proj")?.connect(view_proj)?;
+        ssao_pass.input_pin("eye_pos")?.connect(eye_pos)?;
+        ssao_pass.input_pin("radius")?.connect(ao_radius)?;
+        ssao_pass.input_pin("bias")?.connect(ao_bias)?;
+        ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
+        let kernel_size_val = graph.add_node(DtnConstant::new(UintValue(ssao_kernel_size as u32)));
+        ssao_pass.input_pin("kernel_size")?.connect(kernel_size_val)?;
+        let ssao_attachment = {
+            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            initial.size.connect(render_size);
+            initial.clear_color.connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+            graph.add_node(initial)?
+        };
+        ssao_pass.color_attachment.connect(ssao_attachment);
+        let ssao_image = graph.add_node(ssao_pass)?;
+
+        let mut blur_pass = DtnAllInOneFullscreenPass::new(include_str!("./ssao_blur_fragment.wgsl"), wgpu::TextureFormat::R8Unorm)?;
+        blur_pass.label = Some("SSAO Blur".into());
+        blur_pass.render_size.connect(render_size);
+        blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
+        blur_pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        blur_pass.input_pin("t_world_position")?.connect(gbuffer.output_pin_named("world_position")?)?;
+        blur_pass.input_pin("s_world_position")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        blur_pass.input_pin("t_normal")?.connect(gbuffer.output_pin_named("normal_roughness")?)?;
+        blur_pass.input_pin("s_normal")?.connect(graph.add_node(DtnConstantSampler::new(
+            SamplerFilter::Nearest, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+        )))?;
+        let blur_attachment = {
+            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            initial.size.connect(render_size);
+            initial.clear_color.connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+            graph.add_node(initial)?
+        };
+        blur_pass.color_attachment.connect(blur_attachment);
+        let ao_texture = graph.add_node(blur_pass)?;
+
         let mut current_image = lighting_pass(
             graph,
             render_size,
@@ -309,9 +399,9 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             eye_pos,
             &self.model_data.lights,
             &ibl,
+            ao_texture,
         )?
         .into_output_pin();
-        let depth_buffer = gbuffer.output_pin_named("depth")?;
 
         if !transparent_meshes.is_empty() {
             let (light_bindings, light_evaluations) =
@@ -385,6 +475,10 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 pass.input_pin("t_brdf_lut")?.connect(ibl.brdf_lut_image)?;
                 pass.input_pin("s_brdf_lut")?
                     .connect(ibl.brdf_lut_sampler)?;
+                pass.input_pin("t_ao")?.connect(ao_texture)?;
+                pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+                    SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+                )))?;
 
                 // Bind dynamic lights for forward pass
                 for (li, l) in self.model_data.lights.iter().enumerate() {
@@ -588,6 +682,7 @@ fn lighting_pass(
     eye_pos: OutputPin<DtyVec3>,
     lights: &[LightData],
     ibl: &IblResources,
+    ao_texture: OutputPin<DtyImage>,
 ) -> Result<OutputPin<DtyImage>> {
     let active_light_count = lights.len();
     let (light_bindings, light_evaluations) = generate_light_bindings(active_light_count);
@@ -620,6 +715,12 @@ fn lighting_pass(
     pass.input_pin("t_world_position")?
         .connect(gbuffer.output_pin_named("world_position")?)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
+    
+    // AO
+    pass.input_pin("t_ao")?.connect(ao_texture)?;
+    pass.input_pin("s_ao")?.connect(graph.add_node(DtnConstantSampler::new(
+        SamplerFilter::Linear, MipmapMode::Off, NO_ANISOTROPY, SamplerAddressModes::default()
+    )))?;
 
     // Feed IBL resources to lighting pass
     pass.input_pin("t_irradiance")?
@@ -733,6 +834,8 @@ fn connect_material(
         .connect(graph.add_node(DtnConstant::new(UintValue(flags))))?;
     pass.input_pin("alpha_cutoff")?
         .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff))))?;
+    pass.input_pin("occlusion_strength")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.occlusion_strength))))?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
@@ -746,6 +849,7 @@ fn connect_material(
         ),
         ("normal", &material.normal_texture, FLAT_NORMAL),
         ("emissive", &material.emissive_texture, WHITE),
+        ("occlusion", &material.occlusion_texture, WHITE),
     ] {
         let (image, sampler) = match texture {
             Some(texture) => (

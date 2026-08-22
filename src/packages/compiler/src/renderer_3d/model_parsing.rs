@@ -35,6 +35,7 @@ pub struct PbrMaterial {
     pub metallic_roughness_texture: Option<TextureInfo>,
     pub normal_texture: Option<TextureInfo>,
     pub emissive_texture: Option<TextureInfo>,
+    pub occlusion_texture: Option<TextureInfo>,
 
     pub unlit: bool,
     pub double_sided: bool,
@@ -42,6 +43,7 @@ pub struct PbrMaterial {
     pub is_transparent: bool,
     pub has_transmission: bool,
     pub alpha_cutoff: f32,
+    pub occlusion_strength: f32,
 }
 
 trait GltfMaterialExt {
@@ -73,8 +75,7 @@ impl GltfMaterialExt for asset_importer::Material {
             
         let has_opacity = self.opacity().unwrap_or(1.0) < 1.0;
         
-        let transparent = is_blend || has_transmission || has_opacity;
-        transparent
+        is_blend || has_transmission || has_opacity
     }
 
     fn alpha_cutoff(&self) -> f32 {
@@ -96,12 +97,14 @@ impl Default for PbrMaterial {
             metallic_roughness_texture: None,
             normal_texture: None,
             emissive_texture: None,
+            occlusion_texture: None,
             unlit: false,
             double_sided: false,
             is_masked: false,
             is_transparent: false,
             has_transmission: false,
             alpha_cutoff: 0.5,
+            occlusion_strength: 1.0,
         }
     }
 }
@@ -215,8 +218,8 @@ impl ModelData {
         let mut has_vertices = false;
 
         for mesh in &self.meshes {
-            for chunk in mesh.positions.chunks_exact(3) {
-                let v = glam::Vec3::new(chunk[0], chunk[1], chunk[2]);
+            for &[x, y, z] in mesh.positions.as_chunks::<3>().0 {
+                let v = glam::Vec3::new(x, y, z);
                 min = min.min(v);
                 max = max.max(v);
                 has_vertices = true;
@@ -375,6 +378,16 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             pbr_mat.emissive_texture =
                 extract_texture(&scene, &mat, TextureType::EmissionColor, path)
                     .or_else(|| extract_texture(&scene, &mat, TextureType::Emissive, path));
+            pbr_mat.occlusion_texture =
+                extract_texture(&scene, &mat, TextureType::Ambient, path)
+                    .or_else(|| extract_texture(&scene, &mat, TextureType::Lightmap, path));
+            // Assimp doesn't seem to expose occlusion strength directly on the material via a standard accessor,
+            // but for glTF we can try reading it from the custom property. It usually defaults to 1.0.
+            pbr_mat.occlusion_strength = mat
+                .get_float_property_str("$mat.gltf.occlusionStrength")
+                .ok()
+                .flatten()
+                .unwrap_or(1.0);
         }
 
         parsed_meshes.push(MeshData {
