@@ -14,6 +14,7 @@ pub use crate::val_ivec4::*;
 pub use crate::val_mat3::*;
 pub use crate::val_mat4::*;
 pub use crate::val_path::*;
+pub use crate::val_rich_text::*;
 pub use crate::val_string::*;
 pub use crate::val_time::*;
 pub use crate::val_vec2::*;

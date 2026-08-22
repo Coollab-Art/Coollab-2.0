@@ -361,6 +361,33 @@ impl<'a> GpuContext<'a> {
         })
     }
 
+    /// Resolve a font-system pin to its shared font system (cheap Arc clone).
+    pub fn resolve_font_system(
+        &self,
+        from: OutputPinRef,
+    ) -> Result<Arc<std::sync::Mutex<cosmic_text::FontSystem>>> {
+        self.resolve_operation_data(from, "font-system", |data| match data {
+            Data::FontSystem(font_system) => Some(font_system.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a text-layout pin to its shaped layout (cheap Arc clone).
+    pub fn resolve_text_layout(&self, from: OutputPinRef) -> Result<Arc<TextLayoutData>> {
+        self.resolve_operation_data(from, "text-layout", |data| match data {
+            Data::TextLayout(layout) => Some(layout.clone()),
+            _ => None,
+        })
+    }
+
+    /// Resolve a glyph-atlas pin to its atlas (cheap Arc clone).
+    pub fn resolve_glyph_info_map(&self, from: OutputPinRef) -> Result<Arc<GlyphInfoMap>> {
+        self.resolve_operation_data(from, "glyph-info-map", |data| match data {
+            Data::GlyphInfoMap(glyph_info) => Some(glyph_info.clone()),
+            _ => None,
+        })
+    }
+
     /// The shared shape of the resolvers above: such a pin must be fed by an
     /// operation, and the gathered output must hold the right `Data` variant
     /// (`extract` returns `None` on any other). `pin_kind` names the pin in the

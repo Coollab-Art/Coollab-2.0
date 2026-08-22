@@ -58,7 +58,7 @@ pub struct DtnAllInOneComputePass {
 
 impl DtnAllInOneComputePass {
     /// Reflects `compute_wgsl`'s whole bind-group interface: read-only bindings
-    /// become named input pins (typed like `DtnAllInOneFullscreenPass`'s), and
+    /// become named input pins (typed like `DtnFullscreenPass`'s), and
     /// each `texture_storage_2d` becomes an output image named after it. Errs on
     /// a duplicate input name, a shader with no single `@compute` entry point, a
     /// non-`write` storage texture, or a group mixing storage and non-storage

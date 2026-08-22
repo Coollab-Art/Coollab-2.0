@@ -164,6 +164,10 @@ fn apply_json_to_value(
             };
             value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
+        ValueWithMetadata::RichText(_, _) => {
+            // Cannot be overridden by JSON yet
+            return Err("RichText variables cannot be overridden via JSON".into());
+        }
     }
 
     Ok(())

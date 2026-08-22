@@ -489,6 +489,15 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::OrbitCamera(_)
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
-        | OperationDesc::VideoPlayer(_) => None,
+        | OperationDesc::PlainTextToRichText(_)
+        | OperationDesc::MarkdownToRichText(_)
+        | OperationDesc::AnimateTextFall(_)
+        | OperationDesc::AnimateTextRotate(_)
+        | OperationDesc::AnimateTextScale(_)
+        | OperationDesc::VideoPlayer(_)
+        | OperationDesc::LoadFont(_)
+        | OperationDesc::ShapeText(_)
+        | OperationDesc::GenerateGlyphAtlas(_)
+        | OperationDesc::TextMesher(_) => None,
     }
 }

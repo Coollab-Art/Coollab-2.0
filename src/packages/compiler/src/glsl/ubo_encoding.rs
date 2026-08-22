@@ -37,7 +37,7 @@ pub fn ubo_encoding(value: &ValueRef) -> Result<UboEncoding> {
             stored_as: ShaderType::Uint,
             logical_override: Some(("bool", "({name} != 0u)")),
         },
-        ValueRef::String(_) | ValueRef::Path(_) => {
+        ValueRef::String(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
             return Err(format!(
                 "a {} value is CPU-only and cannot be a uniform buffer field",
                 value.variant_name()

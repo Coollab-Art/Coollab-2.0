@@ -25,8 +25,10 @@ bytemuck = "1.25"
 chrono = "0.4"
 clap = "4.6"
 colored = "3"
+cosmic-text = "0.19"
 cpal = "0.17"
 derivative = "2"
+etagere = "0.3"
 ffmpeg = {package = "ffmpeg-the-third", version = "5"}
 glam = "0.31"
 glsl-lang = "0.8"
@@ -62,6 +64,7 @@ url = "2.5"
 walkdir = "2.5"
 wgpu = "29.0"
 wmidi = "4"
+sys-locale = "0.3"
 
 # Enable more optimization in the release profile at the cost of compile time.
 # No debug info for dependencies: we never step into them, and assimp's (built

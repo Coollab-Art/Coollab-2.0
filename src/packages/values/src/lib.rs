@@ -3,6 +3,10 @@
 //! mismatch), plus the per-type value/metadata structs (`FloatValue` /
 //! `FloatMetadata`, ...).
 
+// So the `EnumValueBridge` derive's emitted `::values::...` paths resolve inside
+// this crate too, not only in the crates that depend on it.
+extern crate self as values;
+
 pub mod prelude;
 mod val_bool;
 mod val_color;
@@ -20,6 +24,7 @@ mod val_ivec4;
 mod val_mat3;
 mod val_mat4;
 mod val_path;
+mod val_rich_text;
 mod val_string;
 mod val_time;
 mod val_vec2;

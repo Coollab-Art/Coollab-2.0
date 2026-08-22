@@ -58,6 +58,30 @@ pub type OpComputePass = OpComputePassDesc;
 - the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
   - maybe it to setup proper profiling / benchmarking setup?
 
+### Text
+
+- embed the test font in the repo instead of using a globally installed one
+- make a test "text" group
+- in text test, don't use var, use constant when possible
+- should have both load font and embedded font, and end with a DecodeFont node with bytes coming either from loaded file content or embedded data
+- how do we handle locales ?
+- have our own default font instead of relying on the cosmic text default (whic i think falls back to default system font)
+- make the pins Optional for all the small text config like letter  spacing, line height etc
+- handle texts that are written top to bottom instead of left to right ? They should overflow when going above a certain height instead of width in the left to right case
+- 0 = unbounded => no, make it another option / when the pin is Non it means unbounded
+- the unit should not be a separate pin, it should be a new TextSize value type, storing its unit (probably TextSize gets generalized to our single Size type in the future)
+- the TextMarkup should be a property associated with the String ? Eg we would have a Text value that knows its markup mode?
+- currently PlainTextToReachText applies the same settings (color, size) to the whole text, how do we have different parts of the text having different settings ? Markdown probably does already something like that. Maybe we just concateneta pieces of PlainTextToReachText together ? to create a single text from blocks of text that each have their single setting
+- rich char should also be able to configure which font it uses, and then the ShapeText doesn't receive the font system, it's instead a "global" var in the runtime, and each char has a lightweight ref (our Font data type) to the font it wants to use 
+- should GenerateFontAtlas be a node ? Or should the atlas just be a hidden global variable that some nodes access internally ?
+- currently one char = one cosmic text span, we should benchmark to make sure it's not a perf problem. If it is the ShapeText node should group consecutive chars with the same attributes into a single span
+- rename TextGlyph ? It contains its computed position in the layout so it's more than just a glyph ?
+- op_rener_text: keep the part that creates the mesh as an atomic node, and render_text becomes a composite node that uses normal pass nodes etc, + the text mesher node
+- text animations are currently hardcoded ops, we need to be able to express them as a composite node instead : this requires being able to loop over all chars (do we do a Map algorithm ? need to decide how we do loops in coollab), and how to edit on field of the RichChar struct, maybe same compose/decompose that we have for image size, but in this case it's like 8 fields, and if we want to just change translation it's cumbersome to plug all the other pins one to one between the decompose and the compose, being able to make a copy and mutate just the field we want would be nicer, but reasks the mutability question. Or maybe we do something similar to the rust ..Defualt::default() syntax where all unspecified fields take the field from the otehr value. IN graph syntax: a node that takes a RichChar, and has optional pins for all the fields, and if you set one pin it overrides the value in the input RichChar. But it's not enough for our case, we want to know the initial translation and modify it, not just blindly overwrite it. Maybe we have optinoal subgraphs for each field that epxlains how to modify it ? Or maybe we just keep the pin override, and plug into it : the same initial RichChar->ExtractTranslationComponent->Translate ? 
+- the markdown parser is missinh headings syntax, strikethough, etc ? maybe bots of html? 
+- check the ref images to make sure the features behave as we expect
+- can some tests be grouped as variants of a single test? Eg all the alignment ones?
+
 ### Pin semantic
 
 - In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
@@ -167,6 +191,7 @@ pub type OpComputePass = OpComputePassDesc;
 ## Cleanup
 
 Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
+- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
 - Telemetry -> but people don't like it
 - Launcher -> for later, for now people can buy on steam to get auto-updates
 - Button "Report bug" that sends us the logs and a message from the user, and their project file

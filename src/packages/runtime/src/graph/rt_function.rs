@@ -1,7 +1,8 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpIndexBuffer, OpMathExpression, OpPerChannel, OpResizeImage,
-    OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVertexBuffer, OpVideoPlayer,
+    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpIndexBuffer, OpLoadFont, OpMathExpression,
+    OpPerChannel, OpResizeImage, OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVertexBuffer,
+    OpVideoPlayer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -214,6 +215,15 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::MathExpression(desc) => Box::new(OpMathExpression::new(desc)?),
         OperationDesc::FloatToText(desc) => Box::new(desc.clone()),
         OperationDesc::TextTemplate(desc) => Box::new(OpTextTemplate::new(desc)?),
+        OperationDesc::LoadFont(desc) => Box::new(OpLoadFont::new(desc)),
+        OperationDesc::PlainTextToRichText(desc) => Box::new(desc.clone()),
+        OperationDesc::MarkdownToRichText(desc) => Box::new(desc.clone()),
+        OperationDesc::AnimateTextFall(desc) => Box::new(desc.clone()),
+        OperationDesc::AnimateTextRotate(desc) => Box::new(desc.clone()),
+        OperationDesc::AnimateTextScale(desc) => Box::new(desc.clone()),
+        OperationDesc::ShapeText(desc) => Box::new(desc.clone()),
+        OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
+        OperationDesc::TextMesher(desc) => Box::new(desc.clone()),
         OperationDesc::ResizeImage(desc) => Box::new(OpResizeImage::new(desc)),
         OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
         OperationDesc::ImageSizeComponent(desc) => Box::new(desc.clone()),

@@ -26,7 +26,7 @@ pub struct DtnUniformBuffer {
     pub layout: UboLayout,
     /// Dynamic-arity: one value pin per layout field, typed from the layout.
     // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but
-    // `DtnAllInOneFullscreenPass::expand_into` assigns this wholesale to transplant
+    // `DtnFullscreenPass::expand_into` assigns this wholesale to transplant
     // already-connected pins built from the same reflected layout. Needs a
     // `set_uniforms(pins)` expressing that move first. See `136-DataNode Derive.md`.
     pub uniforms: Vec<InputPin<TypedAtConstruction>>,

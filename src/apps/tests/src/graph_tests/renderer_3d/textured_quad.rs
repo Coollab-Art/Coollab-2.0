@@ -1,15 +1,15 @@
 //! The only test where a **mesh pass samples a texture** - so the only one where
-//! `DtnAllInOneMeshPass::new` reflects a texture/sampler bind group *and* vertex
+//! `DtnMeshPass::new` reflects a texture/sampler bind group *and* vertex
 //! attributes out of the same shader pair.
 
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneMeshPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
-    prelude::{MipmapMode, SamplerFilter},
+    prelude::{IndexData, MipmapMode, SamplerFilter},
     wgpu,
 };
 use values::prelude::*;
@@ -23,9 +23,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         -0.5, 0.5, 0.0, 0.0, // top left
         0.5, 0.5, 1.0, 0.0, // top right
     ];
-    // Six indices over four vertices: the drawn count follows the indices.
-    let indices = vec![0, 1, 2, 2, 1, 3];
-
     let image = {
         let mut image = DtnLoadImage::new();
         image
@@ -58,15 +55,21 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnAllInOneMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
             color_attachment,
         )?;
-        pass.add_vertex_buffer(&["position", "uv"], wgpu::VertexStepMode::Vertex, vertices)?;
-        pass.indices = Some(indices);
+        pass.add_baked_vertex_buffer(
+            &mut graph,
+            &["position", "uv"],
+            wgpu::VertexStepMode::Vertex,
+            vertices,
+        )?;
+        // Six indices over four vertices: the drawn count follows the indices.
+        pass.set_baked_indices(&mut graph, IndexData::U32(vec![0, 1, 2, 2, 1, 3]));
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;
         graph.add_node(pass)

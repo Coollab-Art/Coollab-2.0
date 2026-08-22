@@ -1,14 +1,15 @@
-- For the frame_history test, the image should be showing the frame_index as text (cf TODO(Text))
-- How to define text placement, alignment, size etc? Make it relative or absolute ? Eg Size for example is usually expressed in points, but in our case maybe sometimes we want it relative to the render size ?
-- Choose font (new Font data type ? And IrNode that produces it by loading a file ? Or by loading a system font if available, with fallback ?)
+- SDF text ? And the effects it allows (outline, shadow, etc)
+- For the frame_history test, the image should be showing the frame_index as text (cf TODO(Text)) - unblocked now that a single node renders text, see `164-Text Rendering as IR Nodes.md`
+- A styled-text widget: the user types text with inline styling, and the value is saved in the project. This is what `Value::RichText` and `RichTextMetadata::is_multiline` exist for - see `164-Text Rendering as IR Nodes.md` for why the rich text is a `Value` rather than a `Data` despite looking like the latter.
+- Per-glyph transforms are baked on the CPU, so an animating glyph re-uploads its quad every frame. Instancing would fix it; no measured need yet (there is a `TODO(Text)` on `OpTextMesher`)
+- Growing the glyph atlas past 1024x1024, which is a hard error today (`TODO(Text)` in `op_generate_glyph_atlas`). Grow it, or add a second one?
+- [[Procedural Geometry]] shares the per-frame geometry path text introduced
 - [[IrGraph that does a Live Coding setup.canvas]]: take a String variable (or an OpLoadFileContent), create a shader from it, and also render that text on top of the rendered shader.
 	- Syntax highlighting : need an Operation that does that, and that outputs text with color info
-	- Word wrapping when reaching border of screen
 	- Add a background behind the text (surligner, eg to make a slightly transparent background behind the text like in Bonzomatic)
 	- The frontend will generate all of those IrNodes from one UI thing "Live Coding Setup", with a few options like Shader Source which can be inline string or a file
 	- How / When do we trigger recompilation of the shader ? Whenever the file is saved it hot-reloads and updates the shader ? What about the inline string mode ? Recompiling on each character we type is bad. Maybe we need an Event pin to trigger recompiling the shader ? Or rather a control flow node that buffers internally the changes to the string, and actually only outputs the new value when it receives an event. Better a [[Snapshot node]] that when the event triggers capture whatever it has as input, and then always outputs that, until the next snapshot even.
 - [[Text to Curve]] ? Nice for some curve effects (like wiggle all the control points), or extrude to 3D mesh)
 - [[String concatenation / manipulation]]
 - The value-to-text conversion nodes beyond `DtnFloatToText`: Int, Vec2/3/4, Color, Time, ImageSize, Bool, Enum. One node per type rather than one generic one, since the options differ (a vector wants a separator, a time wants a unit). Blocks more than text rendering: a graph test snapshots text by outputting a String (`159-Text Snapshot Tests.md`), so until a type has its conversion node, no CPU node outputting that type can be snapshot-tested at all.
-- Support rich text, with color
 - Do text transformations (uppercase, trim, replace, ...) get one dedicated IrNode each, or do we always route them through a script node ([[CPU Nodes]], Rhai)? One node per transformation could mean *many* IrNodes; a single script node covers all of them but is less discoverable and less friendly for a user who just wants uppercase. Maybe both: a handful of common ones as nodes, the long tail via script?

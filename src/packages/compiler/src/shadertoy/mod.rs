@@ -21,10 +21,10 @@ use crate::glsl::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl,
 };
-use crate::gpu_helpers::{DtnAllInOneFullscreenPass, DtnInitialColorAttachment};
+use crate::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 
 /// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
-/// reflected back out of the compiled fragment by `DtnAllInOneFullscreenPass`,
+/// reflected back out of the compiled fragment by `DtnFullscreenPass`,
 /// which turns each field into a pin the uniform producers connect to by name.
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
@@ -353,7 +353,7 @@ impl TypedDataNode for DtnShadertoy {
         // The composite reflects the same UBO block out of the fragment WGSL and
         // builds it, so each `uniforms` producer connects to its field by name.
         let mut pass =
-            DtnAllInOneFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
+            DtnFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
         pass.label = Some(format!("'{isf_name}'"));
         let render_size = graph.add_node(DtnRenderSize);
         pass.render_size.connect(render_size);

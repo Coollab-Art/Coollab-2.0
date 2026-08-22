@@ -1,0 +1,28 @@
+use crate::data_graph::DataNode;
+use crate::ir::impl_ir_node;
+use crate::pin::InputPin;
+use runtime::operations::prelude::*;
+
+/// Per-character spin-in: each character starts rotated by `rotation_distance`
+/// degrees (about its own center) and eases to upright, staggered by
+/// `delay_per_char` seconds.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnAnimateTextRotate {
+    pub label: Option<String>,
+    pub text: InputPin<DtyRichText>,
+    /// Time in seconds.
+    pub time: InputPin<DtyFloat>,
+    /// How long each character's rotation lasts, in seconds.
+    pub duration: InputPin<DtyFloat>,
+    pub delay_per_char: InputPin<DtyFloat>,
+    /// In degrees.
+    pub rotation_distance: InputPin<DtyFloat>,
+}
+
+impl DtnAnimateTextRotate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl_ir_node!(boxed DtnAnimateTextRotate => RichText, AnimateTextRotate);

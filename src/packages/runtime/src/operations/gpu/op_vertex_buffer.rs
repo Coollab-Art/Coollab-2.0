@@ -6,6 +6,11 @@ use wgpu::util::DeviceExt;
 pub struct OpVertexBufferDesc {
     pub label: Option<String>,
     pub data: Vec<f32>,
+    /// How many vertices (or instances) `data` holds. Not derivable here - it
+    /// takes the shader's declared attribute widths, which only the composite
+    /// that reflected them knows - so it is passed down and travels on with the
+    /// buffer for the render pass to draw.
+    pub element_count: u32,
 }
 
 impl OpVertexBufferDesc {
@@ -41,7 +46,10 @@ impl Operation for OpVertexBuffer {
                 usage: wgpu::BufferUsages::VERTEX,
             });
 
-        Ok(vec![Data::VertexBuffer(VertexBufferData { buffer })])
+        Ok(vec![Data::VertexBuffer(VertexBufferData {
+            buffer,
+            element_count: self.desc.element_count,
+        })])
     }
 
     fn kind(&self) -> OpKind {
