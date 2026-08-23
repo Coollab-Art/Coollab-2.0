@@ -15,6 +15,12 @@ struct MaterialUniforms {
     flags: u32,
     alpha_cutoff: f32,
     occlusion_strength: f32,
+    ior: f32,
+    thickness_factor: f32,
+    attenuation_distance: f32,
+    transmission_factor: f32,
+    pad0: f32,
+    attenuation_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;

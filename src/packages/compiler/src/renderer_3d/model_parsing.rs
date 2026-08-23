@@ -42,6 +42,12 @@ pub struct PbrMaterial {
     pub is_masked: bool,
     pub is_transparent: bool,
     pub has_transmission: bool,
+    pub transmission_factor: f32,
+    pub ior: f32,
+    pub thickness_factor: f32,
+    pub attenuation_distance: f32,
+    pub attenuation_color: [f32; 3],
+    
     pub alpha_cutoff: f32,
     pub occlusion_strength: f32,
 }
@@ -103,6 +109,11 @@ impl Default for PbrMaterial {
             is_masked: false,
             is_transparent: false,
             has_transmission: false,
+            transmission_factor: 0.0,
+            ior: 1.5,
+            thickness_factor: 0.0,
+            attenuation_distance: f32::INFINITY,
+            attenuation_color: [1.0, 1.0, 1.0],
             alpha_cutoff: 0.5,
             occlusion_strength: 1.0,
         }
@@ -157,7 +168,7 @@ fn extract_texture(
     } else {
         // External texture
         let parent_dir = model_path.parent().unwrap_or_else(|| Path::new(""));
-        let decoded_path = path_str.replace("%20", " ");
+        let decoded_path = path_str.replace("%20", " ").replace('\\', "/");
         TextureSource::File(parent_dir.join(&decoded_path))
     };
 
@@ -239,7 +250,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             | asset_importer::postprocess::PostProcessSteps::PRE_TRANSFORM_VERTICES
             | asset_importer::postprocess::PostProcessSteps::GEN_NORMALS
             | asset_importer::postprocess::PostProcessSteps::FIX_INFACING_NORMALS
-            | asset_importer::postprocess::PostProcessSteps::FLIP_UVS,
+            | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
+            | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
     )
     .map_err(|e| format!("Failed to import model: {e}"))?;
 
@@ -333,8 +345,14 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
                 let opacity = mat.opacity().unwrap_or(1.0);
                 pbr_mat.base_color = [diffuse.x, diffuse.y, diffuse.z, opacity];
             }
-            
-            pbr_mat.has_transmission = mat.get_float_property_str("$mat.transmission.factor").ok().flatten().unwrap_or(0.0) > 0.0;
+            pbr_mat.transmission_factor = mat.get_float_property_str("$mat.transmission.factor").ok().flatten().unwrap_or(0.0);
+            pbr_mat.has_transmission = pbr_mat.transmission_factor > 0.0;
+            pbr_mat.ior = mat.get_float_property_str("$mat.refracti").ok().flatten().unwrap_or(1.5);
+            pbr_mat.thickness_factor = mat.get_float_property_str("$mat.volume.thicknessFactor").ok().flatten().unwrap_or(0.0);
+            pbr_mat.attenuation_distance = mat.get_float_property_str("$mat.volume.attenuationDistance").ok().flatten().unwrap_or(f32::INFINITY);
+            if let Some(color) = mat.get_color_property_str("$mat.volume.attenuationColor").ok().flatten() {
+                pbr_mat.attenuation_color = [color.x, color.y, color.z];
+            }
 
             pbr_mat.metallic = mat.metallic_factor().unwrap_or(0.0);
 

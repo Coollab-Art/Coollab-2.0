@@ -15,6 +15,12 @@ struct MaterialUniforms {
     flags: u32,
     alpha_cutoff: f32,
     occlusion_strength: f32,
+    ior: f32,
+    thickness_factor: f32,
+    attenuation_distance: f32,
+    transmission_factor: f32,
+    pad0: f32,
+    attenuation_color: vec4<f32>,
 };
 
 struct Camera {
@@ -51,40 +57,40 @@ struct Camera {
 @group(2) @binding(9) var s_brdf_lut: sampler;
 @group(2) @binding(10) var t_ao: texture_2d<f32>;
 @group(2) @binding(11) var s_ao: sampler;
+@group(2) @binding(12) var t_opaque_background: texture_2d<f32>;
+@group(2) @binding(13) var s_opaque_background: sampler;
 
 fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
     let r_scaled = clamp(roughness, 0.0, 1.0) * 4.0;
-    let idx = i32(floor(r_scaled));
-    let frac = r_scaled - f32(idx);
+    let lod_floor = floor(r_scaled);
+    let lod_frac = fract(r_scaled);
     
-    var c0 = vec3<f32>(0.0);
-    var c1 = vec3<f32>(0.0);
-    
-    if (idx <= 0) {
-        c0 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 1) {
-        c0 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 2) {
-        c0 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 3) {
-        c0 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    // We statically unroll the branching since WebGPU doesn't support array-of-textures yet
+    var color0 = vec3<f32>(0.0);
+    if lod_floor == 0.0 {
+        color0 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
+    } else if lod_floor == 1.0 {
+        color0 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if lod_floor == 2.0 {
+        color0 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if lod_floor == 3.0 {
+        color0 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
     } else {
-        c0 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+        color0 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
     }
     
-    if (idx < 0) {
-        c1 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 0) {
-        c1 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 1) {
-        c1 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
-    } else if (idx == 2) {
-        c1 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    var color1 = vec3<f32>(0.0);
+    if lod_floor + 1.0 == 1.0 {
+        color1 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if lod_floor + 1.0 == 2.0 {
+        color1 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if lod_floor + 1.0 == 3.0 {
+        color1 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
     } else {
-        c1 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+        color1 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
     }
     
-    return mix(c0, c1, frac);
+    return mix(color0, color1, lod_frac);
 }
 
 fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
@@ -112,6 +118,12 @@ fn main(
     var t = normalize(in.tangent);
     var b = normalize(in.bitangent);
     var n = normalize(in.normal);
+    
+    if (material.flags & 1u) != 0u {
+        // Unlit
+        return material.base_color * bc_tex;
+    }
+    
     if !is_front {
         t = -t;
         b = -b;
@@ -126,17 +138,60 @@ fn main(
     let F0 = mix(vec3<f32>(0.04), raw_albedo, metallic);
     
     let has_transmission = (material.flags & 4u) != 0u;
-    if has_transmission {
-        let luminance = dot(raw_albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
-        albedo_alpha = 1.0 - luminance;
-    }
+    var background_sample = vec4<f32>(0.0);
     
-    let albedo = raw_albedo * albedo_alpha;
+    let world_pos = in.world_position.xyz;
+    let V = normalize(camera.eye_pos - world_pos);
+    
+
+    var albedo = raw_albedo * albedo_alpha;
+    
+    if has_transmission {
+        // Refraction approximation
+        let I = -V;
+        // For accurate refraction in a flat plane or sphere, we can use the mapped normal.
+        let R = refract(I, mapped_normal, 1.0 / material.ior);
+        
+        let distance = material.thickness_factor;
+        // Offset the position in world space along the refracted ray by thickness
+        let refracted_world_pos = world_pos + R * distance;
+        
+        var refracted_clip = camera.view_proj * vec4<f32>(refracted_world_pos, 1.0);
+        refracted_clip = refracted_clip / refracted_clip.w;
+        // Convert from NDC (-1 to 1) to UV (0 to 1)
+        var refracted_uv = refracted_clip.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
+
+        // Fallback to screen UV if thickness is 0 or clip goes crazy
+        if distance <= 0.0001 || refracted_uv.x < 0.0 || refracted_uv.x > 1.0 || refracted_uv.y < 0.0 || refracted_uv.y > 1.0 {
+            let tex_size = textureDimensions(t_opaque_background, 0);
+            refracted_uv = in.clip_position.xy / vec2<f32>(tex_size);
+        }
+
+        // We use textureSampleLevel to avoid mipmap LOD issues when sampling the background
+        background_sample = textureSampleLevel(t_opaque_background, s_opaque_background, refracted_uv, 0.0);
+        
+        // Volume Color Attenuation (Beer-Lambert)
+        var transmission_tint = vec3<f32>(1.0);
+        if material.attenuation_distance > 0.0 && material.attenuation_distance < 100000.0 {
+            let exponent = distance / material.attenuation_distance;
+            transmission_tint = pow(max(material.attenuation_color.rgb, vec3<f32>(0.001)), vec3<f32>(exponent));
+        }
+        
+        let transmitted_light = background_sample.rgb * raw_albedo * transmission_tint * material.transmission_factor;
+        
+        // The diffuse part is scaled down by transmission. 
+        albedo = raw_albedo * (1.0 - material.transmission_factor) * albedo_alpha;
+        
+        // We will add transmitted_light to the final output color later.
+        background_sample = vec4<f32>(transmitted_light, 1.0); // Store it here to add later
+        
+        // For the blending state, we want to act somewhat opaque if we are fully replacing 
+        // the background with our transmitted_light.
+        albedo_alpha = mix(albedo_alpha, 1.0, material.transmission_factor);
+    }
     let roughness = max(material.roughness * mr_tex.g, 0.04);
     let emissive = material.emissive.rgb * em_tex.rgb * albedo_alpha;
 
-    let world_pos = in.world_position.xyz;
-    let V = normalize(camera.eye_pos - world_pos);
     let NdotV = max(dot(mapped_normal, V), 0.0);
 
     var Lo = vec3<f32>(0.0);
@@ -165,7 +220,12 @@ fn main(
     
     let spec_occlusion = saturate(pow(NdotV + ao_val, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao_val);
     let ambient = diffuse_ibl * ao_val + specular_ibl * spec_occlusion;
-    let linear_color = Lo + ambient + emissive;
+    var linear_color = Lo + ambient + emissive;
+    
+    // Add transmitted light if we computed it (stored in background_sample.rgb)
+    if has_transmission {
+        linear_color = linear_color + background_sample.rgb;
+    }
     
     let is_unlit = (material.flags & 1u) != 0u;
     if is_unlit {
