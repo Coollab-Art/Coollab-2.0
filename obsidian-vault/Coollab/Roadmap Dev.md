@@ -15,8 +15,6 @@
 
 - move tests folder outside of apps, and move test-pattern-generator inside tests
 
-- only pass texture size if the ISF shader actually needs it?
-
 - rename input_pins as inpin ? and outpin ?
 
 - FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))

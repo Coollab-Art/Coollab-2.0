@@ -29,6 +29,8 @@ Would fix the compiler error but `iChannel0` still doesn't exist as a usable `sa
 
 Replace standalone image name references with combined sampler constructors: `iChannel0` -> `sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler)`. Flip Y on all `texture2D`/`texture` calls using a helper function.
 
+The alias resolves each name against its lexical scope, so a local, parameter or global that happens to share an image's name keeps its own meaning - a real ISF shader reuses a `PASSES` target name as a local. See `167-Sampler Alias Scope Resolution.md`.
+
 - Pro: Naturally handles both direct and indirect sampler usage; simpler code than per-image helper expansion for texture calls; Y-flip applies uniformly to all texture calls
 - Con: Doesn't fully fix the `sampler2D`-as-function-parameter case due to a naga limitation (see below)
 

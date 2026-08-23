@@ -101,6 +101,13 @@ pub fn rewrite_varyings(
             else {
                 return Visit::Children;
             };
+            // TODO(GLSL): one declarator only. `varying vec2 a, b;` is two varyings needing two
+            // locations, but the qualifier they share can only carry one, so both would land on
+            // the same location and `next_location` would drift. Fixing it means splitting the
+            // declaration into one per name. Untouched for now because naga rejects a shared
+            // location loudly rather than mis-rendering, and no source we import declares
+            // varyings that way. (Reading the qualifier off `head` is *correct*, though: in GLSL
+            // it belongs to the declaration, and `SingleDeclarationNoType` has no type at all.)
             let single = &mut list.content.head.content;
             let Some(qualifier) = &single.ty.content.qualifier else {
                 return Visit::Children;

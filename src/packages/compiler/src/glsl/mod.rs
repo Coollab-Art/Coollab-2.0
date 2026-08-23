@@ -11,11 +11,13 @@
 pub mod ast;
 mod ast_helpers;
 mod foreign_glsl_fixes;
+mod scoped_rewrite;
 mod to_naga;
 mod ubo_encoding;
 
 pub use ast_helpers::*;
 pub use foreign_glsl_fixes::*;
+pub use scoped_rewrite::*;
 pub use to_naga::*;
 pub use ubo_encoding::*;
 
