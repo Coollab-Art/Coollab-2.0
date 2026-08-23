@@ -19,7 +19,6 @@ impl OpAudioInputDesc {
 /// Runtime materialization of `OpAudioInputDesc`. Reads from the runtime's
 /// active `AudioCapture` and outputs a `MultiChannelBufferData` of recent
 /// samples. See `56-ISF Audio.md`.
-/// The runtime op has no state beyond its desc, so it *is* the desc.
 pub type OpAudioInput = OpAudioInputDesc;
 
 impl Operation for OpAudioInputDesc {

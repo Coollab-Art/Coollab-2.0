@@ -14,8 +14,6 @@ impl OpFlatColorImageDesc {
     }
 }
 
-/// The runtime op has no state beyond its desc, so it *is* the desc. Stateful
-/// ops instead embed the desc as a field. See `91-IrNode Unification.md`.
 pub type OpFlatColorImage = OpFlatColorImageDesc;
 
 impl Operation for OpFlatColorImageDesc {

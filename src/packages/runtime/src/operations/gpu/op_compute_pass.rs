@@ -50,14 +50,7 @@ impl OpComputePassDesc {
         }
         inputs
     }
-}
 
-/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
-/// arrives through a pin each frame), so it *is* the desc. See
-/// `91-IrNode Unification.md`.
-pub type OpComputePass = OpComputePassDesc;
-
-impl OpComputePassDesc {
     /// Dispatches and returns the written images, one per storage output in
     /// declaration order - the same order `output_pin_specs` uses on the compiler
     /// side, which cannot see this file.
@@ -179,6 +172,8 @@ impl OpComputePassDesc {
         Ok(bind_groups)
     }
 }
+
+pub type OpComputePass = OpComputePassDesc;
 
 impl Operation for OpComputePass {
     fn label(&self) -> &str {
