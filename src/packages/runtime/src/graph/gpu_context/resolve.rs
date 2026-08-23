@@ -1,229 +1,13 @@
-use crate::audio::AudioCapture;
-use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::{PooledTexture, TexturePool};
+use crate::gpu::texture_pool::PooledTexture;
 use crate::prelude::*;
-use std::collections::HashMap;
+use std::sync::Mutex;
 use values::prelude::{EnumValueBridge, ImageSizeValue, Value};
-use variables::prelude::VariableStore;
 
-/// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
-/// Construct via `Runtime::texture_context` or `GpuContext::texture_context`.
-pub struct TextureContext<'a> {
-    pub wgpu: &'a WgpuContext,
-    pub texture_pool: &'a mut TexturePool,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
-}
-
-/// Shared resources that don't belong to any specific graph.
-pub struct SharedContext<'a> {
-    pub wgpu: &'a WgpuContext,
-    pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
-    pub render_size: Option<ImageSize>,
-    pub encoder: &'a mut Option<wgpu::CommandEncoder>,
-    pub texture_pool: &'a mut TexturePool,
-    pub flat_colors: &'a mut FlatColorLibrary,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
-    pub audio_capture: Option<&'a AudioCapture>,
-}
-
-impl<'a> SharedContext<'a> {
-    /// Reborrow all fields with a shorter lifetime.
-    pub fn reborrow(&mut self) -> SharedContext<'_> {
-        SharedContext {
-            wgpu: self.wgpu,
-            variables: self.variables,
-            render_size: self.render_size,
-            encoder: self.encoder,
-            texture_pool: self.texture_pool,
-            flat_colors: self.flat_colors,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
-            audio_capture: self.audio_capture,
-        }
-    }
-}
-
-/// This operation's gathered inputs: the cached outputs of each producing
-/// operation it depends on, keyed by `OpIndex`, plus the enclosing sequence's
-/// source pool and external (`GraphInput`) inputs. An operation resolves its own
-/// typed pins against this via `GpuContext::resolve_*`.
-#[derive(Clone, Copy)]
-pub struct OpInputs<'a> {
-    pub operation_outputs: &'a HashMap<OpIndex, Arc<VersionedOutputs>>,
-    pub sources: &'a [Source],
-    pub graph_inputs: &'a [&'a VersionedData],
-}
-
-impl<'a> OpInputs<'a> {
-    fn operation_outputs(&self, op: OpIndex) -> Result<&VersionedOutputs> {
-        self.operation_outputs
-            .get(&op)
-            .map(Arc::as_ref)
-            .ok_or_else(|| format!("operation outputs {op:?} were not gathered").into())
-    }
-
-    /// One specific output of a producing operation.
-    pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<&Data> {
-        let outputs = self.operation_outputs(op)?;
-        outputs.outputs.get(output).ok_or_else(|| {
-            format!(
-                "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
-                outputs.outputs.len()
-            )
-            .into()
-        })
-    }
-
-    /// The version a producing operation's outputs were produced at (one version
-    /// per op - all its outputs are produced together).
-    pub fn operation_version(&self, op: OpIndex) -> Result<u64> {
-        Ok(self.operation_outputs(op)?.version)
-    }
-
-    pub fn source(&self, index: SourceIndex) -> Result<Source> {
-        self.sources
-            .get(index.0)
-            .cloned()
-            .ok_or_else(|| format!("source {index:?} out of range").into())
-    }
-
-    pub fn graph_input(&self, slot: usize) -> Result<&VersionedData> {
-        self.graph_inputs
-            .get(slot)
-            .copied()
-            .ok_or_else(|| format!("graph input slot {slot} not supplied").into())
-    }
-
-    /// Resolve a value pin to its current `Value` (a producing op's output, a
-    /// constant, or a variable's current value). Needs only `variables`, no GPU
-    /// state.
-    pub fn resolve_value(
-        &self,
-        from: OutputPinRef,
-        variables: &dyn VariableStore,
-    ) -> Result<Value> {
-        match from {
-            OutputPinRef::Operation { op, output } => match self.operation_output(op, output)? {
-                Data::Value(value) => Ok(value.clone()),
-                other => Err(format!("value pin fed by non-value data {other:?}").into()),
-            },
-            OutputPinRef::Source(index) => match self.source(index)? {
-                Source::Constant(value) => Ok(value),
-                Source::Variable(id) => variables
-                    .get(&id)
-                    .map(|named| named.value.to_value())
-                    .ok_or_else(|| format!("value pin's variable '{id}' not found").into()),
-                source @ (Source::RenderSize | Source::Date | Source::GraphInput { .. }) => {
-                    Err(format!("value pin fed by source {source:?} (compiler bug)").into())
-                }
-            },
-        }
-    }
-}
-
-/// Context passed to each operation's `execute`. Carries this operation's
-/// resolved inputs (`OpInputs`) plus ambient GPU/resource state. The operation
-/// resolves its own typed pins via the `resolve_*` methods. See
-/// `85-IrGraph and OpList.md`.
-pub struct GpuContext<'a> {
-    pub wgpu: &'a WgpuContext,
-    pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
-    pub render_size: Option<ImageSize>,
-    /// Shared command encoder for GPU ops, created lazily and flushed when a CPU
-    /// op needs GPU results or at end of frame.
-    pub encoder: &'a mut Option<wgpu::CommandEncoder>,
-    /// Ops must acquire textures from here, never `device.create_texture()`.
-    pub texture_pool: &'a mut TexturePool,
-    pub flat_colors: &'a mut FlatColorLibrary,
-    pub frame_histories: &'a mut FrameHistoryStore,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
-    pub audio_capture: Option<&'a AudioCapture>,
-    pub inputs: OpInputs<'a>,
-}
-
-impl<'a> GpuContext<'a> {
-    pub fn new(
-        shared: SharedContext<'a>,
-        frame_histories: &'a mut FrameHistoryStore,
-        inputs: OpInputs<'a>,
-    ) -> Self {
-        Self {
-            wgpu: shared.wgpu,
-            variables: shared.variables,
-            render_size: shared.render_size,
-            encoder: shared.encoder,
-            texture_pool: shared.texture_pool,
-            flat_colors: shared.flat_colors,
-            mipmap_generator: shared.mipmap_generator,
-            blitter_cache: shared.blitter_cache,
-            frame_histories,
-            audio_capture: shared.audio_capture,
-            inputs,
-        }
-    }
-
-    pub fn texture_context(&mut self) -> TextureContext<'_> {
-        TextureContext {
-            wgpu: self.wgpu,
-            texture_pool: self.texture_pool,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
-        }
-    }
-
-    /// `texture_context` plus the frame encoder, for texture work that also
-    /// records GPU commands. Errors when no encoder is active (only GPU ops get one).
-    pub fn texture_context_and_encoder(
-        &mut self,
-    ) -> Result<(TextureContext<'_>, &mut wgpu::CommandEncoder)> {
-        let encoder = self
-            .encoder
-            .as_mut()
-            .ok_or("texture_context_and_encoder called without an encoder")?;
-        Ok((
-            TextureContext {
-                wgpu: self.wgpu,
-                texture_pool: self.texture_pool,
-                mipmap_generator: self.mipmap_generator,
-                blitter_cache: self.blitter_cache,
-            },
-            encoder,
-        ))
-    }
-
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
-        let device = &self.wgpu.device;
-        let encoder = self
-            .encoder
-            .as_mut()
-            .ok_or("generate_mipmaps called without an encoder")?;
-        self.mipmap_generator.generate(device, encoder, texture);
-        Ok(())
-    }
-
-    pub fn shared_context(&mut self) -> SharedContext<'_> {
-        SharedContext {
-            wgpu: self.wgpu,
-            variables: self.variables,
-            render_size: self.render_size,
-            encoder: self.encoder,
-            texture_pool: self.texture_pool,
-            flat_colors: self.flat_colors,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
-            audio_capture: self.audio_capture,
-        }
-    }
-
-    // --- Typed pin resolution -------------------------------------------------
-
+impl GpuContext<'_> {
     /// Resolve an image-category pin to a GPU texture.
     pub fn resolve_image(&mut self, from: OutputPinRef) -> Result<PooledTexture> {
+        // TODO(Runtime) This match is identical to `resolve_data`'s, only the error
+        // string differs - delegate to it instead of duplicating it.
         let data = match from {
             OutputPinRef::Operation { op, output } => {
                 self.inputs.operation_output(op, output)?.clone()
@@ -256,18 +40,14 @@ impl<'a> GpuContext<'a> {
     ///   across frames (Arc-backed, no blit).
     /// - It needs the producer's output version to tag the stored frame, so
     ///   `OpFrameHistoryRead::version()` can tell distinct frames apart. The typed
-    ///   `resolve_*` helpers throw that version away; here we read it off the
-    ///   gathered `VersionedOutputs` directly.
+    ///   `resolve_*` helpers throw that version away; here we ask `OpInputs` for
+    ///   both at once.
     ///
     /// Only an operation output or subgraph `GraphInput` can feed an image pin.
     pub fn resolve_image_with_version(&self, from: OutputPinRef) -> Result<(ImageData, u64)> {
         let (data, version) = match from {
             OutputPinRef::Operation { op, output } => {
-                let outputs = self.inputs.operation_outputs(op)?;
-                let data = outputs.outputs.get(output).ok_or_else(|| {
-                    format!("operation {op:?} has no output {output} (compiler bug)")
-                })?;
-                (data, outputs.version)
+                self.inputs.operation_output_with_version(op, output)?
             }
             OutputPinRef::Source(index) => match self.inputs.source(index)? {
                 Source::GraphInput { slot } => {
@@ -308,7 +88,7 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Resolve a shader pin to its compiled module (cheap Arc clone).
-    pub fn resolve_shader(&self, from: OutputPinRef) -> Result<std::sync::Arc<CompiledShader>> {
+    pub fn resolve_shader(&self, from: OutputPinRef) -> Result<Arc<CompiledShader>> {
         self.resolve_operation_data(from, "shader", |data| match data {
             Data::Shader(shader) => Some(shader.clone()),
             _ => None,
@@ -316,10 +96,7 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Resolve a render-pipeline pin to its linked pipeline (cheap Arc clone).
-    pub fn resolve_render_pipeline(
-        &self,
-        from: OutputPinRef,
-    ) -> Result<std::sync::Arc<RenderPipelineData>> {
+    pub fn resolve_render_pipeline(&self, from: OutputPinRef) -> Result<Arc<RenderPipelineData>> {
         self.resolve_operation_data(from, "render-pipeline", |data| match data {
             Data::RenderPipeline(pipeline) => Some(pipeline.clone()),
             _ => None,
@@ -327,10 +104,7 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Resolve a compute-pipeline pin to its linked pipeline (cheap Arc clone).
-    pub fn resolve_compute_pipeline(
-        &self,
-        from: OutputPinRef,
-    ) -> Result<std::sync::Arc<ComputePipelineData>> {
+    pub fn resolve_compute_pipeline(&self, from: OutputPinRef) -> Result<Arc<ComputePipelineData>> {
         self.resolve_operation_data(from, "compute-pipeline", |data| match data {
             Data::ComputePipeline(pipeline) => Some(pipeline.clone()),
             _ => None,
@@ -365,7 +139,7 @@ impl<'a> GpuContext<'a> {
     pub fn resolve_font_system(
         &self,
         from: OutputPinRef,
-    ) -> Result<Arc<std::sync::Mutex<cosmic_text::FontSystem>>> {
+    ) -> Result<Arc<Mutex<cosmic_text::FontSystem>>> {
         self.resolve_operation_data(from, "font-system", |data| match data {
             Data::FontSystem(font_system) => Some(font_system.clone()),
             _ => None,
