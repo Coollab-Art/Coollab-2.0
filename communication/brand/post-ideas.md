@@ -12,9 +12,17 @@ Ou trop technique pour un premier post ? Ptet le merge avec ISF pour alléger un
 
 ## ISF
 
+- Sections : generator, transition, post-process, with cool images for the insta cards
+
 ## 3D Renderer
 
+- we can import any mesh (gltf, obj, etc !)
+- PBR support ! reflections, etc
+- coming next: procedural generation, etc
+
 ## Text renderer
+
+## Feedback loop
 
 ## Our Roadmap
 

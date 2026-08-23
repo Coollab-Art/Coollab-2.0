@@ -17,10 +17,6 @@
 
 - rename input_pins as inpin ? and outpin ?
 
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
-
-- One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
-
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
 - aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
@@ -82,6 +78,7 @@ pub type OpComputePass = OpComputePassDesc;
 - In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
 => indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
 => and what the fuck is VideoTime?
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 

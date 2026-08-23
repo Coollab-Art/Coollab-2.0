@@ -1,0 +1,6 @@
+/* Only clamp on wide screens; on mobile the column is already narrow. */
+@media (min-width: 769px) {
+  .maxWidth {
+    max-width: var(--max-width-percent);
+  }
+}
