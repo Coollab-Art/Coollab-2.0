@@ -421,6 +421,16 @@ aside[class*="sidebarContainer"] {
   padding-top: 1rem !important;
 }
 
+/* Aspect ratio is never negotiable. Infima ships a global
+   `img { max-width: 100% }`, so any image that is *also* given an explicit
+   height gets squished the moment its container is too narrow. `contain`
+   makes the pixels letterbox inside the box instead of stretching to it.
+   Components that deliberately want a cropped fill set `object-fit: cover`
+   themselves - any class selector beats this bare element rule. */
+img {
+  object-fit: contain;
+}
+
 /* Images in markdown tutorials */
 .markdown img {
   border-radius: var(--radius-mid);

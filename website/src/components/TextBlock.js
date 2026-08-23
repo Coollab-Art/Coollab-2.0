@@ -13,11 +13,14 @@ export default function ({
   bare,
   featured,
 }) {
-  const imgHeight = large ? "320px" : "150px"
   // `--accent-color` only ever colors the title text, so it takes the
   // text-safe variant; the image border below uses the true brand color.
   const blockStyle = accentColor
     ? { "--accent-color": textSafe(accentColor) }
+    : undefined
+  // The image border and hover shadow use the true brand color.
+  const imageStyle = accentColor
+    ? { "--card-brand-rgb": hexToRgbTriplet(accentColor) }
     : undefined
   // The first child must be the section heading (a markdown `##`). It gets its
   // own grid area so mobile can reorder to title / image / body, while staying
@@ -44,26 +47,14 @@ export default function ({
           <img
             src={imgSrc}
             className="coollab-card-fancy"
-            style={{
-              height: imgHeight,
-              width: "auto",
-              flexShrink: "0",
-              ...(accentColor && {
-                "--card-brand-rgb": hexToRgbTriplet(accentColor),
-              }),
-            }}
+            style={imageStyle}
           />
         ) : (
           <div
             className={`${style.imageHoverWrap} ${
               gradientOverlay ? style.gradientOverlay : ""
             } coollab-card-fancy`}
-            style={{
-              height: imgHeight,
-              ...(accentColor && {
-                "--card-brand-rgb": hexToRgbTriplet(accentColor),
-              }),
-            }}
+            style={imageStyle}
           >
             <img src={imgSrc} className={style.imageInner} />
           </div>

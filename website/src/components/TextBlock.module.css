@@ -50,12 +50,6 @@
 
   .imageAndCaption {
     align-self: center;
-    height: 150px;
-    width: auto;
-    flex-shrink: 0;
-  }
-  .imageLarge {
-    height: 320px;
   }
 }
 
@@ -89,13 +83,25 @@
   border-color: rgb(var(--card-brand-rgb));
 }
 
+/* Both dimensions are maxima, never fixed, so the image always keeps its
+   aspect ratio: a fixed `height` plus infima's global `img { max-width: 100% }`
+   squishes the image as soon as the column is narrower than it wants to be. */
+.imageAndCaption img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 150px;
+}
+
+.imageLarge img {
+  max-height: 320px;
+}
+
 /* Need 2-class specificity to beat the global `.markdown img { border-radius }`
    rule — otherwise the image keeps its rounded corners that don't match the
    wrapper's inner clip radius. */
 .imageHoverWrap .imageInner {
-  display: block;
-  height: 100%;
-  width: auto;
   border-radius: 0;
 }
 

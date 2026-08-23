@@ -107,7 +107,7 @@ The hover border color always comes from `rgb(var(--card-brand-rgb))`.
 
 ### Border thickness
 
-Default is `1px`. Bump to `2-3px` only when the image inside is bright/saturated enough that a thin border doesn't read against the edge — e.g. announcement images with their baked-in gradient overlay use 3px (see `.imageLarge .imageHoverWrap` in [src/components/TextBlock.module.css](src/components/TextBlock.module.css)).
+Default is `1px`. Bump to `2-3px` only when the image inside is bright/saturated enough that a thin border doesn't read against the edge — e.g. announcement images with their baked-in gradient overlay use 2px (see `.featured .imageHoverWrap` in [src/components/TextBlock.module.css](src/components/TextBlock.module.css)).
 
 ### Image hover treatments
 
