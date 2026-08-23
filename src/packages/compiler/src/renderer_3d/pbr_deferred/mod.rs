@@ -458,6 +458,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 let mut color_state = wgpu::ColorTargetState::from(COMPOSITE_FORMAT);
                 color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
                 pass.add_color_target("composite", color_state, attachment)?;
+                
+                pass.input_pin("t_opaque_background")?.connect(current_image)?;
+                pass.input_pin("s_opaque_background")?.connect(
+                    graph.add_node(DtnConstantSampler::new(
+                        SamplerFilter::Linear,
+                        MipmapMode::Off,
+                        NO_ANISOTROPY,
+                        SamplerAddressModes::default(),
+                    )),
+                )?;
 
                 let depth_attachment = {
                     let mut d = DtnDepthStencilAttachment::new();
@@ -854,6 +864,23 @@ fn connect_material(
         .connect(graph.add_node(DtnConstant::new(FloatValue(
             material.occlusion_strength.into(),
         ))))?;
+    pass.input_pin("ior")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.ior.into()))))?;
+    pass.input_pin("thickness_factor")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.thickness_factor.into()))))?;
+    pass.input_pin("attenuation_distance")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.attenuation_distance.into()))))?;
+    pass.input_pin("transmission_factor")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(material.transmission_factor.into()))))?;
+    pass.input_pin("pad0")?
+        .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))))?;
+    pass.input_pin("attenuation_color")?
+        .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::new(
+            material.attenuation_color[0].into(),
+            material.attenuation_color[1].into(),
+            material.attenuation_color[2].into(),
+            0.0,
+        )))))?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
