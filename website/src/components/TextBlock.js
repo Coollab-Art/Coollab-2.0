@@ -4,6 +4,7 @@ import { hexToRgbTriplet, textSafe } from "./brandColor"
 
 export default function ({
   imgSrc,
+  media,
   caption,
   children,
   alignRight,
@@ -43,12 +44,13 @@ export default function ({
         }}
         className={`${style.imageAndCaption} ${large ? style.imageLarge : ""}`}
       >
-        {bare ? (
-          <img
-            src={imgSrc}
-            className="coollab-card-fancy"
-            style={imageStyle}
-          />
+        {/* `media` is the escape hatch for anything that isn't one plain
+            picture - several of them, or a <HoverVideo>. Laid out in a row, and
+            it brings its own hover treatment, so no wrapper here. */}
+        {media ? (
+          <div className={style.mediaRow}>{media}</div>
+        ) : bare ? (
+          <img src={imgSrc} className="coollab-card-fancy" style={imageStyle} />
         ) : (
           <div
             className={`${style.imageHoverWrap} ${

@@ -2,6 +2,7 @@
    Mobile (default): title, then image, then body, stacked. Desktop: image on
    one side (spanning both rows), title stacked above body on the other. */
 .block {
+  --text-min-width: 18rem;
   display: grid;
   align-items: center;
   justify-items: start;
@@ -17,14 +18,16 @@
   grid-area: title;
 }
 
-/* The heading inside keeps its natural bottom margin (spaces it from the
-   body on desktop) but drops the big markdown top margin. */
+/* The heading drops the big markdown top margin, and states its bottom one:
+   on desktop `row-gap` is 0, so this margin *is* the title-to-body gap. */
 .title > * {
   margin-top: 0;
+  margin-bottom: 1.05rem;
 }
 
 .imageAndCaption {
   grid-area: image;
+  --media-size: 150px;
 }
 
 .body {
@@ -32,20 +35,38 @@
 }
 
 @media (min-width: 769px) {
+  /* The empty `1fr` rows top and bottom are what keeps the title-to-body gap
+     fixed. The image spans every row, so when it is taller than the text the
+     leftover height has to land somewhere; without the spacers it is
+     distributed into the title and body rows themselves, and `align-items:
+     center` then pushes the two apart by however much slack this particular
+     block happens to have. With the spacers the slack goes above and below the
+     pair - centring it as a group - while the title and body rows stay at
+     content height, so the gap between them is only ever the heading's own
+     margin. */
   .block {
-    grid-template-columns: auto minmax(0, 1fr);
+    /* The text column has a floor and the image column does not: past that
+       width the images shrink rather than the prose being squeezed to an
+       unreadable ribbon. `minmax(0, auto)` is what lets the image side give -
+       a bare `auto` refuses to go below its content width. */
+    grid-template-columns: minmax(0, auto) minmax(var(--text-min-width), 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
     grid-template-areas:
+      "image ."
       "image title"
-      "image body";
+      "image body"
+      "image .";
     column-gap: 25px;
     row-gap: 0;
   }
 
   .alignRight {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(var(--text-min-width), 1fr) minmax(0, auto);
     grid-template-areas:
+      ". image"
       "title image"
-      "body image";
+      "body image"
+      ". image";
   }
 
   .imageAndCaption {
@@ -86,16 +107,18 @@
 /* Both dimensions are maxima, never fixed, so the image always keeps its
    aspect ratio: a fixed `height` plus infima's global `img { max-width: 100% }`
    squishes the image as soon as the column is narrower than it wants to be. */
-.imageAndCaption img {
+.imageAndCaption img,
+.imageAndCaption video {
   display: block;
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 150px;
+  max-height: var(--media-size);
 }
 
-.imageLarge img {
-  max-height: 320px;
+/* Same element as `.imageAndCaption`, so this wins by coming later. */
+.imageLarge {
+  --media-size: 320px;
 }
 
 /* Need 2-class specificity to beat the global `.markdown img { border-radius }`
@@ -103,6 +126,23 @@
    wrapper's inner clip radius. */
 .imageHoverWrap .imageInner {
   border-radius: 0;
+}
+
+/* The `media` slot: several pictures or videos across one line, each keeping
+   the same height a single one would have. The image column is `auto`-sized, so
+   the row widening is what makes the text column narrower - which is the
+   intent. `min-width: 0` lets them shrink together once the column can no
+   longer fit them at full height. */
+.mediaRow {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.mediaRow > * {
+  min-width: 0;
 }
 
 /* When `gradientOverlay` is set on the TextBlock (used by the announcement

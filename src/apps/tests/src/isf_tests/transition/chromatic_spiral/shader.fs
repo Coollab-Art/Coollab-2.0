@@ -3,7 +3,7 @@
         "Transition"
     ],
     "CREDIT": "Coollab (MIT)",
-    "DESCRIPTION": "Ours: the wipe boundary is an Archimedean spiral unwinding from the center, and the three colour channels cross it at slightly different moments, so the moving edge fringes red-to-blue. Written to be short enough to read as example code - a Coollab transition is a mask plus a mix.",
+    "DESCRIPTION": "The wipe boundary is an Archimedean spiral unwinding from the center, and the three colour channels cross it at slightly different moments, so the moving edge fringes red-to-blue. Written to be short enough to read as example code - a Coollab transition is a mask plus a mix.",
     "INPUTS": [
         {
             "NAME": "startImage",

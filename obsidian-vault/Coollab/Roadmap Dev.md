@@ -1,5 +1,9 @@
 ## Tests
 
+- when we update refs for a model with several sources, and they disagree, hte message is just "SSIM: 0.9", not clear. It should say that we are rendering several sources of a test and they disagree, cf the "spider" model in failing
+
+- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
+
 - setup tests for all the new features
   - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
@@ -13,26 +17,21 @@
 
 ### Cleanups
 
+- step in end-session-recap : ask if it's worth writing an article about what we just did. Let me judge most of the time, unless you know it's a small cleanup thing.
+
 - move tests folder outside of apps, and move test-pattern-generator inside tests
 
 - rename input_pins as inpin ? and outpin ?
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
-- aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
-```rust
-/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
-/// arrives through a pin each frame), so it *is* the desc. See
-/// `91-IrNode Unification.md`.
-pub type OpComputePass = OpComputePassDesc;
-```
 
 - To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
 - Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
 - Compiler frontend should basically never use IrnVariable.
 - And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
 
-- We might still need some ordering between side effects, eg if a node writes a variable and another reads it
+- We might still need some ordering between side effects, eg if a node writes a variable and another reads it. Or maybe side effects like writing variables are only done in Sequencer graphs ? Not video scenes ?
 
 - For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
 - Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
@@ -117,29 +116,16 @@ pub type OpComputePass = OpComputePassDesc;
 
 ### UI for IrGraph
 
-- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also preview thumbnail the output of each node (texture, or number, or buffer)
   - Also allow to create/edit IrGraphs from that UI
-
-## Compiler backend
-
-- code-review lower.rs
-- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
-
-## Runtime
-
-- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
-- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
-  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
-
-- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
-
-## Profiling / Benchmark
-
-- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
-  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+- ui automatable / scriptable / MCP from day one ? So we can write automatic tests for the UI? Or if not going through the UI, having an Action system so everything can be done via script
+- Task system (so we can compile the graph NOT on the ui thread). Guideline: never do slow things on the UI thread. A good task system will help a lot, we can use it for the hot reloading of all nodes, make sure it's not too costly, but also runs frequently, and also does not take priority over more important tasks. Autosave too should be on a background thread.
+- design Debug Options system (cf below). Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
+- how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them)
+- save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
+  - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
+- PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene.
+- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
 
 ## Error logging / debug options
 
@@ -170,6 +156,27 @@ pub type OpComputePass = OpComputePassDesc;
 - make debug print also show in console
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
+
+## Compiler backend
+
+- code-review lower.rs
+- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
+
+## Runtime
+
+- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
+
+## Profiling / Benchmark
+
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
+- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
+- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
+  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
 
 ## Comm
 
@@ -319,3 +326,9 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Spout? NDI?
 - Simulation nodes
 - Teaser: letters falling one by one, that spawn a cloud of dust / fluid sim when they fall
+
+## Flow graph (sequencer)
+
+- I like the name: Flow graph for control flow, logic, events over time, and Data graph for "stateless", "pure", functional, declarative, given some inputs produce an output *immediately*
+- Outputting to a screen at a given FPS can be a Flow graph?
+  - Flow graphs should kinda mix with data graphs, namely they should accept normal Data pins on top of their dedicated Control Flow pins, and so you could have Data nodes in a Flow graph.

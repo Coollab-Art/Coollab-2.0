@@ -10,10 +10,6 @@ No UI yet (show the wip UI for communale ? but false advertisement), but very so
 
 Ou trop technique pour un premier post ? Ptet le merge avec ISF pour alléger un peu. L'écrire au moment où on peut voir le runtime graph dans l'ui, ça sera plus visuel
 
-## ISF
-
-- Sections : generator, transition, post-process, with cool images for the insta cards
-
 ## 3D Renderer
 
 - we can import any mesh (gltf, obj, etc !)

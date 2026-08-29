@@ -36,9 +36,17 @@
             "LABEL": "Intensity"
         },
         {
+            "NAME": "glowSaturation",
+            "TYPE": "float",
+            "DEFAULT": 0.8,
+            "MIN": 0,
+            "MAX": 1,
+            "LABEL": "Glow Saturation"
+        },
+        {
             "NAME": "spread",
             "TYPE": "float",
-            "DEFAULT": 0.88,
+            "DEFAULT": 0.82,
             "MIN": 0.3,
             "MAX": 0.98,
             "LABEL": "Spread"
@@ -125,10 +133,14 @@
             "HEIGHT": "max(1.0, floor($HEIGHT/2.0))"
         },
         {
-            "DESCRIPTION": "Screen the finished glow over the original"
+            "DESCRIPTION": "Composite the finished glow over the original"
         }
     ]
 }*/
+
+// Why a pyramid, why FLOAT targets, and why both the tone curve and the
+// composite go out of their way to keep the glow's colour:
+// `168-Multi Scale Bloom.md`.
 
 // Going down: a 3x3 grid of taps, each one sitting between texels so linear
 // filtering blends four pixels per fetch. Sampling a 9x9 pixel gaussian for the
@@ -146,10 +158,40 @@ const float UP_WEIGHT_CENTER = 0.25;
 const float UP_WEIGHT_EDGE = 0.125;
 const float UP_WEIGHT_CORNER = 0.0625;
 
+// How bright a colour is, for the purposes of the two helpers below: they both
+// need to squash a triple into range without moving its hue, and the peak
+// channel is what saturates first.
+float max_channel(vec3 color) { return max(color.r, max(color.g, color.b)); }
+
+// Squashes the glow into 0..1. Curving each channel separately drains the
+// colour - the strongest saturates first, so the three close up on each other -
+// while curving the magnitude and rescaling the triple leaves the hue exactly
+// where it was. `glowSaturation` blends between them.
+vec3 fit_glow_into_range(vec3 glow) {
+  vec3 per_channel = 1.0 - exp(-glow * intensity);
+  float magnitude = max_channel(glow);
+  float curved = 1.0 - exp(-magnitude * intensity);
+  vec3 color_kept = glow * (curved / max(magnitude, 0.0001));
+  return mix(per_channel, color_kept, glowSaturation);
+}
+
+// Lands the glow on the original. Screening keeps the dark surroundings at full
+// strength but drains a bright shape's colour, since its `1 - original` headroom
+// is largest in the *dimmest* channel. Adding keeps the channels in proportion,
+// so rescaling the sum to screening's brightness gives the same light with the
+// colour still in it - and the two agree wherever the glow is zero, so nothing
+// unlit moves. `glowSaturation` blends between them.
+vec3 composite_glow(vec3 original, vec3 glow_amount) {
+  vec3 screened = original + glow_amount * (1.0 - original);
+  vec3 additive = original + glow_amount;
+  vec3 vivid = additive * (max_channel(screened) / max(max_channel(additive), 0.0001));
+  return mix(screened, vivid, glowSaturation);
+}
+
 // Keeps the part of `color` brighter than `threshold`, easing it in over a knee
 // so a pixel hovering around the threshold does not pop.
 vec4 isolate_bright_part(vec4 color) {
-  float brightness = max(color.r, max(color.g, color.b));
+  float brightness = max_channel(color.rgb);
   float knee = threshold * softKnee + 0.0001;
   float soft = clamp(brightness - threshold + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee);
@@ -164,12 +206,12 @@ void main() {
   // the full-resolution image, averaging each 2x2 block rather than
   // point-sampling it - thresholded edges would alias badly otherwise.
   if (PASSINDEX == 0) {
-    vec2 halfTexel = 0.5 / IMG_SIZE(inputImage);
+    vec2 half_texel = 0.5 / IMG_SIZE(inputImage);
     vec4 sum =
-        IMG_NORM_PIXEL(inputImage, uv + vec2(-halfTexel.x, -halfTexel.y)) +
-        IMG_NORM_PIXEL(inputImage, uv + vec2(halfTexel.x, -halfTexel.y)) +
-        IMG_NORM_PIXEL(inputImage, uv + vec2(-halfTexel.x, halfTexel.y)) +
-        IMG_NORM_PIXEL(inputImage, uv + vec2(halfTexel.x, halfTexel.y));
+        IMG_NORM_PIXEL(inputImage, uv + vec2(-half_texel.x, -half_texel.y)) +
+        IMG_NORM_PIXEL(inputImage, uv + vec2(half_texel.x, -half_texel.y)) +
+        IMG_NORM_PIXEL(inputImage, uv + vec2(-half_texel.x, half_texel.y)) +
+        IMG_NORM_PIXEL(inputImage, uv + vec2(half_texel.x, half_texel.y));
     gl_FragColor = isolate_bright_part(sum / 4.0);
   }
 
@@ -367,11 +409,7 @@ void main() {
     gl_FragColor = mix(IMG_NORM_PIXEL(down1, uv), wider, spread);
   }
 
-  // One last doubling to full resolution, then screened over the original
-  // rather than added: the glow lands on the dark surroundings at full strength
-  // while the already-bright shapes keep their own colour. The exponential is
-  // what a hard clamp would be at the top end, minus the flat white patch where
-  // it clips, so bright cores stay coloured.
+  // One last doubling to full resolution, then composited over the original.
   else {
     vec2 d = UP_OFFSET / IMG_SIZE(up1);
     vec3 glow = (IMG_NORM_PIXEL(up1, uv) * UP_WEIGHT_CENTER +
@@ -387,9 +425,8 @@ void main() {
                      UP_WEIGHT_CORNER)
                     .rgb;
 
-    vec3 glowAmount = 1.0 - exp(-glow * intensity);
     vec4 original = IMG_NORM_PIXEL(inputImage, uv);
     gl_FragColor =
-        vec4(original.rgb + glowAmount * (1.0 - original.rgb), original.a);
+        vec4(composite_glow(original.rgb, fit_glow_into_range(glow)), original.a);
   }
 }
