@@ -365,8 +365,10 @@ mod tests {
         let bytes = bytes_of(&Value::Mat3(Mat3Value(matrix)), ShaderType::Mat3).unwrap();
         assert_eq!(bytes.len(), 48);
         let floats: Vec<f32> = bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_ne_bytes(chunk.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_ne_bytes(*chunk))
             .collect();
         // Each column is 3 values then a zero pad.
         assert_eq!(floats, vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]);
