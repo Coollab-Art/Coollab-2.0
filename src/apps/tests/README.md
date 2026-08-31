@@ -241,8 +241,10 @@ All fields are optional:
 - `width`/`height`: render resolution (default: 128x96). Rejected on a text test,
   which renders nothing (see *What a test produces*).
 - `frames`: which frames to capture and compare (default: `[0]`).
-- `variables`: variable overrides applied before rendering. For ISF tests,
-  these match the shader's declared INPUTS. For graph tests, the
+- `variables`: variable overrides applied before rendering. For ISF tests, the
+  key is an input's *display* name - its `LABEL` when it declares one, else its
+  `NAME` (so an input named `intensity` with `"LABEL": "Intensity"` is overridden
+  as `Intensity`). For graph tests, the
   build function reads them at build time (see *Parametrizing* above). A key
   matching no variable is a hard error, and it has to match in *every* source
   (see *Sources*).

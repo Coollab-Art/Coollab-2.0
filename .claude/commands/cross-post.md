@@ -52,7 +52,8 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
      ```
 
      Re-measure if the still is brighter or busier than a dark generative scene - the halo has a limit, and a
-     pale image would need a different treatment rather than a denser stack (denser bought nothing here).
+     pale image would need a different treatment rather than a denser stack (denser bought nothing here). See
+     `171-Social Card Cover.md` for why a scrim was rejected.
    - **No catch phrase / tagline under the title.** A card is read in about a second, and title + ~3 bullets is
      already the whole message; a subtitle becomes a fourth text layer that competes with it and almost always just
      restates the title ("New rendering engine" / *"A reworked engine, opening the door to new effects"*). **If a
@@ -73,6 +74,11 @@ Generate one tailored draft per platform from a single piece of news. **Drafts o
      and stripes keep the true brand colour; and every colour-coded pillar also carries its `01/02/03` number, so
      the purple/blue convergence under colour blindness costs nothing. Compute contrast, don't eyeball it, and
      scale card px by ~0.36 first to get the size a phone actually shows.
+     - **To measure text over an image, get the glyph mask from a render with the background switched off.**
+       Thresholding brightness on the finished card also catches the artwork's own highlights, so the metric ends
+       up comparing background against background and goes blind to the very thing you are checking. Export once
+       with `background-image: none` (anything lighter than the flat paper is ink by construction), then sample
+       the real card through that mask. `171-Social Card Cover.md` has the failure this hid.
    - **Show illustrations uncropped.** Don't force them into a fixed square with `object-fit: cover` - our
      illustrations are not all the same shape. Cap the width and let the height follow the aspect ratio.
    - **Use images that already have the color overlay baked in** (e.g. `website/static/img/blog/<slug>/*.jpg`,

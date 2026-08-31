@@ -1,31 +1,29 @@
 /* ============================================================
    Coollab ISF effects — social card styles (used by cards.html)
-   (Base/color tokens were copied from the submission template; the
-   Instagram-cards block at the bottom is what this deliverable uses.)
+
+   Self-contained: the design tokens below, then the card rules. `/cross-post`
+   copies this file as the starting point for a new pack, so it deliberately
+   carries nothing it does not use.
    ============================================================ */
 
 :root {
   /* Dark theme — text on dark surface for that club / VJ vibe */
   --color-ink: #f2f2f5; /* body text — off-white */
-  --color-ink-soft: #bdbdc4; /* secondary text */
   --color-ink-mute: #90909a; /* captions / muted - 5.4:1 on the dark card (#82828a was 4.48, just under AA) */
-  --color-paper: #1b1b24; /* page background — soft slate dark with purple tint */
+  --color-paper: #1b1b24; /* card background — soft slate dark with purple tint */
 
-  /* Coollab brand palette */
-  --color-volet-1: #8656d7; /* purple   — Volet 01 R&D */
-  --color-volet-2: #f4ad7f; /* peach    — Volet 02 Médiation */
-  --color-volet-3: #30a7f5; /* blue     — Volet 03 Restitution */
+  /* Coollab brand palette, one per pillar card. */
+  --color-pillar-1: #8656d7; /* purple */
+  --color-pillar-2: #f4ad7f; /* peach */
+  --color-pillar-3: #30a7f5; /* blue */
 
-  /* Primary accent for non-volet UI (kicker, links, bullets outside
-     of the three volets). Soft lavender → quiet but with a subtle
-     nod to the gradient's central purple. Separator lines
-     (h2 underline) use the full gradient. */
+  /* Accent for anything not tied to one pillar (the cover kicker). Soft
+     lavender — quiet, with a nod to the gradient's central purple. */
   --color-accent: #e8e3f2;
 
   --color-rule: #3a3a45; /* dividers / borders */
-  --color-bg-soft: #272731; /* card / aside / note background */
 
-  /* Coollab signature gradient (used on the cover banner) */
+  /* Coollab signature gradient — the cover title and the card-title rules. */
   --gradient-coollab: linear-gradient(
     135deg,
     #f4ad7f 0%,
@@ -33,479 +31,27 @@
     #30a7f5 100%
   );
 
-  /* Reversed direction — applied on every other separator bar
-     to create a left-to-right / right-to-left visual rhythm. */
-  --gradient-coollab-reverse: linear-gradient(
-    135deg,
-    #30a7f5 0%,
-    #8656d7 50%,
-    #f4ad7f 100%
-  );
-
   --font-body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-display: "Space Grotesk", "Inter", -apple-system, sans-serif;
 }
 
-/* ============================================================
-   Page Media — page width fixed, height auto-computed to fit
-   content. The body provides the dark background and the
-   horizontal "margin" around the centered .sheet.
-   ============================================================ */
-@page {
-  size: 290mm auto;
+/* The page behind the cards, seen only in the browser while checking them —
+   `export-cards.js` captures each .card-square, not the page. */
+html,
+body {
   margin: 0;
-}
-
-html {
   background: #0e0e14;
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
-}
-
-body {
-  background: #0e0e14;
-}
-
-/* ============================================================
-   Base typography
-   ============================================================ */
-html {
-  font-size: 10.5pt;
-}
-
-body {
-  width: 290mm;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 16mm 40mm;
-  box-sizing: border-box;
   -webkit-font-smoothing: antialiased;
-}
-
-.sheet {
-  font-family: var(--font-body);
-  font-weight: 400;
-  color: var(--color-ink);
-  background: var(--color-paper);
-  line-height: 1.55;
-  width: 210mm;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 16mm 18mm;
-  box-sizing: border-box;
-  /* Outer violet halo — the "floating sheet" effect, visible on both
-     screen and print (the body's dark padding exposes the surround). */
-  box-shadow:
-    0 4px 32px rgba(134, 86, 215, 0.18),
-    0 0 0 1px rgba(134, 86, 215, 0.12);
-  /* Force Chrome / Edge to keep backgrounds and shadows in PDF export */
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
 
-h1,
-h2,
-h3,
-h4 {
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin: 0;
-  color: var(--color-ink);
-}
-
-h1 {
-  font-size: 38pt;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-
-h2 {
-  font-size: 18pt;
-  margin-top: 14mm;
-  margin-bottom: 4mm;
-  padding-bottom: 2mm;
-  background-image: var(--gradient-coollab);
-  background-repeat: no-repeat;
-  background-position: bottom left;
-  background-size: 100% 1.5px;
-}
-
-h2.reverse {
-  background-image: var(--gradient-coollab-reverse);
-}
-
-h2:first-child {
-  margin-top: 0;
-}
-
-h3 {
-  font-size: 13pt;
-  margin-bottom: 3mm;
-}
-
-h4 {
-  font-size: 11pt;
-  font-weight: 600;
-  margin-top: 5mm;
-  margin-bottom: 2mm;
-  color: var(--color-accent);
-}
-
-p {
-  margin: 0 0 3mm 0;
-}
-
-a {
-  color: var(--color-accent);
-  text-decoration: underline;
-  text-decoration-color: rgba(232, 227, 242, 0.4);
-  text-underline-offset: 2px;
-  border-bottom: none;
-}
-
-strong {
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
 /* ============================================================
-   Lists
-   ============================================================ */
-ul {
-  margin: 0 0 3mm 0;
-  padding: 0;
-  list-style: none;
-}
-
-ul.bullets li {
-  position: relative;
-  padding-left: 5mm;
-  margin-bottom: 2mm;
-}
-
-ul.bullets li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 2.2mm;
-  width: 1.6mm;
-  height: 1.6mm;
-  background: var(--color-accent);
-  border-radius: 50%;
-}
-
-ul.people li {
-  padding: 3mm 0;
-  border-bottom: 1px solid var(--color-rule);
-}
-
-ul.people li:last-child {
-  border-bottom: none;
-}
-
-.alias {
-  color: var(--color-ink-mute);
-  font-weight: 400;
-}
-
-/* ============================================================
-   Page 1 — Cover
-   ============================================================ */
-.cover {
-  /* No forced page break — single continuous flow */
-}
-
-.banner {
-  margin: 0 0 8mm 0;
-  width: 100%;
-  aspect-ratio: 5 / 2;
-  overflow: hidden;
-  background: var(--gradient-coollab);
-  border-radius: 1mm;
-}
-
-.banner img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.cover-head {
-  margin-bottom: 8mm;
-}
-
-.kicker {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 9pt;
-  text-transform: uppercase;
-  letter-spacing: 0.15em;
-  color: var(--color-accent);
-  margin-bottom: 3mm;
-}
-
-.subtitle {
-  font-family: var(--font-display);
-  font-size: 12pt;
-  font-weight: 500;
-  color: var(--color-ink-soft);
-  margin-top: 2mm;
-}
-
-.lede {
-  font-size: 12pt;
-  line-height: 1.5;
-  color: var(--color-ink-soft);
-  margin-bottom: 10mm;
-  max-width: 95%;
-}
-
-.three-volets {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 4mm;
-  margin-bottom: 12mm;
-}
-
-.volet-card {
-  padding: 5mm 4mm;
-  background: var(--color-bg-soft);
-  border-radius: 1mm;
-  border-top: 2.5px solid var(--color-accent);
-}
-
-.volet-num {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 9pt;
-  color: var(--color-accent);
-  letter-spacing: 0.05em;
-}
-
-/* Per-volet accent on the cover cards */
-.volet-card--01 {
-  border-top-color: var(--color-volet-1) !important;
-}
-.volet-card--01 .volet-num {
-  color: var(--color-volet-1);
-}
-
-.volet-card--02 {
-  border-top-color: var(--color-volet-2) !important;
-}
-.volet-card--02 .volet-num {
-  color: var(--color-volet-2);
-}
-
-.volet-card--03 {
-  border-top-color: var(--color-volet-3) !important;
-}
-.volet-card--03 .volet-num {
-  color: var(--color-volet-3);
-}
-
-.volet-card h3 {
-  margin: 2mm 0 2mm 0;
-  font-size: 11pt;
-}
-
-.volet-card p {
-  font-size: 9pt;
-  color: var(--color-ink-soft);
-  line-height: 1.45;
-  margin: 0;
-}
-
-.collectif-strip {
-  padding-top: 4mm;
-  border-top: 1px solid var(--color-rule);
-  font-size: 9.5pt;
-}
-
-.collectif-strip p {
-  margin: 0 0 1mm 0;
-}
-
-.collectif-strip .links {
-  color: var(--color-ink-mute);
-  font-size: 9pt;
-}
-
-/* ============================================================
-   Content sections — single continuous flow, no forced breaks
-   ============================================================ */
-.content-page {
-  /* No forced page break — sections separated by spacing only */
-  margin-top: 14mm;
-}
-
-/* ============================================================
-   Volet sections (page 3)
-   ============================================================ */
-.volet {
-  margin-bottom: 10mm;
-  break-inside: avoid;
-}
-
-.volet-header {
-  margin-bottom: 4mm;
-}
-
-.volet-tag {
-  display: inline-block;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 8.5pt;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--color-accent);
-  margin-bottom: 1.5mm;
-}
-
-.volet-header h3 {
-  font-size: 14pt;
-  margin: 0;
-}
-
-/* Per-volet accent on the detailed volet articles (page 3) */
-.volet--01 .volet-tag,
-.volet--01 .volet-name {
-  color: var(--color-volet-1);
-}
-.volet--02 .volet-tag,
-.volet--02 .volet-name {
-  color: var(--color-volet-2);
-}
-.volet--03 .volet-tag,
-.volet--03 .volet-name {
-  color: var(--color-volet-3);
-}
-
-.volet--01 .aside {
-  border-left-color: var(--color-volet-1);
-}
-.volet--02 .aside {
-  border-left-color: var(--color-volet-2);
-}
-.volet--03 .aside {
-  border-left-color: var(--color-volet-3);
-}
-
-/* h4 inside Volet 2 (Porte ouverte / Initiation VJ) → match its color */
-.volet--02 h4 {
-  color: var(--color-volet-2);
-}
-
-/* Bullet dots inside each volet take that volet's color */
-.volet--01 ul.bullets li::before {
-  background: var(--color-volet-1);
-}
-.volet--02 ul.bullets li::before {
-  background: var(--color-volet-2);
-}
-.volet--03 ul.bullets li::before {
-  background: var(--color-volet-3);
-}
-
-.volet-figure {
-  margin: 0 0 4mm 0;
-  break-inside: avoid;
-}
-
-.volet-figure img {
-  width: 100%;
-  height: auto;
-  max-height: 65mm;
-  object-fit: cover;
-  display: block;
-  border-radius: 1mm;
-  background: linear-gradient(135deg, #2a2a3e 0%, #1a1a2e 100%);
-}
-
-/* Volet 3 image — bigger than the other volet figures since the
-   restitution evening is the visual climax of the project. */
-.volet--03 .volet-figure img {
-  max-height: 95mm;
-}
-
-.volet-figure figcaption {
-  font-size: 8.5pt;
-  color: var(--color-ink-mute);
-  font-style: italic;
-  margin-top: 1.5mm;
-}
-
-.aside {
-  font-size: 9pt;
-  color: var(--color-ink-soft);
-  padding: 3mm 4mm;
-  background: var(--color-bg-soft);
-  border-left: 2px solid var(--color-accent);
-  border-radius: 1mm;
-  margin-top: 3mm;
-}
-
-.volets-intro {
-  font-size: 10pt;
-  color: var(--color-ink-soft);
-  margin: 0 0 8mm 0;
-  padding-left: 4mm;
-  border-left: 1.5px solid var(--color-rule);
-}
-
-.collectif-photo {
-  margin: 5mm 0 5mm 0;
-  break-inside: avoid;
-}
-
-.collectif-photo img {
-  width: 100%;
-  height: 95mm;
-  object-fit: cover;
-  display: block;
-  border-radius: 1mm;
-  background: var(--gradient-coollab);
-}
-
-.note-test {
-  font-size: 10pt;
-  padding: 4mm 5mm;
-  background: var(--color-bg-soft);
-  border-radius: 1mm;
-  margin: 4mm 0 6mm 0;
-  position: relative;
-}
-
-.note-test::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--color-accent);
-  border-radius: 1mm 0 0 1mm;
-}
-
-.contact {
-  margin-top: 6mm;
-  font-size: 10pt;
-  color: var(--color-ink-soft);
-  line-height: 1.7;
-}
-
-/* ============================================================
-   Instagram cards — 1080x1080 social posts.
-   Used by cards.html (body.cards-page). The document
-   body width rule above (copied from the submission template)
-   is overridden here.
+   The cards themselves — 1080x1080, one per <section> in cards.html.
+   Everything below is what `export-cards.js` renders; the preview page's own
+   chrome is `body.cards-page`.
    ============================================================ */
 body.cards-page {
-  width: auto;
-  max-width: none;
   padding: 32px 0;
   display: flex;
   flex-direction: column;
@@ -537,16 +83,16 @@ body.cards-page {
    its text variant is lightened to #9E77DF (5.01:1). Graphics keep the true
    brand purple. */
 .card-square--1 {
-  --card-accent: var(--color-volet-1);
+  --card-accent: var(--color-pillar-1);
   --card-accent-text: #9e77df;
 }
 .card-square--2 {
-  --card-accent: var(--color-volet-2);
-  --card-accent-text: var(--color-volet-2);
+  --card-accent: var(--color-pillar-2);
+  --card-accent-text: var(--color-pillar-2);
 }
 .card-square--3 {
-  --card-accent: var(--color-volet-3);
-  --card-accent-text: var(--color-volet-3);
+  --card-accent: var(--color-pillar-3);
+  --card-accent-text: var(--color-pillar-3);
 }
 
 .card-square::before {
@@ -569,10 +115,9 @@ body.cards-page {
   text-transform: uppercase;
 }
 
-/* Every value here is set explicitly: `.card-title` is an <h2>, so it would
-   otherwise inherit the submission-template's h2 rule above (a 14mm top
-   margin and a gradient underline). The underline is worth keeping - it just
-   has to be deliberate. */
+/* `.card-title` is an <h2> and sets every value it needs explicitly, rather
+   than leaning on a general heading rule - there isn't one in this file, and a
+   card's title has nothing in common with a document heading anyway. */
 .card-title {
   font-family: var(--font-display);
   font-weight: 700;
@@ -747,13 +292,13 @@ body.cards-page {
 }
 
 .cover-chip--1 {
-  --chip-color: var(--color-volet-1);
+  --chip-color: var(--color-pillar-1);
 }
 .cover-chip--2 {
-  --chip-color: var(--color-volet-2);
+  --chip-color: var(--color-pillar-2);
 }
 .cover-chip--3 {
-  --chip-color: var(--color-volet-3);
+  --chip-color: var(--color-pillar-3);
 }
 
 
