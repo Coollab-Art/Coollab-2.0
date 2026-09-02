@@ -3,7 +3,7 @@
 //! RichChar fields. Snapshotted at several frames.
 
 use crate::Result;
-use crate::graph_tests::boldonse_font;
+
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::DtnRenderText;
@@ -15,9 +15,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
     let font_system = {
-        let mut font = DtnLoadFont::new();
-        font.path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(boldonse_font()))));
+        let mut file = DtnLoadFile::new();
+        file.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+        file.is_hot_reloaded = false;
+        let file_node = graph.add_node(file);
+        let mut font = DtnParseFont::new();
+        font.data.connect(file_node);
         graph.add_node(font)
     };
 

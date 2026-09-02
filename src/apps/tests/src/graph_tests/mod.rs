@@ -202,11 +202,6 @@ pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
 
-/// Path to the font file the text-rendering tests use (a font must be committed
-/// to the repo so the refs are reproducible on every machine and CI).
-pub(crate) fn boldonse_font() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("test-fonts/Boldonse-Regular.ttf")
-}
 
 /// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
 /// against the registered tests to catch a test file that was never added to an

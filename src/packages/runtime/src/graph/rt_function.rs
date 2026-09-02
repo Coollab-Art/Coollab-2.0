@@ -1,6 +1,6 @@
 use crate::graph::gpu_context::OpInputs;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpIndexBuffer, OpLoadFont, OpMathExpression,
+    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpIndexBuffer, OpParseFont, OpParseString, OpMathExpression,
     OpPerChannel, OpResizeImage, OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVertexBuffer,
     OpVideoPlayer,
 };
@@ -215,7 +215,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::MathExpression(desc) => Box::new(OpMathExpression::new(desc)?),
         OperationDesc::FloatToText(desc) => Box::new(desc.clone()),
         OperationDesc::TextTemplate(desc) => Box::new(OpTextTemplate::new(desc)?),
-        OperationDesc::LoadFont(desc) => Box::new(OpLoadFont::new(desc)),
+        OperationDesc::ParseFont(desc) => Box::new(OpParseFont::new(desc)),
+        OperationDesc::ParseString(desc) => Box::new(desc.clone()),
         OperationDesc::PlainTextToRichText(desc) => Box::new(desc.clone()),
         OperationDesc::MarkdownToRichText(desc) => Box::new(desc.clone()),
         OperationDesc::AnimateTextFall(desc) => Box::new(desc.clone()),

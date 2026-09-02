@@ -15,7 +15,7 @@ pub use super::image::OpResizeImageDesc;
 pub use super::op_switcher::OpSwitcherDesc;
 pub use super::text::{
     OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc, OpFloatToTextDesc,
-    OpGenerateGlyphAtlasDesc, OpLoadFontDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc,
+    OpGenerateGlyphAtlasDesc, OpParseFontDesc, OpParseStringDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc,
     OpShapeTextDesc, OpTextMesherDesc, OpTextTemplateDesc,
 };
 pub use super::value::OpMathExpressionDesc;
@@ -50,7 +50,8 @@ pub enum OperationDesc {
     MathExpression(OpMathExpressionDesc),
     FloatToText(OpFloatToTextDesc),
     TextTemplate(OpTextTemplateDesc),
-    LoadFont(OpLoadFontDesc),
+    ParseFont(OpParseFontDesc),
+    ParseString(OpParseStringDesc),
     PlainTextToRichText(OpPlainTextToRichTextDesc),
     MarkdownToRichText(OpMarkdownToRichTextDesc),
     AnimateTextFall(OpAnimateTextFallDesc),
@@ -103,7 +104,8 @@ impl OperationDesc {
             OperationDesc::MathExpression(desc) => desc.label.as_deref(),
             OperationDesc::FloatToText(desc) => desc.label.as_deref(),
             OperationDesc::TextTemplate(desc) => desc.label.as_deref(),
-            OperationDesc::LoadFont(desc) => desc.label.as_deref(),
+            OperationDesc::ParseFont(desc) => desc.label.as_deref(),
+            OperationDesc::ParseString(desc) => desc.label.as_deref(),
             OperationDesc::PlainTextToRichText(desc) => desc.label.as_deref(),
             OperationDesc::MarkdownToRichText(desc) => desc.label.as_deref(),
             OperationDesc::AnimateTextFall(desc) => desc.label.as_deref(),
@@ -160,7 +162,8 @@ impl OperationDesc {
             | OperationDesc::MathExpression(_)
             | OperationDesc::FloatToText(_)
             | OperationDesc::TextTemplate(_)
-            | OperationDesc::LoadFont(_)
+            | OperationDesc::ParseFont(_)
+            | OperationDesc::ParseString(_)
             | OperationDesc::PlainTextToRichText(_)
             | OperationDesc::MarkdownToRichText(_)
             | OperationDesc::AnimateTextFall(_)
@@ -216,7 +219,8 @@ impl OperationDesc {
             OperationDesc::MathExpression(desc) => desc.inputs(),
             OperationDesc::FloatToText(desc) => desc.inputs(),
             OperationDesc::TextTemplate(desc) => desc.inputs(),
-            OperationDesc::LoadFont(desc) => desc.inputs(),
+            OperationDesc::ParseFont(desc) => desc.inputs(),
+            OperationDesc::ParseString(desc) => desc.inputs(),
             OperationDesc::PlainTextToRichText(desc) => desc.inputs(),
             OperationDesc::MarkdownToRichText(desc) => desc.inputs(),
             OperationDesc::AnimateTextFall(desc) => desc.inputs(),

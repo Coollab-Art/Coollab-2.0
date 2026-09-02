@@ -3,18 +3,18 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Loads a font file into a shared font system. An empty path means "use the
+/// Parses a font file into a shared font system. Empty bytes means "use the
 /// system fonts".
 #[derive(Debug, Clone, DataNode)]
-pub struct DtnLoadFont {
+pub struct DtnParseFont {
     pub label: Option<String>,
-    pub path: InputPin<DtyPath>,
+    pub data: InputPin<DtyBytes>,
 }
 
-impl DtnLoadFont {
+impl DtnParseFont {
     pub fn new() -> Self {
         Self::default()
     }
 }
 
-impl_ir_node!(DtnLoadFont => FontSystem, LoadFont);
+impl_ir_node!(DtnParseFont => FontSystem, ParseFont);

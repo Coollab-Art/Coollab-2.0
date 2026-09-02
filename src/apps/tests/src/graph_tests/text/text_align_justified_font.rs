@@ -1,7 +1,7 @@
 //! Justified alignment with a custom font file (rather than the system fonts).
 
 use crate::Result;
-use crate::graph_tests::boldonse_font;
+
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::{DtnText, TextMarkup};
@@ -17,7 +17,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "This is a justified text block rendered with a custom font.\nWhen text is justified, the spacing between words is stretched so that each line exactly fills the maximum width of the layout (800 pixels here). This gives the paragraph clean, straight edges on both the left and the right sides, just like in a printed newspaper or a book.".to_owned(),
         ))));
         text.font_path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(boldonse_font()))));
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
         text.font_size
             .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
         text.color

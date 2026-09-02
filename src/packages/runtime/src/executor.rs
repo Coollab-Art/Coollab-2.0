@@ -495,7 +495,8 @@ fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration>
         | OperationDesc::AnimateTextRotate(_)
         | OperationDesc::AnimateTextScale(_)
         | OperationDesc::VideoPlayer(_)
-        | OperationDesc::LoadFont(_)
+        | OperationDesc::ParseFont(_)
+        | OperationDesc::ParseString(_)
         | OperationDesc::ShapeText(_)
         | OperationDesc::GenerateGlyphAtlas(_)
         | OperationDesc::TextMesher(_) => None,

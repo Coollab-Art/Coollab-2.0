@@ -35,6 +35,9 @@ impl Operation for OpLoadFileDesc {
         let Value::Path(path) = value else {
             return Err(format!("LoadFile path pin fed by non-Path value {value:?}").into());
         };
+        if path.raw().as_os_str().is_empty() {
+            return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
+        }
         let canonical_path = path.canonical()?;
         let bytes = std::fs::read(canonical_path).map_err(|e| {
             format!(
