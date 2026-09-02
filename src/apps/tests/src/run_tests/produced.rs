@@ -38,7 +38,7 @@ pub(super) fn produce_up_to_target_frame(
     benchmark: bool,
 ) -> Result<(Produced, Option<Duration>)> {
     let advance = |runtime: &mut Runtime, blackboard: &mut Blackboard| -> Result<()> {
-        runtime.update_variables(blackboard);
+        runtime.update_variables(blackboard)?;
         match render_size {
             Some(render_size) => {
                 runtime.render(blackboard, render_size)?;
@@ -56,7 +56,7 @@ pub(super) fn produce_up_to_target_frame(
         *current_frame += 1;
     }
 
-    runtime.update_variables(blackboard);
+    runtime.update_variables(blackboard)?;
     let start = benchmark.then(Instant::now);
     let produced = match render_size {
         Some(render_size) => {
@@ -188,11 +188,22 @@ pub(super) fn compare_with_reference(
     min_ssim: f64,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
+    // What we produced, saved under `-new`. Written whatever happens next, so a
+    // missing reference still leaves the render to look at - it is the one failure
+    // with nothing to compare against, and re-running in `--preview` just to see it
+    // would render it a second time.
+    let dump_produced = |tmp_files_created: &mut HashSet<OsString>| -> Result<()> {
+        let new_name = format!("{tmp_file_stem}-new.{}", produced.extension());
+        produced.write_to(&tmp_dir.join(&new_name))?;
+        tmp_files_created.insert(new_name.into());
+        Ok(())
+    };
+
     let failure = match produced {
         Produced::Image { cpu_image, .. } => {
             let reference_image = match image::open(reference_path) {
                 Ok(image) => image,
-                Err(_) => return TestOutcome::MissingReference,
+                Err(_) => return missing_reference(dump_produced(tmp_files_created)),
             };
             let comparison = match compare_images(cpu_image, &reference_image.to_rgba8(), min_ssim)
             {
@@ -208,7 +219,7 @@ pub(super) fn compare_with_reference(
         }
         Produced::Text(text) => {
             let Ok(reference_text) = std::fs::read_to_string(reference_path) else {
-                return TestOutcome::MissingReference;
+                return missing_reference(dump_produced(tmp_files_created));
             };
             // Exact: text has no tolerance to spend, and a graph that formats its
             // own output has already made every rounding choice there is to make.
@@ -219,27 +230,31 @@ pub(super) fn compare_with_reference(
         }
     };
 
-    // Save what we produced and copy the reference beside it, so the two can be
-    // diffed - and so a failure is findable by browsing `tmp/`.
-    let new_name = format!("{tmp_file_stem}-new.{}", produced.extension());
-    let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
-    let new_path = tmp_dir.join(&new_name);
-    let reference_copy_path = tmp_dir.join(&reference_copy_name);
-
-    if let Err(e) = produced.write_to(&new_path) {
+    // Copy the reference beside what we produced, so the two can be diffed - and so
+    // a failure is findable by browsing `tmp/`.
+    if let Err(e) = dump_produced(tmp_files_created) {
         return TestOutcome::Failed(e.to_string());
     }
+    let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
+    let reference_copy_path = tmp_dir.join(&reference_copy_name);
     if let Err(e) = std::fs::copy(reference_path, &reference_copy_path) {
         return TestOutcome::Failed(format!(
             "Failed to copy the reference to '{}': {e}",
             reference_copy_path.display()
         ));
     }
-
-    tmp_files_created.insert(new_name.into());
     tmp_files_created.insert(reference_copy_name.into());
 
     TestOutcome::Failed(failure)
+}
+
+/// A failed dump outranks the missing reference: there is no point pointing the dev
+/// at `tmp/` for a render that never landed there.
+fn missing_reference(dump: Result<()>) -> TestOutcome {
+    match dump {
+        Ok(()) => TestOutcome::MissingReference,
+        Err(e) => TestOutcome::Failed(e.to_string()),
+    }
 }
 
 /// How two snapshots differ, spelled for the failure line: both in full when they

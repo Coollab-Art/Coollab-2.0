@@ -16,7 +16,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBindGroup};
 use runtime::operations::wgpu;
 use std::collections::{HashMap, HashSet};
-use utils::Result;
+use utils::{Result, internal};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
@@ -281,8 +281,7 @@ fn sort_inputs_to_destinations(
                 .push(pin);
         } else {
             // `reflect` built every pin from this same reflected interface.
-            debug_assert!(false, "pin '{}' matches no shader entry", pin.name);
-            return Err(format!("pin '{}' matches no shader entry", pin.name).into());
+            return Err(internal!("pin '{}' matches no shader entry", pin.name));
         }
     }
     Ok((entries_per_group, ubo_field_pins))

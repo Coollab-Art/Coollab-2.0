@@ -9,7 +9,58 @@ struct Camera {
 
 // {LIGHT_BINDINGS}
 
+@group(0) @binding(5) var t_irradiance: texture_2d<f32>;
+@group(0) @binding(6) var s_irradiance: sampler;
 
+@group(0) @binding(7) var t_prefiltered_0: texture_2d<f32>;
+@group(0) @binding(8) var t_prefiltered_1: texture_2d<f32>;
+@group(0) @binding(9) var t_prefiltered_2: texture_2d<f32>;
+@group(0) @binding(10) var t_prefiltered_3: texture_2d<f32>;
+@group(0) @binding(11) var t_prefiltered_4: texture_2d<f32>;
+@group(0) @binding(12) var s_prefiltered: sampler;
+
+@group(0) @binding(13) var t_brdf_lut: texture_2d<f32>;
+@group(0) @binding(14) var s_brdf_lut: sampler;
+
+@group(0) @binding(15) var t_ao: texture_2d<f32>;
+@group(0) @binding(16) var s_ao: sampler;
+
+fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
+    let r_scaled = clamp(roughness, 0.0, 1.0) * 4.0;
+    let idx = i32(floor(r_scaled));
+    let frac = r_scaled - f32(idx);
+    
+    var c0 = vec3<f32>(0.0);
+    var c1 = vec3<f32>(0.0);
+    
+    // Sample lower level
+    if (idx <= 0) {
+        c0 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 1) {
+        c0 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 2) {
+        c0 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 3) {
+        c0 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    } else {
+        c0 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+    }
+    
+    // Sample upper level
+    if (idx < 0) {
+        c1 = textureSampleLevel(t_prefiltered_0, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 0) {
+        c1 = textureSampleLevel(t_prefiltered_1, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 1) {
+        c1 = textureSampleLevel(t_prefiltered_2, s_prefiltered, uv, 0.0).rgb;
+    } else if (idx == 2) {
+        c1 = textureSampleLevel(t_prefiltered_3, s_prefiltered, uv, 0.0).rgb;
+    } else {
+        c1 = textureSampleLevel(t_prefiltered_4, s_prefiltered, uv, 0.0).rgb;
+    }
+    
+    return mix(c0, c1, frac);
+}
 
 @fragment
 fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
@@ -34,14 +85,31 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
 
     let F0 = mix(vec3<f32>(0.04), albedo, metallic);
 
-    // Lighting Evaluation
+    // Direct Lighting Evaluation
     var Lo = vec3<f32>(0.0);
     
     // {LIGHT_EVALUATION}
     
-    // Basic ambient for now
-    let ambient = vec3<f32>(0.03) * albedo;
+    // Image-Based Lighting (IBL)
+    let uv_n = directionToEquirectangularUV(n);
+    let irradiance = textureSampleLevel(t_irradiance, s_irradiance, uv_n, 0.0).rgb;
     
+    let F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+    let kD_ibl = (vec3<f32>(1.0) - F_ibl) * (1.0 - metallic);
+    let diffuse_ibl = kD_ibl * irradiance * albedo;
+    
+    let R = reflect(-V, n);
+    let uv_r = directionToEquirectangularUV(R);
+    let prefiltered_color = sample_prefiltered(uv_r, roughness);
+    let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
+    let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);
+    
+    let baked_ao = world_pos_tex.w;
+    let ssao_val = textureLoad(t_ao, tc, 0).r;
+    let ao_val = baked_ao * ssao_val;
+    
+    let spec_occlusion = saturate(pow(NdotV + ao_val, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao_val);
+    let ambient = diffuse_ibl * ao_val + specular_ibl * spec_occlusion;
     let linear_color = Lo + ambient;
     
     // Output linear HDR color

@@ -66,20 +66,11 @@ impl OpIndexBufferDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpIndexBuffer {
-    desc: OpIndexBufferDesc,
-}
+pub type OpIndexBuffer = OpIndexBufferDesc;
 
-impl OpIndexBuffer {
-    pub fn new(desc: &OpIndexBufferDesc) -> Self {
-        Self { desc: desc.clone() }
-    }
-}
-
-impl Operation for OpIndexBuffer {
+impl Operation for OpIndexBufferDesc {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("IndexBuffer")
+        self.label.as_deref().unwrap_or("IndexBuffer")
     }
 
     #[instrument(skip(ctx))]
@@ -88,15 +79,15 @@ impl Operation for OpIndexBuffer {
             .wgpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: self.desc.label.as_deref(),
-                contents: self.desc.data.bytes(),
+                label: self.label.as_deref(),
+                contents: self.data.bytes(),
                 usage: wgpu::BufferUsages::INDEX,
             });
 
         Ok(vec![Data::IndexBuffer(IndexBufferData {
             buffer,
-            index_count: self.desc.data.count(),
-            format: self.desc.data.format(),
+            index_count: self.data.count(),
+            format: self.data.format(),
         })])
     }
 

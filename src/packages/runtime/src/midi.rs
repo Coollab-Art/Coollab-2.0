@@ -281,7 +281,7 @@ fn apply_action(
     match action {
         MidiAction::SetValue { variable_id, value } => {
             if let Some(named_variable) = blackboard.get_mut(variable_id) {
-                named_variable.value.set_value(value);
+                named_variable.value.set_value(value)?;
             }
             Ok(())
         }

@@ -1,7 +1,8 @@
-//! Which reference files *should* exist, and what to do about ones that
-//! shouldn't. The naming contract itself lives on `TestDef`.
+//! Which reference files *should* exist, whether the ones that do can be used,
+//! and what to do about ones that shouldn't. The naming contract itself lives on
+//! `TestDef`.
 //!
-//! Everything here matches on the **stem**, never the file name: a test's
+//! The *set* checks match on the **stem**, never the file name: a test's
 //! extension follows what its graph outputs (`.png` for an image, `.txt` for a
 //! string), and that is only knowable by building the test's node - which these
 //! checks run over every test without doing, since building one can mean a
@@ -33,6 +34,19 @@ fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
                 .iter()
                 .map(move |&frame| (variant_index, frame))
         })
+}
+
+/// Whether a reference can be read back, which is not the same as it existing -
+/// the two disagree on a truncated or corrupt file. An *empty* `.txt` is a
+/// legitimate snapshot, so emptiness stays usable. Must accept exactly what the
+/// comparison accepts, or the two deadlock; `158-Test Sources.md` says why.
+pub fn reference_is_usable(path: &Path, output: TestOutput) -> bool {
+    match output {
+        // Header only - enough to tell a damaged PNG from a decodable one, without
+        // paying a full decode for every reference of every test.
+        TestOutput::Image => image::image_dimensions(path).is_ok(),
+        TestOutput::Text => std::fs::read_to_string(path).is_ok(),
+    }
 }
 
 /// Deletes this test's refs whose variant/frame no longer exists, so removed
@@ -148,4 +162,38 @@ fn file_stem(file_name: &str) -> &str {
     file_name
         .rsplit_once('.')
         .map_or(file_name, |(stem, _)| stem)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--create-refs`' whole ability to repair a set rests on a damaged PNG being
+    /// distinguishable from a valid one *without* decoding it, which is a property
+    /// of the `image` crate rather than of our code - hence pinned here. And on an
+    /// empty text snapshot staying legal, which is a property of ours.
+    #[test]
+    fn a_damaged_reference_is_not_usable() {
+        let dir = std::env::temp_dir().join(format!("coollab-refs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let absent = dir.join("absent.png");
+        assert!(!reference_is_usable(&absent, TestOutput::Image));
+        assert!(!reference_is_usable(&absent, TestOutput::Text));
+
+        let truncated = dir.join("truncated.png");
+        std::fs::write(&truncated, []).unwrap();
+        assert!(!reference_is_usable(&truncated, TestOutput::Image));
+
+        let valid = dir.join("valid.png");
+        image::RgbaImage::new(2, 2).save(&valid).unwrap();
+        assert!(reference_is_usable(&valid, TestOutput::Image));
+
+        // An empty snapshot is a legitimate one - a graph may well output "".
+        let empty_text = dir.join("empty.txt");
+        std::fs::write(&empty_text, []).unwrap();
+        assert!(reference_is_usable(&empty_text, TestOutput::Text));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

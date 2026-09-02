@@ -1,0 +1,22 @@
+/* Mirrors HoverImage.module.css - same resting/hover border treatment, so a
+   video sits in a row of images without looking like a different kind of thing. */
+.wrap {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-mid);
+  line-height: 0;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.wrap:hover {
+  border-color: rgb(var(--card-brand-rgb));
+}
+
+.video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+}

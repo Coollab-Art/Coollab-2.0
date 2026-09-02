@@ -11,8 +11,8 @@
     "variables": {
       "target": [0, 3.8, 0], // [x, y, z]
       "orbit": [20, 0, 90], // [radius, theta, phi]
-      // "renderSkybox": true,
-      // "lighting": "src/model_tests/spot1Lux.hdr"
+      "render_skybox": true,
+      "lighting": "src/model_tests/spot1Lux.hdr"
     }
   }
 ]

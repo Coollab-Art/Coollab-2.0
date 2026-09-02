@@ -19,8 +19,8 @@ impl OpFrameHistoryWriteDesc {
     }
 }
 
-// Stateless: the ring lives in the `RtFunction`'s `FrameHistoryStore`, reached
-// through the context - the op holds no runtime state beyond the desc.
+/// The ring lives in the `RtFunction`'s `FrameHistoryStore`, reached through the
+/// context.
 pub type OpFrameHistoryWrite = OpFrameHistoryWriteDesc;
 
 impl Operation for OpFrameHistoryWrite {

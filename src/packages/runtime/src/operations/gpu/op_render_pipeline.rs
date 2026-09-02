@@ -42,8 +42,6 @@ impl OpRenderPipelineDesc {
     }
 }
 
-/// Stateless: the op holds no runtime state beyond the descriptor (shaders and
-/// layouts arrive through pins), so it *is* the desc. See `91-IrNode Unification.md`.
 pub type OpRenderPipeline = OpRenderPipelineDesc;
 
 impl Operation for OpRenderPipeline {

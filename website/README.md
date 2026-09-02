@@ -107,13 +107,14 @@ The hover border color always comes from `rgb(var(--card-brand-rgb))`.
 
 ### Border thickness
 
-Default is `1px`. Bump to `2-3px` only when the image inside is bright/saturated enough that a thin border doesn't read against the edge — e.g. announcement images with their baked-in gradient overlay use 3px (see `.imageLarge .imageHoverWrap` in [src/components/TextBlock.module.css](src/components/TextBlock.module.css)).
+Default is `1px`. Bump to `2-3px` only when the image inside is bright/saturated enough that a thin border doesn't read against the edge — e.g. announcement images with their baked-in gradient overlay use 2px (see `.featured .imageHoverWrap` in [src/components/TextBlock.module.css](src/components/TextBlock.module.css)).
 
 ### Image hover treatments
 
 For card-like images on the site, wrap the `<img>` in an `overflow: hidden` div with rounded corners. The div carries `coollab-card-fancy` + (optionally) `coollab-hover-border`. Existing wrappers worth reusing:
 
 - **`<HoverImage>`** — for big page images. Has `accentColor` prop.
+- **`<HoverVideo>`** — a video that behaves like a still until hovered: rests paused on its first frame, plays on hover, and pauses again *exactly where it got to*, so the next hover carries on. Same border treatment as `HoverImage`, and it pauses itself when scrolled out of view. Use it instead of an animated GIF: a GIF's playback position isn't reachable from the DOM (it can't be paused, and a hidden one keeps running, so it jumps on the second hover), and the video is ~20x smaller. Encode with `ffmpeg` from a frame sequence: `cargo xtask preview --ping-pong --out <dir-with-no-extension>` writes numbered PNGs, already holding each turning point so the sweep settles before reversing. Its `--fps` is the clock rate as well as the playback rate, so encode at the same number you passed. It has no `startTime` — the resting frame is the clip's first frame, deliberately (see the gotcha below).
 - **`<TextBlock>`** — image + text row, used in the announcement and the Contribute pages. Has `accentColor`, `large`, `gradientOverlay`, `bare` props. `bare` skips the wrapper for non-square logos.
 - **`<BlogCard>`** — blog list card. Shared between `BlogListPage` and `BlogTagsPostsPage`.
 
@@ -146,6 +147,8 @@ The global `.markdown img { border-radius: var(--radius-mid) }` rule adds rounde
 
 The announcement post passes `large featured` together; Contribute pages pass neither. They could be used separately if a future page wants only one effect.
 
+`media` is the escape hatch for an image slot that isn't one plain picture — several of them side by side, or a `<HoverVideo>`. It takes a node, lays the children out in a row that shares the column equally (so two squares always fit however narrow it gets), and adds no hover wrapper of its own, since whatever you pass brings its own. `imgSrc` is ignored when it's set. The ISF post's transitions section is the example.
+
 **The first child of a TextBlock must be the section heading** (a markdown `##`). The component splits it out of the children into its own CSS grid area so the layout can reorder per breakpoint (desktop: image beside title-over-body; mobile: title, then image, then body). It must stay a *markdown* heading — not a prop — so it keeps feeding the right-sidebar TOC, gets a real anchor, and stays visible to Docusaurus's broken-anchor check.
 
 ### CSS modules vs custom.css
@@ -161,6 +164,9 @@ The announcement post passes `large featured` together; Contribute pages pass ne
 - **`displayed_sidebar: null`, not `false`** - frontmatter to hide the sidebar entirely uses YAML null. Also disables pagination as a side-effect.
 - **`docItemCol` clamps content to 75% width** - our [src/theme/DocItem/Layout/](src/theme/DocItem/Layout/) swizzle applies `.docItemCol` (max-width 75%) whenever `hide_table_of_contents` isn't true, even on pages with no headings (no right TOC). Result: empty gap on the right. Per-page workaround: `hide_table_of_contents: true` in the frontmatter. Cleaner fix would be to change the swizzle condition so the clamp only applies when a TOC actually renders.
 - **Cross-origin downloads must not use `target="_blank"`** - use `<LinkDownload>` (a plain `<a href download>`), not `<LinkExternal>`. The browser respects GitHub's `Content-Disposition: attachment` and downloads in-place from the same tab. `target="_blank"` opens a new tab to start the download then auto-closes it - a visible flash. See `post-mortems/76-Website Deploy.md`.
+- **A row-spanning grid item inflates the rows it spans, which moves gaps around** - if an item spans two rows and is taller than their content, grid distributes the leftover height *into* those rows; `align-items: center` then centres each row's content inside its now-oversized track, so the visual gap between them grows with the slack. That is why `TextBlock`'s title-to-body gap used to change per block. Fix: empty `1fr` spacer rows above and below the pair, so the slack lands there and the content rows stay at content height. See `170-Hover Video Previews.md`.
+- **An `auto` grid track will not shrink below its content; `minmax(0, auto)` will** - so `1fr auto` lets the `auto` side win every squeeze and the `1fr` side collapse. When the text must stay readable, floor *it* and let the images give: `minmax(var(--text-min-width), 1fr) minmax(0, auto)`.
+- **Don't seek a `<video>` to a resting frame on load - encode it to start there** - `currentTime = x` on `loadedmetadata` races the metadata, and served from cache that event has usually already fired before React can attach a handler, so the video sits on frame 0 instead. There is no reliable event to wait for. Export the clip beginning on the frame you want shown; to show two different resting frames of one transition, export it twice with `startImage`/`endImage` swapped. See `170-Hover Video Previews.md`.
 - **`box-shadow` desyncs from transforms** - `box-shadow` is rendered from the layout box, not the visual transformed box. When an element is scaled or translated on hover, the shadow stays at the original position/size. Use `filter: drop-shadow()` instead — it follows the visual.
 - **`.markdown img { border-radius }` leaks into card images** - the global rule from `custom.css` rounds every `<img>` inside markdown content. If you wrap an image in a clipped/rounded card wrapper, also reset the image's own `border-radius: 0` via a 2-class selector to outrank `.markdown img`.
 - **CSS modules override shared transitions** - the `transition` property doesn't merge across rules — last wins. CSS modules load after `custom.css`, so a module rule declaring `transition` on the same element kills the shared `.coollab-card-fancy` transition. Either include the full transition list in the module, or don't declare `transition` locally at all.

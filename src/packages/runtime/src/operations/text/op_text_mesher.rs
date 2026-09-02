@@ -37,7 +37,6 @@ impl OpTextMesherDesc {
     }
 }
 
-/// Stateless: each frame's geometry follows from the pins.
 pub type OpTextMesher = OpTextMesherDesc;
 
 impl Operation for OpTextMesher {

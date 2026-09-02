@@ -189,14 +189,16 @@ fn test_folder(layout: &KindLayout, dir: &Path, group: &str) -> Result<Discovere
             .into());
         }
 
-        if file_stem(entry)? != layout.entry_stem {
+        let file_name = entry.file_name().unwrap_or_default().to_string_lossy();
+        let expected_prefix = format!("{}.", layout.entry_stem);
+        // We only check the prefix to support for certain file formats like Ogre that force .mesh.xml extensions
+        if !file_name.starts_with(&expected_prefix) {
             return Err(format!(
                 "The test folder '{name}' holds '{}', but a test folder's entry file is always \
-                 named '{}.{}'. The folder name is the test's identity; a fixed file name inside \
+                 named '{}.<ext>'. The folder name is the test's identity; a fixed file name inside \
                  it is what keeps a rename from having to touch two places.",
                 display_relative_path(entry),
                 layout.entry_stem,
-                extension(entry).unwrap_or_default(),
             )
             .into());
         }

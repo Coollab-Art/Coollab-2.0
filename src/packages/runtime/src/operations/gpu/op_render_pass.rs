@@ -59,13 +59,7 @@ impl OpRenderPassDesc {
         }
         inputs
     }
-}
 
-/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
-/// arrives through a pin each frame), so it *is* the desc. See `91-IrNode Unification.md`.
-pub type OpRenderPass = OpRenderPassDesc;
-
-impl OpRenderPassDesc {
     /// Runs the pass and returns the written-to images: one per color attachment
     /// (in pin order), then the depth image if present. Each is a private deep
     /// copy of the image that arrived through the attachment pin - the pass
@@ -327,6 +321,8 @@ impl OpRenderPassDesc {
         })
     }
 }
+
+pub type OpRenderPass = OpRenderPassDesc;
 
 impl Operation for OpRenderPass {
     fn label(&self) -> &str {

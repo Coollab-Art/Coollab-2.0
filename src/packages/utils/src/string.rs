@@ -1,3 +1,10 @@
+/// `"s"` unless `count` is exactly 1, for interpolating straight after a noun:
+/// `format!("{count} reference{}", plural_suffix(count))`. Generic so a `u32` count
+/// needs no cast at the call site.
+pub fn plural_suffix<T: PartialEq + From<u8>>(count: T) -> &'static str {
+    if count == T::from(1) { "" } else { "s" }
+}
+
 /// True if `s` is snake_case: only lowercase ASCII letters, digits and underscores,
 /// and no double underscore. A single leading or trailing underscore is fine.
 pub fn is_snake_case(s: &str) -> bool {

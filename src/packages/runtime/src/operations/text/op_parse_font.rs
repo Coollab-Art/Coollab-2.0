@@ -40,7 +40,10 @@ impl Operation for OpParseFont {
         if self.font_system.is_none() {
             let mut db = cosmic_text::fontdb::Database::new();
             if bytes.is_empty() {
-                db.load_font_data(include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf").to_vec());
+                db.load_font_data(
+                    include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf")
+                        .to_vec(),
+                );
             } else {
                 db.load_font_data(bytes.to_vec());
             }

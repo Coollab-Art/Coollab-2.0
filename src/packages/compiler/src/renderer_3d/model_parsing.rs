@@ -35,12 +35,21 @@ pub struct PbrMaterial {
     pub metallic_roughness_texture: Option<TextureInfo>,
     pub normal_texture: Option<TextureInfo>,
     pub emissive_texture: Option<TextureInfo>,
+    pub occlusion_texture: Option<TextureInfo>,
 
     pub unlit: bool,
     pub double_sided: bool,
     pub is_masked: bool,
     pub is_transparent: bool,
+    pub has_transmission: bool,
+    pub transmission_factor: f32,
+    pub ior: f32,
+    pub thickness_factor: f32,
+    pub attenuation_distance: f32,
+    pub attenuation_color: [f32; 3],
+    
     pub alpha_cutoff: f32,
+    pub occlusion_strength: f32,
 }
 
 trait GltfMaterialExt {
@@ -59,11 +68,20 @@ impl GltfMaterialExt for asset_importer::Material {
     }
 
     fn is_transparent(&self) -> bool {
-        self.get_string_property_str("$mat.gltf.alphaMode")
+        let is_blend = self.get_string_property_str("$mat.gltf.alphaMode")
             .ok()
             .flatten()
             .as_deref()
-            == Some("BLEND")
+            == Some("BLEND");
+            
+        let has_transmission = self.get_float_property_str("$mat.transmission.factor")
+            .ok()
+            .flatten()
+            .unwrap_or(0.0) > 0.0;
+            
+        let has_opacity = self.opacity().unwrap_or(1.0) < 1.0;
+        
+        is_blend || has_transmission || has_opacity
     }
 
     fn alpha_cutoff(&self) -> f32 {
@@ -85,11 +103,19 @@ impl Default for PbrMaterial {
             metallic_roughness_texture: None,
             normal_texture: None,
             emissive_texture: None,
+            occlusion_texture: None,
             unlit: false,
             double_sided: false,
             is_masked: false,
             is_transparent: false,
+            has_transmission: false,
+            transmission_factor: 0.0,
+            ior: 1.5,
+            thickness_factor: 0.0,
+            attenuation_distance: f32::INFINITY,
+            attenuation_color: [1.0, 1.0, 1.0],
             alpha_cutoff: 0.5,
+            occlusion_strength: 1.0,
         }
     }
 }
@@ -142,7 +168,7 @@ fn extract_texture(
     } else {
         // External texture
         let parent_dir = model_path.parent().unwrap_or_else(|| Path::new(""));
-        let decoded_path = path_str.replace("%20", " ");
+        let decoded_path = path_str.replace("%20", " ").replace('\\', "/");
         TextureSource::File(parent_dir.join(&decoded_path))
     };
 
@@ -197,6 +223,25 @@ pub struct ModelData {
     pub lights: Vec<LightData>,
 }
 
+impl ModelData {
+    pub fn bounding_box(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        let mut min = glam::Vec3::splat(f32::MAX);
+        let mut max = glam::Vec3::splat(f32::MIN);
+        let mut has_vertices = false;
+
+        for mesh in &self.meshes {
+            for &[x, y, z] in mesh.positions.as_chunks::<3>().0 {
+                let v = glam::Vec3::new(x, y, z);
+                min = min.min(v);
+                max = max.max(v);
+                has_vertices = true;
+            }
+        }
+
+        has_vertices.then_some((min, max))
+    }
+}
+
 pub fn parse_model(path: &Path) -> Result<ModelData, String> {
     let scene = asset_importer::Scene::from_file_with_flags(
         path,
@@ -205,7 +250,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             | asset_importer::postprocess::PostProcessSteps::PRE_TRANSFORM_VERTICES
             | asset_importer::postprocess::PostProcessSteps::GEN_NORMALS
             | asset_importer::postprocess::PostProcessSteps::FIX_INFACING_NORMALS
-            | asset_importer::postprocess::PostProcessSteps::FLIP_UVS,
+            | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
+            | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
     )
     .map_err(|e| format!("Failed to import model: {e}"))?;
 
@@ -299,6 +345,14 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
                 let opacity = mat.opacity().unwrap_or(1.0);
                 pbr_mat.base_color = [diffuse.x, diffuse.y, diffuse.z, opacity];
             }
+            pbr_mat.transmission_factor = mat.get_float_property_str("$mat.transmission.factor").ok().flatten().unwrap_or(0.0);
+            pbr_mat.has_transmission = pbr_mat.transmission_factor > 0.0;
+            pbr_mat.ior = mat.get_float_property_str("$mat.refracti").ok().flatten().unwrap_or(1.5);
+            pbr_mat.thickness_factor = mat.get_float_property_str("$mat.volume.thicknessFactor").ok().flatten().unwrap_or(0.0);
+            pbr_mat.attenuation_distance = mat.get_float_property_str("$mat.volume.attenuationDistance").ok().flatten().unwrap_or(f32::INFINITY);
+            if let Some(color) = mat.get_color_property_str("$mat.volume.attenuationColor").ok().flatten() {
+                pbr_mat.attenuation_color = [color.x, color.y, color.z];
+            }
 
             pbr_mat.metallic = mat.metallic_factor().unwrap_or(0.0);
 
@@ -346,6 +400,16 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             pbr_mat.emissive_texture =
                 extract_texture(&scene, &mat, TextureType::EmissionColor, path)
                     .or_else(|| extract_texture(&scene, &mat, TextureType::Emissive, path));
+            pbr_mat.occlusion_texture =
+                extract_texture(&scene, &mat, TextureType::Ambient, path)
+                    .or_else(|| extract_texture(&scene, &mat, TextureType::Lightmap, path));
+            // Assimp doesn't seem to expose occlusion strength directly on the material via a standard accessor,
+            // but for glTF we can try reading it from the custom property. It usually defaults to 1.0.
+            pbr_mat.occlusion_strength = mat
+                .get_float_property_str("$mat.gltf.occlusionStrength")
+                .ok()
+                .flatten()
+                .unwrap_or(1.0);
         }
 
         parsed_meshes.push(MeshData {

@@ -30,30 +30,21 @@ impl OpResizeImageDesc {
 // ideally it would use the shared encoder when doing GPU work. This requires rethinking
 // how encoders are shared across nodes.
 
-#[derive(Debug)]
-pub struct OpResizeImage {
-    desc: OpResizeImageDesc,
-}
+pub type OpResizeImage = OpResizeImageDesc;
 
-impl OpResizeImage {
-    pub fn new(desc: &OpResizeImageDesc) -> Self {
-        Self { desc: desc.clone() }
-    }
-}
-
-impl Operation for OpResizeImage {
+impl Operation for OpResizeImageDesc {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("ResizeImage")
+        self.label.as_deref().unwrap_or("ResizeImage")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
-            placement: ctx.resolve_enum(self.desc.behaviour.placement.from)?,
-            filter: ctx.resolve_enum(self.desc.behaviour.filter.from)?,
+            placement: ctx.resolve_enum(self.behaviour.placement.from)?,
+            filter: ctx.resolve_enum(self.behaviour.filter.from)?,
         };
         let target_size = {
-            let value = ctx.resolve_value(self.desc.target_size.from)?;
+            let value = ctx.resolve_value(self.target_size.from)?;
             let Value::ImageSize(size) = value else {
                 return Err(format!(
                     "ResizeImage target_size pin fed by non-ImageSize value {value:?} (compiler bug)"
@@ -65,7 +56,7 @@ impl Operation for OpResizeImage {
 
         // resolve_image gives us the GPU texture; pull the source ImageData so
         // `resized()` can take the fast GPU blit path.
-        let Data::Image(input_image) = ctx.resolve_data(self.desc.image.from)? else {
+        let Data::Image(input_image) = ctx.resolve_data(self.image.from)? else {
             return Err("ResizeImage node: input is not an image".into());
         };
 
@@ -82,6 +73,6 @@ impl Operation for OpResizeImage {
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.desc.inputs())
+        ctx.version_from_inputs(&self.inputs())
     }
 }

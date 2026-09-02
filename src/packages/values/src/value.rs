@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are `ShaderType`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use utils::{Error, Result};
+use utils::{Error, Result, internal};
 
 use crate::val_bool::*;
 use crate::val_color::*;
@@ -140,17 +140,20 @@ macro_rules! define_value_types {
                 }
             }
 
-            /// Keeps the existing metadata intact.
-            pub fn set_value(&mut self, new_value: &Value) {
+            /// Keeps the existing metadata intact. Errors when the new value's
+            /// variant isn't the current one.
+            pub fn set_value(&mut self, new_value: &Value) -> Result<()> {
                 match (self, new_value) {
                     $((Self::$variant(value, _), Value::$variant(new)) => *value = new.clone(),)*
-                    _ => {
-                        debug_assert!(
-                            false,
-                            "Mismatched ValueWithMetadata and Value variants in set_value()"
-                        );
+                    (current, new) => {
+                        return Err(internal!(
+                            "cannot set a {} value on a {} variable",
+                            ValueRef::from(new).variant_name(),
+                            current.value().variant_name()
+                        ));
                     }
                 }
+                Ok(())
             }
         }
 
@@ -258,6 +261,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
 mod tests {
     use super::*;
     use std::hash::DefaultHasher;
+    use utils::is_internal;
 
     /// `Time` carries a unit, so it must never coerce implicitly - callers have
     /// to pick a component and unit via the time-to-float conversion. It is a
@@ -309,5 +313,31 @@ mod tests {
         let b =
             ValueWithMetadata::String(StringValue("a/c.png".to_owned()), StringMetadata::default());
         assert_ne!(hash_of(&a), hash_of(&b));
+    }
+
+    /// A mismatched write is a bug in the caller, and must not be dropped
+    /// silently - that leaves the variable at its old value with no trace.
+    #[test]
+    fn setting_a_mismatched_variant_errors_instead_of_dropping_the_write() {
+        let mut value = ValueWithMetadata::Float(FloatValue(1.5), FloatMetadata::default());
+        let error = value
+            .set_value(&Value::Bool(BoolValue(true)))
+            .expect_err("a Bool must not be settable on a Float");
+        assert!(is_internal(&error));
+        assert_eq!(float_of(&value), 1.5);
+    }
+
+    #[test]
+    fn setting_a_matching_variant_replaces_the_value() {
+        let mut value = ValueWithMetadata::Float(FloatValue(1.5), FloatMetadata::default());
+        value.set_value(&Value::Float(FloatValue(2.5))).unwrap();
+        assert_eq!(float_of(&value), 2.5);
+    }
+
+    fn float_of(value: &ValueWithMetadata) -> f64 {
+        let ValueRef::Float(float) = value.value() else {
+            panic!("expected a Float");
+        };
+        float.0
     }
 }

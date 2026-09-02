@@ -1,7 +1,8 @@
 ## Tests
 
-- when several refs from our source are not the same, do we dump all of them in tmp ?
-- and it seems to be a bug , when you try to --create-refs for a multisource test it says ref does not exist and you should create it with --create-refs
+- when we update refs for a model with several sources, and they disagree, hte message is just "SSIM: 0.9", not clear. It should say that we are rendering several sources of a test and they disagree, cf the "spider" model in failing
+
+- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
 
 - setup tests for all the new features
   - test the Switcher
@@ -16,32 +17,21 @@
 
 ### Cleanups
 
-- move tests folder outside of apps, and move test-pattern-generator inside tests
+- step in end-session-recap : ask if it's worth writing an article about what we just did. Let me judge most of the time, unless you know it's a small cleanup thing.
 
-- only pass texture size if the ISF shader actually needs it?
+- move tests folder outside of apps, and move test-pattern-generator inside tests
 
 - rename input_pins as inpin ? and outpin ?
 
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
-
-- One /split candidate to consider after you commit: runtime/src/graph/gpu_context.rs grew to hold SharedContext + GpuContext + TextureContext + OpInputs + the pin resolvers — splitting the resolvers out could help, though it's cohesive as-is.
-
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
-- aren't all of them stateless now that they don't hold the pipeline etc anymore ? (and maybe even if not, it could be the same type, with all the wgpu stuff Optional and not serialized ?)
-```rust
-/// Stateless: the op holds no runtime state beyond the descriptor (the pipeline
-/// arrives through a pin each frame), so it *is* the desc. See
-/// `91-IrNode Unification.md`.
-pub type OpComputePass = OpComputePassDesc;
-```
 
 - To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
 - Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
 - Compiler frontend should basically never use IrnVariable.
 - And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
 
-- We might still need some ordering between side effects, eg if a node writes a variable and another reads it
+- We might still need some ordering between side effects, eg if a node writes a variable and another reads it. Or maybe side effects like writing variables are only done in Sequencer graphs ? Not video scenes ?
 
 - For performance it's important to have lazy resize : eg a LoadImage that we want to render at RenderSize/2 to render in a 4 tile split screen, no need to actually resize image data, the shader of the 4-tile split will naturally do it when sampling the texture. We just need to carry around which resize mode was chosen. It would also allow FlatColor to stay as a 1x1 image, but with a resize mode attached to it telling it to Fill (and when asked about its size it would answer the size port-resize, ie RenderSize).
 - Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
@@ -65,7 +55,7 @@ pub type OpComputePass = OpComputePassDesc;
 - in text test, don't use var, use constant when possible
 - should have both load font and embedded font, and end with a DecodeFont node with bytes coming either from loaded file content or embedded data
 - how do we handle locales ?
-- have our own default font instead of relying on the cosmic text default (whic i think falls back to default system font)
+- have our own default font instead of relying on the cosmic text default (which i think falls back to default system font)
 - make the pins Optional for all the small text config like letter  spacing, line height etc
 - handle texts that are written top to bottom instead of left to right ? They should overflow when going above a certain height instead of width in the left to right case
 - 0 = unbounded => no, make it another option / when the pin is Non it means unbounded
@@ -76,9 +66,8 @@ pub type OpComputePass = OpComputePassDesc;
 - should GenerateFontAtlas be a node ? Or should the atlas just be a hidden global variable that some nodes access internally ?
 - currently one char = one cosmic text span, we should benchmark to make sure it's not a perf problem. If it is the ShapeText node should group consecutive chars with the same attributes into a single span
 - rename TextGlyph ? It contains its computed position in the layout so it's more than just a glyph ?
-- op_rener_text: keep the part that creates the mesh as an atomic node, and render_text becomes a composite node that uses normal pass nodes etc, + the text mesher node
 - text animations are currently hardcoded ops, we need to be able to express them as a composite node instead : this requires being able to loop over all chars (do we do a Map algorithm ? need to decide how we do loops in coollab), and how to edit on field of the RichChar struct, maybe same compose/decompose that we have for image size, but in this case it's like 8 fields, and if we want to just change translation it's cumbersome to plug all the other pins one to one between the decompose and the compose, being able to make a copy and mutate just the field we want would be nicer, but reasks the mutability question. Or maybe we do something similar to the rust ..Defualt::default() syntax where all unspecified fields take the field from the otehr value. IN graph syntax: a node that takes a RichChar, and has optional pins for all the fields, and if you set one pin it overrides the value in the input RichChar. But it's not enough for our case, we want to know the initial translation and modify it, not just blindly overwrite it. Maybe we have optinoal subgraphs for each field that epxlains how to modify it ? Or maybe we just keep the pin override, and plug into it : the same initial RichChar->ExtractTranslationComponent->Translate ? 
-- the markdown parser is missinh headings syntax, strikethough, etc ? maybe bots of html? 
+- the markdown parser is missing headings syntax, strikethough, etc ? maybe bots of html? 
 - check the ref images to make sure the features behave as we expect
 - can some tests be grouped as variants of a single test? Eg all the alignment ones?
 
@@ -87,6 +76,7 @@ pub type OpComputePass = OpComputePassDesc;
 - In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
 => indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
 => and what the fuck is VideoTime?
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 
@@ -125,38 +115,25 @@ pub type OpComputePass = OpComputePassDesc;
 
 ### UI for IrGraph
 
-- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also view the output of each node (texture, or number, or buffer)
+- start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also preview thumbnail the output of each node (texture, or number, or buffer)
   - Also allow to create/edit IrGraphs from that UI
-
-## Compiler backend
-
-- code-review lower.rs
-- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
-
-## Runtime
-
-- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
-- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
-  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
-
-- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
-
-## Profiling / Benchmark
-
-- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
-  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+- ui automatable / scriptable / MCP from day one ? So we can write automatic tests for the UI? Or if not going through the UI, having an Action system so everything can be done via script
+- Task system (so we can compile the graph NOT on the ui thread). Guideline: never do slow things on the UI thread. A good task system will help a lot, we can use it for the hot reloading of all nodes, make sure it's not too costly, but also runs frequently, and also does not take priority over more important tasks. Autosave too should be on a background thread.
+- design Debug Options system (cf below). Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
+- how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them)
+- save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
+  - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
+- PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene.
+- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
 
 ## Error logging / debug options
 
 - Debug Option is just a Variable in a blackboard ? (probably not the main blackboard, but another on the side) We can reuse the Even type for buttons Debug Opt, and Boolean for toggle Debug Opts
 - read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
-- Revisit the guideline saying we should both debug_assert then return an Err, it's annoying sometimes
 - setup proper error handling system
 - maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
+	- the editor has no error-surfacing UI at all: everything goes to `tracing`. An internal error (`utils::is_internal`) should be visibly distinguishable from a user error
 - `dir_has_entries` should return an internal error when dir is not found / no right to read
 - always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
 - "debug options" system (claude should feel free to create some, also it can use them for debugging (need a way to enable / disable them programmatically) Claude should know the list of them to know the debugging tools available to it when it needs to debug something) ((cf `69-MCP - HTTP - AI Agent Integration.md`))
@@ -178,6 +155,27 @@ pub type OpComputePass = OpComputePassDesc;
 - make debug print also show in console
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
+
+## Compiler backend
+
+- code-review lower.rs
+- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
+
+## Runtime
+
+- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
+
+## Profiling / Benchmark
+
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
+- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
+- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
+  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
 
 ## Comm
 
@@ -327,3 +325,9 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Spout? NDI?
 - Simulation nodes
 - Teaser: letters falling one by one, that spawn a cloud of dust / fluid sim when they fall
+
+## Flow graph (sequencer)
+
+- I like the name: Flow graph for control flow, logic, events over time, and Data graph for "stateless", "pure", functional, declarative, given some inputs produce an output *immediately*
+- Outputting to a screen at a given FPS can be a Flow graph?
+  - Flow graphs should kinda mix with data graphs, namely they should accept normal Data pins on top of their dedicated Control Flow pins, and so you could have Data nodes in a Flow graph.

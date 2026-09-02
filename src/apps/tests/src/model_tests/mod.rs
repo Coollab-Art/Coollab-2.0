@@ -61,6 +61,36 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let render_size = parent.add_node(DtnRenderSize);
 
     let mut scene = DtnScene::new(path);
+    let config_path = path.with_file_name("config.json5");
+    let has_camera_config = std::fs::read_to_string(&config_path)
+        .map(|s| s.contains("\"orbit\"") || s.contains("\"target\""))
+        .unwrap_or(false);
+
+    if !has_camera_config
+        && let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path)
+        && let Some((min, max)) = model.bounding_box()
+    {
+        let center = (min + max) * 0.5;
+        let size = max - min;
+        let radius = size.length() * 1.5;
+
+        // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
+        scene.orbit.metadata = Some(values::prelude::ValueMetadata::Vec3(
+            values::prelude::Vec3Metadata {
+                default: values::prelude::glam::DVec3::new(radius.max(1.0).into(), 0.0, 90.0),
+                ..Default::default()
+            },
+        ));
+
+        // Point the camera at the bounding box center
+        scene.target.metadata = Some(values::prelude::ValueMetadata::Vec3(
+            values::prelude::Vec3Metadata {
+                default: center.into(),
+                ..Default::default()
+            },
+        ));
+    }
+
     scene.render_size.connect(render_size);
     plug_unwired_value_inputs_with_variables(&mut parent, &mut scene)?;
 

@@ -17,9 +17,6 @@ impl OpLoadFileDesc {
     }
 }
 
-/// The runtime op has no state beyond its desc, so it *is* the desc. Stateful
-/// ops instead embed the desc as a field. See `91-IrNode Unification.md`.
-///
 /// Re-reads the file after a graph recompile, since the op is rebuilt with an
 /// empty cache. See `148-Load Image Split.md`.
 pub type OpLoadFile = OpLoadFileDesc;

@@ -18,7 +18,7 @@ description: Start a new call-for-projects / residency submission by cloning the
    ```
    Report the localhost URL.
 
-5. Tell the user we're ready. Suggest first edits: subject + recipient in `mail.txt`, the kicker/title/lede on the cover.
+5. Tell the user we're ready. Suggest first edits: subject + recipient in `MAIL.txt`, the kicker/title/lede on the cover.
 
 ## If you modify the PDF export
 
@@ -61,4 +61,4 @@ Export command: `cd <folder> && node export-pdf.js`.
 
 ## Mail companion
 
-`mail.txt` is the email body the user sends with the PDF attached. Keep it short (pitch in 3-4 lines + reference to the attached PDF). Subject line format follows the call's instructions — for Communale: `Appel à projet - Le Club - <project-name>`.
+`MAIL.txt` is the email body the user sends with the PDF attached. Keep it short (pitch in 3-4 lines + reference to the attached PDF). Subject line format follows the call's instructions — for Communale: `Appel à projet - Le Club - <project-name>`.

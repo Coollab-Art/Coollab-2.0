@@ -15,7 +15,6 @@ impl OpAudioVolumeDesc {
 
 /// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
 /// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.
-/// The runtime op has no state beyond its desc, so it *is* the desc.
 pub type OpAudioVolume = OpAudioVolumeDesc;
 
 impl Operation for OpAudioVolumeDesc {

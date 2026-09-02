@@ -4,6 +4,7 @@ use super::compile::{sampler_binding_name, size_field_name, texture_binding_name
 use crate::glsl::ast::{
     self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast,
 };
+use crate::glsl::{InitializerScope, rewrite_unshadowed_variables};
 use utils::Result;
 
 /// Some v2 shaders in the wild still ship the v1 spellings. See `20-ISF Versions.md`.
@@ -42,6 +43,10 @@ pub fn apply_image_passes(
 
 /// Only calls whose first argument is a known image name are expanded; anything else is left in
 /// place for `verify_no_unexpanded_image_calls` to flag. See `21-ISF Image Sampling Macro Expansion.md`.
+///
+/// Matches by name and, unlike [`sampler_alias`], deliberately ignores shadowing: `IMG_*` are
+/// preprocessor macros, so the image wins over a local of the same name. See
+/// `167-Sampler Alias Scope Resolution.md`.
 fn expand_image_calls(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
     if image_names.is_empty() {
         return;
@@ -132,45 +137,32 @@ fn expand_img_rect(name: &str, image_names: &[String]) -> Option<glsl_ast::Expr>
 }
 
 /// Lets an image be passed as a `sampler2D` value to user-defined functions (e.g.
-/// `tex3D(iChannel0, ...)`). Runs after `expand_image_calls`, so the only bare
-/// image-name references left are genuine sampler uses. See `41-Sampler Alias and Inline Y-Flip.md`.
+/// `tex3D(iChannel0, ...)`). Runs after `expand_image_calls`, so the bare image-name references
+/// left are the ones no `IMG_*` macro consumed. See `41-Sampler Alias and Inline Y-Flip.md`.
+///
+/// A local, parameter or global that happens to share an image's name keeps its own meaning -
+/// real ISF shaders reuse a `PASSES` target name as a local. See
+/// `167-Sampler Alias Scope Resolution.md`.
 fn sampler_alias(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
-    // TODO(ISF) by-name match, not scope-aware: a local/global that shadows an image
-    // name would be wrongly rewritten to a sampler2D(...). Fixing needs AST scope
-    // analysis; doesn't occur in real ISF shaders. See `79-GLSL AST.md`.
     if image_names.is_empty() {
         return;
     }
-
-    struct SamplerAlias<'a> {
-        image_names: &'a [String],
-    }
-    impl VisitorMut for SamplerAlias<'_> {
-        fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
-            let image = if let glsl_ast::ExprData::Variable(identifier) = &expr.content {
-                let name = identifier.content.0.as_str();
-                self.image_names
-                    .iter()
-                    .find(|image| image.as_str() == name)
-                    .cloned()
-            } else {
-                None
-            };
-            if let Some(image) = image {
-                *expr = ast::function_call(
-                    "sampler2D",
-                    vec![
-                        ast::variable(&texture_binding_name(&image)),
-                        ast::variable(&sampler_binding_name(&image)),
-                    ],
-                );
-            }
-            // The replacement's args (`<img>CoollabTexture/Sampler`) don't match any
-            // image name, so descending into them is safe (no re-trigger).
-            Visit::Children
-        }
-    }
-    translation_unit.visit_mut(&mut SamplerAlias { image_names });
+    // `ExcludesDeclaredNames` because `vec4 lastRow = IMG_PIXEL(lastRow, ...)` must read the
+    // image in its own initializer: the macro pasted that name in before GLSL scoping applied.
+    rewrite_unshadowed_variables(
+        translation_unit,
+        InitializerScope::ExcludesDeclaredNames,
+        |name| {
+            let image = image_names.iter().find(|image| image.as_str() == name)?;
+            Some(ast::function_call(
+                "sampler2D",
+                vec![
+                    ast::variable(&texture_binding_name(image)),
+                    ast::variable(&sampler_binding_name(image)),
+                ],
+            ))
+        },
+    );
 }
 
 /// Direct `texture` sampling is NOT checked: a non-image first argument there is valid
@@ -544,5 +536,58 @@ mod tests {
     fn isf_image_functions_still_flagged_with_user_defined_texture() {
         let code = "vec4 texture(vec2 p) { return vec4(0.); }\nvoid main() { IMG_NORM_PIXEL(unknown, uv); }";
         assert!(process(code, &["my_image"]).is_err());
+    }
+
+    // `sampler_alias`, at the ISF level. The scope rules themselves are covered generically in
+    // `glsl::scoped_rewrite`; these cover what only ISF can show - the `IMG_*` interaction and
+    // the binding spelling.
+
+    /// The case no by-name heuristic can pass: `img` is a local in one function and a genuine
+    /// sampler argument in another, so exactly one of the two occurrences must be rewritten.
+    /// This is why the pass resolves scopes rather than filtering the name list.
+    #[test]
+    fn shadowed_in_one_function_and_sampled_in_another() {
+        let result = process(
+            r"vec4 helper(sampler2D tex, vec2 uv) { return texture(tex, uv); }
+              vec4 shadows() { vec4 img = vec4(0.); return vec4(img.x); }
+              void main() { gl_FragColor = helper(img, isf_FragNormCoord); }",
+            &["img"],
+        )
+        .unwrap();
+        assert!(
+            result.contains("sampler2D(imgCoollabTexture, imgCoollabSampler)"),
+            "{result}"
+        );
+        assert!(result.contains("img.x"), "{result}"); // the local, untouched
+    }
+
+    /// `time_glitch_rgb.fs`'s shape: a `PASSES` target read through `IMG_PIXEL` into a local of
+    /// the same name. The macro means the image; every later use means the local.
+    #[test]
+    fn local_shadowing_a_pass_target_is_not_aliased() {
+        let result = ok_body(
+            r"vec4 my_image = IMG_PIXEL(my_image, c);
+              float x = my_image.x;",
+            &["my_image"],
+        );
+        assert!(
+            result.contains("_coollab_img_pixel_my_image(c)"),
+            "{result}"
+        );
+        assert!(result.contains("my_image.x"), "{result}");
+        assert!(!result.contains("sampler2D("), "{result}");
+    }
+
+    #[test]
+    fn an_unshadowed_image_is_still_aliased() {
+        // The case the alias was written for: passing an image to a user function taking a
+        // `sampler2D`. See `41-Sampler Alias and Inline Y-Flip.md`.
+        let result = ok_body("vec4 c = tex3D(iChannel0, p, n);", &["iChannel0"]);
+        assert!(
+            result.contains(
+                "tex3D(sampler2D(iChannel0CoollabTexture, iChannel0CoollabSampler), p, n)"
+            ),
+            "{result}"
+        );
     }
 }

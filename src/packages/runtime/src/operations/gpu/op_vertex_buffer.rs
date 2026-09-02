@@ -19,20 +19,11 @@ impl OpVertexBufferDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpVertexBuffer {
-    desc: OpVertexBufferDesc,
-}
+pub type OpVertexBuffer = OpVertexBufferDesc;
 
-impl OpVertexBuffer {
-    pub fn new(desc: &OpVertexBufferDesc) -> Self {
-        Self { desc: desc.clone() }
-    }
-}
-
-impl Operation for OpVertexBuffer {
+impl Operation for OpVertexBufferDesc {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("VertexBuffer")
+        self.label.as_deref().unwrap_or("VertexBuffer")
     }
 
     #[instrument(skip(ctx))]
@@ -41,14 +32,14 @@ impl Operation for OpVertexBuffer {
             .wgpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: self.desc.label.as_deref(),
-                contents: bytemuck::cast_slice(&self.desc.data),
+                label: self.label.as_deref(),
+                contents: bytemuck::cast_slice(&self.data),
                 usage: wgpu::BufferUsages::VERTEX,
             });
 
         Ok(vec![Data::VertexBuffer(VertexBufferData {
             buffer,
-            element_count: self.desc.element_count,
+            element_count: self.element_count,
         })])
     }
 

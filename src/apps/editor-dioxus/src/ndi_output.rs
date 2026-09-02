@@ -187,7 +187,9 @@ fn run_ndi_thread(
         let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
         let blackboard_snapshot = if is_time_driver {
             let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-            rt.update_variables(&mut *bb);
+            if let Err(error) = rt.update_variables(&mut *bb) {
+                tracing::error!("NDI variable update error: {error}");
+            }
             bb.clone()
         } else {
             let bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());

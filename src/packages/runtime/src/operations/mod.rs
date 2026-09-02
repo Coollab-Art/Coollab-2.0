@@ -13,6 +13,12 @@
 //! a domain earns a folder once it has two files, and a lone op stays flat here
 //! alongside the cross-cutting foundation shared by every domain. See
 //! `131-IrNode and Operation Folders.md`.
+//!
+//! Most ops have no state beyond their descriptor and so *are* the descriptor -
+//! a `pub type OpX = OpXDesc;` alias implementing `Operation`. One that does
+//! carry state (a cache, a decoder, a nested `RtFunction`, a parsed form of one
+//! of its fields) embeds the descriptor as a field and is built by an `OpX::new`
+//! that does the one-time work. See `91-IrNode Unification.md`.
 
 mod audio;
 mod file;

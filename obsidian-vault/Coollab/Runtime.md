@@ -23,4 +23,4 @@
 
 ## Code-quality followups
 
-- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `encoder`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.
+- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context/mod.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `encoder`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.

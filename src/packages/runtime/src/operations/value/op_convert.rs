@@ -19,8 +19,6 @@ impl OpConvertDesc {
     }
 }
 
-/// The runtime op has no state beyond its desc, so it *is* the desc. See
-/// `91-IrNode Unification.md`.
 pub type OpConvert = OpConvertDesc;
 
 impl Operation for OpConvertDesc {

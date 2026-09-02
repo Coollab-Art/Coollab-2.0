@@ -26,6 +26,7 @@ impl DtnOrbitCamera {
 pub struct OrbitCameraOutputs {
     pub view_proj: OutputPin<DtyMat4>,
     pub eye_pos: OutputPin<DtyVec3>,
+    pub inv_view_proj: OutputPin<DtyMat4>,
 }
 
 impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);

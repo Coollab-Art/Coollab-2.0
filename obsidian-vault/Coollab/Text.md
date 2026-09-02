@@ -13,3 +13,5 @@
 - [[String concatenation / manipulation]]
 - The value-to-text conversion nodes beyond `DtnFloatToText`: Int, Vec2/3/4, Color, Time, ImageSize, Bool, Enum. One node per type rather than one generic one, since the options differ (a vector wants a separator, a time wants a unit). Blocks more than text rendering: a graph test snapshots text by outputting a String (`159-Text Snapshot Tests.md`), so until a type has its conversion node, no CPU node outputting that type can be snapshot-tested at all.
 - Do text transformations (uppercase, trim, replace, ...) get one dedicated IrNode each, or do we always route them through a script node ([[CPU Nodes]], Rhai)? One node per transformation could mean *many* IrNodes; a single script node covers all of them but is less discoverable and less friendly for a user who just wants uppercase. Maybe both: a handful of common ones as nodes, the long tail via script?
+
+- get text from lyrics / subtitle file (lrc ?) so you can get text changing over time

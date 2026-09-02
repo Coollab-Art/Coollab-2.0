@@ -74,6 +74,10 @@ pub(super) fn run_test(
 /// until the next compare run. Which source comes first is arbitrary (the entry
 /// files are walked in sorted order), only deterministic. Why not "only the first
 /// source runs at all": `158-Test Sources.md`.
+///
+/// The role decides *who writes*, never *whether the frame runs* - a frame
+/// `--create-refs` skips is skipped for every source, so no reader is graded
+/// against a reference this run did not write.
 #[derive(Clone, Copy)]
 pub(super) enum ReferenceRole {
     Writer,
