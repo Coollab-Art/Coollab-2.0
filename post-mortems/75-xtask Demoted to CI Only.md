@@ -2,7 +2,9 @@
 
 *2026 May 21*
 
-Per `68-xtask Build Wrapper.md`, all local build commands ran through `cargo xtask` so `FFMPEG_DIR` got set correctly on Windows and unset on Linux/macOS. We flipped: plain `cargo build` / `cargo run` / `cargo run -p tests` are now the documented default for local dev. `cargo xtask` is mentioned only in the context of CI.
+Per `68-xtask Build Wrapper.md`, all local build commands ran through `cargo xtask` so `FFMPEG_DIR` got set correctly on Windows and unset on Linux/macOS. We flipped: plain `cargo build` / `cargo run` / `cargo run -p tests` are now the documented default for local dev. ~~`cargo xtask` is mentioned only in the context of CI.~~
+
+*Partially superseded by `169-Effect Previews.md`: xtask now also hosts the repo's own **tasks** (`cargo xtask preview`), which are documented for local dev. What this post-mortem settled still stands for the part it was about - xtask is not the way to invoke **cargo** locally, so `cargo build` stays the default and no task duplicates a plain cargo command. The two coexist because a task is a thing cargo has no verb for, not a wrapper around one.*
 
 ## Why flip
 

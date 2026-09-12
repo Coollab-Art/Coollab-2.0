@@ -6,6 +6,7 @@ members = [
   "apps/tests",
   "packages/compiler",
   "packages/compiler-frontend",
+  "packages/effect-preview",
   "packages/ffmpeg-prebuilt",
   "packages/ir_derive",
   "packages/runtime",

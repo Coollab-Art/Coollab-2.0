@@ -134,6 +134,11 @@ fn nest_layer(
 
 /// Classify a layer by its image-input pin names (ISF conventions): `inputImage`
 /// -> Modifier, `startImage` + `endImage` -> Transition, none -> Generator.
+///
+/// SUPERSEDED: `compiler::effect_role` is now the one place this convention is
+/// spelled, and it reads a `DataNode` rather than an `IrNode`. Call that when
+/// reviving this module instead of keeping this copy - `161-ISF Transition
+/// Tests.md` rejected having the pin names in two places.
 fn classify(layer: &IrNode) -> Result<LayerRole> {
     let has_input = has_image_input(layer, "inputImage");
     let has_start = has_image_input(layer, "startImage");

@@ -47,6 +47,7 @@ mod color_spaces;
 mod compile;
 mod convert;
 mod convgraph;
+mod effect_role;
 mod glsl;
 mod parsing;
 mod plug_inputs;
@@ -63,4 +64,5 @@ pub mod shadertoy;
 pub mod text;
 
 pub use compile::{compile, expand, verify_signature};
+pub use effect_role::*;
 pub use plug_inputs::*;

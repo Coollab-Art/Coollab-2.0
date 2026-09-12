@@ -6,13 +6,8 @@ use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
-use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::image::DtnLoadImage;
-use compiler::ir::DtnConstant;
-use compiler::isf::DtnIsf;
-use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
+use compiler::data_graph::ErasedDataNode;
 use std::path::{Path, PathBuf};
-use values::prelude::PathValue;
 
 pub fn tests() -> Result<Vec<TestDef>> {
     discover_tests(&KindLayout {
@@ -40,31 +35,15 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// `test_image_for` for which picture); every value input pin becomes a
 /// blackboard variable, so the config json5's per-variant overrides reach it.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
-    let mut parent = DataGraph::new();
-    let isf_stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| "ISF file should have a valid UTF-8 stem".to_owned())?;
-    let isf_folder = path.parent().unwrap_or(Path::new("."));
-
-    let isf_content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
-
-    let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
-        .map_err(|e| format!("Compilation failed: {e}"))?;
-
-    plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
-        let mut load = DtnLoadImage::new();
-        load.label = Some(format!("ISF test image for {pin_name}"));
-        load.path
-            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_for(pin_name)))));
-        parent.add_node(load)
-    })?;
-    plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
-    let output = parent.add_node(node);
-    parent.set_output(output);
-
-    Ok(Box::new(parent))
+    // `ProgressDrive::Variable`: a transition's progress is pinned per variant by
+    // its `config.json5`, not swept by a clock.
+    let (graph, _role) = compiler::isf::graph_from_file(
+        path,
+        test_image_for,
+        compiler::isf::ProgressDrive::Variable,
+        &[],
+    )?;
+    Ok(Box::new(graph))
 }
 
 /// Keyed on the pin name, not the test's group, so that a transition gets two

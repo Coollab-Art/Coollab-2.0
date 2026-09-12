@@ -1274,6 +1274,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-preview"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "compiler",
+ "glam",
+ "image",
+ "runtime",
+ "utils",
+ "values",
+ "variables",
+]
+
+[[package]]
 name = "egui"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

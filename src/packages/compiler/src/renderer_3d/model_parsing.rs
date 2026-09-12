@@ -47,7 +47,7 @@ pub struct PbrMaterial {
     pub thickness_factor: f32,
     pub attenuation_distance: f32,
     pub attenuation_color: [f32; 3],
-    
+
     pub alpha_cutoff: f32,
     pub occlusion_strength: f32,
 }
@@ -68,19 +68,22 @@ impl GltfMaterialExt for asset_importer::Material {
     }
 
     fn is_transparent(&self) -> bool {
-        let is_blend = self.get_string_property_str("$mat.gltf.alphaMode")
+        let is_blend = self
+            .get_string_property_str("$mat.gltf.alphaMode")
             .ok()
             .flatten()
             .as_deref()
             == Some("BLEND");
-            
-        let has_transmission = self.get_float_property_str("$mat.transmission.factor")
+
+        let has_transmission = self
+            .get_float_property_str("$mat.transmission.factor")
             .ok()
             .flatten()
-            .unwrap_or(0.0) > 0.0;
-            
+            .unwrap_or(0.0)
+            > 0.0;
+
         let has_opacity = self.opacity().unwrap_or(1.0) < 1.0;
-        
+
         is_blend || has_transmission || has_opacity
     }
 
@@ -345,12 +348,33 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
                 let opacity = mat.opacity().unwrap_or(1.0);
                 pbr_mat.base_color = [diffuse.x, diffuse.y, diffuse.z, opacity];
             }
-            pbr_mat.transmission_factor = mat.get_float_property_str("$mat.transmission.factor").ok().flatten().unwrap_or(0.0);
+
+            pbr_mat.transmission_factor = mat
+                .get_float_property_str("$mat.transmission.factor")
+                .ok()
+                .flatten()
+                .unwrap_or(pbr_mat.transmission_factor);
             pbr_mat.has_transmission = pbr_mat.transmission_factor > 0.0;
-            pbr_mat.ior = mat.get_float_property_str("$mat.refracti").ok().flatten().unwrap_or(1.5);
-            pbr_mat.thickness_factor = mat.get_float_property_str("$mat.volume.thicknessFactor").ok().flatten().unwrap_or(0.0);
-            pbr_mat.attenuation_distance = mat.get_float_property_str("$mat.volume.attenuationDistance").ok().flatten().unwrap_or(f32::INFINITY);
-            if let Some(color) = mat.get_color_property_str("$mat.volume.attenuationColor").ok().flatten() {
+            pbr_mat.ior = mat
+                .get_float_property_str("$mat.refracti")
+                .ok()
+                .flatten()
+                .unwrap_or(pbr_mat.ior);
+            pbr_mat.thickness_factor = mat
+                .get_float_property_str("$mat.volume.thicknessFactor")
+                .ok()
+                .flatten()
+                .unwrap_or(pbr_mat.thickness_factor);
+            pbr_mat.attenuation_distance = mat
+                .get_float_property_str("$mat.volume.attenuationDistance")
+                .ok()
+                .flatten()
+                .unwrap_or(pbr_mat.attenuation_distance);
+            if let Some(color) = mat
+                .get_color_property_str("$mat.volume.attenuationColor")
+                .ok()
+                .flatten()
+            {
                 pbr_mat.attenuation_color = [color.x, color.y, color.z];
             }
 
@@ -400,9 +424,8 @@ pub fn parse_model(path: &Path) -> Result<ModelData, String> {
             pbr_mat.emissive_texture =
                 extract_texture(&scene, &mat, TextureType::EmissionColor, path)
                     .or_else(|| extract_texture(&scene, &mat, TextureType::Emissive, path));
-            pbr_mat.occlusion_texture =
-                extract_texture(&scene, &mat, TextureType::Ambient, path)
-                    .or_else(|| extract_texture(&scene, &mat, TextureType::Lightmap, path));
+            pbr_mat.occlusion_texture = extract_texture(&scene, &mat, TextureType::Ambient, path)
+                .or_else(|| extract_texture(&scene, &mat, TextureType::Lightmap, path));
             // Assimp doesn't seem to expose occlusion strength directly on the material via a standard accessor,
             // but for glTF we can try reading it from the custom property. It usually defaults to 1.0.
             pbr_mat.occlusion_strength = mat

@@ -1,0 +1,25 @@
+[package]
+edition = "2024"
+name = "effect-preview"
+
+[features]
+# The CLI binary only. Keeps `clap` out of the dependency graph of the apps that
+# link this crate as a library (the editor, for its node-library thumbnails).
+cli = ["dep:clap"]
+
+[dependencies]
+# Internal
+compiler = {path = "../compiler"}
+runtime = {path = "../runtime"}
+utils = {path = "../utils"}
+values = {path = "../values"}
+variables = {path = "../variables"}
+# External
+clap = {workspace = true, features = ["derive"], optional = true}
+glam = {workspace = true}
+image = {workspace = true, features = ["gif", "png"]}
+
+[[bin]]
+name = "effect-preview"
+path = "src/main.rs"
+required-features = ["cli"]
