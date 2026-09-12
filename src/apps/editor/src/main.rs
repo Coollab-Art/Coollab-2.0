@@ -1,9 +1,11 @@
-//! Active Coollab editor app: egui + winit, single window. Owns a `Runtime`,
-//! a `NodesLibrary`, and a `NodeGraphState`; on each `RedrawRequested` it
-//! recompiles the graph if needed and calls `Runtime::render`. UI-only —
-//! anything that other apps (MapGyver, Chataigne) might also want belongs in
-//! `compiler-frontend`, `compiler`, `runtime`, or a shared package, not
-//! here. The legacy
+//! Active Coollab editor app: egui + winit, single window. Owns a
+//! `NodesLibrary` and a `NodeGraphState`, and renders egui on each
+//! `RedrawRequested`. There is no `Runtime` here yet and nothing is compiled
+//! or rendered from the graph — how the editor holds and shares a `Runtime`
+//! is an open design question (see `obsidian-vault/Coollab/Editor.md`).
+//! UI-only — anything that other apps (MapGyver, Chataigne) might also want
+//! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
+//! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
 mod gradient_editor;

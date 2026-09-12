@@ -1,0 +1,58 @@
+The Coollab app itself - the node-graph authoring UI. We are starting the first real pass on it; everything that exists today is a proof-of-concept.
+
+## Framing
+
+- `src/apps/editor` **and** `src/apps/editor-dioxus` are throwaway prototypes. Nothing in them is to be preserved or copied by default - including the parts that "work", like the dioxus runtime-sharing model. Read them for *what problems showed up*, not for *how they were solved*.
+- Optimize for a high-quality long-term design, not for minimal churn. Big refactors of [[Compiler]] and [[Runtime]] are expected, not exceptional - the editor is what will finally put pressure on their unsettled parts.
+- First-pass goal: author [[Scene]]s - generator, post-process, transition, [[Blend Mode]] - by connecting nodes.
+
+## Engine work the editor will force
+
+- **Sharing the [[Runtime]]** - open, to be redesigned. `editor-dioxus` is the only place this was ever worked out: one global `Arc<Mutex<Runtime>>`, one render thread per output surface, hand-documented lock ordering, `try_lock()` from the UI so it never stalls on the render thread. Recorded as prior art *and as the thing we are questioning* - that shape already produced the freeze in `60-Lock Contention and Image Preloading.md`. Open:
+	- Does the UI ever touch the Runtime directly, or does it only exchange messages with a thread that owns it?
+	- One Runtime for all outputs, or one per output? Where do [[Render Output]]s and the embedded preview fit?
+	- Where does compilation run, and what exactly does it hand over? (`RtFunctionDesc` is already the boundary - see `135-Dtn Nodes and Compiler Phases.md`.)
+	- How does this interact with the [[Task]] system, which wants GPU access for [[Thumbnail]]s at the same time as rendering?
+	- Ties into [[Incremental compilation]] (recompile is destructive today, so any graph edit resets [[Feedback]] loops) and [[Graph Warm-Up]].
+- **Pin semantic** - see the section of the same name in `Roadmap Dev.md`, which is the densest existing material. There is no role or semantic field on a pin today: roles are recovered by *name convention* (`inputImage` means post-process in `nodeslib.rs`; `startImage`/`endImage`/`progress` means Transition to the [[Linker]]). This is the natural place a real concept slots in. Covers [[Time]], [[Render Size]], the `progress` pin of a [[Transitions]] node, and effect roles generally. Sub-questions already written up: Ambient (auto-filled) pins vs Role pins, and whether semantics live on the DataGraph only or also on the IrGraph.
+	- Related: [[Time]] is emitted today by grepping the shader source for the keyword (acknowledged false-positive `TODO` in `isf/inputs.rs` and `shadertoy/mod.rs`), and [[Render Size]] is an atomic source node rather than anything semantic.
+- **[[Node Identity]]** - already flagged a release blocker; the editor makes it acute, since save/load and incremental-compile cache keys both need it.
+- **[[Variable]]** - clunky in places. Refine it against real usage rather than in the abstract; the roadmap already lists the known pain points and the three-tab view.
+
+## Upcoming features to design *for*
+
+Design each first-pass decision so these stay possible. Each links to where the material already lives.
+
+- **[[Task]] system** - everything that must happen off the UI thread. The editor should open as fast as possible and fill in behind: loading every node, then parsing and compiling the ISFs. Also background [[Thumbnail]] rendering, node hot-reload at low priority, and autosave. Key question: how to share GPU resources as efficiently as possible across all of that, and how to cache/share the compilation of an ISF *including* the compiled GPU objects. Currently only ~5 lines in `Roadmap Dev.md`.
+	- **Debug Viewer for tasks** - see every running and finished task, including the invisible ones. Part of the wider Debug Options system.
+	- The image/gif effect-preview code (`169-Effect Previews.md`, plus quick-and-dirty work on a branch) is the seed for auto-generated thumbnails.
+- **[[Serialization]] / [[Scene]] export-import** - [[Scene]]s save separately from the project so they can be reimported elsewhere. Local (this project only) vs Global (all your projects). Precompiled or not, preparing for the [[Marketplace]]. Should compilation artifacts be cached to disk to speed up project loading?
+- **Nodes menu** - see [[Nodes Menu, Categories]] and [[Thumbnail]].
+	- A thumbnail for everything, auto-generated or a manual icon where that reads better.
+	- **Auto-classification** into Generator / Post-Process / Transition / Blend Mode, applied uniformly to builtin nodes, ISFs, *and* user-created scenes (which appear in the menu as ordinary nodes) - see [[Automatically assign a category to nodes]]. Concrete payoff: the [[Switcher]] wants a Transition, so its dropdown lists every node classified as one, user-made scenes included.
+- **Going inside a composite node** - see the same idea in [[IrGraph and OpList]] and the fixed-UI-vs-zoom debate in [[Image Switcher (Launchpad Node)]]. Zoom in and out of it like TouchDesigner? Breadcrumbs at the top? Both?
+
+## Nodes for the first pass
+
+- Each ISF, from a curated builtin selection - the basic post-processes, noise generators, some transitions. Avoid all-in-one ISFs that already are a complete scene.
+- The generic 3D-model import node ([[Assimp]]), created automatically when a model is dragged and dropped.
+- The 3D renderer choice as its own node (PBR deferred, wireframe - see [[3D Renderer]]), and the orbit camera ([[Camera 3D Variable]]).
+- Useful IR nodes: load image, and the image utilities (resize, image size, flat color, side-by-side).
+- [[Feedback]] / frame history.
+- Math expression.
+- Graph Input - how a scene receives its `inputImage`, a transition's `progress`, and its exposed parameters. See [[Pure Node Inputs]].
+- [[Text]] - and its extras: float-to-text, text template, the per-character animators.
+- Constants and [[Variable]]s of all types.
+- Editor-only non-compute nodes: comment / sticky note, reroute.
+- A hidden **Advanced** tab holding the remaining IR atomics and the low-level composites (fullscreen pass, bind groups, pipelines, ...).
+
+## Features to revive properly
+
+These exist in the [[Compiler]] but need review and tests before they reach the nodes menu. Treat as a distinct workstream, not as first-pass scope.
+
+- [[Video Playback]] and [[Webcam]].
+- Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
+- [[ShaderToy]] import.
+- [[Switcher]] and the [[Layer]] stack. `link.rs` and `compile_switcher.rs` are commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first.
+- Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
+- The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.

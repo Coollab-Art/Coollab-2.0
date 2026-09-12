@@ -83,7 +83,7 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 ### Data vs Value vs ShaderType
 
-Three distinct terms, all in `runtime`:
+Three distinct terms. `Data`, `DataType` and `ShaderType` live in `runtime`; `Value` lives in the `values` package:
 
 - `Data` is the node-flow union (`Value` + images/buffers). See `85-IrGraph and OpList.md`.
 - `Value` is the CPU **authoring** vocabulary (float, bool, string, ...) - what a user wires on a pin. It is **64-bit** (`Float` is f64, `Int` is i64) and has no unsigned integer: one signed `Int` covers both. `DataType` is its type-level view.
