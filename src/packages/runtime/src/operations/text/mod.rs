@@ -6,7 +6,7 @@
 //! for why).
 //!
 //! The text *rendering* pipeline also lives here:
-//! `OpLoadFont -> (OpPlainTextToRichText | OpMarkdownToRichText) ->
+//! `OpLoadFile -> OpParseFont -> (OpPlainTextToRichText | OpMarkdownToRichText) ->
 //! [OpAnimateText*] -> OpShapeText -> OpGenerateGlyphAtlas -> OpTextMesher`, whose
 //! geometry the `DtnRenderText` composite's mesh pass then draws.
 
@@ -17,8 +17,9 @@ mod op_animate_text_rotate;
 mod op_animate_text_scale;
 mod op_float_to_text;
 mod op_generate_glyph_atlas;
-mod op_load_font;
 mod op_markdown_to_rich_text;
+mod op_parse_font;
+mod op_parse_string;
 mod op_plain_text_to_rich_text;
 mod op_shape_text;
 mod op_text_mesher;
@@ -32,8 +33,9 @@ pub use op_animate_text_rotate::*;
 pub use op_animate_text_scale::*;
 pub use op_float_to_text::*;
 pub use op_generate_glyph_atlas::*;
-pub use op_load_font::*;
 pub use op_markdown_to_rich_text::*;
+pub use op_parse_font::*;
+pub use op_parse_string::*;
 pub use op_plain_text_to_rich_text::*;
 pub use op_shape_text::*;
 pub use op_text_mesher::*;

@@ -535,13 +535,23 @@ impl Codegen {
                         })),
                 )
             }
-            IrNode::LoadFont(op) => {
-                let path = self.resolve_pin(view, memo, &op.path)?;
+            IrNode::ParseFont(op) => {
+                let data = self.resolve_pin(view, memo, &op.data)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::LoadFont(OpLoadFontDesc {
+                        .add_operation(OperationDesc::ParseFont(OpParseFontDesc {
                             label: op.label.clone(),
-                            path: InputPin::new(path),
+                            data: InputPin::new(data),
+                        })),
+                )
+            }
+            IrNode::ParseString(op) => {
+                let data = self.resolve_pin(view, memo, &op.data)?;
+                op_ref(
+                    self.out
+                        .add_operation(OperationDesc::ParseString(OpParseStringDesc {
+                            label: op.label.clone(),
+                            data: InputPin::new(data),
                         })),
                 )
             }
@@ -1282,7 +1292,8 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::MathExpression(_)
         | IrNode::FloatToText(_)
         | IrNode::TextTemplate(_)
-        | IrNode::LoadFont(_)
+        | IrNode::ParseFont(_)
+        | IrNode::ParseString(_)
         | IrNode::PlainTextToRichText(_)
         | IrNode::MarkdownToRichText(_)
         | IrNode::AnimateTextFall(_)

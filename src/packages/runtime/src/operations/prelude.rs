@@ -27,8 +27,8 @@ pub use crate::operations::shader_type::ShaderType;
 pub use crate::operations::source::Source;
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFallDesc, OpAnimateTextRotateDesc,
-    OpAnimateTextScaleDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpLoadFontDesc,
-    OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpShapeTextDesc, OpTextMesherDesc,
+    OpAnimateTextScaleDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpParseFontDesc,
+    OpParseStringDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpShapeTextDesc, OpTextMesherDesc,
     OpTextTemplateDesc, RichTextStyle, TemplateSegment, TextAlign, TextTemplateInput,
     names_used_in_template, parse_template,
 };

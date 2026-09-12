@@ -1,5 +1,5 @@
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpLoadFont, OpMathExpression, OpPerChannel,
+    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpMathExpression, OpParseFont, OpPerChannel,
     OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVideoPlayer,
 };
 use crate::prelude::*;
@@ -213,7 +213,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::MathExpression(desc) => Box::new(OpMathExpression::new(desc)?),
         OperationDesc::FloatToText(desc) => Box::new(desc.clone()),
         OperationDesc::TextTemplate(desc) => Box::new(OpTextTemplate::new(desc)?),
-        OperationDesc::LoadFont(desc) => Box::new(OpLoadFont::new(desc)),
+        OperationDesc::ParseFont(desc) => Box::new(OpParseFont::new(desc)),
+        OperationDesc::ParseString(desc) => Box::new(desc.clone()),
         OperationDesc::PlainTextToRichText(desc) => Box::new(desc.clone()),
         OperationDesc::MarkdownToRichText(desc) => Box::new(desc.clone()),
         OperationDesc::AnimateTextFall(desc) => Box::new(desc.clone()),

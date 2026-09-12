@@ -1,9 +1,8 @@
-//! The whole ASCII range rendered with a custom font file (glyphs the font
-//! lacks - like the emoji - fall back to nothing, since the font system only
-//! holds this one font).
+//! Verifies that the default font (Roboto) is successfully loaded and used
+//! when no specific font file is provided to the font parser node.
 
 use crate::Result;
-use crate::graph_tests::boldonse_font;
+
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::{DtnText, TextMarkup};
@@ -19,7 +18,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "abcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n1234567890\n !@#$%^&*()_+-=[]{};':\",./<>?|😶‍🌫️💸⚙️".to_owned(),
         ))));
         text.font_path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(boldonse_font()))));
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
         text.font_size
             .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
         text.color

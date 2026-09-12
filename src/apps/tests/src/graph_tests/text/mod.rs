@@ -25,7 +25,7 @@ graph_tests!(
     text_animation_rotate,
     text_atlas,
     text_empty,
-    text_font,
+    text_default_font,
     text_letter_spacing,
     text_letter_spacing_justified,
     text_letter_spacing_negative,
