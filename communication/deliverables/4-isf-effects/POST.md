@@ -14,7 +14,7 @@
 
 🔥 ISF is a format that allows anyone to create cool shader effects and share them. And you will be able to import them in Coollab 2.0!
 📌 More details, with videos: https://coollab-art.com/blog/isf
-🗓️ Releasing later this year!
+🗓️ 2.0 releasing later this year!
 
 ## Images
 
