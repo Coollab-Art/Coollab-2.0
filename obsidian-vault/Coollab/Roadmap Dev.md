@@ -188,6 +188,8 @@
 
 ## Cleanup
 
+- setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
+
 Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
 - Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
 - Telemetry -> but people don't like it

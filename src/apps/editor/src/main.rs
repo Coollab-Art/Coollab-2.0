@@ -1,9 +1,9 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
 //! `NodesLibrary` and a `NodeGraphState`, and renders egui on each
 //! `RedrawRequested`. There is no `Runtime` here yet and nothing is compiled
-//! or rendered from the graph — how the editor holds and shares a `Runtime`
+//! or rendered from the graph - how the editor holds and shares a `Runtime`
 //! is an open design question (see `obsidian-vault/Coollab/Editor.md`).
-//! UI-only — anything that other apps (MapGyver, Chataigne) might also want
+//! UI-only - anything that other apps (MapGyver, Chataigne) might also want
 //! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
@@ -322,10 +322,10 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
         }
     }
 
-    /// egui_dock keys each tab's `Ui` off this, so it must not depend on where
-    /// the tab currently sits: a positional id flips between egui's two render
-    /// passes when the dock re-lays-out, which flips every widget id nested
-    /// inside the tab. One id per tab kind, since the layout holds one of each.
+    /// Must not depend on where the tab currently sits: egui_dock keys the tab's
+    /// `Ui` off this, so a positional id flips between egui's two render passes
+    /// and takes every widget id nested inside the tab with it.
+    /// See `172-Editor UI Libraries.md`.
     fn id(&mut self, tab: &mut Tab) -> egui::Id {
         egui::Id::new(match tab {
             Tab::Preview => "preview",

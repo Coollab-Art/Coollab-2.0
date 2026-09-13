@@ -29,7 +29,7 @@ pub struct NodeGraphState {
     pub snarl: Snarl<GraphNode>,
     pub style: SnarlStyle,
     /// Centre of the area snarl drew into last frame, in screen space.
-    /// See `show` for why we track it.
+    /// See `viewport_shift` for why we track it.
     last_viewport_center: Option<Pos2>,
 }
 
@@ -62,25 +62,7 @@ impl NodeGraphState {
     }
 
     pub fn show(&mut self, ui: &mut Ui, library: &NodesLibrary) {
-        // Snarl persists its pan/zoom as a graph-space -> *screen*-space
-        // transform, so it is anchored to absolute screen coordinates rather
-        // than to the panel it lives in. Move or resize the dock tab and the
-        // graph slides out from under the cursor. Track where snarl drew last
-        // frame and feed the delta to `current_transform`, which snarl calls
-        // after loading the stored transform, so the content stays put
-        // relative to its panel.
-        //
-        // The tracked point is the panel's *centre*, not a corner: the two are
-        // equivalent when the panel merely moves, but on a resize a corner
-        // glues the graph to that corner and drags whatever you were looking at
-        // off toward the opposite one, whereas the centre stays where it is.
-        let viewport_center = ui.max_rect().center();
-        let viewport_shift = match self.last_viewport_center {
-            Some(previous) => viewport_center - previous,
-            None => Vec2::ZERO,
-        };
-        self.last_viewport_center = Some(viewport_center);
-
+        let viewport_shift = self.viewport_shift(ui);
         SnarlWidget::new()
             .id(egui::Id::new("coollab_node_graph"))
             .style(self.style)
@@ -92,6 +74,28 @@ impl NodeGraphState {
                 },
                 ui,
             );
+    }
+
+    /// How far the panel hosting the graph moved since the last frame.
+    ///
+    /// Snarl persists its pan/zoom as a graph-space -> *screen*-space transform,
+    /// so it is anchored to absolute screen coordinates rather than to the panel
+    /// it lives in: move or resize the dock tab and the graph slides out from
+    /// under the cursor. Feeding this delta through `current_transform` keeps the
+    /// content still. See `172-Editor UI Libraries.md`.
+    ///
+    /// The tracked point is the panel's *centre*, not a corner: the two are
+    /// equivalent when the panel merely moves, but on a resize a corner glues the
+    /// graph to that corner and drags whatever you were looking at off toward the
+    /// opposite one, whereas the centre stays where it is.
+    fn viewport_shift(&mut self, ui: &Ui) -> Vec2 {
+        let center = ui.max_rect().center();
+        let shift = match self.last_viewport_center {
+            Some(previous) => center - previous,
+            None => Vec2::ZERO,
+        };
+        self.last_viewport_center = Some(center);
+        shift
     }
 }
 
@@ -500,7 +504,9 @@ fn draw_switcher_body(
     // The anchor has to be converted out of snarl's transformed sublayer:
     // popups open on their own, untransformed layer, so an anchor rect left in
     // local coordinates leaves the popup (and its scroll bar) parked in world
-    // space while the node pans and zooms away from it.
+    // space while the node pans and zooms away from it. See
+    // `172-Editor UI Libraries.md` for why the anchor is corrected rather than
+    // the popup being centred on screen.
     let to_global = ui
         .ctx()
         .layer_transform_to_global(ui.layer_id())

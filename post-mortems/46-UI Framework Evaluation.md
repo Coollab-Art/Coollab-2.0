@@ -49,8 +49,9 @@ A Dioxus prototype already exists at `src/apps/editor-dioxus/` proving shared ty
 - Why not: Dealbreaker for a Windows-targeting app
 
 ### egui
-- Con: Same fundamental layout limitations as DearImGui - lateral move
-- Why not: We left ImGui specifically because of layout limitations
+- ~~Con: Same fundamental layout limitations as DearImGui - lateral move~~
+- ~~Why not: We left ImGui specifically because of layout limitations~~
+- **This assessment was wrong, and egui is what we actually build on** (see the note under the date). egui solves the layout problems ImGui could not, which is precisely why it was chosen over the Dear ImGui Rust bindings; the reactive frameworks above all shared Dioxus' problem, and an immediate-mode GUI was what was actually wanted. The egui-based editor's own library choices are recorded in [172-Editor UI Libraries.md](172-Editor%20UI%20Libraries.md).
 
 ### Slint
 - Pro: Has an official Figma export plugin

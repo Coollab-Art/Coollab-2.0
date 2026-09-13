@@ -56,3 +56,16 @@ These exist in the [[Compiler]] but need review and tests before they reach the 
 - [[Switcher]] and the [[Layer]] stack. `link.rs` and `compile_switcher.rs` are commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first.
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
 - The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
+
+## Window layout
+
+The shape the UI is heading for. A current best guess - expect it to evolve.
+
+- Tabs across the top for every currently open [[Scene]].
+- A preview of the current scene. You can open additional preview panels and **pin** each to a specific scene, so several scenes stay visible at once.
+	- These want to become their own OS windows eventually - see the multi-window design in [[Render Output]].
+- Ctrl+Space pops up the "folder explorer" (like Unreal) to browse all scenes and open one.
+- An Inspector panel showing the parameters of the currently selected node / thing.
+- Right-clicking the nodes canvas opens the nodes menu, **centred on screen** rather than at the pointer.
+	- The switcher's "+" menu stays anchored to its button instead, since it belongs to one node. Worth revisiting if the two conventions feel inconsistent in use.
+- This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.

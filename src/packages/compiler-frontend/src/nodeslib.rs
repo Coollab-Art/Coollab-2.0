@@ -360,7 +360,7 @@ void main() { gl_FragColor = vec4(0.0); }
     #[test]
     fn definition_id_errors_if_depth_wrong() {
         let root = PathBuf::from("/tmp/nodes");
-        // Only two components (tab/name) — missing category layer.
+        // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
         assert!(NodeDefinitionId::from_path(&path, &root).is_err());
     }

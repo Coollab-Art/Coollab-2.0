@@ -7,7 +7,7 @@ use std::collections::HashMap;
 /// Read/write access to a set of named variables. Implemented by `Blackboard`
 /// (the per-app variable store) and any other variable container the runtime
 /// needs to interact with (e.g. internal-variable scopes). Used as `&dyn
-/// VariableStore` so the runtime stays agnostic of which app owns the data —
+/// VariableStore` so the runtime stays agnostic of which app owns the data -
 /// see `53-Variable System Refactor.md`.
 pub trait VariableStore {
     fn get(&self, id: &VariableIdRef) -> Option<&NamedVariable>;

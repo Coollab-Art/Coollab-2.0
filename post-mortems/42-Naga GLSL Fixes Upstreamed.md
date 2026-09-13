@@ -2,6 +2,8 @@
 
 *2026 March 18*
 
+*Correction (2026 September 13): despite the title, no PR was ever opened - all of these, and the six other glsl-in patches the fork carries, were still absent from upstream when the fork was rebased onto naga v30.0.1. The branches are now PR-ready (`glsl-in/*` on `Coollab-Art/wgpu`, each one commit on top of `v30.0.1`); see the follow-ups in `Editor.md`. Fix 2 also shipped a defect: the two-phase parse it introduced handles every preprocessor directive twice, double-reporting `#version` diagnostics to users. Fixed during the v30 rebase - see `guidelines/glsl.md`.*
+
 ## Context
 
 Coollab's compiler had ~500 lines of text-level preprocessing to work around naga bugs where naga rejects valid GLSL. We fixed three directly in our naga fork. Fixes 1 and 2 removed the corresponding Coollab workarounds. This supersedes `36-Dead Code Stripping for naga.md` and `38-Default Returns for naga.md`.

@@ -33,7 +33,7 @@ impl Operation for OpImageSizeDesc {
     }
 
     fn kind(&self) -> OpKind {
-        OpKind::Cpu // TODO(OpKind) OpImageSize flush wart — a CPU op reading only texture metadata still triggers the encoder flush when it depends on a GPU producer (every frame for animated image inputs). Invisible in snapshots; worth remembering if profiling ever shows mid-frame submits. Fix would be a metadata-read that doesn't count as "CPU consuming GPU output" — don't build it until measured.
+        OpKind::Cpu // TODO(OpKind) OpImageSize flush wart - a CPU op reading only texture metadata still triggers the encoder flush when it depends on a GPU producer (every frame for animated image inputs). Invisible in snapshots; worth remembering if profiling ever shows mid-frame submits. Fix would be a metadata-read that doesn't count as "CPU consuming GPU output" - don't build it until measured.
     }
 
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {

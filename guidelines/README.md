@@ -5,6 +5,7 @@
 - `ir-architecture.md` - compiler / IR / graph
 - `runtime.md` - runtime package (GPU, video, execution, output)
 - `glsl.md` - shader compilation
+- `editor.md` - the `editor` app (egui/winit UI, docking, node graph)
 - `testing.md` - the `tests` app: TDD workflow, shaping a test, reference-image rules
 - `build-ci.md` - build tooling / CI
 

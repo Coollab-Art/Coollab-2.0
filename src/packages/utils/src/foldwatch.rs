@@ -24,7 +24,7 @@ impl Watcher {
     /// Watch every path in `paths` recursively, emitting events only for files
     /// whose extension is in `extensions` (extensions must NOT include the
     /// leading `.`). Each existing file is reported as `Event::Added` before
-    /// any real filesystem change — call `poll()` then `for_each_event()` to
+    /// any real filesystem change - call `poll()` then `for_each_event()` to
     /// consume that initial batch.
     pub fn new(
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
