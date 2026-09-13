@@ -28,6 +28,9 @@ const CARD_COLORS: &[Color32] = &[
 pub struct NodeGraphState {
     pub snarl: Snarl<GraphNode>,
     pub style: SnarlStyle,
+    /// Centre of the area snarl drew into last frame, in screen space.
+    /// See `show` for why we track it.
+    last_viewport_center: Option<Pos2>,
 }
 
 impl NodeGraphState {
@@ -54,14 +57,41 @@ impl NodeGraphState {
         Self {
             snarl,
             style: v1_style(&Palette::dark()),
+            last_viewport_center: None,
         }
     }
 
     pub fn show(&mut self, ui: &mut Ui, library: &NodesLibrary) {
+        // Snarl persists its pan/zoom as a graph-space -> *screen*-space
+        // transform, so it is anchored to absolute screen coordinates rather
+        // than to the panel it lives in. Move or resize the dock tab and the
+        // graph slides out from under the cursor. Track where snarl drew last
+        // frame and feed the delta to `current_transform`, which snarl calls
+        // after loading the stored transform, so the content stays put
+        // relative to its panel.
+        //
+        // The tracked point is the panel's *centre*, not a corner: the two are
+        // equivalent when the panel merely moves, but on a resize a corner
+        // glues the graph to that corner and drags whatever you were looking at
+        // off toward the opposite one, whereas the centre stays where it is.
+        let viewport_center = ui.max_rect().center();
+        let viewport_shift = match self.last_viewport_center {
+            Some(previous) => viewport_center - previous,
+            None => Vec2::ZERO,
+        };
+        self.last_viewport_center = Some(viewport_center);
+
         SnarlWidget::new()
             .id(egui::Id::new("coollab_node_graph"))
             .style(self.style)
-            .show(&mut self.snarl, &mut GraphViewer { library }, ui);
+            .show(
+                &mut self.snarl,
+                &mut GraphViewer {
+                    library,
+                    viewport_shift,
+                },
+                ui,
+            );
     }
 }
 
@@ -232,9 +262,19 @@ pub struct SwitcherCard {
 
 struct GraphViewer<'a> {
     library: &'a NodesLibrary,
+    /// How far the hosting panel moved since the last frame. See `NodeGraphState::show`.
+    viewport_shift: Vec2,
 }
 
 impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
+    fn current_transform(
+        &mut self,
+        to_global: &mut egui::emath::TSTransform,
+        _snarl: &mut Snarl<GraphNode>,
+    ) {
+        to_global.translation += self.viewport_shift;
+    }
+
     fn title(&mut self, node: &GraphNode) -> String {
         match node {
             GraphNode::Classical(classical) => {
@@ -466,9 +506,19 @@ fn draw_switcher_body(
     // Popup: `Popup::from_toggle_button_response` handles open-on-click,
     // close-on-click-outside, and Escape automatically. We only need to close
     // it ourselves after a node is picked.
+    //
+    // The anchor has to be converted out of snarl's transformed sublayer:
+    // popups open on their own, untransformed layer, so an anchor rect left in
+    // local coordinates leaves the popup (and its scroll bar) parked in world
+    // space while the node pans and zooms away from it.
+    let to_global = ui
+        .ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .unwrap_or_default();
     let popup_id = ui.id().with(("switcher_add_menu", node_id));
     egui::Popup::from_toggle_button_response(&plus_response)
         .id(popup_id)
+        .anchor(to_global * plus_rect)
         .show(|ui| {
             if let Some(id) =
                 crate::nodes_menu::nodes_menu(ui, library, crate::nodes_menu::OpKind::Generator)
