@@ -319,12 +319,9 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
     ) {
         // Default `show_header` calls `ui.label(...)`, which in recent egui is
         // selectable and swallows the drag. Use a non-selectable label so the
-        // header remains grabbable for dragging the node. `push_id` keeps the
-        // label's widget id stable across egui's two render passes.
+        // header remains grabbable for dragging the node.
         let title = self.title(&snarl[node]);
-        ui.push_id(("header_title", node), |ui| {
-            ui.add(egui::Label::new(title).selectable(false));
-        });
+        ui.add(egui::Label::new(title).selectable(false));
     }
 
     fn inputs(&mut self, node: &GraphNode) -> usize {
@@ -362,12 +359,7 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
             return PinInfo::circle();
         };
         let label = blueprint.LABEL.as_deref().unwrap_or(&blueprint.NAME);
-        // Stable id_salt so the Label keeps the same widget id across egui's
-        // two render passes - otherwise any layout nudge (e.g. the selection
-        // border appearing) changes the auto-generated id and egui warns.
-        ui.push_id(("input_pin", pin.id.input), |ui| {
-            ui.add(egui::Label::new(label).selectable(false));
-        });
+        ui.add(egui::Label::new(label).selectable(false));
         PinInfo::circle().with_fill(pin_color_for(&blueprint.metadata))
     }
 
@@ -381,9 +373,7 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
         match node {
             GraphNode::Classical(_) | GraphNode::Switcher(_) => {
                 // Both node kinds currently emit an image.
-                ui.push_id(("output_pin", pin.id.output), |ui| {
-                    ui.add(egui::Label::new("image").selectable(false));
-                });
+                ui.add(egui::Label::new("image").selectable(false));
                 PinInfo::circle().with_fill(IMAGE_PIN_COLOR)
             }
         }
