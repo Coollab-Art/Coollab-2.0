@@ -71,7 +71,7 @@ impl Operation for OpRenderPipeline {
         let vertex_buffer_layouts: Vec<_> = self
             .vertex_buffer_layouts
             .iter()
-            .map(|layout| layout.to_wgpu())
+            .map(|layout| Some(layout.to_wgpu()))
             .collect();
         let pipeline = self.link(
             ctx.wgpu,
@@ -111,7 +111,7 @@ impl OpRenderPipeline {
         vertex: &CompiledShader,
         fragment: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
-        vertex_buffer_layouts: &[wgpu::VertexBufferLayout],
+        vertex_buffer_layouts: &[Option<wgpu::VertexBufferLayout>],
     ) -> Result<wgpu::RenderPipeline> {
         ctx.catch_errors("link render pipeline", || {
             let bind_group_layouts_refs = bind_group_layouts

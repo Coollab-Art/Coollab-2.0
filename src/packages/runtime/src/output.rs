@@ -110,7 +110,7 @@ impl Output for WindowOutput {
         );
 
         ctx.submit(encoder)?;
-        frame.present();
+        ctx.queue.present(frame);
         Ok(PresentOutcome::Presented)
     }
 }

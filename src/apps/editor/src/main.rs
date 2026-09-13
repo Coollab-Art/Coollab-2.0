@@ -68,6 +68,7 @@ impl AppState {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: Some(&surface),
+            apply_limit_buckets: false,
         }))
         .expect("Failed to find a suitable GPU adapter");
 
@@ -169,7 +170,7 @@ impl AppState {
         let dock_state = &mut self.dock_state;
         let nodes_lib = &self.nodes_lib;
         let node_graph = &mut self.node_graph;
-        let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
                 nodes_lib,
@@ -193,9 +194,11 @@ impl AppState {
         };
 
         // Upload egui textures
-        for (id, image_delta) in &full_output.textures_delta.set {
-            self.egui_renderer
-                .update_texture(&self.device, &self.queue, *id, image_delta);
+        for (id, image_deltas) in full_output.textures_delta.set.drain() {
+            for image_delta in &image_deltas {
+                self.egui_renderer
+                    .update_texture(&self.device, &self.queue, id, image_delta);
+            }
         }
 
         // Update egui vertex/index buffers
@@ -253,11 +256,11 @@ impl AppState {
         all_commands.push(upload_encoder.finish());
         all_commands.push(render_encoder.finish());
         self.queue.submit(all_commands);
-        surface_texture.present();
+        self.queue.present(surface_texture);
 
         // Free released egui textures
-        for id in &full_output.textures_delta.free {
-            self.egui_renderer.free_texture(id);
+        for id in full_output.textures_delta.free.drain() {
+            self.egui_renderer.free_texture(&id);
         }
     }
 }
@@ -317,6 +320,21 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 gradient_editor::gradient_editor_ui(ui, gradient);
             }
         }
+    }
+
+    /// egui_dock keys each tab's `Ui` off this, so it must not depend on where
+    /// the tab currently sits: a positional id flips between egui's two render
+    /// passes when the dock re-lays-out, which flips every widget id nested
+    /// inside the tab. One id per tab kind, since the layout holds one of each.
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::new(match tab {
+            Tab::Preview => "preview",
+            Tab::NodeGraph => "node_graph",
+            Tab::NodesLibrary => "nodes_library",
+            Tab::Properties => "properties",
+            Tab::WidgetGallery(_) => "widget_gallery",
+            Tab::GradientEditor(_) => "gradient_editor",
+        })
     }
 
     fn closeable(&mut self, _tab: &mut Tab) -> bool {

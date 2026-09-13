@@ -11,13 +11,13 @@ runtime = {path = "../../packages/runtime"}
 utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}
 # External
-egui = "0.34"
-egui-wgpu = "0.34"
-egui-winit = "0.34"
-egui_demo_lib = "0.34"
-egui_extras = { version = "0.34", features = ["default", "image", "file"] }
+egui = "0.36"
+egui-wgpu = "0.36"
+egui-winit = "0.36"
+egui_demo_lib = "0.36"
+egui_extras = { version = "0.36", features = ["default", "image", "file"] }
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
-egui_dock = "0.19"
+egui_dock = "0.21"
 egui-snarl = { path = "../../../src-external/egui-snarl" }
 okhsl = "1"
 pollster = {workspace = true}

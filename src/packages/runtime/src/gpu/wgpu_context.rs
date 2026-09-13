@@ -121,6 +121,10 @@ impl WgpuContext {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface,
+                // Bucketing exists to stop untrusted content fingerprinting the
+                // GPU via its exact limits. We are a desktop app, so report the
+                // real limits.
+                apply_limit_buckets: false,
             })
             .await
             .unwrap();
@@ -251,6 +255,9 @@ pub fn configure_default_surface(
         width: size.width(),
         height: size.height(),
         present_mode: wgpu::PresentMode::Fifo,
+        // `Auto` is supported for every format in `capabilities.formats` and
+        // keeps the pre-30 behaviour; HDR output would pick a space here.
+        color_space: wgpu::SurfaceColorSpace::Auto,
         alpha_mode: capabilities.alpha_modes[0],
         view_formats: vec![],
         desired_maximum_frame_latency: 2,

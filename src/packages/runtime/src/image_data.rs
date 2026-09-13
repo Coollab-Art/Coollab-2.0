@@ -438,7 +438,9 @@ impl PendingReadback {
             .map_err(|e| format!("Failed to receive map_async result: {e}"))?
             .map_err(|e| format!("Buffer mapping failed: {e}"))?;
 
-        let data = buffer_slice.get_mapped_range();
+        let data = buffer_slice
+            .get_mapped_range()
+            .map_err(|e| format!("Failed to map the readback buffer: {e}"))?;
         // Strip row padding
         let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {

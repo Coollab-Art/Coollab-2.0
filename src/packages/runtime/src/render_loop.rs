@@ -260,9 +260,14 @@ fn run(
             tracing::error!("Failed to submit the output blit: {error}");
             continue;
         }
+        // `present` moved onto the queue in wgpu 30, but it still blocks for
+        // vsync under `Fifo` - so take a clone of the queue handle and release
+        // the runtime lock *before* presenting, as this loop always has.
+        // See `60-Lock Contention and Image Preloading.md`.
+        let queue = rt.wgpu().queue.clone();
         drop(rt);
 
-        surface_texture.present();
+        queue.present(surface_texture);
     }
 }
 
