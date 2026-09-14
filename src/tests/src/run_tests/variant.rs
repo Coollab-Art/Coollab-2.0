@@ -1,8 +1,8 @@
 use super::TestRunConfig;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
 use super::produced::{
-    Produced, compare_with_reference, inline_text, produce_up_to_target_frame, save_preview,
-    save_reference,
+    ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
+    save_preview, save_reference,
 };
 use super::source::{ReferenceRole, SourceRun};
 use super::timing::VariantTiming;
@@ -56,12 +56,18 @@ pub(super) fn run_single_variant(
     };
 
     // Writing the shared reference is the first source's job alone, so for every
-    // other one a write mode becomes a comparison against what it just wrote.
-    let run_mode = match role {
-        ReferenceRole::Writer => config.run_mode,
-        ReferenceRole::Reader => match config.run_mode {
-            RunMode::UpdateRefs | RunMode::CreateMissingRefs => RunMode::Compare,
-            RunMode::Compare | RunMode::Preview(_) => config.run_mode,
+    // other one a write mode becomes a comparison against what it just wrote - and
+    // that comparison is between two sources, which is what its failure must say.
+    let (run_mode, comparison_subject) = match role {
+        ReferenceRole::Writer => (config.run_mode, ComparisonSubject::StoredReference),
+        ReferenceRole::Reader { writer_name } => match config.run_mode {
+            RunMode::UpdateRefs | RunMode::CreateMissingRefs => (
+                RunMode::Compare,
+                ComparisonSubject::SourceThatJustWroteTheReference { writer_name },
+            ),
+            RunMode::Compare | RunMode::Preview(_) => {
+                (config.run_mode, ComparisonSubject::StoredReference)
+            }
         },
     };
 
@@ -165,6 +171,7 @@ pub(super) fn run_single_variant(
                 config.tmp_dir,
                 &tmp_file_stem,
                 variant.ssim.unwrap_or(DEFAULT_SSIM),
+                comparison_subject,
                 tmp_files_created,
             ),
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {

@@ -180,12 +180,46 @@ pub(super) fn inline_text(text: &str) -> Option<String> {
     })
 }
 
+/// What the produced frame is really being compared against, which is what a
+/// mismatch *means*. Why the wording is built here rather than at print time, and
+/// why only the write modes reach for the second variant: `158-Test Sources.md`.
+#[derive(Clone, Copy)]
+pub(super) enum ComparisonSubject<'a> {
+    StoredReference,
+    /// Another source of the same test wrote the reference seconds ago (see
+    /// `ReferenceRole`), so a mismatch means the two sources disagree rather than
+    /// that the reference went stale. `writer_name` is `None` only if a test
+    /// builds several sources through `Source::only`.
+    SourceThatJustWroteTheReference {
+        writer_name: Option<&'a str>,
+    },
+}
+
+impl ComparisonSubject<'_> {
+    /// Turns "how the two differ" into the whole failure line.
+    fn describe_mismatch(self, difference: String) -> String {
+        match self {
+            ComparisonSubject::StoredReference => difference,
+            ComparisonSubject::SourceThatJustWroteTheReference { writer_name } => {
+                let writer = match writer_name {
+                    Some(name) => format!("source '{name}'"),
+                    None => "this test's first source".to_owned(),
+                };
+                format!(
+                    "this test's sources disagree - {difference} when compared against {writer}, which just wrote the shared reference. Every source of a test must render the same image, so one of them is wrong (or they belong to two separate tests). In tmp/, '-new' is this source's render and '-reference' is what {writer} produced."
+                )
+            }
+        }
+    }
+}
+
 pub(super) fn compare_with_reference(
     produced: &Produced,
     reference_path: &Path,
     tmp_dir: &Path,
     tmp_file_stem: &str,
     min_ssim: f64,
+    subject: ComparisonSubject<'_>,
     tmp_files_created: &mut HashSet<OsString>,
 ) -> TestOutcome {
     // What we produced, saved under `-new`. Written whatever happens next, so a
@@ -245,7 +279,7 @@ pub(super) fn compare_with_reference(
     }
     tmp_files_created.insert(reference_copy_name.into());
 
-    TestOutcome::Failed(failure)
+    TestOutcome::Failed(subject.describe_mismatch(failure))
 }
 
 /// A failed dump outranks the missing reference: there is no point pointing the dev

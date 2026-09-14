@@ -1,17 +1,23 @@
-## Tests
+## Cleanup
 
-- when we update refs for a model with several sources, and they disagree, hte message is just "SSIM: 0.9", not clear. It should say that we are rendering several sources of a test and they disagree, cf the "spider" model in failing
+- setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
 
-- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
+- reorganize structure of the docs folder ?
 
-- setup tests for all the new features
-  - test the Switcher
-  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
-  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
+- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
+- Telemetry -> but people don't like it
+- Launcher -> for later, for now people can buy on steam to get auto-updates
+- Button "Report bug" that sends us the logs and a message from the user, and their project file
+- Project save (with retrocompatibility ?)
+- User Settings
+- Les Commandes il faut les mettre en place relativement tôt, et les tester
+- Command Palette is very nice, with fuzzy search, and recent commands
+- Profiler
 
-- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
+## UI, Editor
 
-- "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
+- Generate node thumbnails
 
 ## IrGraph
 
@@ -175,6 +181,19 @@
 - Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
   - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
 
+## Tests
+
+- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
+
+- setup tests for all the new features
+  - test the Switcher
+  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
+  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
+
+- "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
+
 ## Comm
 
 - décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?). Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
@@ -183,29 +202,6 @@
   - **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
   - **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
   - When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
-
-## Cleanup
-
-- setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
-
-Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
-- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
-- Telemetry -> but people don't like it
-- Launcher -> for later, for now people can buy on steam to get auto-updates
-- Button "Report bug" that sends us the logs and a message from the user, and their project file
-- Project save (with retrocompatibility ?)
-- User Settings
-- Les Commandes il faut les mettre en place relativement tôt, et les tester
-- Command Palette is very nice, with fuzzy search, and recent commands
-- Profiler
-
-##
-
-- Generate node thumbnails
-
-## Docs
-
-- reorganize structure of the docs folder ?
 
 ## Pull Request / publish
 

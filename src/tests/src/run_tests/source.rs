@@ -41,6 +41,9 @@ pub(super) fn run_test(
     // `test.sources` afterwards - a source is told apart by its own `name`, which
     // its constructor already resolved.
     let sources = std::mem::take(&mut test.sources);
+    // Kept out of the loop that consumes the sources: every reader needs to be able
+    // to name the source it is being compared against.
+    let writer_name = sources.first().and_then(|source| source.name.clone());
 
     let mut results = Vec::new();
     let mut timings = Vec::new();
@@ -49,7 +52,9 @@ pub(super) fn run_test(
         let role = if source_index == 0 {
             ReferenceRole::Writer
         } else {
-            ReferenceRole::Reader
+            ReferenceRole::Reader {
+                writer_name: writer_name.as_deref(),
+            }
         };
         let (source_results, timing) = run_single_source(
             runtime,
@@ -79,9 +84,14 @@ pub(super) fn run_test(
 /// `--create-refs` skips is skipped for every source, so no reader is graded
 /// against a reference this run did not write.
 #[derive(Clone, Copy)]
-pub(super) enum ReferenceRole {
+pub(super) enum ReferenceRole<'a> {
     Writer,
-    Reader,
+    /// Carries the writer's name so a mismatch can say *which* source this one
+    /// disagrees with, instead of reporting a bare score against a reference the
+    /// same run just wrote.
+    Reader {
+        writer_name: Option<&'a str>,
+    },
 }
 
 /// Compiles one source and renders every variant with it. Returns its frame
@@ -90,7 +100,7 @@ fn run_single_source(
     runtime: &mut Runtime,
     test: &TestDef,
     source: Source,
-    role: ReferenceRole,
+    role: ReferenceRole<'_>,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
@@ -201,7 +211,7 @@ pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
     pub(super) desc: &'a RtFunctionDesc,
     pub(super) name: Option<&'a str>,
-    pub(super) role: ReferenceRole,
+    pub(super) role: ReferenceRole<'a>,
     pub(super) output: TestOutput,
 }
 
