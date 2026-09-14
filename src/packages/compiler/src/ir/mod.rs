@@ -276,7 +276,7 @@ pub struct GraphOutput {
 }
 
 /// A trait for intercepting the node expansion lifecycle, allowing external tools
-/// (like `apps/tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
+/// (like `tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
 /// composite `TypedDataNode`s. This keeps test-only visualization state out of
 /// the compiler's production `IrGraph`.
 pub trait IrGraphDebugger: std::any::Any {

@@ -6,8 +6,8 @@
   },
   "json5.schemas": [
     {
-      "fileMatch": ["src/apps/tests/src/**/config.json5"],
-      "url": "./src/apps/tests/schema.json5"
+      "fileMatch": ["src/tests/src/**/config.json5"],
+      "url": "./src/tests/schema.json5"
     }
   ],
   "cSpell.words": [

@@ -1,5 +1,5 @@
 //! Generates the test pattern images used by the `tests` crate, written into
-//! `apps/tests/test-images/test_pattern_{horizontal,vertical,small}.png`.
+//! `tests/test-images/test_pattern_{horizontal,vertical,small}.png`.
 //!
 //! See `80-Runtime Graph Snapshot Tests.md` for why the patterns are committed
 //! PNGs rather than generated at test time.
@@ -30,7 +30,7 @@ static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
 
 fn main() {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let test_images = crate_root.join("../tests/test-images"); // The patterns are inputs for the `tests` crate, so they live alongside it.
+    let test_images = crate_root.join("../test-images"); // The patterns are inputs for the `tests` crate, so they live in its `test-images/`.
 
     generate_and_save(&test_images, "test_pattern_horizontal.png", 1280, 720);
     generate_and_save(&test_images, "test_pattern_vertical.png", 720, 1280);

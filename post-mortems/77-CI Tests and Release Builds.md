@@ -25,7 +25,7 @@ The skip-if-quiet check (window matched to the schedule, 7 days) cuts further on
 
 ## Snapshot tests in CI: lavapipe with ~~tolerance fallback~~ override references
 
-Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. ~~If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/apps/tests/src/test_runner/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).~~
+Chose: install Mesa Vulkan drivers (`mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri`), run the snapshot suite with `WGPU_BACKEND=vulkan` to route wgpu through lavapipe (software Vulkan), strict-compare against existing `refs/`. ~~If pixels diverge from dev-GPU references, add per-pixel max-channel-diff + total-pixel-fraction tolerance to `src/tests/src/test_runner/image_comparison.rs` (the existing `// TODO(Tests)` already proposed this).~~
 
 Alternatives rejected initially:
 
@@ -41,7 +41,7 @@ The "tolerance fallback" plan didn't survive contact with the data. First attemp
 
 **Library choice: `image-compare` over `dssim-core`.** `dssim-core` offers multi-scale SSIM (more accurate, particularly on the flat/sparse images that confused vanilla SSIM at first — clouds and game_of_life scored near zero despite looking similar; the user later confirmed they ARE meaningfully different and SSIM had caught it) plus SIMD parallelization. Rejected because **dssim-core is AGPL-3.0**: linking against it would force Coollab itself under copyleft. Coollab's license isn't settled yet (see Obsidian `License` notes); pulling in an AGPL dep closes that door. `image-compare` is MIT, no strings.
 
-Inline comment in [src/apps/tests/src/compare_images.rs](../src/apps/tests/src/compare_images.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
+Inline comment in [src/tests/src/compare_images.rs](../src/tests/src/compare_images.rs) records the constraint that `image-compare`'s gray SSIM API requires contiguous `GrayImage` planes, so we have to deinterleave each RGBA channel by copying — zero-copy isn't possible against that API.
 
 ### Evolution: ignore-list → sparse override references (`refs-ci/`)
 
@@ -53,7 +53,7 @@ Replaced with the previously-rejected `refs-ci/` directory idea, refined: keep i
 
 ### Manual curation, not automated
 
-Briefly built a `curate_refs_ci` bin (161 lines) plus a `regenerate-refs` workflow mode that auto-generated `refs-ci/` from a lavapipe CI run. Dropped both. At our scale (~13 divergent shaders today, expected growth of 1-2/year as new ISFs land), manual curation is cheap enough that the automation isn't worth its weight: download the `snapshot-diffs` artifact from a failed CI run, eyeball the `_new.png`, copy to `refs-ci/` dropping the `_new` suffix. The flow is documented in [src/apps/tests/refs-ci/README.md](../src/apps/tests/refs-ci/README.md).
+Briefly built a `curate_refs_ci` bin (161 lines) plus a `regenerate-refs` workflow mode that auto-generated `refs-ci/` from a lavapipe CI run. Dropped both. At our scale (~13 divergent shaders today, expected growth of 1-2/year as new ISFs land), manual curation is cheap enough that the automation isn't worth its weight: download the `snapshot-diffs` artifact from a failed CI run, eyeball the `_new.png`, copy to `refs-ci/` dropping the `_new` suffix. The flow is documented in [src/tests/refs-ci/README.md](../src/tests/refs-ci/README.md).
 
 ### `--refs-override` + write modes is a hard error
 
@@ -61,7 +61,7 @@ CLI refuses `--refs-override` combined with `--update-refs` or `--create-refs`. 
 
 ### Evolution: override references → deterministic renders + per-case SSIM
 
-*2026 July 12.* Reversed the whole per-renderer override approach. Deleted `refs-ci/` (its ~50 PNGs + README), the `--refs-override` and `--refs` flags, the `reference_override_dir` plumbing, and the write-mode hard-error check. Also deleted the global `--ssim` flag and the `ComparisonTolerance`/`STRICT` struct. Comparison is now: a hardcoded `const DEFAULT_SSIM: f64 = 0.98` in [compare_images.rs](../src/apps/tests/src/compare_images.rs), overridable per-case by an `ssim: Option<f64>` on `TestCase` read from the sidecar JSON5 (`test_case.ssim.unwrap_or(DEFAULT_SSIM)`). CI's snapshot step is back to a bare `cargo run -p tests -- --verbose`.
+*2026 July 12.* Reversed the whole per-renderer override approach. Deleted `refs-ci/` (its ~50 PNGs + README), the `--refs-override` and `--refs` flags, the `reference_override_dir` plumbing, and the write-mode hard-error check. Also deleted the global `--ssim` flag and the `ComparisonTolerance`/`STRICT` struct. Comparison is now: a hardcoded `const DEFAULT_SSIM: f64 = 0.98` in [compare_images.rs](../src/tests/src/compare_images.rs), overridable per-case by an `ssim: Option<f64>` on `TestCase` read from the sidecar JSON5 (`test_case.ssim.unwrap_or(DEFAULT_SSIM)`). CI's snapshot step is back to a bare `cargo run -p tests -- --verbose`.
 
 Why the pendulum swung back to (nearly) the original single-ref-set idea: the premise changed. The `refs-ci/` design assumed some shaders are *inherently* non-deterministic across renderers, so it treated cross-renderer drift as a permanent fact to document. The `deterministic-tests` branch rejects that premise — it makes each shader render pixel-identically everywhere (replacing non-deterministic random/`sin`-hash tricks, etc.). Once a shader is deterministic, lavapipe produces the same image as a dev GPU, so a per-renderer override ref is dead weight, and the whole `--refs-override` machinery (plus its manual-curation flow and write-mode guard) is pure cost.
 

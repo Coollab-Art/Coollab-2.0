@@ -27,7 +27,7 @@ cargo run -p tests -- --kind isf --update-refs # restore our renders
 
 Every reported SSIM is then "us vs the reference implementation". Tests the harness skipped keep their own refs and so pass trivially - read its printed skip list to know what wasn't actually compared.
 
-Restore with `--update-refs`, **not** with git. Renders are deterministic on a given machine, so regenerating reproduces the refs byte-for-byte, and unlike `git checkout -- refs/` it can't silently roll back ref updates that are staged-but-uncommitted (which is exactly what happened the first time this workflow was tried). Do check `git diff --stat src/apps/tests/refs` afterwards and confirm it shows only refs you meant to change.
+Restore with `--update-refs`, **not** with git. Renders are deterministic on a given machine, so regenerating reproduces the refs byte-for-byte, and unlike `git checkout -- refs/` it can't silently roll back ref updates that are staged-but-uncommitted (which is exactly what happened the first time this workflow was tried). Do check `git diff --stat src/tests/refs` afterwards and confirm it shows only refs you meant to change.
 
 Rendering uses headless Chromium via puppeteer with SwiftShader (a conformant software rasterizer, so no vendor sampling quirks), `TIME`/`DATE`/`FRAMEINDEX` locked to the same values the Rust runner uses, and every image input fed our `isf_test_image.png` - except an `endImage` pin, which gets `test-images/test_pattern_horizontal.png` so that a transition has two distinguishable images to blend. `testImageFor` in `drive.mjs` and `test_image_for` in `src/isf_tests/mod.rs` must agree on that mapping.
 

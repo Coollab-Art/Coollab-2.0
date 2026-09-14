@@ -19,8 +19,6 @@
 
 - step in end-session-recap : ask if it's worth writing an article about what we just did. Let me judge most of the time, unless you know it's a small cleanup thing.
 
-- move tests folder outside of apps, and move test-pattern-generator inside tests
-
 - rename input_pins as inpin ? and outpin ?
 
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.

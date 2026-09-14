@@ -13,7 +13,7 @@ target
 /private/
 .obsidian/
 src/apps/editor-dioxus/dist
-src/apps/tests/tmp
+src/tests/tmp
 .claude/local
 **/node_modules/
 **/references/

@@ -1,6 +1,6 @@
 # Testing - Workflow, Rules and Gotchas
 
-On-demand deep-dive for the `tests` app (`src/apps/tests/`): the TDD workflow we develop features through, how to shape a test, and what the reference images do and don't allow. Read before adding or editing a test. Part of the guidelines set; `GENERAL.md` holds the always-on rules that apply outside this app too - *when* to add a snapshot test, when to run the suite, and the what-is-worth-unit-testing bar.
+On-demand deep-dive for the `tests` app (`src/tests/`): the TDD workflow we develop features through, how to shape a test, and what the reference images do and don't allow. Read before adding or editing a test. Part of the guidelines set; `GENERAL.md` holds the always-on rules that apply outside this app too - *when* to add a snapshot test, when to run the suite, and the what-is-worth-unit-testing bar.
 
 ## Why start in `tests`
 
@@ -25,11 +25,11 @@ Everything else - filtering, the `failing/` convention, config JSON5 variants, r
 
 ## Where a test's files go
 
-**One file, or a folder named after the test**, exactly `src/<kind>_tests/<group>/<test>` - three levels, no deeper - with **fixed** names inside the folder (`shader.fs`, `model.gltf`, `mod.rs`, `config.json5`), so renaming a test is renaming one directory. Several entry files in one folder are several *sources* of that test, not several tests (see below). The per-kind table and what counts as a companion asset are in [the app's README](../src/apps/tests/README.md#directory-structure); `test_discovery` errors on a violation rather than silently skipping the test.
+**One file, or a folder named after the test**, exactly `src/<kind>_tests/<group>/<test>` - three levels, no deeper - with **fixed** names inside the folder (`shader.fs`, `model.gltf`, `mod.rs`, `config.json5`), so renaming a test is renaming one directory. Several entry files in one folder are several *sources* of that test, not several tests (see below). The per-kind table and what counts as a companion asset are in [the app's README](../src/tests/README.md#directory-structure); `test_discovery` errors on a violation rather than silently skipping the test.
 
 ## Sources: things that must render identically
 
-A test's *variants* must differ (each gets its own reference); its *sources* must agree (they share one). Reach for sources whenever a doc comment is about to claim two things produce the same picture - the same model exported to several formats, one image reached through `DtnLoadFile` and through `DtnEmbeddedFile`. Several entry files in a test folder, or a braced list in `graph_tests!`; the mechanics are in [the README](../src/apps/tests/README.md#sources-several-inputs-one-reference).
+A test's *variants* must differ (each gets its own reference); its *sources* must agree (they share one). Reach for sources whenever a doc comment is about to claim two things produce the same picture - the same model exported to several formats, one image reached through `DtnLoadFile` and through `DtnEmbeddedFile`. Several entry files in a test folder, or a braced list in `graph_tests!`; the mechanics are in [the README](../src/tests/README.md#sources-several-inputs-one-reference).
 
 - **No looser tolerance for a source that nearly matches.** Sharing the reference *is* the assertion, so there is deliberately no per-source `ssim`.
 - **A source that can't agree isn't dropped, it moves down a rung.** Give it a sibling test whose subject is narrowed to what it can express, so the format keeps its coverage. `model/core/unit_cube` (geometry: glTF, PLY, STL) and `unit_cube_material` (colored: OBJ and glTF, the two that carry a material) are that ladder.
@@ -38,7 +38,7 @@ A test's *variants* must differ (each gets its own reference); its *sources* mus
 
 ## Groups, and keeping the slow ones out of the loop
 
-A group is the single folder level between the kind and the test (`atomic`, `renderer_3d`, `text`, `core`, ...). Two names carry meaning - `failing` (skipped in code until a `--group`/`--test` targets it) and `_extras`/`_extras_<something>` (correct but slow, a naming convention with no framework behavior). The README section on [groups](../src/apps/tests/README.md#groups-with-a-meaning-failing-and-_extras) has the reasoning; what matters while working is the habit:
+A group is the single folder level between the kind and the test (`atomic`, `renderer_3d`, `text`, `core`, ...). Two names carry meaning - `failing` (skipped in code until a `--group`/`--test` targets it) and `_extras`/`_extras_<something>` (correct but slow, a naming convention with no framework behavior). The README section on [groups](../src/tests/README.md#groups-with-a-meaning-failing-and-_extras) has the reasoning; what matters while working is the habit:
 
 ```bash
 cargo run -p tests -- --ignore-group "_extras*"
@@ -64,7 +64,7 @@ A test's graph outputs **either one Image or one String**. The runner reads whic
 
 ## json parametrization
 
-Any test folder can hold a `config.json5` listing variants, each getting its own reference image - every field is documented in [the README](../src/apps/tests/README.md#custom-test-configuration-configjson5). One rule about using it:
+Any test folder can hold a `config.json5` listing variants, each getting its own reference image - every field is documented in [the README](../src/tests/README.md#custom-test-configuration-configjson5). One rule about using it:
 
 **Don't declare `width`/`height` without a reason.** The shared 128x96 default is the right size for almost everything, and a resolution copied from somewhere else (an upstream reference render, say) is not a size *we* chose. When a test genuinely needs one, say why in a comment - `core/metal_rough_spheres`, `atomic/resize_image` and `compute/write_gradient` are the ones that do.
 
@@ -83,7 +83,7 @@ Any test folder can hold a `config.json5` listing variants, each getting its own
 
 - **Interpret failures as judgment calls** - when a test breaks, decide whether the change is intended or a regression. Weigh both options seriously. Ask the user whenever there is the slightest doubt before updating reference images.
 - **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
-- **Model refs are ours, and are mostly only a regression baseline.** `refs/` holds what our 3D renderer currently produces, flaws included, so a model test going red means "something moved", not "we got it wrong". The renders we are *aiming* at are the upstream Khronos ones in `refs-gltf/`, compared on demand with `--refs-override` ([how it works](../src/apps/tests/README.md#comparing-against-a-foreign-reference-set)). The exception is a test that has **graduated** - its render matched upstream exactly, so its upstream image was deleted and `refs/` now holds a validated-correct baseline. Nothing marks those in `refs/`; the record is that `refs-gltf/` has no image for a test whose group says upstream ships one.
+- **Model refs are ours, and are mostly only a regression baseline.** `refs/` holds what our 3D renderer currently produces, flaws included, so a model test going red means "something moved", not "we got it wrong". The renders we are *aiming* at are the upstream Khronos ones in `refs-gltf/`, compared on demand with `--refs-override` ([how it works](../src/tests/README.md#comparing-against-a-foreign-reference-set)). The exception is a test that has **graduated** - its render matched upstream exactly, so its upstream image was deleted and `refs/` now holds a validated-correct baseline. Nothing marks those in `refs/`; the record is that `refs-gltf/` has no image for a test whose group says upstream ships one.
 - **A green line in a `--refs-override refs-gltf` run is a chore, not just good news.** It means our render now matches that upstream image, so the test graduates - which is two steps, not one: `git rm` the image from `refs-gltf/`, **and** `cargo run -p tests -- --update-refs --test <test>` so `refs/` holds the render that matched rather than the older wrong one it was created from. Skipping the second step leaves a "validated" baseline that was never validated. (`--create-refs` won't do it - it leaves existing files alone.) A frame `refs-gltf/` has no image for is skipped and counted, never failed, so the folder is free to shrink to the work remaining.
   - **The web ISF implementation (editor.isf.video / interactive-shader-format-js) has known rendering bugs** - don't treat it as authoritative where they apply; desktop VVISF (VDMX / mac ISF Editor app) is the reference of last resort. Known bugs: (1) regex macro expansion truncates `IMG_PIXEL(img, vec2(a, b))` at the inner comma into the broadcast `vec2(a)` - hoist the coord into a variable to compare (`vec2 c = ...; IMG_PIXEL(img, c)`); (2) `IMG_PIXEL` divides the coord by RENDERSIZE instead of the image's own size, wrong for inputs whose size differs from the render (its own `IMG_NORM_PIXEL` path contradicts it); (3) `"FLOAT": true` buffers are silently disabled ("float buffers have a lot of problems in webgl"), so feedback accumulation is quantized to 8 bits there.
 
@@ -102,5 +102,5 @@ The snapshot proves the whole thing renders right, but it won't tell you which h
 
 ## See also
 
-- [src/apps/tests/README.md](../src/apps/tests/README.md) - **the single home for the mechanics**: the directory layout, every CLI flag, each `config.json5` field, reference naming, the group conventions, benchmark output. This file covers only the judgment calls on top of them, and links there rather than restating.
+- [src/tests/README.md](../src/tests/README.md) - **the single home for the mechanics**: the directory layout, every CLI flag, each `config.json5` field, reference naming, the group conventions, benchmark output. This file covers only the judgment calls on top of them, and links there rather than restating.
 - `post-mortems/29-Snapshot Test Infrastructure.md` and `post-mortems/80-Runtime Graph Snapshot Tests.md` - the design of the runner and the IrGraph extension.

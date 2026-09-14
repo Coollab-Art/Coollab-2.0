@@ -40,12 +40,15 @@ Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
-- `tests` - automated test suite. You will use it **a lot**, this is how we develop all our new features; see our TDD workflow and test-authoring rules in [guidelines/testing.md](guidelines/testing.md). Contains one non-Rust tool: `isf-reference-compare/` renders our ISF tests through the reference ISF implementation. Reach for it **rarely** - only when we're unsure what official ISF does and reading the VVISF-GL source hasn't settled it; it's an investigation tool, not part of the normal test loop, and the web reference it uses has known bugs. Read its README first.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
-- `test-pattern-generator` - utility that generates the images used by the snapshot tests.
 
 Shared code lives in `src/packages/`.
+
+The test suite lives at `src/tests/` - you will use it **a lot**, this is how we develop all our new features; see our TDD workflow and test-authoring rules in [guidelines/testing.md](guidelines/testing.md). Alongside the Rust crate it holds two tools:
+
+- `test-pattern-generator/` - crate that generates the images used by the snapshot tests.
+- `isf-reference-compare/` - non-Rust tool that renders our ISF tests through the reference ISF implementation. Reach for it **rarely** - only when we're unsure what official ISF does and reading the VVISF-GL source hasn't settled it; it's an investigation tool, not part of the normal test loop, and the web reference it uses has known bugs. Read its README first.
 
 Only create a new package when the code genuinely needs to be reused across multiple apps or packages. Otherwise it belongs inside the app or package that uses it. One exception: the `utils` crate. A small, generic, domain-agnostic helper (a string/path/math predicate like `is_snake_case`) goes straight into `utils` even when only one caller uses it today - it's low-level and likely to be reused, and `utils` is the obvious place to look for it. Keep code local to the app only when it's specific to that app's domain (test-runner logic, editor widgets, etc.).
 

@@ -9,7 +9,7 @@ import puppeteer from 'puppeteer';
 import { PNG } from 'pngjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// This tool lives at src/apps/tests/isf-reference-compare/, so the shaders are
+// This tool lives at src/tests/isf-reference-compare/, so the shaders are
 // one level up in src/.
 const isfRoot = path.join(here, '..', 'src', 'isf_tests');
 const outDir = path.join(here, 'out');

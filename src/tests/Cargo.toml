@@ -4,11 +4,11 @@ name = "tests"
 
 [dependencies]
 # Internal
-compiler = {path = "../../packages/compiler"}
-runtime = {path = "../../packages/runtime"}
-utils = {path = "../../packages/utils"}
-values = {path = "../../packages/values"}
-variables = {path = "../../packages/variables"}
+compiler = {path = "../packages/compiler"}
+runtime = {path = "../packages/runtime"}
+utils = {path = "../packages/utils"}
+values = {path = "../packages/values"}
+variables = {path = "../packages/variables"}
 # External
 clap = {workspace = true, features = ["derive"]}
 colored = {workspace = true}

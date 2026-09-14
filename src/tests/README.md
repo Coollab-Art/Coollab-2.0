@@ -395,7 +395,7 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
   run means "our render now matches this upstream image", so:
 
   ```bash
-  git rm src/apps/tests/refs-gltf/<the image>
+  git rm src/tests/refs-gltf/<the image>
   cargo run -p tests -- --update-refs --test <test>
   ```
 

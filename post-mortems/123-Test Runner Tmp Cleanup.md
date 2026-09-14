@@ -2,7 +2,7 @@
 
 *2026 July 12*
 
-The test runner used to wipe `apps/tests/tmp/` entirely at startup. That unpins any tmp image kept open/pinned in VSCode, even when the very same image gets recreated every run (the dev's actual workflow while iterating on a failing test: pin the `-new.png`, rerun, watch it change). This session inverted the scheme: tmp is left intact at startup, `run_tests` records every file it writes into tmp and returns that set alongside the summary, and `main` deletes the stale rest *after* the run. A recreated file keeps existing on disk the whole time, so editor pins survive. As a prerequisite, the scattered `std::process::exit()` calls were converted to `Result` flowing into `main` (now a thin `ExitCode` wrapper around `run()`), since an early exit would have skipped the end-of-run cleanup.
+The test runner used to wipe `tests/tmp/` entirely at startup. That unpins any tmp image kept open/pinned in VSCode, even when the very same image gets recreated every run (the dev's actual workflow while iterating on a failing test: pin the `-new.png`, rerun, watch it change). This session inverted the scheme: tmp is left intact at startup, `run_tests` records every file it writes into tmp and returns that set alongside the summary, and `main` deletes the stale rest *after* the run. A recreated file keeps existing on disk the whole time, so editor pins survive. As a prerequisite, the scattered `std::process::exit()` calls were converted to `Result` flowing into `main` (now a thin `ExitCode` wrapper around `run()`), since an early exit would have skipped the end-of-run cleanup.
 
 ## Alternatives considered
 

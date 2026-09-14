@@ -10,7 +10,7 @@ Reverted from the previous state where `add_image_node` (the helper that builds 
 
 ## Why
 
-The snapshot test suite ([src/apps/tests/](../src/apps/tests/)) exists to validate that shaders render the same as VVISFKit's preview. VVISFKit's `IMG_NORM_PIXEL(importedImage, coord)` samples at `coord` in [0,1]² directly — no aspect-ratio remap. Letterboxing diverged from that, which is the opposite of what the suite is for.
+The snapshot test suite ([src/tests/](../src/tests/)) exists to validate that shaders render the same as VVISFKit's preview. VVISFKit's `IMG_NORM_PIXEL(importedImage, coord)` samples at `coord` in [0,1]² directly — no aspect-ratio remap. Letterboxing diverged from that, which is the opposite of what the suite is for.
 
 The original motivation for the letterbox helper (`66-Video Playback Node.md` letterboxing section) was video at arbitrary aspect ratios. Video does not actually flow through this code path: it uses `RtnVideoPlayer` / `RtnResizeToRenderSize` with blit-time `letterbox_rect`. A static `.png` from ISF `IMPORTED` is not video, so the original justification didn't apply to the call site the helper was wired into.
 
