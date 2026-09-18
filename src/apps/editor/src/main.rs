@@ -13,14 +13,15 @@
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
+// No tab hosts it any more: a gradient editor belongs in the Inspector, as the
+// widget for a gradient parameter, which the Inspector does not show yet.
+#[allow(dead_code)]
 mod gradient_editor;
 mod node_graph;
 mod nodes_menu;
 mod theme;
 
-use egui_demo_lib::View as _;
 use std::sync::Arc;
-use values::prelude::ColorGradient;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -33,7 +34,7 @@ use std::path::{Path, PathBuf};
 use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::{Blackboard, VariableStore};
 
-use crate::node_graph::NodeGraphState;
+use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_menu::nodes_menu;
 
 fn main() {
@@ -71,8 +72,11 @@ struct AppState {
     preview_size: Option<ImageSize>,
     /// What went wrong the last time we tried to compile or render.
     last_error: Option<Error>,
-    /// Where to draw the nodes menu, in graph space. `None` while it is closed.
-    nodes_menu_position: Option<egui::Pos2>,
+    /// What the nodes menu is open for. `None` while it is closed.
+    nodes_menu_request: Option<NodesMenuRequest>,
+    /// Smoothed over several frames, because the raw per-frame rate flickers
+    /// too fast to read.
+    frames_per_second: f32,
     window: Arc<Window>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -155,7 +159,8 @@ impl AppState {
             preview: None,
             preview_size: None,
             last_error: None,
-            nodes_menu_position: None,
+            nodes_menu_request: None,
+            frames_per_second: 0.0,
             device,
             queue,
             surface,
@@ -245,6 +250,19 @@ impl AppState {
         self.node_graph.is_dirty |= changed;
     }
 
+    fn update_frames_per_second(&mut self) {
+        const SMOOTHING: f32 = 0.05;
+
+        // `stable_dt` rather than `unstable_dt`: it ignores the outliers a
+        // window manager throws in, which are not what the user is measuring.
+        let delta_time_in_seconds = self.egui_ctx.input(|input| input.stable_dt);
+        if delta_time_in_seconds <= 0.0 {
+            return;
+        }
+        let measured = 1.0 / delta_time_in_seconds;
+        self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
+    }
+
     fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
         if size.width > 0 && size.height > 0 {
             self.surface_config.width = size.width;
@@ -270,22 +288,26 @@ impl AppState {
 
         let raw_input = self.egui_winit_state.take_egui_input(&self.window);
 
+        self.update_frames_per_second();
+
         let dock_state = &mut self.dock_state;
         let nodes_lib = &self.nodes_lib;
         let node_graph = &mut self.node_graph;
-        let nodes_menu_position = &mut self.nodes_menu_position;
+        let nodes_menu_request = &mut self.nodes_menu_request;
         let preview = self.preview.as_ref();
         let preview_size = &mut self.preview_size;
         let last_error = self.last_error.as_ref();
+        let frames_per_second = self.frames_per_second;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
                 nodes_lib,
                 node_graph,
-                nodes_menu_position,
+                nodes_menu_request,
                 preview,
                 preview_size,
                 last_error,
+                frames_per_second,
             };
             egui_dock::DockArea::new(dock_state)
                 .style(style)
@@ -293,7 +315,7 @@ impl AppState {
 
             // Outside the dock, so it is centred on the screen and lives on the
             // top layer rather than inside snarl's transformed sublayer.
-            show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_position);
+            show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_request);
         });
 
         self.paint_egui(full_output);
@@ -441,9 +463,7 @@ fn nodes_lib_apply_events(
 enum Tab {
     Preview,
     NodeGraph,
-    Properties,
-    WidgetGallery(egui_demo_lib::WidgetGallery),
-    GradientEditor(ColorGradient),
+    Inspector,
 }
 
 /// Draws the rendered graph, and records the size to render the *next* frame at
@@ -454,6 +474,7 @@ fn show_preview(
     preview: Option<&Preview>,
     preview_size: &mut Option<ImageSize>,
     last_error: Option<&Error>,
+    frames_per_second: f32,
 ) {
     let available = ui.available_size();
     *preview_size = Some(ImageSize::new_clamped(
@@ -466,6 +487,17 @@ fn show_preview(
             .fit_to_exact_size(available)
             .paint_at(ui, ui.max_rect());
     }
+
+    // TODO(Editor) a corner of the preview is where it fits today, not where it
+    // belongs - it measures the whole app, not the render. It moves to a status
+    // bar once there is one; see [[Editor]].
+    ui.painter().text(
+        ui.max_rect().right_top() + egui::vec2(-6.0, 6.0),
+        egui::Align2::RIGHT_TOP,
+        format!("{frames_per_second:.0} FPS"),
+        egui::FontId::monospace(12.0),
+        egui::Color32::from_white_alpha(160),
+    );
 
     // Over the image rather than instead of it: the last good frame stays
     // visible while a broken edit is being fixed.
@@ -494,15 +526,16 @@ fn show_nodes_menu_modal(
     ctx: &egui::Context,
     nodes_lib: &NodesLibrary,
     node_graph: &mut NodeGraphState,
-    position: &mut Option<egui::Pos2>,
+    request: &mut Option<NodesMenuRequest>,
 ) {
     const SCREEN_FRACTION: f32 = 0.8;
 
-    let Some(graph_position) = *position else {
+    let Some(open_request) = request.as_ref() else {
         return;
     };
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
 
+    let mut picked = None;
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
@@ -511,22 +544,29 @@ fn show_nodes_menu_modal(
             .iter()
             .chain(nodes_lib.post_process.iter());
         if let Some(definition) = nodes_menu(ui, tabs) {
-            node_graph.insert_node(graph_position, definition);
+            picked = Some(definition);
             ui.close();
         }
     });
-    if response.should_close() {
-        *position = None;
+    if let Some(definition) = picked {
+        node_graph.insert_node(open_request, definition, nodes_lib);
+    }
+    // The back button is where a mouse says "dismiss", and egui's Modal only
+    // knows about Escape and clicking outside.
+    let dismissed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Extra1));
+    if response.should_close() || dismissed {
+        *request = None;
     }
 }
 
 struct TabViewerImpl<'a> {
     nodes_lib: &'a NodesLibrary,
     node_graph: &'a mut NodeGraphState,
-    nodes_menu_position: &'a mut Option<egui::Pos2>,
+    nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     preview: Option<&'a Preview>,
     preview_size: &'a mut Option<ImageSize>,
     last_error: Option<&'a Error>,
+    frames_per_second: f32,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -535,33 +575,29 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
         match tab {
             Tab::Preview => "Preview".into(),
-            Tab::NodeGraph => "Node Graph".into(),
-            Tab::Properties => "Properties".into(),
-            Tab::WidgetGallery(_) => "Widget Gallery".into(),
-            Tab::GradientEditor(_) => "Gradient Editor".into(),
+            Tab::NodeGraph => "Nodes".into(),
+            Tab::Inspector => "Inspector".into(),
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
             Tab::Preview => {
-                show_preview(ui, self.preview, self.preview_size, self.last_error);
+                show_preview(
+                    ui,
+                    self.preview,
+                    self.preview_size,
+                    self.last_error,
+                    self.frames_per_second,
+                );
             }
             Tab::NodeGraph => {
-                if let Some(position) = self.node_graph.show(ui, self.nodes_lib) {
-                    *self.nodes_menu_position = Some(position);
+                if let Some(request) = self.node_graph.show(ui, self.nodes_lib) {
+                    *self.nodes_menu_request = Some(request);
                 }
             }
-            Tab::Properties => {
-                ui.label("Properties");
-                ui.separator();
+            Tab::Inspector => {
                 ui.label("Select a node to see its properties.");
-            }
-            Tab::WidgetGallery(gallery) => {
-                gallery.ui(ui);
-            }
-            Tab::GradientEditor(gradient) => {
-                gradient_editor::gradient_editor_ui(ui, gradient);
             }
         }
     }
@@ -574,9 +610,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
         egui::Id::new(match tab {
             Tab::Preview => "preview",
             Tab::NodeGraph => "node_graph",
-            Tab::Properties => "properties",
-            Tab::WidgetGallery(_) => "widget_gallery",
-            Tab::GradientEditor(_) => "gradient_editor",
+            Tab::Inspector => "inspector",
         })
     }
 
@@ -585,22 +619,15 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     }
 }
 
+/// Layout: the graph across most of the width, and beside it the Inspector over
+/// the Preview.
 fn create_dock_state() -> egui_dock::DockState<Tab> {
-    // Layout: [Preview | Node Graph | Properties/Gallery/GradientEditor tabs]
-    let mut dock_state = egui_dock::DockState::new(vec![Tab::Preview]);
+    let mut dock_state = egui_dock::DockState::new(vec![Tab::NodeGraph]);
     let surface = dock_state.main_surface_mut();
 
-    let [_left, center] =
-        surface.split_right(egui_dock::NodeIndex::root(), 0.33, vec![Tab::NodeGraph]);
-    let [_center, _right_tabs] = surface.split_right(
-        center,
-        0.5,
-        vec![
-            Tab::Properties,
-            Tab::WidgetGallery(egui_demo_lib::WidgetGallery::default()),
-            Tab::GradientEditor(ColorGradient::default()),
-        ],
-    );
+    let [_graph, right] =
+        surface.split_right(egui_dock::NodeIndex::root(), 0.65, vec![Tab::Inspector]);
+    surface.split_below(right, 0.58, vec![Tab::Preview]);
 
     dock_state
 }

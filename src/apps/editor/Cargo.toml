@@ -15,7 +15,6 @@ variables = {path = "../../packages/variables"}
 egui = "0.36"
 egui-wgpu = "0.36"
 egui-winit = "0.36"
-egui_demo_lib = "0.36"
 egui_extras = { version = "0.36", features = ["default", "image", "file"] }
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 egui_dock = "0.21"

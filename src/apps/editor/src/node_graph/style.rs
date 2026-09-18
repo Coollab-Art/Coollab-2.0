@@ -75,9 +75,13 @@ pub(super) fn v1_style(palette: &Palette) -> SnarlStyle {
         bg_pattern_stroke: Some(grid_stroke),
 
         // Pins: small squares sitting just outside the node edge so labels
-        // inside the frame never overlap the pin or its output text.
+        // inside the frame never overlap the pin or its output text. The hit
+        // area is grown well past the shape - grabbing a wire is a precision
+        // task, and an 8px square is a needlessly small target. Only the
+        // interaction rect grows; see `174-Node Graph Navigation.md`.
         pin_shape: Some(PinShape::Square),
         pin_size: Some(8.0),
+        pin_hit_expansion: Some(6.0),
         pin_stroke: Some(Stroke::NONE),
         pin_placement: Some(PinPlacement::Edge),
 

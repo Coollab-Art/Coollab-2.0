@@ -68,6 +68,8 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 	- These want to become their own OS windows eventually - see the multi-window design in [[Render Output]].
 - Ctrl+Space pops up the "folder explorer" (like Unreal) to browse all scenes and open one.
 - An Inspector panel showing the parameters of the currently selected node / thing.
+	- A placeholder today - it has a tab and no content. `gradient_editor.rs` is dead code (`#[allow(dead_code)]`) waiting on it: a gradient parameter is what gives that widget a home again.
 - Right-clicking the nodes canvas opens the nodes menu, **centred on screen** rather than at the pointer.
 	- The switcher's "+" menu stays anchored to its button instead, since it belongs to one node. Worth revisiting if the two conventions feel inconsistent in use.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
+- Tab names are Nodes / Inspector / Preview, provisionally. "Canvas" was preferred for the graph tab - it says *this is where you make your creation* - but in art software (Photoshop, Krita, Procreate) "canvas" means the picture itself, which here is the adjacent Preview tab, so the label would point at the wrong panel of the two. Revisiting it means renaming Preview to something that doesn't compete ("Render"? "Output"?), and renaming our own internal use of "canvas" for snarl's background surface.

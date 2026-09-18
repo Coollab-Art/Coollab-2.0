@@ -1,19 +1,19 @@
 use super::switcher::draw_switcher_body;
-use super::{GraphNode, connectable_inputs};
+use super::{DanglingWire, GraphNode, NodesMenuRequest, connectable_inputs};
 use compiler::isf::Metadata;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, Pos2, Ui, Vec2};
 use egui_snarl::{
     InPin, NodeId, OutPin, Snarl,
-    ui::{NodeLayout, NodeLayoutKind, PinInfo, SnarlViewer},
+    ui::{AnyPins, NodeLayout, NodeLayoutKind, PinInfo, SnarlViewer},
 };
 
 pub(super) struct GraphViewer<'a> {
     pub(super) library: &'a NodesLibrary,
     /// How far the hosting panel moved since the last frame. See `NodeGraphState::show`.
     pub(super) viewport_shift: Vec2,
-    /// Where the user right-clicked the canvas, in graph space.
-    pub(super) menu_request: &'a mut Option<Pos2>,
+    /// Set when the user asked for the nodes menu, either way of asking.
+    pub(super) menu_request: &'a mut Option<NodesMenuRequest>,
     /// Set when an edit invalidates the compiled graph.
     pub(super) edited: &'a mut bool,
 }
@@ -38,7 +38,35 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
     /// painted before closing, so there is no visible flash.
     /// See `173-Editor Graph Preview.md` and `172-Editor UI Libraries.md`.
     fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, _snarl: &mut Snarl<GraphNode>) {
-        *self.menu_request = Some(pos);
+        *self.menu_request = Some(NodesMenuRequest {
+            position: pos,
+            dangling_wire: None,
+        });
+        ui.close();
+    }
+
+    fn has_dropped_wire_menu(&mut self, _pins: AnyPins, _snarl: &mut Snarl<GraphNode>) -> bool {
+        true
+    }
+
+    /// Dropping a wire in empty space asks the same menu for the node that
+    /// completes it. Closed on the spot and answered by the app's modal, for the
+    /// reasons `show_graph_menu` gives.
+    fn show_dropped_wire_menu(
+        &mut self,
+        pos: Pos2,
+        ui: &mut Ui,
+        pins: AnyPins,
+        _snarl: &mut Snarl<GraphNode>,
+    ) {
+        let dangling_wire = match pins {
+            AnyPins::Out(outputs) => DanglingWire::FromOutputs(outputs.to_vec()),
+            AnyPins::In(inputs) => DanglingWire::ToInputs(inputs.to_vec()),
+        };
+        *self.menu_request = Some(NodesMenuRequest {
+            position: pos,
+            dangling_wire: Some(dangling_wire),
+        });
         ui.close();
     }
 
