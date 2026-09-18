@@ -18,7 +18,7 @@ egui-winit = "0.36"
 egui_extras = { version = "0.36", features = ["default", "image", "file"] }
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 egui_dock = "0.21"
-egui-snarl = { path = "../../../src-external/egui-snarl" }
+egui-noodle = { path = "../../packages/egui-noodle" }
 okhsl = "1"
 pollster = {workspace = true}
 tracing = {workspace = true}

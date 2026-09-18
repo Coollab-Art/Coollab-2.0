@@ -20,6 +20,10 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 ## UI, Editor
 
 - Generate node thumbnails
+- Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
+- [[TiXL]] has a very good graph UX - study it and write down what specifically works, here or in its note. Our "similar software" notes ([[TiXL]], [[Cables]], [[Notch]], [[Womp]], ...) are bare URLs with no UX observations; this is the file they should feed.
+
+- nodes minimap, like the nodes lib i used to use in Coollab
 
 ## IrGraph
 
@@ -211,7 +215,6 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
   - add ISF icon to vscode extension once vidvox answers
   - Make a publisher account at marketplace.visualstudio.com with the coollab publisher name
   - add this extension to recommended extensions for the repo
-- PR egui-snarl: no hook fires when a node is deleted, so an app tracking anything per-node has to poll (we compare the node count each frame to notice). And the selection can only be read (`SnarlWidget::get_selected_nodes`), never set, so "the node just placed is the selected one" needs a parallel field of our own.
 - PR egui: the documentation of "add_visible_ui" says "greyed out and non-interactive
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)

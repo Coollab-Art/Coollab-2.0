@@ -212,8 +212,11 @@ impl AppState {
             &mut self.nodes_lib,
             &self.nodes_path,
         );
-        // An edited shader has to reach the preview, so recompile.
-        self.node_graph.is_dirty |= changed;
+        // An edited shader has to reach the preview, and may have dropped an
+        // input some wire was plugged into.
+        if changed {
+            self.node_graph.library_changed(&self.nodes_lib);
+        }
     }
 
     fn update_frames_per_second(&mut self) {
@@ -280,7 +283,7 @@ impl AppState {
                 .show_inside(ui, &mut viewer);
 
             // Outside the dock, so it is centred on the screen and lives on the
-            // top layer rather than inside snarl's transformed sublayer.
+            // top layer rather than inside the canvas's transformed sublayer.
             show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_request);
         });
 

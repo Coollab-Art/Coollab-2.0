@@ -10,7 +10,7 @@ How we name a node stably enough that things keyed on it survive a recompile and
 	- Derivable during expansion. The obvious shape is a path (`root/layer2/blur/radius`), but `expand_into(self, &mut IrGraph)` has nowhere to carry ancestry, and `ir::compile` starts a fresh graph per gated unit so a scope would have to be threaded across unit boundaries too.
 - Candidate directions, none chosen: a uuid minted per node at authoring time and serialized with the project; a path built from user-authored names with a uniquing suffix on collision (breaks stability when the user renames); a content hash of the node's config (breaks when two identical nodes are legitimately distinct).
 
-- The [[Editor]] is now a live caller of the workaround, so the real scheme has something to migrate: each placed node gets a per-instance `DtnIsf::label` built from its snarl node id, which is what keeps two copies of one ISF from colliding. It is session-local - nothing serializes it, so it does not survive a save/load, and two nodes the user happens to name alike still collide.
+- The [[Editor]] is now a live caller of the workaround, so the real scheme has something to migrate: each placed node gets a per-instance `DtnIsf::label` built from its `egui-noodle` node id, which is what keeps two copies of one ISF from colliding. Those ids are never recycled (`175-Node Graph Canvas.md`), so the label is stable for the node's lifetime - but nothing serializes it, so it does not survive a save/load, and two nodes the user happens to name alike still collide. Pins are already identified by a hash of their ISF `NAME` (`176-ISF Pin Identity.md`); user-renamable Graph Input pins will need a minted id under the same opaque `InputId`.
 
 ## Pin identity
 

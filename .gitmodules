@@ -1,9 +1,6 @@
 [submodule "src-external/wgpu"]
 	path = src-external/wgpu
 	url = https://github.com/Coollab-Art/wgpu
-[submodule "src-external/egui-snarl"]
-	path = src-external/egui-snarl
-	url = https://github.com/Coollab-Art/egui-snarl
 [submodule "obsidian-vault/Coollab/private-notes"]
 	path = obsidian-vault/Coollab/private-notes
 	url = https://github.com/Coollab-Art/private-notes.git
@@ -11,3 +8,6 @@
 	path = src-external/assimp
 	url = https://github.com/killianguilland/assimp.git
 	branch = feature/gltf-mesh-quantization
+[submodule "src/packages/egui-noodle"]
+	path = src/packages/egui-noodle
+	url = https://github.com/Coollab-Art/egui-noodle.git

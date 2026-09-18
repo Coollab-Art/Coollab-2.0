@@ -94,9 +94,9 @@ Chose `git log --since='7 days ago' -- src/ src-external/`. First attempt used e
 
 ## Submodule handling
 
-The workspace path-deps live inside `src-external/wgpu` (naga) and `src-external/egui-snarl`, so we need those submodules initialized. The repo also has a third submodule, the private `obsidian-vault/Coollab/private-notes`, which the workspace doesn't need.
+The workspace path-deps live inside `src-external/wgpu` (naga) and `src-external/egui-snarl`, so we need those submodules initialized. (The `egui-snarl` submodule is gone since `175-Node Graph Canvas.md`; the workflows now init `src-external/assimp` and `src/packages/egui-noodle` alongside wgpu, on the same selective-init rule.) The repo also has a third submodule, the private `obsidian-vault/Coollab/private-notes`, which the workspace doesn't need.
 
-Chose: keep `submodules: false` on `actions/checkout@v4`, then explicitly `git submodule update --init --recursive src-external/wgpu src-external/egui-snarl`. Selective init is unambiguous — we pull exactly what the workspace needs and nothing more.
+Chose: keep `submodules: false` on `actions/checkout@v4`, then explicitly `git submodule update --init --recursive` on just the paths the workspace needs. Selective init is unambiguous — we pull exactly what the workspace needs and nothing more.
 
 Untested alternative: `submodules: true` might just work via the default `GITHUB_TOKEN`. The Cloudflare-specific failure documented in `76-Website Deploy.md` was about Cloudflare's clone token not propagating to submodule fetches, which doesn't necessarily apply here. GitHub's docs suggest cross-repo private submodules need a PAT, but we didn't verify against `private-notes`. Selective init dodges the question either way.
 

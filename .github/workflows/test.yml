@@ -29,13 +29,13 @@ jobs:
           fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
 
       # Selective init: pull only the submodules the workspace path-deps need
-      # (naga inside src-external/wgpu, egui-snarl, and the assimp sources that
-      # asset-importer-sys compiles). The repo also has a private
+      # (naga inside src-external/wgpu, our own src/packages/egui-noodle, and
+      # the assimp sources that asset-importer-sys compiles). The repo also has a private
       # obsidian-vault/Coollab/private-notes submodule the workspace
       # doesn't need - skipping it avoids any private-submodule auth question.
       # See post-mortems/77-CI Tests and Release Builds.md.
       - name: Init required submodules
-        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl src-external/assimp
+        run: git submodule update --init --recursive src-external/wgpu src-external/assimp src/packages/egui-noodle
 
       # Only commits to src/ or src-external/ can change test output. On scheduled
       # runs, skip if nothing relevant changed in the last 7 days (matching the

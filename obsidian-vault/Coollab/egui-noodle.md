@@ -1,0 +1,12 @@
+Our node-graph canvas crate (`src/packages/egui-noodle`, a git submodule of `Coollab-Art/egui-noodle`), used by the [[Editor]]. Why it exists and how it is shaped: `175-Node Graph Canvas.md` and the crate's own `post-mortems/`. Open items only below.
+
+- Crisp text when zoomed in: egui rasterises text at 1x and scales the mesh, so a magnified canvas blurs. Snarl's trick was to lay everything out at the maximum zoom and divide the transform by it; costs a 2x internal coordinate system, so do it as one deliberate pass.
+- Sibling wires leaving one node share a vertical run. `route_wire` takes a `lane_offset`; the layout never assigns one. Assign per output, by target row order, and judge it by eye.
+- A `can_connect` hook on `NodeContent` for type compatibility (image into float should refuse, or at least warn) - today only self-loops are refused and the compiler reports the mismatch later. Ties into "show only compatible nodes when dragging" in [[Nodes Menu, Categories]].
+- A popup-anchor helper (`Ui` in graph space -> global rect) so `switcher.rs` stops open-coding `layer_transform_to_global`.
+- Dragging a node while a `make_room` slide is running starts from the graph position, not the drawn one, so it jumps. Either fold the slide into the drag start or finish the slide when a drag begins.
+- Culled-node and frame-time stats (`CanvasStats`) are shown in the crate's demo but not in the [[Editor]]; a debug overlay there is where a 300-node graph would first show trouble.
+- Drop-on-wire targets the wire under the *pointer*; Blender targets the link under the node's rect. Revisit if the pointer feels wrong with big nodes.
+- Automatic layout: layered graph drawing (Sugiyama - layer assignment, crossing minimisation by median/barycentre sweeps, coordinate assignment), on the selection or the whole graph, as a pure function from topology + node sizes to positions so it is unit-testable. Layer assignment is what makes the orthogonal wires read as deliberate. Compare a hand-written version against existing Rust crates before committing to one.
+- Node Wrangler-class gestures, all application-level given the geometry the canvas publishes: lazy connect (Alt+RMB drag from anywhere on a node to anywhere on another, best-matching pins chosen), link-drag search filtered by pin type, `M` to mute a node, delete-with-reconnect, frames, reroute nodes by sweeping across wires, Ctrl+drag from an output to grab its existing wires.
+- Publish to crates.io once the API stops churning.

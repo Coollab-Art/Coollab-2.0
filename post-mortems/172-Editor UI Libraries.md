@@ -4,6 +4,8 @@
 
 *Status: implemented.*
 
+*The `egui-snarl` decisions below are superseded by [175-Node Graph Canvas.md](175-Node%20Graph%20Canvas.md) - the editor now runs on our own `egui-noodle`. The `egui_dock` and naga decisions stand.*
+
 The editor's node graph (`egui-snarl`) and its docking (`egui_dock`) were visibly fighting: a `Widget rect changed id between passes` warning storm, the graph sliding out from under the cursor when its dock panel moved or resized, and popups opened inside a node staying parked in world space while the node panned away from them. The question raised was whether these are the wrong libraries. They are not - the friction was almost entirely a version-lag artifact, and until this session there was no written record justifying either library, nor documenting why `src-external/egui-snarl` was forked at all.
 
 ## Alternatives considered

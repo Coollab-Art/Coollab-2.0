@@ -106,6 +106,46 @@ pub fn nodes_menu<'a>(
     picked
 }
 
+/// The nodes menu, centred on screen and covering most of it - the shape
+/// `Editor.md` asks for. A `Modal` rather than a popup: it dims the backdrop
+/// and handles Escape and click-outside itself.
+pub fn show_nodes_menu_modal(
+    ctx: &egui::Context,
+    nodes_lib: &NodesLibrary,
+    node_graph: &mut NodeGraphState,
+    request: &mut Option<NodesMenuRequest>,
+) {
+    const SCREEN_FRACTION: f32 = 0.8;
+
+    let Some(open_request) = request.as_ref() else {
+        return;
+    };
+    let size = ctx.content_rect().size() * SCREEN_FRACTION;
+
+    let mut picked = None;
+    let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
+        ui.set_width(size.x);
+        ui.set_height(size.y);
+        let tabs = nodes_lib
+            .generators
+            .iter()
+            .chain(nodes_lib.post_process.iter());
+        if let Some(definition) = nodes_menu(ui, tabs) {
+            picked = Some(definition);
+            ui.close();
+        }
+    });
+    if let Some(definition) = picked {
+        node_graph.insert_node(open_request, definition, nodes_lib);
+    }
+    // The back button is where a mouse says "dismiss", and egui's Modal only
+    // knows about Escape and clicking outside.
+    let dismissed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Extra1));
+    if response.should_close() || dismissed {
+        *request = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,45 +202,5 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert!(merged.contains_key("2D"));
         assert!(merged.contains_key("3D"));
-    }
-}
-
-/// The nodes menu, centred on screen and covering most of it - the shape
-/// `Editor.md` asks for. A `Modal` rather than a popup: it dims the backdrop
-/// and handles Escape and click-outside itself.
-pub fn show_nodes_menu_modal(
-    ctx: &egui::Context,
-    nodes_lib: &NodesLibrary,
-    node_graph: &mut NodeGraphState,
-    request: &mut Option<NodesMenuRequest>,
-) {
-    const SCREEN_FRACTION: f32 = 0.8;
-
-    let Some(open_request) = request.as_ref() else {
-        return;
-    };
-    let size = ctx.content_rect().size() * SCREEN_FRACTION;
-
-    let mut picked = None;
-    let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
-        ui.set_width(size.x);
-        ui.set_height(size.y);
-        let tabs = nodes_lib
-            .generators
-            .iter()
-            .chain(nodes_lib.post_process.iter());
-        if let Some(definition) = nodes_menu(ui, tabs) {
-            picked = Some(definition);
-            ui.close();
-        }
-    });
-    if let Some(definition) = picked {
-        node_graph.insert_node(open_request, definition, nodes_lib);
-    }
-    // The back button is where a mouse says "dismiss", and egui's Modal only
-    // knows about Escape and clicking outside.
-    let dismissed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Extra1));
-    if response.should_close() || dismissed {
-        *request = None;
     }
 }

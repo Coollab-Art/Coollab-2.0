@@ -26,7 +26,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 ## Repo layout
 
 - `src/` - Cargo workspace (all apps and packages). **Run cargo commands from here** (i.e. `cd src` *then* `cargo run -p tests`)
-- `src-external/` - external code with its own workspaces (forked wgpu, egui-snarl, assimp, etc.). Kept separate to avoid workspace conflicts.
+- `src-external/` - external code with its own workspaces (forked wgpu, assimp, etc.). Kept separate to avoid workspace conflicts.
 - `obsidian-vault/Coollab/` - working notes, TODOs, research, plans, ideas.
 - `post-mortems/` - decision logs for hard problems, alternatives considered and why they were rejected, etc.
 - `guidelines/` - the coding rules and gotchas. `GENERAL.md` is auto-loaded into context; the other files are on-demand subsystem deep-dives, read the relevant one before working in that area.
@@ -46,7 +46,7 @@ Apps live in `src/apps/`:
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 
-Shared code lives in `src/packages/`.
+Shared code lives in `src/packages/`. One of them, `egui-noodle` (the node-graph canvas), is a **git submodule** of its own repo, `Coollab-Art/egui-noodle`: a generic, publishable crate that knows nothing about Coollab, developed inside this workspace so it shares the build and the quality loop. Read its `AGENTS.md` before working in it - all of our guidelines apply there, with one deliberate deviation (it pins its own dependency versions, so it builds when cloned alone).
 
 The test suite lives at `src/tests/` - you will use it **a lot**, this is how we develop all our new features; see our TDD workflow and test-authoring rules in [guidelines/testing.md](guidelines/testing.md). Alongside the Rust crate it holds two tools:
 

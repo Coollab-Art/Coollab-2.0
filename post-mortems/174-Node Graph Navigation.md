@@ -4,6 +4,8 @@
 
 *Status: implemented.*
 
+*Superseded by [175-Node Graph Canvas.md](175-Node%20Graph%20Canvas.md) - describes edits to the `egui-snarl` fork, which the editor no longer uses. The input mapping decided here (wheel zooms, middle/right drag pans, plain left-drag box-selects, a grown pin hit area) carried over into `egui-noodle` as its own design.*
+
 The canvas inherited `egui-snarl`'s input model: the wheel panned and ctrl+wheel zoomed, dragging with any button panned, and box-selecting needed shift held. We wanted the mapping most node editors use - wheel zooms, plain left-drag box-selects - which turns out to be reachable only by editing the fork, because snarl's viewer trait covers what a node *contains* and never how the canvas is driven.
 
 ## Alternatives considered

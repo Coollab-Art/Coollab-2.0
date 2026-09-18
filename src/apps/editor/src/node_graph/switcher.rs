@@ -1,7 +1,7 @@
 use crate::nodes_menu::nodes_menu;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, Ui};
-use egui_snarl::NodeId;
+use egui_noodle::NodeId;
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
 /// `graph.rs` node-color list so the two editors feel consistent.
@@ -62,7 +62,7 @@ pub(super) fn draw_switcher_body(
     // has meaningful height (and the + button has something to anchor to).
     // The outer row is given a hover sense so we can reliably detect the
     // pointer being over it (transform-aware, which a raw
-    // `ui.rect_contains_pointer` on snarl's sublayer is not).
+    // `ui.rect_contains_pointer` on the canvas's transformed sublayer is not).
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
@@ -122,7 +122,7 @@ pub(super) fn draw_switcher_body(
     // close-on-click-outside, and Escape automatically. We only need to close
     // it ourselves after a node is picked.
     //
-    // The anchor has to be converted out of snarl's transformed sublayer:
+    // The anchor has to be converted out of the canvas's transformed sublayer:
     // popups open on their own, untransformed layer, so an anchor rect left in
     // local coordinates leaves the popup (and its scroll bar) parked in world
     // space while the node pans and zooms away from it. See

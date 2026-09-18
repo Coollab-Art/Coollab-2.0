@@ -3,13 +3,17 @@
 //! compiles. `NodeGraphState` is the entry point - the app owns one, calls
 //! `show` each frame and `to_ui_graph` when the graph is dirty.
 //!
-//! The drawing is split off: `style` builds the `SnarlStyle`, `viewer`
-//! implements snarl's `SnarlViewer` (pins, headers, menus), and `switcher`
-//! holds the switcher node and its card-row body.
+//! The graph itself is an `egui_noodle::Graph`; the canvas that draws it
+//! reports what the user did as events, and this module is what decides what
+//! they mean for Coollab. The drawing is split off: `style` builds the
+//! `CanvasStyle`, `content` says how each node looks (pins, title, body), and
+//! `switcher` holds the switcher node and its card-row body.
+//!
+//! Why the canvas is `egui-noodle` and not `egui-snarl`: `175-Node Graph Canvas.md`.
 
+mod content;
 mod style;
 mod switcher;
-mod viewer;
 
 pub use switcher::*;
 
@@ -17,28 +21,28 @@ use crate::theme::Palette;
 use compiler::isf::{Metadata, VariableBlueprint};
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
 use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use egui::{Pos2, Ui, Vec2};
-use egui_snarl::{InPinId, NodeId, OutPinId, Snarl, ui::SnarlStyle, ui::SnarlWidget};
+use content::{GraphContent, IMAGE_OUTPUT, input_id};
+use egui::{Pos2, Ui};
+use egui_noodle::{
+    AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, NodeId,
+    OutPin, Wire,
+};
 use style::v1_style;
 use utils::{Error, Result};
-use viewer::GraphViewer;
 
 pub struct NodeGraphState {
-    pub snarl: Snarl<GraphNode>,
-    pub style: SnarlStyle,
-    /// Centre of the area snarl drew into last frame, in screen space.
-    /// See `viewport_shift` for why we track it.
-    last_viewport_center: Option<Pos2>,
-    /// The node the preview renders. Ours rather than a read of snarl's
-    /// selection, because snarl exposes reading the selection but not setting
-    /// it, and placing a node has to make it the previewed one.
-    /// Why the selection rather than the last node in topological order:
-    /// `173-Editor Graph Preview.md`.
+    pub graph: Graph<GraphNode>,
+    pub canvas: Canvas,
+    pub style: CanvasStyle,
+    /// The node the preview renders. Follows the selection, and placing a node
+    /// makes it the previewed one. Why the selection rather than the last node
+    /// in topological order: `173-Editor Graph Preview.md`.
     pub preview_root: Option<NodeId>,
     /// Set whenever an edit invalidates the compiled graph.
     pub is_dirty: bool,
-    /// How many nodes there were last frame, to notice a deletion.
-    last_node_count: Option<usize>,
+    /// The graph's topology revision when the compiled graph was last marked
+    /// dirty. Moving a node does not bump it, so a drag does not recompile.
+    last_topology_revision: u64,
 }
 
 impl NodeGraphState {
@@ -46,12 +50,12 @@ impl NodeGraphState {
     /// space, is how nodes are added.
     pub fn new() -> Self {
         Self {
-            snarl: Snarl::new(),
+            graph: Graph::new(),
+            canvas: Canvas::new(),
             style: v1_style(&Palette::dark()),
-            last_viewport_center: None,
             preview_root: None,
             is_dirty: false,
-            last_node_count: None,
+            last_topology_revision: 0,
         }
     }
 
@@ -63,79 +67,148 @@ impl NodeGraphState {
         library: &NodesLibrary,
     ) {
         let image_input = first_image_input(library, &definition);
-        let node = self.snarl.insert_node(
-            request.position,
-            GraphNode::Classical(ClassicalNode { definition }),
-        );
-        self.is_dirty = true;
+        let position = match request {
+            NodesMenuRequest::PlaceAt(position)
+            | NodesMenuRequest::CompleteWire { position, .. } => *position,
+            // Centred on the `+` that was clicked.
+            NodesMenuRequest::InsertIntoWire { position, .. } => {
+                *position - self.style.default_node_size / 2.0
+            }
+        };
+        let node = self
+            .graph
+            .add_node(GraphNode::Classical(ClassicalNode { definition }), position);
+        let image_output = OutPin {
+            node,
+            output: IMAGE_OUTPUT,
+        };
+
+        // Connecting fails only on a stale end, and there is nothing to plug
+        // into then, so the results below are dropped. A node without an image
+        // input cannot take an image wire; it is simply placed.
+        let feeds_an_existing_node = match request {
+            NodesMenuRequest::PlaceAt(_) => false,
+            NodesMenuRequest::CompleteWire {
+                dangling: DanglingWire::FromOutputs(outputs),
+                ..
+            } => {
+                if let Some(input) = image_input {
+                    for out_pin in outputs {
+                        let _ = self.graph.connect(
+                            *out_pin,
+                            InPin { node, input },
+                            ConnectionPolicy::Single,
+                        );
+                    }
+                }
+                false
+            }
+            NodesMenuRequest::CompleteWire {
+                dangling: DanglingWire::ToInputs(inputs),
+                ..
+            } => {
+                for in_pin in inputs {
+                    let _ = self
+                        .graph
+                        .connect(image_output, *in_pin, ConnectionPolicy::Single);
+                }
+                true
+            }
+            NodesMenuRequest::InsertIntoWire { wire, .. } => {
+                if let Some(input) = image_input {
+                    let _ = self.graph.insert_into_wire(
+                        *wire,
+                        node,
+                        input,
+                        ConnectionPolicy::Single,
+                        IMAGE_OUTPUT,
+                    );
+                    self.canvas.make_room(node, wire.to.node);
+                }
+                false
+            }
+        };
 
         // A node completing a wire into an existing node's input is upstream of
         // it, so the node being previewed should not change. Anything else - a
-        // free node, or one fed by a dropped output - is what the user just made
-        // and wants to see.
-        if !matches!(request.dangling_wire, Some(DanglingWire::ToInputs(_))) {
+        // free node, one fed by a dropped output, one spliced into a wire - is
+        // what the user just made and wants to see, so it is both previewed
+        // and selected.
+        if !feeds_an_existing_node {
             self.preview_root = Some(node);
-        }
-
-        match &request.dangling_wire {
-            None => {}
-            Some(DanglingWire::FromOutputs(outputs)) => {
-                // Nothing to plug the wire into if the node takes no image.
-                if let Some(input) = image_input {
-                    for out_pin in outputs {
-                        self.snarl.connect(*out_pin, InPinId { node, input });
-                    }
-                }
-            }
-            Some(DanglingWire::ToInputs(inputs)) => {
-                for in_pin in inputs {
-                    self.snarl.connect(OutPinId { node, output: 0 }, *in_pin);
-                }
-            }
+            self.canvas.select_only(node);
         }
     }
 
-    /// Draws the canvas. Returns what the user asked the nodes menu for - the
-    /// menu itself is drawn by the app, outside the dock, so it can be centred
-    /// on screen rather than living in snarl's transformed sublayer.
+    /// Call when the nodes library changed: wires into inputs a shader no
+    /// longer declares are removed, and the graph is recompiled.
+    pub fn library_changed(&mut self, library: &NodesLibrary) {
+        self.prune_stale_wires(library);
+        self.is_dirty = true;
+    }
+
+    /// Draws the canvas and applies what the user did to the graph. Returns
+    /// what they asked the nodes menu for - the menu itself is drawn by the
+    /// app, outside the dock, so it can be centred on screen.
     pub fn show(&mut self, ui: &mut Ui, library: &NodesLibrary) -> Option<NodesMenuRequest> {
-        let viewport_shift = self.viewport_shift(ui);
-        let mut menu_request = None;
-        let mut edited = false;
-        let widget = SnarlWidget::new()
-            .id(egui::Id::new("coollab_node_graph"))
-            .style(self.style);
-        widget.show(
-            &mut self.snarl,
-            &mut GraphViewer {
-                library,
-                viewport_shift,
-                menu_request: &mut menu_request,
-                edited: &mut edited,
-            },
+        let response = self.canvas.show(
             ui,
+            &mut self.graph,
+            &mut GraphContent { library },
+            &self.style,
         );
-        self.is_dirty |= edited;
+
+        let mut menu_request = None;
+        for event in &response.events {
+            match event {
+                CanvasEvent::ContextMenuRequested { pos } => {
+                    menu_request = Some(NodesMenuRequest::PlaceAt(*pos));
+                }
+                CanvasEvent::WireDropped { from, pos } => {
+                    menu_request = Some(NodesMenuRequest::CompleteWire {
+                        position: *pos,
+                        dangling: match from {
+                            AnyPin::Out(pin) => DanglingWire::FromOutputs(vec![*pin]),
+                            AnyPin::In(pin) => DanglingWire::ToInputs(vec![*pin]),
+                        },
+                    });
+                }
+                CanvasEvent::WireInsertRequested { wire, pos } => {
+                    menu_request = Some(NodesMenuRequest::InsertIntoWire {
+                        wire: *wire,
+                        position: *pos,
+                    });
+                }
+                CanvasEvent::NodeDroppedOnWire { wire, node, .. } => {
+                    self.graph.apply(event);
+                    self.canvas.make_room(*node, wire.to.node);
+                }
+                // Moves, connections and deletions: what the canvas reports is
+                // what we want, so the graph's plain response is right. Undo
+                // will replace this with commands.
+                other => self.graph.apply(other),
+            }
+        }
 
         // Following the selection is what makes clicking a node preview it. A
         // multi-selection names no single node to render, so it changes nothing.
-        if let [selected] = widget.get_selected_nodes(ui)[..]
+        if let Some(&selected) = single(self.canvas.selection())
             && self.preview_root != Some(selected)
         {
             self.preview_root = Some(selected);
             self.is_dirty = true;
         }
-        // Snarl deletes nodes itself, with no viewer hook to observe it, so the
-        // count is what tells us. A deleted node must not stay the preview root.
-        let node_count = self.snarl.node_ids().count();
-        if self.last_node_count.replace(node_count) != Some(node_count) {
-            self.is_dirty = true;
-        }
+        // A deleted node must not stay the preview root.
         if self
             .preview_root
-            .is_some_and(|root| self.snarl.get_node(root).is_none())
+            .is_some_and(|root| !self.graph.contains(root))
         {
             self.preview_root = None;
+            self.is_dirty = true;
+        }
+        let revision = self.graph.topology_revision();
+        if revision != self.last_topology_revision {
+            self.last_topology_revision = revision;
             self.is_dirty = true;
         }
 
@@ -149,21 +222,27 @@ impl NodeGraphState {
             return Ok(None);
         };
 
-        // Snarl's NodeIds are sparse, so index by position in this list.
-        let ids: Vec<NodeId> = self.snarl.node_ids().map(|(id, _)| id).collect();
+        // Node ids are sparse; `UiGraph` wants dense indices.
+        let indices: std::collections::BTreeMap<NodeId, UiNodeIndex> = self
+            .graph
+            .nodes()
+            .enumerate()
+            .map(|(index, (id, _))| (id, UiNodeIndex(index)))
+            .collect();
         let index_of = |id: NodeId| {
-            ids.iter()
-                .position(|candidate| *candidate == id)
-                .map(UiNodeIndex)
+            indices
+                .get(&id)
+                .copied()
                 .ok_or_else(|| Error::from("a wire refers to a node that is not in the graph"))
         };
 
-        let nodes = ids
-            .iter()
-            .map(|id| match &self.snarl[*id] {
+        let ui_nodes = self
+            .graph
+            .nodes()
+            .map(|(id, node)| match &node.payload {
                 GraphNode::Classical(classical) => Ok(UiNode {
                     definition: classical.definition.clone(),
-                    instance_label: instance_label(classical, *id),
+                    instance_label: instance_label(classical, id),
                 }),
                 GraphNode::Switcher(_) => Err(Error::from(
                     "the Switcher node cannot be compiled yet - its compiler is disabled pending the layer redesign. Remove it from the graph to preview.",
@@ -172,83 +251,114 @@ impl NodeGraphState {
             .collect::<Result<Vec<_>>>()?;
 
         let mut connections = Vec::new();
-        for (out_pin, in_pin) in self.snarl.wires() {
-            let GraphNode::Classical(classical) = &self.snarl[in_pin.node] else {
+        for wire in self.graph.wires() {
+            let Some(GraphNode::Classical(classical)) =
+                self.graph.node(wire.to.node).map(|node| &node.payload)
+            else {
                 continue;
             };
-            // The same list the pins were drawn from, so a wire's position maps
-            // back to the input it was drawn against.
+            // A pin's id is the hash of its name, so the wire finds its input
+            // whatever position the shader now declares it at.
             let inputs = connectable_inputs(library, &classical.definition);
-            let Some(blueprint) = inputs.get(in_pin.input) else {
-                continue; // The definition lost this input since the wire was drawn.
+            let Some(blueprint) = inputs
+                .iter()
+                .find(|blueprint| input_id(&blueprint.NAME) == wire.to.input)
+            else {
+                continue; // The input is gone; `prune_stale_wires` removes the wire.
             };
             connections.push(UiConnection {
-                from: index_of(out_pin.node)?,
-                to: index_of(in_pin.node)?,
+                from: index_of(wire.from.node)?,
+                to: index_of(wire.to.node)?,
                 to_input: blueprint.NAME.clone(),
             });
         }
 
         Ok(Some(UiGraph {
-            nodes,
+            nodes: ui_nodes,
             connections,
             root: index_of(preview_root)?,
         }))
     }
 
-    /// How far the panel hosting the graph moved since the last frame.
-    ///
-    /// Snarl persists its pan/zoom as a graph-space -> *screen*-space transform,
-    /// so it is anchored to absolute screen coordinates rather than to the panel
-    /// it lives in: move or resize the dock tab and the graph slides out from
-    /// under the cursor. Feeding this delta through `current_transform` keeps the
-    /// content still. See `172-Editor UI Libraries.md`.
-    ///
-    /// The tracked point is the panel's *centre*, not a corner: the two are
-    /// equivalent when the panel merely moves, but on a resize a corner glues the
-    /// graph to that corner and drags whatever you were looking at off toward the
-    /// opposite one, whereas the centre stays where it is.
-    fn viewport_shift(&mut self, ui: &Ui) -> Vec2 {
-        let center = ui.max_rect().center();
-        let shift = match self.last_viewport_center {
-            Some(previous) => center - previous,
-            None => Vec2::ZERO,
-        };
-        self.last_viewport_center = Some(center);
-        shift
+    /// Removes wires into inputs their shader no longer declares - an input
+    /// renamed or deleted while the graph was open. Left alone while a
+    /// definition is *missing* altogether: that is a shader mid-reload or
+    /// failing to parse, and the user's wires must survive it.
+    fn prune_stale_wires(&mut self, library: &NodesLibrary) {
+        let stale: Vec<Wire> = self
+            .graph
+            .wires()
+            .iter()
+            .copied()
+            .filter(|wire| {
+                let Some(GraphNode::Classical(classical)) =
+                    self.graph.node(wire.to.node).map(|node| &node.payload)
+                else {
+                    return false;
+                };
+                if library.find(&classical.definition).is_none() {
+                    return false;
+                }
+                !connectable_inputs(library, &classical.definition)
+                    .iter()
+                    .any(|blueprint| input_id(&blueprint.NAME) == wire.to.input)
+            })
+            .collect();
+        for wire in stale {
+            tracing::warn!(
+                "removing a wire into an input that {:?} no longer declares",
+                wire.to.node
+            );
+            self.graph.disconnect(wire);
+        }
     }
 }
 
-/// What the user asked the nodes menu for.
-pub struct NodesMenuRequest {
-    /// Where the node they pick goes, in graph space.
-    pub position: Pos2,
-    /// The wire they dropped in empty space, for the node to complete.
-    pub dangling_wire: Option<DanglingWire>,
+/// The one element of a set, if it has exactly one.
+fn single<T: Ord>(set: &std::collections::BTreeSet<T>) -> Option<&T> {
+    if set.len() == 1 { set.first() } else { None }
+}
+
+/// What the user asked the nodes menu for. Positions are in graph space.
+pub enum NodesMenuRequest {
+    /// A right-click on empty canvas: the node they pick goes here.
+    PlaceAt(Pos2),
+    /// A wire dropped in empty space: the node they pick completes it, placed
+    /// here.
+    CompleteWire {
+        position: Pos2,
+        dangling: DanglingWire,
+    },
+    /// The `+` on a wire: the node they pick is spliced into it, centred here.
+    InsertIntoWire { wire: Wire, position: Pos2 },
 }
 
 /// A wire dropped in empty space, waiting for a node to land on its loose end.
-/// Several pins because snarl supports dragging a bundle of wires at once.
+/// Several pins so a bundle of wires picked up together can be completed at once.
 pub enum DanglingWire {
     /// Dragged from output pins: they feed the new node's image input.
-    FromOutputs(Vec<OutPinId>),
+    FromOutputs(Vec<OutPin>),
     /// Dragged from input pins: the new node's output feeds them.
-    ToInputs(Vec<InPinId>),
+    ToInputs(Vec<InPin>),
 }
 
-/// The pin a dropped image wire plugs into. The first image input rather than
-/// the first input at all: a post-process's image is what a wire carries, and it
-/// is not always declared first.
-fn first_image_input(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<usize> {
+/// The pin an image wire plugs into - dropped onto the node, or spliced with
+/// it. The first image input rather than the first input at all: a
+/// post-process's image is what a wire carries, and it is not always declared
+/// first. `None` for a node that takes no image.
+pub(super) fn first_image_input(
+    library: &NodesLibrary,
+    definition: &NodeDefinitionId,
+) -> Option<InputId> {
     connectable_inputs(library, definition)
         .iter()
-        .position(|input| matches!(input.metadata, Metadata::Image {}))
+        .find(|input| matches!(input.metadata, Metadata::Image {}))
+        .map(|input| input_id(&input.NAME))
 }
 
 /// The inputs that become pins, which is **not** every ISF input: the compiler
 /// declares no pin for an audio input (`input_pin_of_isf_input`), so drawing one
-/// would offer a connection nothing downstream could make. One list feeds both
-/// the pins we draw and the wires we translate, so the two cannot disagree.
+/// would offer a connection nothing downstream could make.
 fn connectable_inputs<'a>(
     library: &'a NodesLibrary,
     definition: &NodeDefinitionId,
@@ -272,9 +382,9 @@ fn connectable_inputs<'a>(
 }
 
 /// Distinguishes two instances of the same ISF, which would otherwise share a
-/// variable-ID scope and fail to compile together. The node id makes it unique
-/// within a session; it is *not* stable across a save/load, which is the wider
-/// [[Node Identity]] question this only sidesteps.
+/// variable-ID scope and fail to compile together. Node ids are never
+/// recycled, so the label is stable for as long as the node exists - the
+/// wider [[Node Identity]] question is what survives a save and a load.
 fn instance_label(classical: &ClassicalNode, id: NodeId) -> String {
     format!("{} #{}", classical.definition.name, id.0)
 }
@@ -300,7 +410,6 @@ pub struct ClassicalNode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui_snarl::{InPinId, OutPinId};
 
     /// Declares an audio input *before* the image one, so a translation that
     /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
@@ -319,7 +428,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
     /// Declares a float *before* its image input, so wiring a dropped image
-    /// wire to pin 0 would land on the float.
+    /// wire to the first pin would land on the float.
     const POST_PROCESS_WITH_FLOAT: &str = r#"/*
 {
   "DESCRIPTION": "post process",
@@ -327,6 +436,22 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
   "INPUTS": [
     { "NAME": "amount", "TYPE": "float" },
     { "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
+"#;
+
+    /// The same post-process after an edit: the image input moved first and a
+    /// new input appeared - the positions of every pin changed.
+    const POST_PROCESS_REORDERED: &str = r#"/*
+{
+  "DESCRIPTION": "post process",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "inputImage", "TYPE": "image" },
+    { "NAME": "strength", "TYPE": "float" },
+    { "NAME": "amount", "TYPE": "float" }
   ]
 }
 */
@@ -371,14 +496,25 @@ void main() { gl_FragColor = vec4(1.0); }
     /// Places a node the way the canvas menu does, with no wire to complete.
     fn place(state: &mut NodeGraphState, library: &NodesLibrary, name: &str) -> NodeId {
         state.insert_node(
-            &NodesMenuRequest {
-                position: Pos2::ZERO,
-                dangling_wire: None,
-            },
+            &NodesMenuRequest::PlaceAt(Pos2::ZERO),
             def_id(name),
             library,
         );
         state.preview_root.unwrap()
+    }
+
+    fn image_output(node: NodeId) -> OutPin {
+        OutPin {
+            node,
+            output: IMAGE_OUTPUT,
+        }
+    }
+
+    fn input(node: NodeId, name: &str) -> InPin {
+        InPin {
+            node,
+            input: input_id(name),
+        }
     }
 
     #[test]
@@ -392,20 +528,17 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut state = NodeGraphState::new();
         let generator = place(&mut state, &library, "generator.fs");
         let post = place(&mut state, &library, "post.fs");
-        state.snarl.connect(
-            OutPinId {
-                node: generator,
-                output: 0,
-            },
-            InPinId {
-                node: post,
-                input: 0,
-            },
-        );
+        state
+            .graph
+            .connect(
+                image_output(generator),
+                input(post, "inputImage"),
+                ConnectionPolicy::Single,
+            )
+            .unwrap();
 
         let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
-        // Not "sound", which is what pin index 0 of `meta.INPUTS` would give.
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
         // Placing a node makes it the preview root.
         assert_eq!(ui_graph.root, ui_graph.connections[0].to);
@@ -419,12 +552,9 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut state = NodeGraphState::new();
         let generator = place(&mut state, &library, "generator.fs");
         state.insert_node(
-            &NodesMenuRequest {
+            &NodesMenuRequest::CompleteWire {
                 position: Pos2::ZERO,
-                dangling_wire: Some(DanglingWire::FromOutputs(vec![OutPinId {
-                    node: generator,
-                    output: 0,
-                }])),
+                dangling: DanglingWire::FromOutputs(vec![image_output(generator)]),
             },
             def_id("float_then_image.fs"),
             &library,
@@ -435,6 +565,45 @@ void main() { gl_FragColor = vec4(1.0); }
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
     }
 
+    /// The `+` on a wire: the picked node ends up between the wire's two ends.
+    #[test]
+    fn a_node_picked_from_a_wires_plus_is_spliced_into_it() {
+        let library = library();
+        let mut state = NodeGraphState::new();
+        let generator = place(&mut state, &library, "generator.fs");
+        let post = place(&mut state, &library, "post.fs");
+        let wire = Wire {
+            from: image_output(generator),
+            to: input(post, "inputImage"),
+        };
+        state
+            .graph
+            .connect(wire.from, wire.to, ConnectionPolicy::Single)
+            .unwrap();
+
+        state.insert_node(
+            &NodesMenuRequest::InsertIntoWire {
+                wire,
+                position: Pos2::ZERO,
+            },
+            def_id("float_then_image.fs"),
+            &library,
+        );
+
+        let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
+        assert_eq!(ui_graph.connections.len(), 2);
+        assert!(
+            !state.graph.wires().contains(&wire),
+            "the original wire is replaced by the two through the new node"
+        );
+        assert!(
+            ui_graph
+                .connections
+                .iter()
+                .all(|connection| connection.to_input == "inputImage")
+        );
+    }
+
     /// The node completing the wire is upstream of the one being previewed, so
     /// it must not steal the preview.
     #[test]
@@ -443,12 +612,9 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut state = NodeGraphState::new();
         let post = place(&mut state, &library, "float_then_image.fs");
         state.insert_node(
-            &NodesMenuRequest {
+            &NodesMenuRequest::CompleteWire {
                 position: Pos2::ZERO,
-                dangling_wire: Some(DanglingWire::ToInputs(vec![InPinId {
-                    node: post,
-                    input: 1,
-                }])),
+                dangling: DanglingWire::ToInputs(vec![input(post, "inputImage")]),
             },
             def_id("generator.fs"),
             &library,
@@ -457,6 +623,87 @@ void main() { gl_FragColor = vec4(1.0); }
         assert_eq!(state.preview_root, Some(post));
         let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
+    }
+
+    /// The bug the positional translation had: editing a shader so its inputs
+    /// change position must leave every wire on the input it was drawn against.
+    #[test]
+    fn reordering_a_shaders_inputs_leaves_wires_on_their_input() {
+        let mut library = library();
+        let mut state = NodeGraphState::new();
+        let generator = place(&mut state, &library, "generator.fs");
+        let post = place(&mut state, &library, "float_then_image.fs");
+        state
+            .graph
+            .connect(
+                image_output(generator),
+                input(post, "inputImage"),
+                ConnectionPolicy::Single,
+            )
+            .unwrap();
+
+        library
+            .add_or_replace_node(
+                &def_id("float_then_image.fs"),
+                POST_PROCESS_REORDERED.into(),
+            )
+            .unwrap();
+        state.library_changed(&library);
+
+        let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
+        assert_eq!(ui_graph.connections.len(), 1);
+        assert_eq!(ui_graph.connections[0].to_input, "inputImage");
+    }
+
+    #[test]
+    fn a_wire_into_an_input_the_shader_lost_is_removed_not_rewired() {
+        let mut library = library();
+        let mut state = NodeGraphState::new();
+        let generator = place(&mut state, &library, "generator.fs");
+        let post = place(&mut state, &library, "float_then_image.fs");
+        state
+            .graph
+            .connect(
+                image_output(generator),
+                input(post, "amount"),
+                ConnectionPolicy::Single,
+            )
+            .unwrap();
+
+        // `amount` is gone, `inputImage` sits where it used to be.
+        library
+            .add_or_replace_node(
+                &def_id("float_then_image.fs"),
+                POST_PROCESS_WITH_AUDIO.into(),
+            )
+            .unwrap();
+        state.library_changed(&library);
+
+        assert!(state.graph.wires().is_empty());
+        let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
+        assert!(ui_graph.connections.is_empty());
+    }
+
+    /// A shader that fails to parse mid-edit vanishes from the library for a
+    /// moment; the user's wires must not vanish with it.
+    #[test]
+    fn wires_survive_a_definition_going_missing() {
+        let library = library();
+        let mut state = NodeGraphState::new();
+        let generator = place(&mut state, &library, "generator.fs");
+        let post = place(&mut state, &library, "float_then_image.fs");
+        state
+            .graph
+            .connect(
+                image_output(generator),
+                input(post, "inputImage"),
+                ConnectionPolicy::Single,
+            )
+            .unwrap();
+
+        state.library_changed(&NodesLibrary::default());
+
+        assert_eq!(state.graph.wires().len(), 1);
     }
 
     /// Two instances of one definition must not share a variable-ID scope.
@@ -484,9 +731,9 @@ void main() { gl_FragColor = vec4(1.0); }
     fn a_switcher_in_the_graph_is_rejected() {
         let mut state = NodeGraphState::new();
         place(&mut state, &library(), "generator.fs");
-        state.snarl.insert_node(
-            Pos2::ZERO,
+        state.graph.add_node(
             GraphNode::Switcher(SwitcherNode::with_placeholder_cards(1)),
+            Pos2::ZERO,
         );
         assert!(state.to_ui_graph(&library()).is_err());
     }

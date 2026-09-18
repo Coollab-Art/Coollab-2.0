@@ -44,3 +44,7 @@ Once commands + a transport (OSC for perf, eventually HTTP for tooling) exist fo
 - Where exactly does the Command trait live? `editor` itself, or a small crate? Probably `editor` since runtime doesn't need it.
 - Coalescing key: same target + same command type, or also a time window?
 - Do [[Plugin]]s get to register new Commands (e.g., a [[Generative AI]] plugin adding a "Generate from prompt" command), or are they limited to runtime ops? Cross-cuts with [[Plugin]].
+## The seam in the node canvas
+
+- [[egui-noodle]] never mutates the graph: `Canvas::show` returns `CanvasEvent`s (`NodesMoved` once per drag, `DeleteRequested`, `ConnectRequested`, `DisconnectRequested`, `NodeDroppedOnWire`, ...) and `node_graph/mod.rs` currently applies them with `Graph::apply`. The command layer replaces that one call site: each event becomes a command. Every `Graph` mutation already returns its inverse's inputs (`RemovedNode`, `Connected::New { displaced }`, `Inserted`), and `add_node_with_id` restores a node under its old id, so undo of a delete keeps every other id valid.
+- Coalescing is already done for the canvas's own gestures: a drag is one event, a slide-apart is one event. Value edits inside node bodies still need the "edit-done" signal above.
