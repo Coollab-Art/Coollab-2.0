@@ -1,0 +1,202 @@
+use crate::nodes_menu::nodes_menu;
+use compiler_frontend::nodeslib::NodesLibrary;
+use egui::{Color32, Ui};
+use egui_snarl::NodeId;
+
+/// Palette used for switcher card accents. Borrowed from the Dioxus editor's
+/// `graph.rs` node-color list so the two editors feel consistent.
+const CARD_COLORS: &[Color32] = &[
+    Color32::from_rgb(0x4a, 0x9e, 0xff),
+    Color32::from_rgb(0xff, 0x9f, 0x43),
+    Color32::from_rgb(0xee, 0x5a, 0x24),
+    Color32::from_rgb(0x10, 0xac, 0x84),
+    Color32::from_rgb(0x6c, 0x5c, 0xe7),
+    Color32::from_rgb(0xfd, 0x79, 0xa8),
+    Color32::from_rgb(0x00, 0xce, 0xc9),
+    Color32::from_rgb(0xe1, 0x70, 0x55),
+    Color32::from_rgb(0x09, 0x84, 0xe3),
+    Color32::from_rgb(0xd6, 0x30, 0x31),
+];
+
+pub struct SwitcherNode {
+    pub active_index: usize,
+    pub cards: Vec<SwitcherCard>,
+}
+
+impl SwitcherNode {
+    #[allow(dead_code)] // See `GraphNode::Switcher`.
+    pub(super) fn with_placeholder_cards(count: usize) -> Self {
+        let cards = (0..count)
+            .map(|i| SwitcherCard {
+                title: format!("Scene {}", i + 1),
+                accent_color: CARD_COLORS[i % CARD_COLORS.len()],
+                thumbnail: None,
+            })
+            .collect();
+        Self {
+            active_index: 0,
+            cards,
+        }
+    }
+}
+
+pub struct SwitcherCard {
+    pub title: String,
+    pub accent_color: Color32,
+    /// `None` renders a solid-fill placeholder - real thumbnails will come when
+    /// we hook this node up to the rendering pipeline.
+    // TODO(Editor) render live previews here once the graph is wired to the runtime.
+    pub thumbnail: Option<egui::TextureHandle>,
+}
+
+pub(super) fn draw_switcher_body(
+    ui: &mut Ui,
+    switcher: &mut SwitcherNode,
+    node_id: NodeId,
+    library: &NodesLibrary,
+) {
+    const CARD_SIZE: f32 = 80.0;
+    const PLUS_SIZE: f32 = 32.0;
+
+    // Row of cards. When empty, reserve a card-sized slot so the body still
+    // has meaningful height (and the + button has something to anchor to).
+    // The outer row is given a hover sense so we can reliably detect the
+    // pointer being over it (transform-aware, which a raw
+    // `ui.rect_contains_pointer` on snarl's sublayer is not).
+    let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
+        ui.horizontal(|ui| {
+            for (index, card) in switcher.cards.iter().enumerate() {
+                draw_switcher_card(
+                    ui,
+                    card,
+                    index == switcher.active_index,
+                    |clicked_index| switcher.active_index = clicked_index,
+                    index,
+                );
+            }
+            if switcher.cards.is_empty() {
+                ui.allocate_exact_size(egui::vec2(CARD_SIZE, CARD_SIZE), egui::Sense::hover());
+            }
+        });
+    });
+    let body_rect = row.response.rect;
+
+    // Visibility: always when empty, otherwise only while the pointer is over
+    // the card row (or over the + button so it doesn't flicker out as the
+    // cursor reaches it).
+    let show_plus = switcher.cards.is_empty() || row.response.hovered();
+
+    // + button overlaid on the right of the row (floating - no layout reservation).
+    let plus_rect = egui::Rect::from_center_size(
+        egui::pos2(
+            body_rect.max.x - PLUS_SIZE / 2.0 - 4.0,
+            body_rect.center().y,
+        ),
+        egui::vec2(PLUS_SIZE, PLUS_SIZE),
+    );
+    let plus_id = ui.id().with(("switcher_plus", node_id));
+    let plus_response = ui.interact(plus_rect, plus_id, egui::Sense::click());
+
+    // Keep the button visible while the cursor is on it, even if the + sits
+    // slightly outside `body_rect`.
+    let show_plus = show_plus || plus_response.hovered();
+
+    if show_plus {
+        let bg = if plus_response.hovered() {
+            Color32::from_rgb(90, 90, 90)
+        } else {
+            Color32::from_rgb(60, 60, 60)
+        };
+        let painter = ui.painter();
+        painter.rect_filled(plus_rect, 6.0, bg);
+        painter.text(
+            plus_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "+",
+            egui::FontId::proportional(22.0),
+            Color32::WHITE,
+        );
+    }
+
+    // Popup: `Popup::from_toggle_button_response` handles open-on-click,
+    // close-on-click-outside, and Escape automatically. We only need to close
+    // it ourselves after a node is picked.
+    //
+    // The anchor has to be converted out of snarl's transformed sublayer:
+    // popups open on their own, untransformed layer, so an anchor rect left in
+    // local coordinates leaves the popup (and its scroll bar) parked in world
+    // space while the node pans and zooms away from it. See
+    // `172-Editor UI Libraries.md` for why the anchor is corrected rather than
+    // the popup being centred on screen.
+    let to_global = ui
+        .ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .unwrap_or_default();
+    let popup_id = ui.id().with(("switcher_add_menu", node_id));
+    egui::Popup::from_toggle_button_response(&plus_response)
+        .id(popup_id)
+        .anchor(to_global * plus_rect)
+        .show(|ui| {
+            if let Some(id) = nodes_menu(ui, &library.generators) {
+                switcher.cards.push(SwitcherCard {
+                    title: id.name.clone(),
+                    accent_color: CARD_COLORS[switcher.cards.len() % CARD_COLORS.len()],
+                    thumbnail: None,
+                });
+                egui::Popup::close_id(ui.ctx(), popup_id);
+            }
+        });
+}
+
+fn draw_switcher_card(
+    ui: &mut Ui,
+    card: &SwitcherCard,
+    is_active: bool,
+    mut on_click: impl FnMut(usize),
+    index: usize,
+) {
+    const CARD_SIZE: f32 = 80.0;
+    const HEADER_HEIGHT: f32 = 14.0;
+
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(CARD_SIZE, CARD_SIZE), egui::Sense::click());
+
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, Color32::from_rgb(30, 30, 30));
+
+    let header_rect = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), HEADER_HEIGHT));
+    painter.rect_filled(header_rect, 4.0, card.accent_color);
+
+    let thumb_rect =
+        egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.min.y + HEADER_HEIGHT), rect.max);
+    match &card.thumbnail {
+        Some(texture) => {
+            let image = egui::Image::from_texture((texture.id(), texture.size_vec2()));
+            image.paint_at(ui, thumb_rect);
+        }
+        None => {
+            painter.rect_filled(thumb_rect, 0.0, card.accent_color.gamma_multiply(0.25));
+        }
+    }
+
+    painter.text(
+        rect.center_bottom() - egui::vec2(0.0, 4.0),
+        egui::Align2::CENTER_BOTTOM,
+        &card.title,
+        egui::FontId::proportional(11.0),
+        Color32::WHITE,
+    );
+
+    if is_active {
+        painter.rect_stroke(
+            rect,
+            4.0,
+            egui::Stroke::new(2.0_f32, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    if response.clicked() {
+        on_click(index);
+    }
+}
