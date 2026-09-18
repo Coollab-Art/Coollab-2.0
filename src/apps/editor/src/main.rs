@@ -1,8 +1,13 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
-//! `NodesLibrary` and a `NodeGraphState`, and renders egui on each
-//! `RedrawRequested`. There is no `Runtime` here yet and nothing is compiled
-//! or rendered from the graph - how the editor holds and shares a `Runtime`
-//! is an open design question (see `obsidian-vault/Coollab/Editor.md`).
+//! `NodesLibrary`, a `NodeGraphState` and a `Runtime`, and renders egui on each
+//! `RedrawRequested`.
+//!
+//! The `Runtime` shares the wgpu device egui draws with, and both compilation
+//! and graph rendering run synchronously on the UI thread, right before egui.
+//! That is the simplest shape, deliberately, not the settled one - how the
+//! editor should hold and share a `Runtime` is still open, and belongs with the
+//! Task system (see `obsidian-vault/Coollab/Editor.md`).
+//!
 //! UI-only - anything that other apps (MapGyver, Chataigne) might also want
 //! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
 //! package, not here. The legacy
@@ -22,9 +27,11 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
-use runtime::configure_default_surface;
-use std::path::Path;
-use utils::{ImageSize, foldwatch};
+use compiler_frontend::ui_graph::build_data_graph;
+use runtime::{ImageData, Runtime, configure_default_surface, register_system_variables};
+use std::path::{Path, PathBuf};
+use utils::{Error, ImageSize, Result, foldwatch};
+use variables::prelude::{Blackboard, VariableStore};
 
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::nodes_menu;
@@ -43,9 +50,29 @@ struct App {
     state: Option<AppState>,
 }
 
+/// The last frame the graph produced, and its binding into egui.
+struct Preview {
+    /// Held so the runtime's texture pool cannot recycle the texture egui is
+    /// about to sample: it only reuses one nothing else still references.
+    image: ImageData,
+    texture_id: egui::TextureId,
+}
+
 struct AppState {
     nodes_lib: NodesLibrary,
+    nodes_path: PathBuf,
+    node_watcher: foldwatch::Watcher,
     node_graph: NodeGraphState,
+    runtime: Runtime,
+    blackboard: Blackboard,
+    preview: Option<Preview>,
+    /// The size the Preview tab had last frame - an input to rendering, known
+    /// before anything has been rendered and kept when a compile fails.
+    preview_size: Option<ImageSize>,
+    /// What went wrong the last time we tried to compile or render.
+    last_error: Option<Error>,
+    /// Where to draw the nodes menu, in graph space. `None` while it is closed.
+    nodes_menu_position: Option<egui::Pos2>,
     window: Arc<Window>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -72,9 +99,14 @@ impl AppState {
         }))
         .expect("Failed to find a suitable GPU adapter");
 
+        // The Runtime shares this device, so it must carry the features the
+        // Runtime's own `WgpuContext` asks for - `FLOAT32_FILTERABLE` for
+        // float-format ISF buffers, `POLYGON_MODE_LINE` for the wireframe
+        // renderer.
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("editor device"),
-            required_features: wgpu::Features::empty(),
+            required_features: wgpu::Features::FLOAT32_FILTERABLE
+                | wgpu::Features::POLYGON_MODE_LINE,
             required_limits: adapter.limits(),
             ..Default::default()
         }))
@@ -106,45 +138,24 @@ impl AppState {
             egui_wgpu::RendererOptions::default(),
         );
 
-        let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-        // TODO(Editor) Surface this through Result instead of panicking - needs AppState::new
-        // to become Result<Self>. The surrounding .expect() calls follow the same pattern.
-        let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
-            .expect("Failed to start node watcher");
+        let (nodes_lib, nodes_path, watcher) = load_nodes_library_watched();
 
-        if let Err(error) = watcher.poll() {
-            tracing::error!("Node watcher poll failed: {error}");
-        }
-        let mut nodes_lib = NodesLibrary::default();
-        {
-            let mut has_changed = false;
-            watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
-                has_changed = true;
-                match event {
-                    foldwatch::Event::Added | foldwatch::Event::Changed => {
-                        if let (Ok(id), Ok(content)) = (
-                            NodeDefinitionId::from_path(path, &nodes_path),
-                            read_node_content(path),
-                        ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
-                        {
-                            tracing::warn!("Invalid node '{}': {error}", id.name);
-                        }
-                    }
-                    foldwatch::Event::Removed => {
-                        if let Ok(id) = NodeDefinitionId::from_path(path, &nodes_path) {
-                            nodes_lib.remove_node(&id);
-                        }
-                    }
-                }
-            });
-        }
-
-        let node_graph = NodeGraphState::new_with_demo(&nodes_lib);
+        let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
+        let mut blackboard = Blackboard::default();
+        register_system_variables(&mut blackboard);
 
         Self {
             window,
             nodes_lib,
-            node_graph,
+            nodes_path,
+            node_watcher: watcher,
+            node_graph: NodeGraphState::new(),
+            runtime,
+            blackboard,
+            preview: None,
+            preview_size: None,
+            last_error: None,
+            nodes_menu_position: None,
             device,
             queue,
             surface,
@@ -156,6 +167,84 @@ impl AppState {
         }
     }
 
+    /// Rebuild the executable graph from what the user authored, and hand it to
+    /// the runtime. On failure the runtime keeps the function it already has,
+    /// so the preview goes on showing the last good frame.
+    fn recompile(&mut self) -> Result<()> {
+        let Some(ui_graph) = self.node_graph.to_ui_graph(&self.nodes_lib)? else {
+            return Ok(()); // Nothing selected to preview.
+        };
+        let graph = build_data_graph(&ui_graph, &self.nodes_lib, &self.nodes_path)?;
+        let desc = compiler::compile(Box::new(graph))?;
+        self.runtime.set_rt_function(&desc)?;
+
+        // Seed the blackboard from the freshly declared variables. The desc is
+        // not kept: from here the runtime owns the function and the blackboard
+        // owns the variables.
+        let mut blackboard = Blackboard::default();
+        register_system_variables(&mut blackboard);
+        for (id, variable) in desc.all_variables() {
+            blackboard.register(id.clone(), variable.clone());
+        }
+        // Carry over what the user had already set, for every variable that
+        // still exists. Only as stable as the ids are - two nodes swapping
+        // labels would swap values - see [[Node Identity]].
+        blackboard.restore_values_from(&self.blackboard);
+        self.blackboard = blackboard;
+        Ok(())
+    }
+
+    /// Render one frame of the graph and bind it into egui.
+    fn render_preview(&mut self) -> Result<()> {
+        let Some(render_size) = self.preview_size else {
+            return Ok(()); // The Preview tab hasn't been laid out yet.
+        };
+        self.runtime.update_variables(&mut self.blackboard)?;
+        let image = self.runtime.render(&self.blackboard, render_size)?;
+        let texture = self.runtime.as_gpu_texture(&image)?;
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        match &mut self.preview {
+            // Re-point the id we already handed egui, so ids don't pile up one
+            // per frame.
+            Some(preview) => {
+                self.egui_renderer.update_egui_texture_from_wgpu_texture(
+                    &self.device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                    preview.texture_id,
+                );
+                preview.image = image;
+            }
+            None => {
+                let texture_id = self.egui_renderer.register_native_texture(
+                    &self.device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                );
+                self.preview = Some(Preview { image, texture_id });
+            }
+        }
+        Ok(())
+    }
+
+    /// Pick up node files added, changed or removed on disk.
+    // TODO(Editor) polls every frame. It belongs on a low-priority background
+    // task once the Task system exists.
+    fn poll_node_files(&mut self) {
+        if let Err(error) = self.node_watcher.poll() {
+            tracing::error!("Node watcher poll failed: {error}");
+            return;
+        }
+        let changed = nodes_lib_apply_events(
+            &mut self.node_watcher,
+            &mut self.nodes_lib,
+            &self.nodes_path,
+        );
+        // An edited shader has to reach the preview, so recompile.
+        self.node_graph.is_dirty |= changed;
+    }
+
     fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
         if size.width > 0 && size.height > 0 {
             self.surface_config.width = size.width;
@@ -164,23 +253,54 @@ impl AppState {
         }
     }
 
+    /// One frame: bring the graph up to date, render it, then draw the UI that
+    /// displays the result. The graph renders *before* egui so its texture is
+    /// ready to be drawn this frame - which is also why the preview's size is a
+    /// frame old (see `show_preview`).
     fn render(&mut self) {
+        self.poll_node_files();
+
+        if self.node_graph.is_dirty {
+            self.node_graph.is_dirty = false;
+            self.last_error = self.recompile().err();
+        }
+        if let Err(error) = self.render_preview() {
+            self.last_error = Some(error);
+        }
+
         let raw_input = self.egui_winit_state.take_egui_input(&self.window);
 
         let dock_state = &mut self.dock_state;
         let nodes_lib = &self.nodes_lib;
         let node_graph = &mut self.node_graph;
-        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+        let nodes_menu_position = &mut self.nodes_menu_position;
+        let preview = self.preview.as_ref();
+        let preview_size = &mut self.preview_size;
+        let last_error = self.last_error.as_ref();
+        let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
                 nodes_lib,
                 node_graph,
+                nodes_menu_position,
+                preview,
+                preview_size,
+                last_error,
             };
             egui_dock::DockArea::new(dock_state)
                 .style(style)
                 .show_inside(ui, &mut viewer);
+
+            // Outside the dock, so it is centred on the screen and lives on the
+            // top layer rather than inside snarl's transformed sublayer.
+            show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_position);
         });
 
+        self.paint_egui(full_output);
+    }
+
+    /// Rasterize the UI egui just built and put it on the screen.
+    fn paint_egui(&mut self, mut full_output: egui::FullOutput) {
         self.egui_winit_state
             .handle_platform_output(&self.window, full_output.platform_output);
 
@@ -265,18 +385,148 @@ impl AppState {
     }
 }
 
+/// The node files we ship, and the watcher that keeps the library in step with
+/// them.
+// TODO(Editor) Surface this through Result instead of panicking - needs
+// AppState::new to become Result<Self>. The surrounding .expect() calls follow
+// the same pattern.
+fn load_nodes_library_watched() -> (NodesLibrary, PathBuf, foldwatch::Watcher) {
+    let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
+        .expect("Failed to start node watcher");
+    if let Err(error) = watcher.poll() {
+        tracing::error!("Node watcher poll failed: {error}");
+    }
+    let mut nodes_lib = NodesLibrary::default();
+    nodes_lib_apply_events(&mut watcher, &mut nodes_lib, &nodes_path);
+    (nodes_lib, nodes_path, watcher)
+}
+
+#[cfg(test)]
+fn load_nodes_library() -> (NodesLibrary, PathBuf) {
+    let (nodes_lib, nodes_path, _watcher) = load_nodes_library_watched();
+    (nodes_lib, nodes_path)
+}
+
+/// Drain the watcher's pending events into the library. Shared by startup and
+/// the per-frame poll so the two cannot treat a file differently.
+fn nodes_lib_apply_events(
+    watcher: &mut foldwatch::Watcher,
+    nodes_lib: &mut NodesLibrary,
+    nodes_path: &Path,
+) -> bool {
+    let mut has_changed = false;
+    watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
+        has_changed = true;
+        match event {
+            foldwatch::Event::Added | foldwatch::Event::Changed => {
+                if let (Ok(id), Ok(content)) = (
+                    NodeDefinitionId::from_path(path, nodes_path),
+                    read_node_content(path),
+                ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
+                {
+                    tracing::warn!("Invalid node '{}': {error}", id.name);
+                }
+            }
+            foldwatch::Event::Removed => {
+                if let Ok(id) = NodeDefinitionId::from_path(path, nodes_path) {
+                    nodes_lib.remove_node(&id);
+                }
+            }
+        }
+    });
+    has_changed
+}
+
 enum Tab {
     Preview,
     NodeGraph,
-    NodesLibrary,
     Properties,
     WidgetGallery(egui_demo_lib::WidgetGallery),
     GradientEditor(ColorGradient),
 }
 
+/// Draws the rendered graph, and records the size to render the *next* frame at
+/// (the graph is rendered before egui lays this out, so a resize takes one frame
+/// to follow).
+fn show_preview(
+    ui: &mut egui::Ui,
+    preview: Option<&Preview>,
+    preview_size: &mut Option<ImageSize>,
+    last_error: Option<&Error>,
+) {
+    let available = ui.available_size();
+    *preview_size = Some(ImageSize::new_clamped(
+        (available.x * ui.ctx().pixels_per_point()) as u32,
+        (available.y * ui.ctx().pixels_per_point()) as u32,
+    ));
+
+    if let Some(preview) = preview {
+        egui::Image::from_texture((preview.texture_id, available))
+            .fit_to_exact_size(available)
+            .paint_at(ui, ui.max_rect());
+    }
+
+    // Over the image rather than instead of it: the last good frame stays
+    // visible while a broken edit is being fixed.
+    if let Some(error) = last_error {
+        let (label, color) = if utils::is_internal(error) {
+            (
+                "Internal error (this is a bug)",
+                egui::Color32::from_rgb(0xff, 0x55, 0xff),
+            )
+        } else {
+            ("Error", egui::Color32::from_rgb(0xff, 0x80, 0x40))
+        };
+        egui::Frame::popup(ui.style())
+            .fill(egui::Color32::from_black_alpha(220))
+            .show(ui, |ui| {
+                ui.colored_label(color, label);
+                ui.label(error.to_string());
+            });
+    }
+}
+
+/// The nodes menu, centred on screen and covering most of it - the shape
+/// `Editor.md` asks for. A `Modal` rather than a popup: it dims the backdrop
+/// and handles Escape and click-outside itself.
+fn show_nodes_menu_modal(
+    ctx: &egui::Context,
+    nodes_lib: &NodesLibrary,
+    node_graph: &mut NodeGraphState,
+    position: &mut Option<egui::Pos2>,
+) {
+    const SCREEN_FRACTION: f32 = 0.8;
+
+    let Some(graph_position) = *position else {
+        return;
+    };
+    let size = ctx.content_rect().size() * SCREEN_FRACTION;
+
+    let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
+        ui.set_width(size.x);
+        ui.set_height(size.y);
+        let tabs = nodes_lib
+            .generators
+            .iter()
+            .chain(nodes_lib.post_process.iter());
+        if let Some(definition) = nodes_menu(ui, tabs) {
+            node_graph.insert_node(graph_position, definition);
+            ui.close();
+        }
+    });
+    if response.should_close() {
+        *position = None;
+    }
+}
+
 struct TabViewerImpl<'a> {
     nodes_lib: &'a NodesLibrary,
     node_graph: &'a mut NodeGraphState,
+    nodes_menu_position: &'a mut Option<egui::Pos2>,
+    preview: Option<&'a Preview>,
+    preview_size: &'a mut Option<ImageSize>,
+    last_error: Option<&'a Error>,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -286,7 +536,6 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
         match tab {
             Tab::Preview => "Preview".into(),
             Tab::NodeGraph => "Node Graph".into(),
-            Tab::NodesLibrary => "Nodes Library".into(),
             Tab::Properties => "Properties".into(),
             Tab::WidgetGallery(_) => "Widget Gallery".into(),
             Tab::GradientEditor(_) => "Gradient Editor".into(),
@@ -296,17 +545,12 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
         match tab {
             Tab::Preview => {
-                ui.centered_and_justified(|ui| {
-                    ui.label("Preview (wgpu render target will go here)");
-                });
+                show_preview(ui, self.preview, self.preview_size, self.last_error);
             }
             Tab::NodeGraph => {
-                self.node_graph.show(ui, self.nodes_lib);
-            }
-            Tab::NodesLibrary => {
-                // Standalone library tab just shows the generator nodes for now;
-                // it doesn't act on selection.
-                let _ = nodes_menu(ui, self.nodes_lib, crate::nodes_menu::OpKind::Generator);
+                if let Some(position) = self.node_graph.show(ui, self.nodes_lib) {
+                    *self.nodes_menu_position = Some(position);
+                }
             }
             Tab::Properties => {
                 ui.label("Properties");
@@ -330,7 +574,6 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
         egui::Id::new(match tab {
             Tab::Preview => "preview",
             Tab::NodeGraph => "node_graph",
-            Tab::NodesLibrary => "nodes_library",
             Tab::Properties => "properties",
             Tab::WidgetGallery(_) => "widget_gallery",
             Tab::GradientEditor(_) => "gradient_editor",
@@ -343,7 +586,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
 }
 
 fn create_dock_state() -> egui_dock::DockState<Tab> {
-    // Layout: [Preview | Node Graph | Library/Properties/Gallery/GradientEditor tabs]
+    // Layout: [Preview | Node Graph | Properties/Gallery/GradientEditor tabs]
     let mut dock_state = egui_dock::DockState::new(vec![Tab::Preview]);
     let surface = dock_state.main_surface_mut();
 
@@ -353,7 +596,6 @@ fn create_dock_state() -> egui_dock::DockState<Tab> {
         center,
         0.5,
         vec![
-            Tab::NodesLibrary,
             Tab::Properties,
             Tab::WidgetGallery(egui_demo_lib::WidgetGallery::default()),
             Tab::GradientEditor(ColorGradient::default()),
@@ -373,6 +615,7 @@ impl ApplicationHandler for App {
                 .create_window(
                     WindowAttributes::default()
                         .with_title("Coollab Editor (egui experiment)")
+                        .with_maximized(true)
                         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0)),
                 )
                 .expect("Failed to create window"),
@@ -409,5 +652,64 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use compiler_frontend::ui_graph::{UiGraph, UiNode, UiNodeIndex};
+
+    /// Every node we ship must survive the whole path the editor puts it
+    /// through when it is placed on the canvas. Compilation ends at the desc,
+    /// so this needs no GPU. A shader that only breaks at instantiation is not
+    /// covered - the snapshot suite is what does that.
+    #[test]
+    fn every_shipped_node_compiles_when_placed_alone() {
+        let (nodes_lib, nodes_path) = load_nodes_library();
+        let definitions: Vec<NodeDefinitionId> = nodes_lib
+            .generators
+            .iter()
+            .chain(nodes_lib.post_process.iter())
+            .flat_map(|tab| {
+                tab.categories.iter().flat_map(move |category| {
+                    category.nodes.iter().map(move |node| NodeDefinitionId {
+                        tab: tab.name.clone(),
+                        category: category.name.clone(),
+                        name: node.name.clone(),
+                    })
+                })
+            })
+            .collect();
+        assert!(
+            !definitions.is_empty(),
+            "no nodes found under {}",
+            nodes_path.display()
+        );
+
+        let failures: Vec<String> = definitions
+            .iter()
+            .filter_map(|definition| {
+                let ui_graph = UiGraph {
+                    nodes: vec![UiNode {
+                        definition: definition.clone(),
+                        instance_label: definition.name.clone(),
+                    }],
+                    connections: vec![],
+                    root: UiNodeIndex(0),
+                };
+                build_data_graph(&ui_graph, &nodes_lib, &nodes_path)
+                    .and_then(|graph| compiler::compile(Box::new(graph)))
+                    .err()
+                    .map(|error| format!("{}: {error}", definition.name))
+            })
+            .collect();
+
+        assert!(
+            failures.is_empty(),
+            "{} node(s) failed to compile:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
     }
 }

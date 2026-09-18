@@ -1,5 +1,7 @@
 ## Cleanup
 
+- tell it that we are cross platform and shouldn't accept something that works just on windows 
+
 - setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
 
 - reorganize structure of the docs folder ?
@@ -209,6 +211,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
   - add ISF icon to vscode extension once vidvox answers
   - Make a publisher account at marketplace.visualstudio.com with the coollab publisher name
   - add this extension to recommended extensions for the repo
+- PR egui-snarl: no hook fires when a node is deleted, so an app tracking anything per-node has to poll (we compare the node count each frame to notice). And the selection can only be read (`SnarlWidget::get_selected_nodes`), never set, so "the node just placed is the selected one" needs a parallel field of our own.
 - PR egui: the documentation of "add_visible_ui" says "greyed out and non-interactive
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
@@ -223,7 +226,6 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - support running debug exe outside of the ide (node path problems)
 - investigate quality of hash used when choosing var id (important, saved in project file)
 - sometimes we use version(), sometimes we use hash, maybe always using hash is better? But how to handle "always changes"? (nb: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
-- tell it that we are cross platform and shouldn't accept something that works just on windows 
 - 14573 760
 Build a nice resolution picker, with presets and ability to save your own, and ability to scale (eg use 1080p, but then halve resolution)
 

@@ -24,3 +24,6 @@
 ## Code-quality followups
 
 - **Split frame-execution state out of `SharedContext`** (`graph/gpu_context/mod.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `encoder`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.
+
+- `Runtime::render` on an empty `RtFunction` returns a transparent image rather than an error (the `HACK` in `executor.rs`), so "no graph loaded" and "a graph that produced nothing" look identical to the caller. Convenient for the [[Editor]]'s empty state, and wrong for anything that needs to tell a blank on purpose from a blank by accident. The no-output case wants a real design - an outcome enum rather than a made-up image?
+

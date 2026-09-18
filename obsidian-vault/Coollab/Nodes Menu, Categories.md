@@ -145,3 +145,7 @@ Identify nodes by name only? This would allow to reorganize categories without b
 Category : "detection" (containing green screen, media pipe, etc)
 
 [[Automatically assign a category to nodes]]
+
+- The menu should be the UI view of the nodes library, and today it is not: it renders one long scroll of headings, where a `Tab` should be an actual tab you switch between. The library already carries the `Tab` > `Category` > `Node` hierarchy, so the menu is throwing away structure it is being handed. Building that is what the "Tab > Family > Category > Node" hierarchy above is for.
+	- Symptom that surfaced it: the same tab and category names exist in both of `NodesLibrary`'s lists (`generators` and `post_process`), so drawing them in sequence headed `2D` > `Test ISF` twice and collided on the egui widget id. Gathering a tab's nodes from both lists is *correct* for an unconstrained menu - the two lists are a filter, not a display axis - so the merge stays whatever the menu looks like. What is wrong is the flat rendering, not the gathering.
+

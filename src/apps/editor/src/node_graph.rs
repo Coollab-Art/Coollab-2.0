@@ -1,6 +1,7 @@
 use crate::theme::{self, Palette};
-use compiler::isf::Metadata;
+use compiler::isf::{Metadata, VariableBlueprint};
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Stroke, Ui, Vec2};
 use egui_snarl::{
     InPin, NodeId, OutPin, Snarl,
@@ -9,6 +10,7 @@ use egui_snarl::{
         SelectionStyle, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
     },
 };
+use utils::{Error, Result};
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
 /// `graph.rs` node-color list so the two editors feel consistent.
@@ -31,49 +33,140 @@ pub struct NodeGraphState {
     /// Centre of the area snarl drew into last frame, in screen space.
     /// See `viewport_shift` for why we track it.
     last_viewport_center: Option<Pos2>,
+    /// The node the preview renders. Ours rather than a read of snarl's
+    /// selection, because snarl exposes reading the selection but not setting
+    /// it, and placing a node has to make it the previewed one.
+    /// Why the selection rather than the last node in topological order:
+    /// `173-Editor Graph Preview.md`.
+    pub preview_root: Option<NodeId>,
+    /// Set whenever an edit invalidates the compiled graph.
+    pub is_dirty: bool,
+    /// How many nodes there were last frame, to notice a deletion.
+    last_node_count: Option<usize>,
 }
 
 impl NodeGraphState {
-    pub fn new_with_demo(library: &NodesLibrary) -> Self {
-        let mut snarl = Snarl::new();
-
-        // Pick up to 2 demo classical nodes from the library so the user sees
-        // something meaningful on first open.
-        let demo_ids = first_two_node_ids(library);
-        for (i, id) in demo_ids.into_iter().enumerate() {
-            let x = 40.0 + (i as f32) * 240.0;
-            snarl.insert_node(
-                Pos2::new(x, 40.0),
-                GraphNode::Classical(ClassicalNode { definition: id }),
-            );
-        }
-
-        // One switcher with a handful of placeholder cards.
-        snarl.insert_node(
-            Pos2::new(40.0, 280.0),
-            GraphNode::Switcher(SwitcherNode::with_placeholder_cards(3)),
-        );
-
+    /// Starts empty - right-clicking the canvas is how nodes are added.
+    pub fn new() -> Self {
         Self {
-            snarl,
+            snarl: Snarl::new(),
             style: v1_style(&Palette::dark()),
             last_viewport_center: None,
+            preview_root: None,
+            is_dirty: false,
+            last_node_count: None,
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, library: &NodesLibrary) {
+    /// Place a node and make it what the preview renders.
+    pub fn insert_node(&mut self, position: Pos2, definition: NodeDefinitionId) {
+        let node = self
+            .snarl
+            .insert_node(position, GraphNode::Classical(ClassicalNode { definition }));
+        self.preview_root = Some(node);
+        self.is_dirty = true;
+    }
+
+    /// Draws the canvas. Returns where the user asked for the nodes menu, in
+    /// graph space - the menu itself is drawn by the app, outside the dock, so
+    /// it can be centred on screen rather than living in snarl's transformed
+    /// sublayer.
+    pub fn show(&mut self, ui: &mut Ui, library: &NodesLibrary) -> Option<Pos2> {
         let viewport_shift = self.viewport_shift(ui);
-        SnarlWidget::new()
+        let mut menu_request = None;
+        let mut edited = false;
+        let widget = SnarlWidget::new()
             .id(egui::Id::new("coollab_node_graph"))
-            .style(self.style)
-            .show(
-                &mut self.snarl,
-                &mut GraphViewer {
-                    library,
-                    viewport_shift,
-                },
-                ui,
-            );
+            .style(self.style);
+        widget.show(
+            &mut self.snarl,
+            &mut GraphViewer {
+                library,
+                viewport_shift,
+                menu_request: &mut menu_request,
+                edited: &mut edited,
+            },
+            ui,
+        );
+        self.is_dirty |= edited;
+
+        // Following the selection is what makes clicking a node preview it. A
+        // multi-selection names no single node to render, so it changes nothing.
+        if let [selected] = widget.get_selected_nodes(ui)[..]
+            && self.preview_root != Some(selected)
+        {
+            self.preview_root = Some(selected);
+            self.is_dirty = true;
+        }
+        // Snarl deletes nodes itself, with no viewer hook to observe it, so the
+        // count is what tells us. A deleted node must not stay the preview root.
+        let node_count = self.snarl.node_ids().count();
+        if self.last_node_count.replace(node_count) != Some(node_count) {
+            self.is_dirty = true;
+        }
+        if self
+            .preview_root
+            .is_some_and(|root| self.snarl.get_node(root).is_none())
+        {
+            self.preview_root = None;
+            self.is_dirty = true;
+        }
+
+        menu_request
+    }
+
+    /// The authored graph in the UI-agnostic form `compiler-frontend` compiles.
+    /// `None` when nothing is selected to preview.
+    pub fn to_ui_graph(&self, library: &NodesLibrary) -> Result<Option<UiGraph>> {
+        let Some(preview_root) = self.preview_root else {
+            return Ok(None);
+        };
+
+        // Snarl's NodeIds are sparse, so index by position in this list.
+        let ids: Vec<NodeId> = self.snarl.node_ids().map(|(id, _)| id).collect();
+        let index_of = |id: NodeId| {
+            ids.iter()
+                .position(|candidate| *candidate == id)
+                .map(UiNodeIndex)
+                .ok_or_else(|| Error::from("a wire refers to a node that is not in the graph"))
+        };
+
+        let nodes = ids
+            .iter()
+            .map(|id| match &self.snarl[*id] {
+                GraphNode::Classical(classical) => Ok(UiNode {
+                    definition: classical.definition.clone(),
+                    instance_label: instance_label(classical, *id),
+                }),
+                GraphNode::Switcher(_) => Err(Error::from(
+                    "the Switcher node cannot be compiled yet - its compiler is disabled pending the layer redesign. Remove it from the graph to preview.",
+                )),
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        let mut connections = Vec::new();
+        for (out_pin, in_pin) in self.snarl.wires() {
+            let GraphNode::Classical(classical) = &self.snarl[in_pin.node] else {
+                continue;
+            };
+            // The same list the pins were drawn from, so a wire's position maps
+            // back to the input it was drawn against.
+            let inputs = connectable_inputs(library, &classical.definition);
+            let Some(blueprint) = inputs.get(in_pin.input) else {
+                continue; // The definition lost this input since the wire was drawn.
+            };
+            connections.push(UiConnection {
+                from: index_of(out_pin.node)?,
+                to: index_of(in_pin.node)?,
+                to_input: blueprint.NAME.clone(),
+            });
+        }
+
+        Ok(Some(UiGraph {
+            nodes,
+            connections,
+            root: index_of(preview_root)?,
+        }))
     }
 
     /// How far the panel hosting the graph moved since the last frame.
@@ -203,29 +296,50 @@ fn v1_style(palette: &Palette) -> SnarlStyle {
     }
 }
 
-fn first_two_node_ids(library: &NodesLibrary) -> Vec<NodeDefinitionId> {
-    let mut ids = Vec::new();
-    for tab in library.generators.iter().chain(library.post_process.iter()) {
-        for category in &tab.categories {
-            for node in &category.nodes {
-                ids.push(NodeDefinitionId {
-                    tab: tab.name.clone(),
-                    category: category.name.clone(),
-                    name: node.name.clone(),
-                });
-                if ids.len() >= 2 {
-                    return ids;
-                }
-            }
-        }
-    }
-    ids
+/// The inputs that become pins, which is **not** every ISF input: the compiler
+/// declares no pin for an audio input (`input_pin_of_isf_input`), so drawing one
+/// would offer a connection nothing downstream could make. One list feeds both
+/// the pins we draw and the wires we translate, so the two cannot disagree.
+fn connectable_inputs<'a>(
+    library: &'a NodesLibrary,
+    definition: &NodeDefinitionId,
+) -> Vec<&'a VariableBlueprint> {
+    library
+        .find(definition)
+        .map(|node_def| {
+            node_def
+                .meta
+                .INPUTS
+                .iter()
+                .filter(|input| {
+                    !matches!(
+                        input.metadata,
+                        Metadata::Audio { .. } | Metadata::AudioFFT { .. }
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Distinguishes two instances of the same ISF, which would otherwise share a
+/// variable-ID scope and fail to compile together. The node id makes it unique
+/// within a session; it is *not* stable across a save/load, which is the wider
+/// [[Node Identity]] question this only sidesteps.
+fn instance_label(classical: &ClassicalNode, id: NodeId) -> String {
+    format!("{} #{}", classical.definition.name, id.0)
 }
 
 pub enum GraphNode {
     /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
     Classical(ClassicalNode),
     /// A row of thumbnail cards. User clicks one to make it active.
+    ///
+    /// Nothing creates one today: the nodes menu cannot offer it while
+    /// `compiler_frontend::compile_switcher` is disabled pending the layer
+    /// redesign, and a graph holding one fails to compile. The UI is kept
+    /// against that work - see [[Switcher]] and [[Layer]].
+    #[allow(dead_code)]
     Switcher(SwitcherNode),
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
@@ -240,6 +354,7 @@ pub struct SwitcherNode {
 }
 
 impl SwitcherNode {
+    #[allow(dead_code)] // See `GraphNode::Switcher`.
     fn with_placeholder_cards(count: usize) -> Self {
         let cards = (0..count)
             .map(|i| SwitcherCard {
@@ -268,6 +383,10 @@ struct GraphViewer<'a> {
     library: &'a NodesLibrary,
     /// How far the hosting panel moved since the last frame. See `NodeGraphState::show`.
     viewport_shift: Vec2,
+    /// Where the user right-clicked the canvas, in graph space.
+    menu_request: &'a mut Option<Pos2>,
+    /// Set when an edit invalidates the compiled graph.
+    edited: &'a mut bool,
 }
 
 impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
@@ -277,6 +396,39 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
         _snarl: &mut Snarl<GraphNode>,
     ) {
         to_global.translation += self.viewport_shift;
+    }
+
+    fn has_graph_menu(&mut self, _pos: Pos2, _snarl: &mut Snarl<GraphNode>) -> bool {
+        true
+    }
+
+    /// Snarl only offers this on empty canvas, which is the filtering we want -
+    /// so we take the position it hands us and close immediately. The menu is
+    /// drawn by the app, centred on screen, rather than in this context menu:
+    /// a popup here would live in snarl's transformed sublayer. Nothing is
+    /// painted before closing, so there is no visible flash.
+    /// See `173-Editor Graph Preview.md` and `172-Editor UI Libraries.md`.
+    fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, _snarl: &mut Snarl<GraphNode>) {
+        *self.menu_request = Some(pos);
+        ui.close();
+    }
+
+    fn connect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
+        snarl.connect(from.id, to.id);
+        *self.edited = true;
+    }
+
+    fn disconnect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
+        snarl.disconnect(from.id, to.id);
+        *self.edited = true;
+    }
+
+    fn drop_inputs(&mut self, pin: &InPin, snarl: &mut Snarl<GraphNode>) {
+        *self.edited |= snarl.drop_inputs(pin.id) > 0;
+    }
+
+    fn drop_outputs(&mut self, pin: &OutPin, snarl: &mut Snarl<GraphNode>) {
+        *self.edited |= snarl.drop_outputs(pin.id) > 0;
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
@@ -330,11 +482,9 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
 
     fn inputs(&mut self, node: &GraphNode) -> usize {
         match node {
-            GraphNode::Classical(classical) => self
-                .library
-                .find(&classical.definition)
-                .map(|node_def| node_def.meta.INPUTS.len())
-                .unwrap_or(0),
+            GraphNode::Classical(classical) => {
+                connectable_inputs(self.library, &classical.definition).len()
+            }
             GraphNode::Switcher(_) => 0,
         }
     }
@@ -356,10 +506,8 @@ impl<'a> SnarlViewer<GraphNode> for GraphViewer<'a> {
         let GraphNode::Classical(classical) = &snarl[pin.id.node] else {
             return PinInfo::circle();
         };
-        let Some(node_def) = self.library.find(&classical.definition) else {
-            return PinInfo::circle();
-        };
-        let Some(blueprint) = node_def.meta.INPUTS.get(pin.id.input) else {
+        let inputs = connectable_inputs(self.library, &classical.definition);
+        let Some(blueprint) = inputs.get(pin.id.input) else {
             return PinInfo::circle();
         };
         let label = blueprint.LABEL.as_deref().unwrap_or(&blueprint.NAME);
@@ -516,9 +664,7 @@ fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(id) =
-                crate::nodes_menu::nodes_menu(ui, library, crate::nodes_menu::OpKind::Generator)
-            {
+            if let Some(id) = crate::nodes_menu::nodes_menu(ui, &library.generators) {
                 switcher.cards.push(SwitcherCard {
                     title: id.name.clone(),
                     accent_color: CARD_COLORS[switcher.cards.len() % CARD_COLORS.len()],
@@ -579,5 +725,120 @@ fn draw_switcher_card(
 
     if response.clicked() {
         on_click(index);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_snarl::{InPinId, OutPinId};
+
+    /// Declares an audio input *before* the image one, so a translation that
+    /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
+    /// the compiler declares no pin for an audio input.
+    const POST_PROCESS_WITH_AUDIO: &str = r#"/*
+{
+  "DESCRIPTION": "post process",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "sound", "TYPE": "audio" },
+    { "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
+"#;
+
+    const GENERATOR: &str = r#"/*
+{
+  "DESCRIPTION": "generator",
+  "CATEGORIES": [],
+  "INPUTS": []
+}
+*/
+void main() { gl_FragColor = vec4(1.0); }
+"#;
+
+    fn def_id(name: &str) -> NodeDefinitionId {
+        NodeDefinitionId {
+            tab: "2D".into(),
+            category: "Test".into(),
+            name: name.into(),
+        }
+    }
+
+    fn library() -> NodesLibrary {
+        let mut library = NodesLibrary::default();
+        library
+            .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
+            .unwrap();
+        library
+            .add_or_replace_node(&def_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
+            .unwrap();
+        library
+    }
+
+    #[test]
+    fn an_audio_input_declares_no_pin() {
+        assert_eq!(connectable_inputs(&library(), &def_id("post.fs")).len(), 1);
+    }
+
+    #[test]
+    fn a_wire_translates_to_the_input_it_was_drawn_against() {
+        let library = library();
+        let mut state = NodeGraphState::new();
+        state.insert_node(Pos2::ZERO, def_id("generator.fs"));
+        state.insert_node(Pos2::ZERO, def_id("post.fs"));
+        let generator = state.snarl.node_ids().next().unwrap().0;
+        let post = state.snarl.node_ids().nth(1).unwrap().0;
+        state.snarl.connect(
+            OutPinId {
+                node: generator,
+                output: 0,
+            },
+            InPinId {
+                node: post,
+                input: 0,
+            },
+        );
+
+        let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
+        assert_eq!(ui_graph.connections.len(), 1);
+        // Not "sound", which is what pin index 0 of `meta.INPUTS` would give.
+        assert_eq!(ui_graph.connections[0].to_input, "inputImage");
+        // Placing a node makes it the preview root.
+        assert_eq!(ui_graph.root, ui_graph.connections[0].to);
+    }
+
+    /// Two instances of one definition must not share a variable-ID scope.
+    #[test]
+    fn each_placed_node_gets_its_own_instance_label() {
+        let library = library();
+        let mut state = NodeGraphState::new();
+        state.insert_node(Pos2::ZERO, def_id("generator.fs"));
+        state.insert_node(Pos2::ZERO, def_id("generator.fs"));
+
+        let ui_graph = state.to_ui_graph(&library).unwrap().unwrap();
+        assert_ne!(
+            ui_graph.nodes[0].instance_label,
+            ui_graph.nodes[1].instance_label
+        );
+    }
+
+    #[test]
+    fn nothing_selected_yields_no_graph() {
+        let state = NodeGraphState::new();
+        assert!(state.to_ui_graph(&library()).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_switcher_in_the_graph_is_rejected() {
+        let mut state = NodeGraphState::new();
+        state.insert_node(Pos2::ZERO, def_id("generator.fs"));
+        state.snarl.insert_node(
+            Pos2::ZERO,
+            GraphNode::Switcher(SwitcherNode::with_placeholder_cards(1)),
+        );
+        assert!(state.to_ui_graph(&library()).is_err());
     }
 }

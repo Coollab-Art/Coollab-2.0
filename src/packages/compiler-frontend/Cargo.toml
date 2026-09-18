@@ -5,4 +5,6 @@ name = "compiler-frontend"
 [dependencies]
 # Internal
 compiler = {path = "../compiler"}
+runtime = {path = "../runtime"}
 utils = {path = "../utils"}
+values = {path = "../values"}

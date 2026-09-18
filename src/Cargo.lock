@@ -806,7 +806,9 @@ name = "compiler-frontend"
 version = "0.0.0"
 dependencies = [
  "compiler",
+ "runtime",
  "utils",
+ "values",
 ]
 
 [[package]]
@@ -1258,6 +1260,7 @@ dependencies = [
  "tracing-subscriber",
  "utils",
  "values",
+ "variables",
  "wgpu",
  "winit",
 ]

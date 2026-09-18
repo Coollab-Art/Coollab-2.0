@@ -54,9 +54,12 @@ pub struct DtnIsf {
     folder: std::path::PathBuf,
     content: String,
     isf_name: String,
-    /// The ISF's base name (no `.fs`); also the variable-ID scope the pluggers
-    /// derive from `label()` - keep it stable, IDs depend on it.
-    label: String,
+    /// The variable-ID scope the pluggers derive from `label()`, so it must be
+    /// unique among the nodes of one compilation unit: a caller placing the same
+    /// ISF twice sets a distinct label on each, or their variables collide.
+    /// Defaults to the ISF's base name. Deliberately a workaround rather than a
+    /// fix - see `173-Editor Graph Preview.md` and [[Node Identity]].
+    pub label: String,
     inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
@@ -69,7 +72,7 @@ impl DtnIsf {
         isf_name: &str,
     ) -> Result<Self> {
         let isf = isf::parse_isf(node_content)?;
-        let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+        let base_name = base_name_of(isf_name);
         let inputs = isf
             .meta
             .INPUTS
@@ -91,6 +94,12 @@ impl DtnIsf {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::Image)]
     }
+}
+
+/// The ISF file's name without its `.fs` extension - what its sibling files are
+/// named after, and the default `DtnIsf::label`.
+fn base_name_of(isf_name: &str) -> &str {
+    isf_name.strip_suffix(".fs").unwrap_or(isf_name)
 }
 
 /// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
@@ -714,7 +723,9 @@ impl TypedDataNode for DtnIsf {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let isf_name = &self.isf_name;
         let isf = isf::parse_isf(&self.content)?;
-        let base_name = &self.label;
+        // The file's own name, not `label`: `label` is the caller-chosen
+        // instance identity and may differ from the file it came from.
+        let base_name = base_name_of(isf_name);
 
         // The producers the caller connected, keyed by ISF input name.
         let input_producers: HashMap<String, OutputPin<TypedAtConstruction>> = self
