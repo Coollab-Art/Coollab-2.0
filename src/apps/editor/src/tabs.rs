@@ -1,0 +1,86 @@
+//! Which tabs the editor has, how they are laid out, and what each one draws.
+
+use compiler_frontend::nodeslib::NodesLibrary;
+use utils::{Error, ImageSize};
+
+use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::preview::{Preview, show_preview};
+
+pub enum Tab {
+    Preview,
+    NodeGraph,
+    Inspector,
+}
+
+pub struct TabViewerImpl<'a> {
+    pub nodes_lib: &'a NodesLibrary,
+    pub node_graph: &'a mut NodeGraphState,
+    pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
+    pub preview: Option<&'a Preview>,
+    pub preview_size: &'a mut Option<ImageSize>,
+    pub last_error: Option<&'a Error>,
+    pub frames_per_second: f32,
+}
+
+impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
+    type Tab = Tab;
+
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        match tab {
+            Tab::Preview => "Preview".into(),
+            Tab::NodeGraph => "Nodes".into(),
+            Tab::Inspector => "Inspector".into(),
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        match tab {
+            Tab::Preview => {
+                show_preview(
+                    ui,
+                    self.preview,
+                    self.preview_size,
+                    self.last_error,
+                    self.frames_per_second,
+                );
+            }
+            Tab::NodeGraph => {
+                if let Some(request) = self.node_graph.show(ui, self.nodes_lib) {
+                    *self.nodes_menu_request = Some(request);
+                }
+            }
+            Tab::Inspector => {
+                ui.label("Select a node to see its properties.");
+            }
+        }
+    }
+
+    /// Must not depend on where the tab currently sits: egui_dock keys the tab's
+    /// `Ui` off this, so a positional id flips between egui's two render passes
+    /// and takes every widget id nested inside the tab with it.
+    /// See `172-Editor UI Libraries.md`.
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::new(match tab {
+            Tab::Preview => "preview",
+            Tab::NodeGraph => "node_graph",
+            Tab::Inspector => "inspector",
+        })
+    }
+
+    fn closeable(&mut self, _tab: &mut Tab) -> bool {
+        false
+    }
+}
+
+/// Layout: the graph across most of the width, and beside it the Inspector over
+/// the Preview.
+pub fn create_dock_state() -> egui_dock::DockState<Tab> {
+    let mut dock_state = egui_dock::DockState::new(vec![Tab::NodeGraph]);
+    let surface = dock_state.main_surface_mut();
+
+    let [_graph, right] =
+        surface.split_right(egui_dock::NodeIndex::root(), 0.65, vec![Tab::Inspector]);
+    surface.split_below(right, 0.58, vec![Tab::Preview]);
+
+    dock_state
+}

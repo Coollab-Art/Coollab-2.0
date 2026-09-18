@@ -1,0 +1,374 @@
+//! Everything the editor owns once the window exists, and the work of one
+//! frame: recompile the graph if it changed, render it, then draw the UI that
+//! displays the result.
+//!
+//! The `Runtime` shares the wgpu device egui draws with, and both compilation
+//! and graph rendering run synchronously on the UI thread, right before egui.
+//! That is the simplest shape, deliberately, not the settled one - how the
+//! editor should hold and share a `Runtime` is still open, and belongs with the
+//! Task system (see `obsidian-vault/Coollab/Editor.md`).
+
+use std::sync::Arc;
+use winit::window::Window;
+
+use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::ui_graph::build_data_graph;
+use runtime::{Runtime, configure_default_surface, register_system_variables};
+use std::path::PathBuf;
+use utils::{Error, ImageSize, Result, foldwatch};
+use variables::prelude::{Blackboard, VariableStore};
+
+use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::nodes_library::{load_nodes_library_watched, nodes_lib_apply_events};
+use crate::nodes_menu::show_nodes_menu_modal;
+use crate::preview::Preview;
+use crate::tabs::{Tab, TabViewerImpl, create_dock_state};
+use crate::theme;
+
+pub struct AppState {
+    nodes_lib: NodesLibrary,
+    nodes_path: PathBuf,
+    node_watcher: foldwatch::Watcher,
+    node_graph: NodeGraphState,
+    runtime: Runtime,
+    blackboard: Blackboard,
+    preview: Option<Preview>,
+    /// The size the Preview tab had last frame - an input to rendering, known
+    /// before anything has been rendered and kept when a compile fails.
+    preview_size: Option<ImageSize>,
+    /// What went wrong the last time we tried to compile or render.
+    last_error: Option<Error>,
+    /// What the nodes menu is open for. `None` while it is closed.
+    nodes_menu_request: Option<NodesMenuRequest>,
+    /// Smoothed over several frames, because the raw per-frame rate flickers
+    /// too fast to read.
+    frames_per_second: f32,
+    pub window: Arc<Window>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    surface: wgpu::Surface<'static>,
+    surface_config: wgpu::SurfaceConfiguration,
+    egui_ctx: egui::Context,
+    pub egui_winit_state: egui_winit::State,
+    egui_renderer: egui_wgpu::Renderer,
+    dock_state: egui_dock::DockState<Tab>,
+}
+
+impl AppState {
+    pub fn new(window: Arc<Window>) -> Self {
+        let instance = wgpu::Instance::default();
+        let surface = instance
+            .create_surface(window.clone())
+            .expect("Failed to create surface");
+
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: Some(&surface),
+            apply_limit_buckets: false,
+        }))
+        .expect("Failed to find a suitable GPU adapter");
+
+        // The Runtime shares this device, so it must carry the features the
+        // Runtime's own `WgpuContext` asks for - `FLOAT32_FILTERABLE` for
+        // float-format ISF buffers, `POLYGON_MODE_LINE` for the wireframe
+        // renderer.
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("editor device"),
+            required_features: wgpu::Features::FLOAT32_FILTERABLE
+                | wgpu::Features::POLYGON_MODE_LINE,
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .expect("Failed to create GPU device");
+
+        let surface_caps = surface.get_capabilities(&adapter);
+        let size = window.inner_size();
+        let surface_config = configure_default_surface(
+            &surface,
+            &device,
+            &surface_caps,
+            ImageSize::new_clamped(size.width, size.height),
+        );
+
+        let egui_ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&egui_ctx);
+        theme::apply(&egui_ctx, &theme::Palette::dark());
+        let egui_winit_state = egui_winit::State::new(
+            egui_ctx.clone(),
+            egui_ctx.viewport_id(),
+            &window,
+            None,
+            None,
+            None,
+        );
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &device,
+            surface_config.format,
+            egui_wgpu::RendererOptions::default(),
+        );
+
+        let (nodes_lib, nodes_path, watcher) = load_nodes_library_watched();
+
+        let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
+        let mut blackboard = Blackboard::default();
+        register_system_variables(&mut blackboard);
+
+        Self {
+            window,
+            nodes_lib,
+            nodes_path,
+            node_watcher: watcher,
+            node_graph: NodeGraphState::new(),
+            runtime,
+            blackboard,
+            preview: None,
+            preview_size: None,
+            last_error: None,
+            nodes_menu_request: None,
+            frames_per_second: 0.0,
+            device,
+            queue,
+            surface,
+            surface_config,
+            egui_ctx,
+            egui_winit_state,
+            egui_renderer,
+            dock_state: create_dock_state(),
+        }
+    }
+
+    /// Rebuild the executable graph from what the user authored, and hand it to
+    /// the runtime. On failure the runtime keeps the function it already has,
+    /// so the preview goes on showing the last good frame.
+    fn recompile(&mut self) -> Result<()> {
+        let Some(ui_graph) = self.node_graph.to_ui_graph(&self.nodes_lib)? else {
+            return Ok(()); // Nothing selected to preview.
+        };
+        let graph = build_data_graph(&ui_graph, &self.nodes_lib, &self.nodes_path)?;
+        let desc = compiler::compile(Box::new(graph))?;
+        self.runtime.set_rt_function(&desc)?;
+
+        // Seed the blackboard from the freshly declared variables. The desc is
+        // not kept: from here the runtime owns the function and the blackboard
+        // owns the variables.
+        let mut blackboard = Blackboard::default();
+        register_system_variables(&mut blackboard);
+        for (id, variable) in desc.all_variables() {
+            blackboard.register(id.clone(), variable.clone());
+        }
+        // Carry over what the user had already set, for every variable that
+        // still exists. Only as stable as the ids are - two nodes swapping
+        // labels would swap values - see [[Node Identity]].
+        blackboard.restore_values_from(&self.blackboard);
+        self.blackboard = blackboard;
+        Ok(())
+    }
+
+    /// Render one frame of the graph and bind it into egui.
+    fn render_preview(&mut self) -> Result<()> {
+        let Some(render_size) = self.preview_size else {
+            return Ok(()); // The Preview tab hasn't been laid out yet.
+        };
+        self.runtime.update_variables(&mut self.blackboard)?;
+        let image = self.runtime.render(&self.blackboard, render_size)?;
+        let texture = self.runtime.as_gpu_texture(&image)?;
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        match &mut self.preview {
+            // Re-point the id we already handed egui, so ids don't pile up one
+            // per frame.
+            Some(preview) => {
+                self.egui_renderer.update_egui_texture_from_wgpu_texture(
+                    &self.device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                    preview.texture_id,
+                );
+                preview.image = image;
+            }
+            None => {
+                let texture_id = self.egui_renderer.register_native_texture(
+                    &self.device,
+                    &view,
+                    wgpu::FilterMode::Linear,
+                );
+                self.preview = Some(Preview { image, texture_id });
+            }
+        }
+        Ok(())
+    }
+
+    /// Pick up node files added, changed or removed on disk.
+    // TODO(Editor) polls every frame. It belongs on a low-priority background
+    // task once the Task system exists.
+    fn poll_node_files(&mut self) {
+        if let Err(error) = self.node_watcher.poll() {
+            tracing::error!("Node watcher poll failed: {error}");
+            return;
+        }
+        let changed = nodes_lib_apply_events(
+            &mut self.node_watcher,
+            &mut self.nodes_lib,
+            &self.nodes_path,
+        );
+        // An edited shader has to reach the preview, so recompile.
+        self.node_graph.is_dirty |= changed;
+    }
+
+    fn update_frames_per_second(&mut self) {
+        const SMOOTHING: f32 = 0.05;
+
+        // `stable_dt` rather than `unstable_dt`: it ignores the outliers a
+        // window manager throws in, which are not what the user is measuring.
+        let delta_time_in_seconds = self.egui_ctx.input(|input| input.stable_dt);
+        if delta_time_in_seconds <= 0.0 {
+            return;
+        }
+        let measured = 1.0 / delta_time_in_seconds;
+        self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
+    }
+
+    pub fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
+        if size.width > 0 && size.height > 0 {
+            self.surface_config.width = size.width;
+            self.surface_config.height = size.height;
+            self.surface.configure(&self.device, &self.surface_config);
+        }
+    }
+
+    /// One frame: bring the graph up to date, render it, then draw the UI that
+    /// displays the result. The graph renders *before* egui so its texture is
+    /// ready to be drawn this frame - which is also why the preview's size is a
+    /// frame old (see `show_preview`).
+    pub fn render(&mut self) {
+        self.poll_node_files();
+
+        if self.node_graph.is_dirty {
+            self.node_graph.is_dirty = false;
+            self.last_error = self.recompile().err();
+        }
+        if let Err(error) = self.render_preview() {
+            self.last_error = Some(error);
+        }
+
+        let raw_input = self.egui_winit_state.take_egui_input(&self.window);
+
+        self.update_frames_per_second();
+
+        let dock_state = &mut self.dock_state;
+        let nodes_lib = &self.nodes_lib;
+        let node_graph = &mut self.node_graph;
+        let nodes_menu_request = &mut self.nodes_menu_request;
+        let preview = self.preview.as_ref();
+        let preview_size = &mut self.preview_size;
+        let last_error = self.last_error.as_ref();
+        let frames_per_second = self.frames_per_second;
+        let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+            let style = egui_dock::Style::from_egui(ui.style());
+            let mut viewer = TabViewerImpl {
+                nodes_lib,
+                node_graph,
+                nodes_menu_request,
+                preview,
+                preview_size,
+                last_error,
+                frames_per_second,
+            };
+            egui_dock::DockArea::new(dock_state)
+                .style(style)
+                .show_inside(ui, &mut viewer);
+
+            // Outside the dock, so it is centred on the screen and lives on the
+            // top layer rather than inside snarl's transformed sublayer.
+            show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_request);
+        });
+
+        self.paint_egui(full_output);
+    }
+
+    /// Rasterize the UI egui just built and put it on the screen.
+    fn paint_egui(&mut self, mut full_output: egui::FullOutput) {
+        self.egui_winit_state
+            .handle_platform_output(&self.window, full_output.platform_output);
+
+        let paint_jobs = self
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
+
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [self.surface_config.width, self.surface_config.height],
+            pixels_per_point: full_output.pixels_per_point,
+        };
+
+        // Upload egui textures
+        for (id, image_deltas) in full_output.textures_delta.set.drain() {
+            for image_delta in &image_deltas {
+                self.egui_renderer
+                    .update_texture(&self.device, &self.queue, id, image_delta);
+            }
+        }
+
+        // Update egui vertex/index buffers
+        let mut upload_encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let command_buffers = self.egui_renderer.update_buffers(
+            &self.device,
+            &self.queue,
+            &mut upload_encoder,
+            &paint_jobs,
+            &screen_descriptor,
+        );
+
+        // Acquire surface texture
+        let surface_texture = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(tex)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
+            _ => return,
+        };
+        let view = surface_texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        // Render egui
+        let mut render_encoder =
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("egui render"),
+                });
+        let render_pass = render_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("egui render pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(theme::to_wgpu_color(
+                        theme::Palette::dark().background,
+                    )),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        });
+        // forget_lifetime() converts RenderPass<'encoder> to RenderPass<'static>,
+        // required by egui_wgpu::Renderer::render.
+        let mut render_pass = render_pass.forget_lifetime();
+        self.egui_renderer
+            .render(&mut render_pass, &paint_jobs, &screen_descriptor);
+        drop(render_pass);
+
+        // Submit
+        let mut all_commands = command_buffers;
+        all_commands.push(upload_encoder.finish());
+        all_commands.push(render_encoder.finish());
+        self.queue.submit(all_commands);
+        self.queue.present(surface_texture);
+
+        // Free released egui textures
+        for id in full_output.textures_delta.free.drain() {
+            self.egui_renderer.free_texture(&id);
+        }
+    }
+}
