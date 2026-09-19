@@ -1,6 +1,6 @@
 use crate::theme::{self, Palette};
-use egui::{Margin, Stroke, Vec2};
-use egui_noodle::{CanvasStyle, PinShape};
+use egui::{Color32, Margin, Stroke, Vec2};
+use egui_noodle::{CanvasStyle, PinShape, SelectionColor};
 
 /// Inspired by Coollab v1's `style.json` and `color_config.json` for
 /// spacing/rounding values, but with the node/canvas contrast inverted: v1
@@ -13,6 +13,10 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
     const NODE_ROUNDING: f32 = 4.0;
     // v1 ImNodes SelectedNodeBorderWidth = 4.8. We ease it for egui legibility.
     const SELECTED_BORDER_WIDTH: f32 = 3.0;
+    // A muted steel blue: distinct from the greys of the body and canvas
+    // without competing with the pin colours. One colour for every node until
+    // nodes get one per category.
+    const HEADER_FILL: Color32 = Color32::from_rgb(58, 92, 120);
 
     CanvasStyle {
         // Canvas background - the darkest surface, nodes float above it.
@@ -39,8 +43,8 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         node_fill: palette.medium,
         node_stroke: Stroke::NONE,
         node_rounding: NODE_ROUNDING,
-        // Header: one step brighter than the body so the grab zone reads clearly.
-        header_fill: palette.bright,
+        // Header: a colour of its own so the grab zone reads at a glance.
+        header_fill: HEADER_FILL,
         header_padding: Margin {
             left: NODE_PADDING,
             right: NODE_PADDING,
@@ -50,11 +54,11 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         node_padding: Margin::same(NODE_PADDING),
         default_node_size: Vec2::new(150.0, 60.0),
 
-        // Pins: small squares sitting on the node edge so labels inside the
+        // Pins: small circles sitting on the node edge so labels inside the
         // frame never overlap the pin. The hit area is grown well past the
-        // shape - grabbing a wire is a precision task, and an 8px square is a
+        // shape - grabbing a wire is a precision task, and an 8px circle is a
         // needlessly small target. See `174-Node Graph Navigation.md`.
-        pin_shape: PinShape::Square,
+        pin_shape: PinShape::Circle,
         pin_size: 8.0,
         pin_hit_expansion: 6.0,
         pin_stroke: Stroke::NONE,
@@ -67,11 +71,16 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         // on its edge. The inner half overlays the node's AA edge pixels, the
         // outer half is the visible halo - no two-shape boundary to produce a
         // gap at the rounded corners.
-        selection_stroke: Stroke::new(SELECTED_BORDER_WIDTH, palette.bright),
+        // Selected things are marked in their own colour rather than one
+        // canvas-wide colour: a node takes its header's, a wire its own. Once
+        // headers are coloured per category, the mark carries that category.
+        selection_width: SELECTED_BORDER_WIDTH,
+        selection_color: SelectionColor::Own,
         box_select_stroke: Stroke::new(1.0, palette.bright),
         box_select_fill: theme::with_alpha(palette.bright, 0.12),
 
-        snap_guide_stroke: Stroke::new(1.0, palette.accent),
+        // Faint: the guide is a hint, the snap itself is the feedback.
+        snap_guide_stroke: Stroke::new(1.0, theme::with_alpha(palette.accent, 0.4)),
         wire_cut_stroke: Stroke::new(2.0, palette.error),
 
         ..CanvasStyle::default()

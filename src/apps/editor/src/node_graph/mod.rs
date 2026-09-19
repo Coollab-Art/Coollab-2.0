@@ -123,7 +123,7 @@ impl NodeGraphState {
                         ConnectionPolicy::Single,
                         IMAGE_OUTPUT,
                     );
-                    self.canvas.make_room(node, wire.to.node);
+                    self.canvas.make_room(node, *wire);
                 }
                 false
             }
@@ -181,7 +181,7 @@ impl NodeGraphState {
                 }
                 CanvasEvent::NodeDroppedOnWire { wire, node, .. } => {
                     self.graph.apply(event);
-                    self.canvas.make_room(*node, wire.to.node);
+                    self.canvas.make_room(*node, *wire);
                 }
                 // Moves, connections and deletions: what the canvas reports is
                 // what we want, so the graph's plain response is right. Undo
@@ -192,7 +192,7 @@ impl NodeGraphState {
 
         // Following the selection is what makes clicking a node preview it. A
         // multi-selection names no single node to render, so it changes nothing.
-        if let Some(&selected) = single(self.canvas.selection())
+        if let Some(&selected) = single(&self.canvas.selection().nodes)
             && self.preview_root != Some(selected)
         {
             self.preview_root = Some(selected);

@@ -55,8 +55,11 @@ pub(super) fn draw_switcher_body(
     node_id: NodeId,
     library: &NodesLibrary,
 ) {
-    const CARD_SIZE: f32 = 80.0;
-    const PLUS_SIZE: f32 = 32.0;
+    // Graph-space sizes; the canvas lays node content out at the zoom when
+    // zoomed in, so they are scaled to match.
+    let scale = egui_noodle::content_scale(ui);
+    let card_size = 80.0 * scale;
+    let plus_size = 32.0 * scale;
 
     // Row of cards. When empty, reserve a card-sized slot so the body still
     // has meaningful height (and the + button has something to anchor to).
@@ -75,7 +78,7 @@ pub(super) fn draw_switcher_body(
                 );
             }
             if switcher.cards.is_empty() {
-                ui.allocate_exact_size(egui::vec2(CARD_SIZE, CARD_SIZE), egui::Sense::hover());
+                ui.allocate_exact_size(egui::vec2(card_size, card_size), egui::Sense::hover());
             }
         });
     });
@@ -89,10 +92,10 @@ pub(super) fn draw_switcher_body(
     // + button overlaid on the right of the row (floating - no layout reservation).
     let plus_rect = egui::Rect::from_center_size(
         egui::pos2(
-            body_rect.max.x - PLUS_SIZE / 2.0 - 4.0,
+            body_rect.max.x - plus_size / 2.0 - 4.0 * scale,
             body_rect.center().y,
         ),
-        egui::vec2(PLUS_SIZE, PLUS_SIZE),
+        egui::vec2(plus_size, plus_size),
     );
     let plus_id = ui.id().with(("switcher_plus", node_id));
     let plus_response = ui.interact(plus_rect, plus_id, egui::Sense::click());
@@ -108,12 +111,12 @@ pub(super) fn draw_switcher_body(
             Color32::from_rgb(60, 60, 60)
         };
         let painter = ui.painter();
-        painter.rect_filled(plus_rect, 6.0, bg);
+        painter.rect_filled(plus_rect, 6.0 * scale, bg);
         painter.text(
             plus_rect.center(),
             egui::Align2::CENTER_CENTER,
             "+",
-            egui::FontId::proportional(22.0),
+            egui::FontId::proportional(22.0 * scale),
             Color32::WHITE,
         );
     }
@@ -155,20 +158,21 @@ fn draw_switcher_card(
     mut on_click: impl FnMut(usize),
     index: usize,
 ) {
-    const CARD_SIZE: f32 = 80.0;
-    const HEADER_HEIGHT: f32 = 14.0;
+    let scale = egui_noodle::content_scale(ui);
+    let card_size = 80.0 * scale;
+    let header_height = 14.0 * scale;
 
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(CARD_SIZE, CARD_SIZE), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(card_size, card_size), egui::Sense::click());
 
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, Color32::from_rgb(30, 30, 30));
+    painter.rect_filled(rect, 4.0 * scale, Color32::from_rgb(30, 30, 30));
 
-    let header_rect = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), HEADER_HEIGHT));
-    painter.rect_filled(header_rect, 4.0, card.accent_color);
+    let header_rect = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), header_height));
+    painter.rect_filled(header_rect, 4.0 * scale, card.accent_color);
 
     let thumb_rect =
-        egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.min.y + HEADER_HEIGHT), rect.max);
+        egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.min.y + header_height), rect.max);
     match &card.thumbnail {
         Some(texture) => {
             let image = egui::Image::from_texture((texture.id(), texture.size_vec2()));
@@ -180,18 +184,18 @@ fn draw_switcher_card(
     }
 
     painter.text(
-        rect.center_bottom() - egui::vec2(0.0, 4.0),
+        rect.center_bottom() - egui::vec2(0.0, 4.0 * scale),
         egui::Align2::CENTER_BOTTOM,
         &card.title,
-        egui::FontId::proportional(11.0),
+        egui::FontId::proportional(11.0 * scale),
         Color32::WHITE,
     );
 
     if is_active {
         painter.rect_stroke(
             rect,
-            4.0,
-            egui::Stroke::new(2.0_f32, Color32::WHITE),
+            4.0 * scale,
+            egui::Stroke::new(2.0 * scale, Color32::WHITE),
             egui::StrokeKind::Inside,
         );
     }

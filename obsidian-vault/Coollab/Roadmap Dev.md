@@ -22,6 +22,8 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - Generate node thumbnails
 - Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
 - [[TiXL]] has a very good graph UX - study it and write down what specifically works, here or in its note. Our "similar software" notes ([[TiXL]], [[Cables]], [[Notch]], [[Womp]], ...) are bare URLs with no UX observations; this is the file they should feed.
+- is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
+- Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time
 
 - nodes minimap, like the nodes lib i used to use in Coollab
 
