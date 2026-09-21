@@ -2,6 +2,8 @@
 
 *2026 May 8*
 
+*Superseded by [178-Editor HTTP and MCP.md](178-Editor%20HTTP%20and%20MCP.md) - the live-state use case this file was waiting for arrived (an agent driving the running editor through the command system of `177-Command and Edit.md`), so the editor now serves HTTP and MCP. The file-based default below still describes the reasoning at the time.*
+
 ## Decision
 
 **Defer all MCP and HTTP server work. Default agent integration to file-based.**

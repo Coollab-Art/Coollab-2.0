@@ -28,3 +28,4 @@ This keeps the core thin and lets users install only what they need. Cross-link 
 - Do plugins get to register new Commands (see [[Command]])?
 - API surface: which [[Runtime]] / editor internals do plugins need access to? Tied to the [[Variable]] system rethink and dual-app split.
 - Do we need both plugins and [[HTTP]] API, or could plugins absorb that role entirely? Probably both — plugins serve in-process extension, HTTP/OSC serve out-of-process clients. But HTTP/OSC could be *implemented as plugins*.
+- Since `177-Command and Edit.md`, `Command` is a trait and the registry (`command/registry.rs`) is a hand list - so a plugin-provided command is a registration hook away; the palette, `commands.list` and MCP tools would pick it up with no other change. Still to decide whether plugins get that hook, and whether their commands may produce `Edit`s (the `Edit` enum is deliberately closed).

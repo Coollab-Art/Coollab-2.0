@@ -1,4 +1,5 @@
-use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::command::{CommandQueue, commands};
+use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use compiler_frontend::nodeslib::{Node, NodeDefinitionId, NodesLibrary, Tab};
 use std::collections::BTreeMap;
 
@@ -108,18 +109,19 @@ pub fn nodes_menu<'a>(
 
 /// The nodes menu, centred on screen and covering most of it - the shape
 /// `Editor.md` asks for. A `Modal` rather than a popup: it dims the backdrop
-/// and handles Escape and click-outside itself.
+/// and handles Escape and click-outside itself. Picking a node issues the
+/// command the menu was opened for; the menu itself changes nothing.
 pub fn show_nodes_menu_modal(
     ctx: &egui::Context,
     nodes_lib: &NodesLibrary,
-    node_graph: &mut NodeGraphState,
     request: &mut Option<NodesMenuRequest>,
+    commands: &mut CommandQueue,
 ) {
     const SCREEN_FRACTION: f32 = 0.8;
 
-    let Some(open_request) = request.as_ref() else {
+    if request.is_none() {
         return;
-    };
+    }
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
 
     let mut picked = None;
@@ -135,14 +137,33 @@ pub fn show_nodes_menu_modal(
             ui.close();
         }
     });
-    if let Some(definition) = picked {
-        node_graph.insert_node(open_request, definition, nodes_lib);
-    }
     // The back button is where a mouse says "dismiss", and egui's Modal only
     // knows about Escape and clicking outside.
     let dismissed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Extra1));
-    if response.should_close() || dismissed {
-        *request = None;
+    if picked.is_none() && !response.should_close() && !dismissed {
+        return;
+    }
+    let Some(NodesMenuRequest { context, at }) = request.take() else {
+        return;
+    };
+    let Some(definition) = picked else {
+        return;
+    };
+    match context {
+        NodesMenuContext::Place => commands.push(commands::AddNode {
+            definition,
+            pos: at,
+        }),
+        NodesMenuContext::CompleteWire(dangling) => commands.push(commands::AddNodeCompletingWire {
+            definition,
+            pos: at,
+            dangling,
+        }),
+        NodesMenuContext::InsertIntoWire(wire) => commands.push(commands::InsertNodeIntoWire {
+            definition,
+            wire,
+            center: at,
+        }),
     }
 }
 

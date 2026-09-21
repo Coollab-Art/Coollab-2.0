@@ -18,6 +18,12 @@ use std::path::PathBuf;
 use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::{Blackboard, VariableStore};
 
+use crate::command::server::{CommandAnswer, RequestKind, Server, ServerResponse, mcp};
+use crate::command::{
+    self, Command, CommandContext, CommandOutcome, CommandQueue, History, Palette, PaletteRow,
+    PreviewSource, commands, keymap, registry,
+};
+use crate::document::{Document, NodeIdMinter};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::{load_nodes_library_watched, nodes_lib_apply_events};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -29,7 +35,20 @@ pub struct AppState {
     nodes_lib: NodesLibrary,
     nodes_path: PathBuf,
     node_watcher: foldwatch::Watcher,
+    document: Document,
+    history: History,
+    /// What the UI asked for this frame, run once the frame is built.
+    commands: CommandQueue,
+    node_ids: NodeIdMinter,
+    palette: Palette,
+    /// `None` when it could not start - the editor works without it, and
+    /// says so once in the log.
+    server: Option<Server>,
     node_graph: NodeGraphState,
+    /// What the runtime's function was last compiled from. Recompiling when
+    /// the current key differs is what keeps the preview in step with the
+    /// graph, without any code path having to remember to set a flag.
+    last_compiled: Option<CompileKey>,
     runtime: Runtime,
     blackboard: Blackboard,
     preview: Option<Preview>,
@@ -55,7 +74,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(window: Arc<Window>) -> Self {
+    pub fn new(window: Arc<Window>, port: Option<u16>) -> Self {
         let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
@@ -111,6 +130,19 @@ impl AppState {
         let (nodes_lib, nodes_path, watcher) = load_nodes_library_watched();
 
         let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
+        let server = match Server::start(
+            port.unwrap_or(crate::command::server::DEFAULT_PORT),
+            "untitled",
+        ) {
+            Ok(server) => {
+                tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
+                Some(server)
+            }
+            Err(error) => {
+                tracing::error!("the editor cannot be driven over HTTP this session: {error}");
+                None
+            }
+        };
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
 
@@ -119,7 +151,14 @@ impl AppState {
             nodes_lib,
             nodes_path,
             node_watcher: watcher,
+            document: Document::new(),
+            history: History::new(),
+            commands: CommandQueue::default(),
+            node_ids: NodeIdMinter::new().expect("Failed to draw a random session id"),
+            palette: Palette::default(),
+            server,
             node_graph: NodeGraphState::new(),
+            last_compiled: None,
             runtime,
             blackboard,
             preview: None,
@@ -142,9 +181,10 @@ impl AppState {
     /// the runtime. On failure the runtime keeps the function it already has,
     /// so the preview goes on showing the last good frame.
     fn recompile(&mut self) -> Result<()> {
-        let Some(ui_graph) = self.node_graph.to_ui_graph(&self.nodes_lib)? else {
+        let Some(root) = self.node_graph.preview_root(&self.document) else {
             return Ok(()); // Nothing selected to preview.
         };
+        let ui_graph = self.document.to_ui_graph(&self.nodes_lib, root)?;
         let graph = build_data_graph(&ui_graph, &self.nodes_lib, &self.nodes_path)?;
         let desc = compiler::compile(Box::new(graph))?;
         self.runtime.set_rt_function(&desc)?;
@@ -212,10 +252,21 @@ impl AppState {
             &mut self.nodes_lib,
             &self.nodes_path,
         );
-        // An edited shader has to reach the preview, and may have dropped an
-        // input some wire was plugged into.
+        // An edited shader may have dropped an input some wire was plugged
+        // into. It reaches the preview through the library revision in the
+        // compile key.
         if changed {
-            self.node_graph.library_changed(&self.nodes_lib);
+            self.document.prune_stale_wires(&self.nodes_lib);
+        }
+    }
+
+    /// Everything the compiled function depends on. Moving a node is not in
+    /// it, so a drag does not recompile.
+    fn compile_key(&self) -> CompileKey {
+        CompileKey {
+            topology_revision: self.document.graph().topology_revision(),
+            preview_root: self.node_graph.preview_root(&self.document),
+            library_revision: self.nodes_lib.revision(),
         }
     }
 
@@ -247,8 +298,11 @@ impl AppState {
     pub fn render(&mut self) {
         self.poll_node_files();
 
-        if self.node_graph.is_dirty {
-            self.node_graph.is_dirty = false;
+        let compile_key = self.compile_key();
+        if self.last_compiled != Some(compile_key) {
+            // Recorded before compiling, so a failing graph is not retried
+            // every frame: the last good frame stays up with the error over it.
+            self.last_compiled = Some(compile_key);
             self.last_error = self.recompile().err();
         }
         if let Err(error) = self.render_preview() {
@@ -262,20 +316,31 @@ impl AppState {
         let dock_state = &mut self.dock_state;
         let nodes_lib = &self.nodes_lib;
         let node_graph = &mut self.node_graph;
+        let document = &mut self.document;
+        let history = &mut self.history;
+        let commands = &mut self.commands;
+        let node_ids = &mut self.node_ids;
+        let palette = &mut self.palette;
+        let server = self.server.as_ref();
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview = self.preview.as_ref();
+        let mut preview_source = RuntimePreview {
+            runtime: &mut self.runtime,
+            preview,
+        };
         let preview_size = &mut self.preview_size;
-        let last_error = self.last_error.as_ref();
+        let last_error = &mut self.last_error;
         let frames_per_second = self.frames_per_second;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
                 nodes_lib,
                 node_graph,
-                nodes_menu_request,
+                document,
+                commands,
                 preview,
                 preview_size,
-                last_error,
+                last_error: last_error.as_ref(),
                 frames_per_second,
             };
             egui_dock::DockArea::new(dock_state)
@@ -284,7 +349,64 @@ impl AppState {
 
             // Outside the dock, so it is centred on the screen and lives on the
             // top layer rather than inside the canvas's transformed sublayer.
-            show_nodes_menu_modal(ui.ctx(), nodes_lib, node_graph, nodes_menu_request);
+            show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
+            keymap::issue_shortcut_commands(ui, node_graph, commands);
+
+            if palette.is_open() {
+                // Each row is judged against the editor as it stands, with
+                // its own `Ui` so the palette can be drawn with this one.
+                let mut judging_ui = ui.new_child(egui::UiBuilder::new().invisible());
+                let ctx = CommandContext::new(
+                    document,
+                    nodes_lib,
+                    node_graph,
+                    nodes_menu_request,
+                    palette,
+                    node_ids,
+                    &mut preview_source,
+                    server.map(Server::info),
+                    &mut judging_ui,
+                    history,
+                );
+                let rows = commands::palette_commands()
+                    .into_iter()
+                    .map(|command| PaletteRow {
+                        availability: command.availability(&ctx),
+                        command,
+                    })
+                    .collect();
+                let CommandContext { palette, .. } = ctx;
+                palette.show(ui.ctx(), rows, commands);
+            }
+
+            // Everything the frame asked for - by the UI, then by clients over
+            // HTTP - run now that the widgets are built. Inside the egui
+            // closure because a command may need the `Ui`, to measure a node
+            // before placing it.
+            let mut ctx = CommandContext::new(
+                document,
+                nodes_lib,
+                node_graph,
+                nodes_menu_request,
+                palette,
+                node_ids,
+                &mut preview_source,
+                server.map(Server::info),
+                ui,
+                history,
+            );
+            for command in commands.drain() {
+                match run_command(command, &mut ctx, server) {
+                    Ok(CommandOutcome::Done(_)) => {}
+                    Ok(CommandOutcome::Unavailable { reason }) => {
+                        tracing::info!("command not run: {reason}");
+                    }
+                    Err(error) => *last_error = Some(error),
+                }
+            }
+            if let Some(server) = server {
+                answer_server_requests(server, &mut ctx);
+            }
         });
 
         self.paint_egui(full_output);
@@ -374,4 +496,82 @@ impl AppState {
             self.egui_renderer.free_texture(&id);
         }
     }
+}
+
+/// Runs one top-level command and tells every `GET /events` subscriber about
+/// it - the UI's and a client's alike, so the stream is the whole session.
+fn run_command(
+    command: Box<dyn Command>,
+    ctx: &mut CommandContext,
+    server: Option<&Server>,
+) -> Result<CommandOutcome> {
+    let name = command.display_name();
+    let outcome = command::execute(command, ctx);
+    if let Some(server) = server {
+        server.publish(&serde_json::json!({
+            "command": name,
+            "status": match &outcome {
+                Ok(CommandOutcome::Done(_)) => "done",
+                Ok(CommandOutcome::Unavailable { .. }) => "unavailable",
+                Err(_) => "error",
+            },
+        }));
+    }
+    outcome
+}
+
+/// Runs what clients asked over HTTP since last frame and answers each.
+fn answer_server_requests(server: &Server, ctx: &mut CommandContext) {
+    for request in server.take_requests() {
+        let (kind, request) = request.into_parts();
+        let response = match kind {
+            RequestKind::Command(call) => {
+                let answer: CommandAnswer = registry::parse(call)
+                    .and_then(|command| run_command(command, ctx, Some(server)))
+                    .into();
+                ServerResponse::json(200, &answer)
+            }
+            RequestKind::Mcp(message) => {
+                let mut run = |call| {
+                    registry::parse(call).and_then(|command| run_command(command, ctx, Some(server)))
+                };
+                match mcp::respond(&message, &mut run) {
+                    Some(answer) => ServerResponse::json(200, &answer),
+                    None => ServerResponse::accepted(),
+                }
+            }
+        };
+        request.respond(response);
+    }
+}
+
+/// The preview as `view.screenshot` reads it: the last rendered frame, read
+/// back from the GPU and PNG-encoded.
+struct RuntimePreview<'a> {
+    runtime: &'a mut Runtime,
+    preview: Option<&'a Preview>,
+}
+
+impl PreviewSource for RuntimePreview<'_> {
+    fn has_preview(&self) -> bool {
+        self.preview.is_some()
+    }
+
+    fn preview_png(&mut self) -> Result<Vec<u8>> {
+        let Some(preview) = self.preview else {
+            return Err("nothing has been rendered yet".into());
+        };
+        let image = self.runtime.to_cpu_image_rgba8(&preview.image)?;
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageFormat::Png)?;
+        Ok(png.into_inner())
+    }
+}
+
+/// What the runtime's function was compiled from - see `AppState::compile_key`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CompileKey {
+    topology_revision: u64,
+    preview_root: Option<crate::document::NodeId>,
+    library_revision: u64,
 }

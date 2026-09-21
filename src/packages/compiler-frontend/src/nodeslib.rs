@@ -8,6 +8,9 @@ use compiler::isf::{Meta, Metadata, parse_isf};
 pub struct NodesLibrary {
     pub generators: Vec<Tab>,
     pub post_process: Vec<Tab>,
+    /// Bumped by every change to the library, so a consumer can tell a
+    /// reload happened by comparing two values rather than being told.
+    revision: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -38,7 +41,7 @@ pub struct Node {
 /// Used to look up the `Node` definition from instance-side code (e.g. a node placed in
 /// a graph) without holding a reference or index that would go stale when the library
 /// is mutated (hot-reload, add/remove).
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct NodeDefinitionId {
     pub tab: String,
     pub category: String,
@@ -104,12 +107,19 @@ impl NodesLibrary {
         get_or_create_tab_mut(tabs, &id.tab)
             .get_or_create_category_mut(&id.category)
             .add_or_replace_node(node);
+        self.revision += 1;
         Ok(())
     }
 
     pub fn remove_node(&mut self, id: &NodeDefinitionId) {
         remove_node_from_tabs(&mut self.generators, id);
         remove_node_from_tabs(&mut self.post_process, id);
+        self.revision += 1;
+    }
+
+    /// Changes whenever a node is added, replaced or removed.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Resolve a `NodeDefinitionId` to its `Node` definition, searching both

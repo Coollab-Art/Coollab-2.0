@@ -2,7 +2,36 @@
 
 On-demand deep-dive for the `editor` app (egui/winit UI, docking, node graph). Read before touching editor widgets, the node graph, or the egui/wgpu render loop. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
 
-The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, a git submodule with its own `AGENTS.md`, `docs/` and `post-mortems/`) and the docking is `egui_dock`. Why `egui_dock` is in `172-Editor UI Libraries.md`; why the canvas is ours and not `egui-snarl` is in `175-Node Graph Canvas.md`. The canvas never mutates the graph: it returns `CanvasEvent`s and `node_graph/mod.rs` decides what each means for Coollab.
+The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, a git submodule with its own `AGENTS.md`, `docs/` and `post-mortems/`) and the docking is `egui_dock`. Why `egui_dock` is in `172-Editor UI Libraries.md`; why the canvas is ours and not `egui-snarl` is in `175-Node Graph Canvas.md`.
+
+## The golden rule: every action is a command
+
+**Every action exposed to the user goes through a `Command`.** A button, a menu item, a keyboard shortcut, a canvas gesture, a node-body widget: each *issues* a command (`commands.push(commands::Foo { .. })`), none of them does the thing directly. This is what makes the editor undoable, scriptable, drivable from the palette, over HTTP and over MCP - and every direct call that bypasses it is a hole in all five at once.
+
+- **A widget reads state and pushes commands.** It never holds `&mut` to anything but its own view state. The `Document`'s graph is private and the canvas takes `&Graph`; a node body gets `&N`. If you find yourself wanting `&mut` to the document from UI code, you are writing a command.
+- **A `Command` is not an `Edit`.** A command is what the user asked for: it may read the nodes library, mint ids, open a menu, and it decomposes into `Edit`s - the six atomic, invertible document mutations in `document/edit.rs`. The undo history holds edits only; re-running a command on redo would mint fresh ids against a library that may have changed. One top-level command is one undo entry, enforced structurally: composites recurse through `CommandContext::execute_in_current_history_entry`, never through `command::execute`.
+- **One file per command** under `command/commands/`, always written `commands::Foo` at the call site - `AddNode` is both a command and an edit, and the module is what tells them apart. Adding a command is: the file, its `mod` line, and its `entry!` in `command/registry.rs` (`scripts/check_command_registry.py` catches a missing one). The doc comment on the struct *is* its description everywhere - palette, `commands.list`, MCP - so write it for the user.
+- **A command that needs arguments the invoker cannot supply is two commands.** `graph.open_nodes_menu` opens the menu; the menu then issues `graph.add_node` with everything filled in. Never optional arguments that switch a command between acting and prompting.
+- **`Err` is for bugs and failures; "cannot run now" is `Availability::Unavailable { reason }`**, and the reason says what to do about it. The palette greys the row and shows it; an agent reads it and knows what to run next.
+- **Continuous input coalesces.** A drag is one `MoveNodes` per frame with a `Coalesce` key naming the *property* being changed (`NodePositions(set)`), merged into one undo entry, closed by `EndEdit` on release. A gesture with no release event (a wheel) gets an idle timeout instead - checked lazily when the next command arrives, never polled.
+
+## Staying buildable for the browser
+
+The editor itself may run in a browser one day. **`document`, `command/` (except `command/server/`), `edit`, `history` and the palette use no `std::net`, `std::thread`, `std::fs` and no `std::time::Instant`** - egui's frame clock (`ui.input(|i| i.time)`) is the time source for coalescing. Everything that needs a socket, a thread or a file lives in `command/server/`, which is native-only. Prefer returning bytes from a command (`view.screenshot` hands back a PNG) over writing to a path.
+
+`cargo check -p editor --target wasm32-unknown-unknown` cannot verify this today - it dies in `ffmpeg-sys-the-third`'s build script (a `runtime` dependency) before the editor is ever type-checked. Verify with a grep for `std::net`, `std::thread`, `std::fs`, `Instant::now` and `std::process` under `src/apps/editor/src/` excluding `command/server/` instead.
+
+## Driving the editor without clicking
+
+The running editor serves a local HTTP API; use it instead of asking for clicks, and check you are talking to the build you think you are.
+
+1. **Find the instance** in the session directory - `%LOCALAPPDATA%\Coollab\sessions\<pid>.json` on Windows, `~/.local/state/Coollab/sessions/` elsewhere. One file per running editor: `port`, `token`, `process_id`, `project`, `launched_at_unix_seconds`, and `build` (executable, `git_commit`, `built_at_unix_seconds`). Pick by launch time and commit, never by assuming the default port 1509: a debug build left over from before a rebuild is on 1509 and the one you just built is on 1510.
+2. **Check `coollab.status`** first. If its commit is not your working tree's, you are driving the wrong binary.
+3. **Send commands** as `POST http://127.0.0.1:<port>/command` with header `Authorization: Bearer <token>` and body `{"id": "graph.add_node", "args": {...}}`. The answer is `{"status": "done", "result": ...}`, `{"status": "unavailable", "reason": ...}` or `{"status": "error", "error": ...}`. Requests carrying an `Origin` header are refused - that is the guard against web pages, not against you.
+4. **Discover** with `commands.list` (every id, description and JSON Schema), **inspect** with `document.dump`, and **look** with `view.screenshot` (a PNG, base64 in the JSON; inline as an image over MCP). `GET /events` is a Server-Sent-Events stream of every command executed.
+5. **MCP**: `coollab-mcp` (crate `editor-mcp`) is a stdio shim to register in an MCP client; it forwards to the editor's `POST /mcp` and adds `instances.list` / `instances.select`. With several editors running it refuses to guess.
+
+From PowerShell: `Invoke-RestMethod -Uri http://127.0.0.1:1509/command -Method Post -Headers @{Authorization="Bearer $token"} -ContentType application/json -Body '{"id":"coollab.status"}'`.
 
 ## Gotchas
 
@@ -22,6 +51,9 @@ The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, a git submo
 - **The pins drawn must come from the same list the compiler declares** - `input_pin_of_isf_input` returns `None` for `Audio`/`AudioFFT`, so a `DtnIsf`'s pins are fewer than the ISF's `meta.INPUTS` entries whenever it declares an audio input. `node_graph/mod.rs`'s `connectable_inputs` is the single filtered list both `content.rs` (the pins drawn) and `to_ui_graph` (the wires translated) go through. Pins are identified by a hash of their `NAME`, never by position - see `176-ISF Pin Identity.md`.
 - **A paint slot reserved before a `Frame` is shown ends up *under* the frame's own background** - `Frame::begin` reserves its slot at show time, and a layer paints in slot order, so anything reserved earlier is covered by the frame's fill. Shapes whose rect is only known once the content is laid out (a node's header fill spanning its width) must therefore be painted from slots reserved in the order they are to be drawn, with the frame doing layout only (`Frame::NONE`) and the fill painted by hand. `egui-noodle`'s `draw_node` does this for the node background and its header.
 - **egui has no `Context::screen_rect()`** - the whole-window rect is `Context::content_rect()`
+- **A sizing pass does not settle in one pass** - `UiBuilder::sizing_pass().invisible()` lays a node out without painting it, but the size it reports depends on the size the content was given, so a single pass is a few pixels off the size the node will have when drawn. `egui-noodle`'s `measure_node` feeds the result back as `known_size` and repeats until it stops changing (at most four passes).
+- **`tiny_http::Request::into_writer()` is how an SSE connection outlives its request** - it returns the raw `Box<dyn Write>` (not a `Result`), which `command/server/` keeps in a subscriber list so one thread fans every event out to every client; no thread per subscriber.
+- **A foreign type in a command's arguments needs a schemars mirror** - `egui::Pos2` and `egui_noodle`'s `Wire<I>` have no `JsonSchema`, so `command/schema.rs` declares a mirror struct with the same field names and the command field uses `#[schemars(with = "schema::Xy")]` (serde still deserializes the real type). Keep the mirror's fields in step with the type or the schema lies to agents.
 - **A 1px stroke rounds to a different pixel than the fill at fractional zoom** - which is why nodes have no border stroke: at some zoom levels a gap appears between the stroke and the header fill. The selection indicator sidesteps this by drawing a `StrokeKind::Middle` stroke on the node's own rect and corner radius, so there is no two-shape boundary to misalign.
 
 ## Verifying a change by eye

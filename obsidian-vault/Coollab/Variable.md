@@ -96,3 +96,7 @@
 
 - The variable-ID **scope** is a string each node supplies about *itself* - `VariableId::stable(display_name, scope = node.label(), pin.name())` - with nobody assigning it. So it collides by construction the moment two instances of one definition exist, which the [[Editor]] produces as soon as you place the same node twice. What the rework needs is a scope the *graph* hands down, not one the node names itself.
 	- `DtnIsf` made it worse by overloading `label` as three things at once: the scope, the display name, and the base filename its sibling `.vs` vertex shader is found by. The filename job has been split off, and the editor now injects a per-instance label to dodge the collision - a workaround, not a fix. See [[Node Identity]].
+
+## Followups from [177-Command and Edit](../../post-mortems/177-Command%20and%20Edit.md)
+
+- The first real node-body widget will be an ISF float slider, and its value lives in the [[Blackboard]] as a [[Variable]], not in the `Document`. So under the current split it would not undo, not save with the document and not replicate. The [[Command]] mechanism is neutral about where the value lives - a `SetVariable` command could apply an `Edit` on the document or a runtime op on the blackboard - but the question needs deciding before the first slider lands. Ties into the OSC / [[Perform Mode]] "ephemeral updates" question in [[Command]].

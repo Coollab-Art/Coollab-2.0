@@ -3,7 +3,9 @@
 use compiler_frontend::nodeslib::NodesLibrary;
 use utils::{Error, ImageSize};
 
-use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::command::CommandQueue;
+use crate::document::Document;
+use crate::node_graph::NodeGraphState;
 use crate::preview::{Preview, show_preview};
 
 pub enum Tab {
@@ -15,7 +17,10 @@ pub enum Tab {
 pub struct TabViewerImpl<'a> {
     pub nodes_lib: &'a NodesLibrary,
     pub node_graph: &'a mut NodeGraphState,
-    pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
+    pub document: &'a Document,
+    /// Where every tab puts what the user asked for. Read-only document,
+    /// write-only commands: no tab changes anything directly.
+    pub commands: &'a mut CommandQueue,
     pub preview: Option<&'a Preview>,
     pub preview_size: &'a mut Option<ImageSize>,
     pub last_error: Option<&'a Error>,
@@ -45,9 +50,8 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 );
             }
             Tab::NodeGraph => {
-                if let Some(request) = self.node_graph.show(ui, self.nodes_lib) {
-                    *self.nodes_menu_request = Some(request);
-                }
+                self.node_graph
+                    .show(ui, self.document, self.nodes_lib, self.commands);
             }
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");

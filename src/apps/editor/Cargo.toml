@@ -12,13 +12,19 @@ utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}
 variables = {path = "../../packages/variables"}
 # External
-egui = "0.36"
+egui = { version = "0.36", features = ["serde"] }
 egui-wgpu = "0.36"
 egui-winit = "0.36"
 egui_extras = { version = "0.36", features = ["default", "image", "file"] }
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 egui_dock = "0.21"
-egui-noodle = { path = "../../packages/egui-noodle" }
+getrandom = {workspace = true}
+base64 = {workspace = true}
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+tiny_http = {workspace = true}
+egui-noodle = { path = "../../packages/egui-noodle", features = ["serde"] }
 okhsl = "1"
 pollster = {workspace = true}
 tracing = {workspace = true}

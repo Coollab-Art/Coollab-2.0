@@ -1,7 +1,8 @@
+use crate::command::{CommandQueue, commands};
+use crate::document::NodeId;
 use crate::nodes_menu::nodes_menu;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, Ui};
-use egui_noodle::NodeId;
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
 /// `graph.rs` node-color list so the two editors feel consistent.
@@ -18,6 +19,7 @@ const CARD_COLORS: &[Color32] = &[
     Color32::from_rgb(0xd6, 0x30, 0x31),
 ];
 
+#[derive(Clone, Debug)]
 pub struct SwitcherNode {
     pub active_index: usize,
     pub cards: Vec<SwitcherCard>,
@@ -25,13 +27,9 @@ pub struct SwitcherNode {
 
 impl SwitcherNode {
     #[allow(dead_code)] // See `GraphNode::Switcher`.
-    pub(super) fn with_placeholder_cards(count: usize) -> Self {
+    pub(crate) fn with_placeholder_cards(count: usize) -> Self {
         let cards = (0..count)
-            .map(|i| SwitcherCard {
-                title: format!("Scene {}", i + 1),
-                accent_color: CARD_COLORS[i % CARD_COLORS.len()],
-                thumbnail: None,
-            })
+            .map(|i| SwitcherCard::new(format!("Scene {}", i + 1), i))
             .collect();
         Self {
             active_index: 0,
@@ -40,6 +38,7 @@ impl SwitcherNode {
     }
 }
 
+#[derive(Clone)]
 pub struct SwitcherCard {
     pub title: String,
     pub accent_color: Color32,
@@ -49,11 +48,37 @@ pub struct SwitcherCard {
     pub thumbnail: Option<egui::TextureHandle>,
 }
 
+impl SwitcherCard {
+    /// A card at this position in the row, with the accent the position gets.
+    pub fn new(title: String, index: usize) -> Self {
+        Self {
+            title,
+            accent_color: CARD_COLORS[index % CARD_COLORS.len()],
+            thumbnail: None,
+        }
+    }
+}
+
+// By hand: `TextureHandle` has no `Debug`, and the id is all a reader wants.
+impl std::fmt::Debug for SwitcherCard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SwitcherCard")
+            .field("title", &self.title)
+            .field("accent_color", &self.accent_color)
+            .field("thumbnail", &self.thumbnail.as_ref().map(|texture| texture.id()))
+            .finish()
+    }
+}
+
+/// Draws the card row. The switcher is read-only here: a click or a pick
+/// pushes a command, which the app runs once the frame is built.
 pub(super) fn draw_switcher_body(
     ui: &mut Ui,
-    switcher: &mut SwitcherNode,
+    switcher: &SwitcherNode,
     node_id: NodeId,
     library: &NodesLibrary,
+    commands: &mut CommandQueue,
 ) {
     // Graph-space sizes; the canvas lays node content out at the zoom when
     // zoomed in, so they are scaled to match.
@@ -69,13 +94,12 @@ pub(super) fn draw_switcher_body(
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
-                draw_switcher_card(
-                    ui,
-                    card,
-                    index == switcher.active_index,
-                    |clicked_index| switcher.active_index = clicked_index,
-                    index,
-                );
+                if draw_switcher_card(ui, card, index == switcher.active_index) {
+                    commands.push(commands::SetSwitcherActiveCard {
+                        node: node_id,
+                        index,
+                    });
+                }
             }
             if switcher.cards.is_empty() {
                 ui.allocate_exact_size(egui::vec2(card_size, card_size), egui::Sense::hover());
@@ -140,24 +164,18 @@ pub(super) fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(id) = nodes_menu(ui, &library.generators) {
-                switcher.cards.push(SwitcherCard {
-                    title: id.name.clone(),
-                    accent_color: CARD_COLORS[switcher.cards.len() % CARD_COLORS.len()],
-                    thumbnail: None,
+            if let Some(definition) = nodes_menu(ui, &library.generators) {
+                commands.push(commands::AddSwitcherCard {
+                    node: node_id,
+                    definition,
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
         });
 }
 
-fn draw_switcher_card(
-    ui: &mut Ui,
-    card: &SwitcherCard,
-    is_active: bool,
-    mut on_click: impl FnMut(usize),
-    index: usize,
-) {
+/// Draws one card; whether it was clicked.
+fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool {
     let scale = egui_noodle::content_scale(ui);
     let card_size = 80.0 * scale;
     let header_height = 14.0 * scale;
@@ -200,7 +218,5 @@ fn draw_switcher_card(
         );
     }
 
-    if response.clicked() {
-        on_click(index);
-    }
+    response.clicked()
 }

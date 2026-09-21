@@ -1,0 +1,53 @@
+//! JSON Schema stand-ins for the argument types that come from crates which
+//! do not derive `JsonSchema` - `egui`'s geometry and `egui-noodle`'s pins.
+//! Each mirrors the serde representation of the type it stands for exactly,
+//! since the schema is a promise about what `POST /command` accepts.
+
+// Read by the `JsonSchema` derive only; nothing constructs them.
+#![allow(dead_code)]
+
+use crate::document::NodeId;
+use schemars::JsonSchema;
+
+/// `egui::Pos2` and `egui::Vec2`, which serde writes as `{"x": .., "y": ..}`.
+#[derive(JsonSchema)]
+#[schemars(rename = "Xy")]
+pub struct Xy {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// `egui_noodle::OutPin<NodeId>`.
+#[derive(JsonSchema)]
+#[schemars(rename = "OutPin")]
+pub struct OutPin {
+    pub node: NodeId,
+    /// A stable hash of the output's name; `0` is every node's image output.
+    pub output: u64,
+}
+
+/// `egui_noodle::InPin<NodeId>`.
+#[derive(JsonSchema)]
+#[schemars(rename = "InPin")]
+pub struct InPin {
+    pub node: NodeId,
+    /// A stable hash of the ISF input's `NAME` - see `document::input_id`.
+    pub input: u64,
+}
+
+/// `egui_noodle::Wire<NodeId>`.
+#[derive(JsonSchema)]
+#[schemars(rename = "Wire")]
+pub struct Wire {
+    pub from: OutPin,
+    pub to: InPin,
+}
+
+/// `egui_noodle::NodeMove<NodeId>`.
+#[derive(JsonSchema)]
+#[schemars(rename = "NodeMove")]
+pub struct NodeMove {
+    pub id: NodeId,
+    /// Graph space, the node's new top-left corner.
+    pub to: Xy,
+}

@@ -1,5 +1,5 @@
 ([[MCP]])
-Notes on how external agents (Claude Desktop, etc.) will eventually interact with Coollab. The decision to defer all server infrastructure for now is recorded in `post-mortems/69-MCP - HTTP - AI Agent Integration.md`.
+Notes on how external agents (Claude Desktop, etc.) will eventually interact with Coollab. The server side is built - `178-Editor HTTP and MCP.md` (which supersedes `69-MCP - HTTP - AI Agent Integration.md`).
 
 ## File-based vs live-state per task
 
@@ -37,13 +37,9 @@ Pattern: file-based covers almost everything. Live-state matters only for the li
 
 Most of these are also useful regardless of agents.
 
-## Open questions
-
-- Will the live-collab pattern (agent and user editing the same project together in-session) actually become a real feature, or will batch/file-based always suffice? Drives the eventual decision to build MCP or not.
-- If/when MCP becomes the right call, transport: stdio (Claude Desktop spawns Coollab as subprocess) or HTTP/SSE (attach to running editor)? Decide when there's a concrete consumer.
-
 ## Observations
 
 - An agent doing batch work on Coollab files is just file IO plus a CLI invocation. An agent collaborating live with a user mid-edit is fundamentally different — needs a bridge into the running editor. Don't conflate them.
 - Claude Code (the dev-debug consumer) already has bash, filesystem, and grep. The value of MCP is being consumed by clients that don't already have those tools (Claude Desktop, Cursor, etc.). Building MCP for a consumer that doesn't need it is wrapping for nothing.
 - Headless tooling for full v2 projects is useful regardless of agents — CI, reproducibility, batch render. When agent integration arrives, it will lean on that tooling.
+- The live-state bridge now exists: a local HTTP + SSE + MCP server in the editor and the `coollab-mcp` shim - `178-Editor HTTP and MCP.md`, and `guidelines/editor.md` "Driving the editor without clicking". What remains of this note is the file-based / headless-CLI side, which is unchanged.

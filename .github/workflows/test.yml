@@ -93,6 +93,12 @@ jobs:
         if: steps.skip_check.outputs.skip != 'true'
         run: python scripts/check_post_mortem_citations.py
 
+      # A command file without a registry entry compiles and is unreachable
+      # from the palette, commands.list, POST /command and MCP alike.
+      - name: Every command is registered
+        if: steps.skip_check.outputs.skip != 'true'
+        run: python scripts/check_command_registry.py
+
       - name: Clippy
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src

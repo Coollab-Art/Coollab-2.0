@@ -33,7 +33,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
-- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice).
+- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice; and `check_command_registry.py`, which verifies every editor command file has its entry in `command/registry.rs`).
 - `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs the `scripts/` checks + clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
 
@@ -42,6 +42,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
+- `editor-mcp` - stdio MCP shim, built as the binary `coollab-mcp`. Proxies JSON-RPC to a running editor's `POST /mcp` and lets the client pick which editor when several run; see `178-Editor HTTP and MCP.md`.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
@@ -61,7 +62,7 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
-   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI.
+   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`). This keeps logic reusable across other apps, and testable without spinning up a UI. One deliberate exception: the command layer (`command/`, `document/` - undo history, palette, HTTP/MCP server) lives in the editor, because no other app has an undo stack or authors documents, and `Graph` stores egui types anyway; see `177-Command and Edit.md`.
 
 2. **Compiler** (`src/packages/compiler`) - app-agnostic and shareable (MapGyver, etc.), decoupled from wgpu details. Its phases have exact names, not interchangeable in code, comments or docs:
 

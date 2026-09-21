@@ -1,5 +1,5 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
-//! `NodesLibrary`, a `NodeGraphState` and a `Runtime`, and renders egui on each
+//! `NodesLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
 //! `RedrawRequested`. What it owns and what one frame does live in
 //! `app_state.rs`.
 //!
@@ -9,6 +9,8 @@
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
 mod app_state;
+mod command;
+mod document;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
 #[allow(dead_code)]
@@ -31,7 +33,10 @@ use crate::app_state::AppState;
 fn main() {
     tracing_subscriber::fmt::init();
 
-    let mut app = App::default();
+    let mut app = App {
+        state: None,
+        port: port_argument(),
+    };
     let event_loop = EventLoop::new().expect("Failed to create event loop");
 
     event_loop.run_app(&mut app).expect("Event loop failed");
@@ -40,6 +45,8 @@ fn main() {
 #[derive(Default)]
 struct App {
     state: Option<AppState>,
+    /// Where the HTTP server starts looking for a free port; `--port N`.
+    port: Option<u16>,
 }
 
 impl ApplicationHandler for App {
@@ -57,7 +64,7 @@ impl ApplicationHandler for App {
                 )
                 .expect("Failed to create window"),
         );
-        self.state = Some(AppState::new(window));
+        self.state = Some(AppState::new(window, self.port));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -90,4 +97,19 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+/// `--port N`: the first port the HTTP server tries, instead of the default.
+/// For when the default range is taken by something unrelated.
+fn port_argument() -> Option<u16> {
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        if argument == "--port" {
+            return arguments.next().and_then(|port| port.parse().ok());
+        }
+        if let Some(port) = argument.strip_prefix("--port=") {
+            return port.parse().ok();
+        }
+    }
+    None
 }

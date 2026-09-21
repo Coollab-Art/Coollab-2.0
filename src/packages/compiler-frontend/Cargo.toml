@@ -8,3 +8,6 @@ compiler = {path = "../compiler"}
 runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 values = {path = "../values"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}

@@ -2,33 +2,33 @@
 //! and the switcher's card-row body.
 
 use super::switcher::draw_switcher_body;
-use super::{GraphNode, connectable_inputs, first_image_input};
+use crate::command::CommandQueue;
+use crate::document::{
+    GraphNode, IMAGE_OUTPUT, NodeId, connectable_inputs, first_image_input, input_id,
+};
 use compiler::isf::Metadata;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, Ui};
-use egui_noodle::{
-    ConnectionPolicy, InputId, InputSpec, NodeContent, NodeId, OutputId, OutputSpec,
-};
+use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 
-pub(super) struct GraphContent<'a> {
-    pub(super) library: &'a NodesLibrary,
+/// The payload is read-only here, as `NodeContent` insists; a body that wants
+/// to change something pushes a command, like the canvas does with its
+/// events. That is the golden rule (`guidelines/editor.md`) enforced by the
+/// type rather than asked for.
+pub struct GraphContent<'a> {
+    library: &'a NodesLibrary,
+    commands: &'a mut CommandQueue,
 }
 
-/// Every node produces exactly one image, on this pin.
-pub(super) const IMAGE_OUTPUT: OutputId = OutputId(0);
-
-/// An ISF input is identified by nothing but its `NAME`, so its pin id is a
-/// stable hash of that: reordering a shader's inputs moves no wires, and the
-/// hash is FNV-1a, as `VariableId` uses, so it is the same across Rust
-/// versions and across a save and a load. Renaming an input in the shader
-/// does break its wires - there is no information to do better with. See
-/// `176-ISF Pin Identity.md`.
-pub(super) fn input_id(name: &str) -> InputId {
-    InputId(utils::stable_hash(name))
+impl<'a> GraphContent<'a> {
+    pub fn new(library: &'a NodesLibrary, commands: &'a mut CommandQueue) -> Self {
+        Self { library, commands }
+    }
 }
 
 impl NodeContent for GraphContent<'_> {
     type Node = GraphNode;
+    type Id = NodeId;
 
     fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
         match node {
@@ -75,10 +75,12 @@ impl NodeContent for GraphContent<'_> {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: NodeId, node: &mut GraphNode) {
+    fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
         match node {
             GraphNode::Classical(_) => {}
-            GraphNode::Switcher(switcher) => draw_switcher_body(ui, switcher, id, self.library),
+            GraphNode::Switcher(switcher) => {
+                draw_switcher_body(ui, switcher, id, self.library, self.commands)
+            }
         }
     }
 
