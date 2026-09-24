@@ -17,7 +17,7 @@ The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, a git submo
 
 ## Staying buildable for the browser
 
-The editor itself may run in a browser one day. **`document`, `command/` (except `command/server/`), `edit`, `history` and the palette use no `std::net`, `std::thread`, `std::fs` and no `std::time::Instant`** - egui's frame clock (`ui.input(|i| i.time)`) is the time source for coalescing. Everything that needs a socket, a thread or a file lives in `command/server/`, which is native-only. Prefer returning bytes from a command (`view.screenshot` hands back a PNG) over writing to a path.
+The editor itself may run in a browser one day. **`document`, `command/` (except `command/server/`), `edit`, `history` and the palette use no `std::net`, `std::thread`, `std::fs` and no `std::time::Instant`** - egui's frame clock (`ui.input(|i| i.time)`) is the time source for coalescing. Everything that needs a socket, a thread or a file lives in `command/server/`, which is native-only. Prefer returning bytes from a command (`view.screenshot` hands back a PNG) over writing to a path. A dependency only `command/server/` uses goes under `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]` in the editor's `Cargo.toml`, as `tiny_http` does, so the manifest does not undo what the `#[cfg]` on the module keeps out.
 
 `cargo check -p editor --target wasm32-unknown-unknown` cannot verify this today - it dies in `ffmpeg-sys-the-third`'s build script (a `runtime` dependency) before the editor is ever type-checked. Verify with a grep for `std::net`, `std::thread`, `std::fs`, `Instant::now` and `std::process` under `src/apps/editor/src/` excluding `command/server/` instead.
 
