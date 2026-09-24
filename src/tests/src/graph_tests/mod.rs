@@ -13,6 +13,7 @@ mod compute;
 mod failing;
 mod math;
 mod renderer_3d;
+mod switcher;
 mod text;
 
 use crate::Result;
@@ -31,6 +32,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(failing::tests());
     all.extend(math::tests());
     all.extend(renderer_3d::tests());
+    all.extend(switcher::tests());
     all.extend(text::tests());
     verify_all_files_registered(&all)?;
     Ok(all)
@@ -201,7 +203,6 @@ fn config_json5_path(module_path: &str) -> PathBuf {
 pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
-
 
 /// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
 /// against the registered tests to catch a test file that was never added to an

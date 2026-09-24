@@ -25,6 +25,12 @@ pub use ir_derive::DataNode;
 /// and will not implement it.
 pub trait DataNode: std::fmt::Debug {
     fn label(&self) -> Option<&str>;
+    /// Names this particular instance. A node placed twice needs two labels:
+    /// the label is the variable-ID scope the pluggers derive, so two nodes
+    /// sharing one produce colliding variable IDs. No-op for a node with no
+    /// `label` field - one that carries no identity of its own, and so cannot
+    /// be told apart from another of its kind anyway.
+    fn set_label(&mut self, label: String);
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
@@ -109,6 +115,9 @@ impl Clone for Box<dyn ErasedDataNode> {
 impl DataNode for Box<dyn ErasedDataNode> {
     fn label(&self) -> Option<&str> {
         (**self).label()
+    }
+    fn set_label(&mut self, label: String) {
+        (**self).set_label(label);
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         (**self).input_pins()

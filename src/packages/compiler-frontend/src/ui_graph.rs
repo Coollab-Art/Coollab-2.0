@@ -5,15 +5,13 @@
 //! from there on - resolving definitions, wiring pins, deciding what feeds the
 //! pins the user left alone - happens here, so it is testable without a UI.
 
-use crate::nodeslib::{NodeDefinitionId, NodesLibrary};
-use compiler::data_graph::{DataGraph, DataNode};
-use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
-use compiler::isf::DtnIsf;
-use compiler::pin::OutputPin;
+use crate::nodeslib::{NodeConfig, NodeDefinition, NodeDefinitionId, NodesLibrary};
+use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, DtnSwitcher};
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use runtime::operations::prelude::DtyImage;
+use runtime::operations::prelude::{DtyFloat, DtyImage};
 use std::collections::HashMap;
-use std::path::Path;
 use utils::Result;
 use values::prelude::ColorValue;
 
@@ -29,6 +27,8 @@ pub struct UiNode {
     /// node's variable-ID scope, so two nodes sharing one produce colliding
     /// variable IDs - see [[Node Identity]].
     pub instance_label: String,
+    /// What the user authored on this instance beyond its wires.
+    pub config: NodeConfig,
 }
 
 /// A wire, from a node's output to a named input pin of another.
@@ -56,19 +56,15 @@ pub struct UiGraph {
 ///
 /// Input pins the user left unwired are filled in here: image pins with black,
 /// value pins with a blackboard variable the user can then drive.
-pub fn build_data_graph(
-    ui_graph: &UiGraph,
-    library: &NodesLibrary,
-    nodes_root: &Path,
-) -> Result<DataGraph> {
+pub fn build_data_graph(ui_graph: &UiGraph, library: &NodesLibrary) -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let mut producers: HashMap<UiNodeIndex, OutputPin<DtyImage>> = HashMap::new();
+    let mut producers: HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>> = HashMap::new();
 
     // Dependency-first, so a node's producers already have an address by the
     // time it is added: a `DataGraph` child may only reference earlier children.
     for index in upstream_of_root(ui_graph)? {
         let ui_node = node_at(ui_graph, index)?;
-        let mut node = instantiate(ui_node, library, nodes_root)?;
+        let mut node = instantiate(ui_node, library)?;
 
         for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
             let producer = producers.get(&connection.from).ok_or_else(|| {
@@ -87,18 +83,13 @@ pub fn build_data_graph(
                 .connect(*producer)?;
         }
 
-        plug_unwired_image_inputs_with(&mut graph, &mut node, |graph, pin_name| {
-            let mut black = DtnFlatColorImage::new();
-            black.label = Some(format!("black image for {pin_name}"));
-            black
-                .color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 1.))));
-            black.size.connect(graph.add_node(DtnRenderSize));
-            graph.add_node(black)
-        })?;
+        plug_unwired_image_inputs_with(&mut graph, &mut node, black_image)?;
         plug_unwired_value_inputs_with_variables(&mut graph, &mut node)?;
 
-        producers.insert(index, graph.add_node(node));
+        // A node the user can wire to the rest of the graph has one output; a
+        // multi-output node needs the UI to say which, and nothing says it yet.
+        let outputs = graph.add_erased_node(node);
+        producers.insert(index, outputs.output_pin()?);
     }
 
     let root = producers
@@ -108,6 +99,17 @@ pub fn build_data_graph(
     Ok(graph)
 }
 
+/// What an image pin the user left alone is fed.
+fn black_image(graph: &mut DataGraph, pin_name: &str) -> OutputPin<DtyImage> {
+    let mut black = DtnFlatColorImage::new();
+    black.label = Some(format!("black image for {pin_name}"));
+    black
+        .color
+        .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 1.))));
+    black.size.connect(graph.add_node(DtnRenderSize));
+    graph.add_node(black)
+}
+
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes
@@ -115,21 +117,85 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
         .ok_or_else(|| format!("no node at index {}", index.0).into())
 }
 
-/// Resolve the definition and turn it into the node the compiler understands.
-/// Every library node is an ISF today, so there is one constructor; a registry
-/// appears here when builtin nodes join the library.
-fn instantiate(ui_node: &UiNode, library: &NodesLibrary, nodes_root: &Path) -> Result<DtnIsf> {
-    let definition = &ui_node.definition;
-    let node = library.find(definition).ok_or_else(|| {
+/// Resolve the definition and turn it into the node the compiler runs. The
+/// library already holds each node in the form the compiler understands, so a
+/// node with nothing authored on it is just a clone of its prototype; only a
+/// node carrying structural state needs building.
+fn instantiate(ui_node: &UiNode, library: &NodesLibrary) -> Result<Box<dyn ErasedDataNode>> {
+    let definition = find(library, &ui_node.definition)?;
+    match &ui_node.config {
+        NodeConfig::Plain => Ok(definition.instantiate(ui_node.instance_label.clone())),
+        NodeConfig::Switcher { scenes, transition } => {
+            build_switcher(library, ui_node, scenes, transition.as_ref())
+        }
+    }
+}
+
+fn find<'a>(library: &'a NodesLibrary, id: &NodeDefinitionId) -> Result<&'a NodeDefinition> {
+    library.find(id).ok_or_else(|| {
         format!(
             "no node named '{}' in category '{}' of tab '{}'. It may have been renamed or deleted on disk.",
-            definition.name, definition.category, definition.tab
+            id.name, id.category, id.tab
         )
-    })?;
-    let folder = nodes_root.join(&definition.tab).join(&definition.category);
-    let mut isf = DtnIsf::new(&folder, &node.content, &definition.name)?;
-    isf.label = ui_node.instance_label.clone();
-    Ok(isf)
+        .into()
+    })
+}
+
+/// A switcher's scenes and transition are *gated units*, not nodes of the graph
+/// it sits in: each is wrapped in a `DataGraph` of its own, with its unwired
+/// pins filled in there, so the whole unit compiles and runs independently.
+fn build_switcher(
+    library: &NodesLibrary,
+    ui_node: &UiNode,
+    scenes: &[NodeDefinitionId],
+    transition: Option<&NodeDefinitionId>,
+) -> Result<Box<dyn ErasedDataNode>> {
+    let mut switcher = DtnSwitcher::new();
+    switcher.label = Some(ui_node.instance_label.clone());
+    switcher.subgraphs = scenes
+        .iter()
+        .enumerate()
+        .map(|(index, scene)| {
+            let label = format!("{} scene {index}", ui_node.instance_label);
+            Ok(Box::new(unit_around(library, scene, label, |_, _| Ok(()))?) as Box<_>)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(transition) = transition {
+        let label = format!("{} transition", ui_node.instance_label);
+        // The names a transition's parameters arrive under. The same three the
+        // ISF compiler recognises - see `NodeDefinition::is_transition`.
+        let unit = unit_around(library, transition, label, |graph, node| {
+            let start = graph.add_input::<DtyImage>("startImage");
+            let end = graph.add_input::<DtyImage>("endImage");
+            let progress = graph.add_input::<DtyFloat>("progress");
+            node.input_pin("startImage")?.connect(start)?;
+            node.input_pin("endImage")?.connect(end)?;
+            node.input_pin("progress")?.connect(progress)?;
+            Ok(())
+        })?;
+        switcher.set_transition(Some(Box::new(unit)));
+    }
+    Ok(Box::new(switcher))
+}
+
+/// One node, alone in a `DataGraph` that is its whole compilation unit.
+/// `connect_parameters` wires the unit's own inputs into it before the
+/// leftovers are plugged, so a parameter is never mistaken for something the
+/// user left alone.
+fn unit_around(
+    library: &NodesLibrary,
+    id: &NodeDefinitionId,
+    label: String,
+    connect_parameters: impl FnOnce(&mut DataGraph, &mut Box<dyn ErasedDataNode>) -> Result<()>,
+) -> Result<DataGraph> {
+    let mut graph = DataGraph::new();
+    let mut node = find(library, id)?.instantiate(label);
+    connect_parameters(&mut graph, &mut node)?;
+    plug_unwired_image_inputs_with(&mut graph, &mut node, black_image)?;
+    plug_unwired_value_inputs_with_variables(&mut graph, &mut node)?;
+    let outputs = graph.add_erased_node(node);
+    graph.set_output(outputs.output_pin()?);
+    Ok(graph)
 }
 
 /// The nodes `root` depends on, dependency-first (a post-order walk up the
@@ -201,6 +267,20 @@ void main() { gl_FragColor = vec4(amount, 0.0, 0.0, 1.0); }
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
+    const TRANSITION: &str = r#"/*
+{
+  "DESCRIPTION": "crossfade",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "startImage", "TYPE": "image" },
+    { "NAME": "endImage", "TYPE": "image" },
+    { "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0 }
+  ]
+}
+*/
+void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
+"#;
+
     fn def_id(name: &str) -> NodeDefinitionId {
         NodeDefinitionId {
             tab: "2D".into(),
@@ -210,7 +290,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
     }
 
     fn library() -> NodesLibrary {
-        let mut library = NodesLibrary::default();
+        let mut library = NodesLibrary::new("nodes");
         library
             .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
             .unwrap();
@@ -224,6 +304,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
         UiNode {
             definition: def_id(name),
             instance_label: instance_label.into(),
+            config: NodeConfig::Plain,
         }
     }
 
@@ -231,7 +312,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
     /// every case goes all the way through the compiler rather than inspecting
     /// the `DataGraph` (whose shape nobody depends on).
     fn compile(ui_graph: &UiGraph) -> Result<()> {
-        let graph = build_data_graph(ui_graph, &library(), Path::new("nodes"))?;
+        let graph = build_data_graph(ui_graph, &library())?;
         compiler::compile(Box::new(graph))?;
         Ok(())
     }
@@ -364,6 +445,84 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
                 },
             ],
             root: UiNodeIndex(1),
+        };
+        assert!(compile(&ui_graph).is_err());
+    }
+
+    /// The end-to-end shape the editor produces: a switcher whose scenes and
+    /// transition are library nodes, compiled into the tree of units the
+    /// runtime executes.
+    #[test]
+    fn a_switcher_compiles_with_its_scenes_and_transition() {
+        let mut library = library();
+        library
+            .add_or_replace_node(&def_id("crossfade.fs"), TRANSITION.into())
+            .unwrap();
+
+        let ui_graph = UiGraph {
+            nodes: vec![UiNode {
+                definition: NodeDefinitionId {
+                    tab: "Builtin".into(),
+                    category: "Control".into(),
+                    name: "Switcher".into(),
+                },
+                instance_label: "switcher".into(),
+                config: NodeConfig::Switcher {
+                    scenes: vec![def_id("generator.fs"), def_id("generator.fs")],
+                    transition: Some(def_id("crossfade.fs")),
+                },
+            }],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+
+        let graph = build_data_graph(&ui_graph, &library).unwrap();
+        compiler::compile(Box::new(graph)).unwrap();
+    }
+
+    /// The two scenes above are the *same* definition, so they would share a
+    /// variable-ID scope if the units were not labelled apart - the collision
+    /// codegen rejects. See [[Node Identity]].
+    #[test]
+    fn two_scenes_of_the_same_definition_do_not_collide() {
+        let ui_graph = UiGraph {
+            nodes: vec![UiNode {
+                definition: NodeDefinitionId {
+                    tab: "Builtin".into(),
+                    category: "Control".into(),
+                    name: "Switcher".into(),
+                },
+                instance_label: "switcher".into(),
+                config: NodeConfig::Switcher {
+                    scenes: vec![def_id("generator.fs"), def_id("generator.fs")],
+                    transition: None,
+                },
+            }],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+        compile(&ui_graph).unwrap();
+    }
+
+    /// A node that is not a transition would be handed parameters it does not
+    /// declare, so building the unit fails rather than the frame doing.
+    #[test]
+    fn a_transition_that_is_not_one_is_an_error() {
+        let ui_graph = UiGraph {
+            nodes: vec![UiNode {
+                definition: NodeDefinitionId {
+                    tab: "Builtin".into(),
+                    category: "Control".into(),
+                    name: "Switcher".into(),
+                },
+                instance_label: "switcher".into(),
+                config: NodeConfig::Switcher {
+                    scenes: vec![def_id("generator.fs")],
+                    transition: Some(def_id("post.fs")),
+                },
+            }],
+            connections: vec![],
+            root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
     }

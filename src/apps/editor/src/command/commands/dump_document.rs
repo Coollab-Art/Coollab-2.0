@@ -23,7 +23,8 @@ impl Command for DumpDocument {
                     GraphNode::Switcher(switcher) => json!({
                         "switcher": {
                             "active_index": switcher.active_index,
-                            "cards": switcher.cards.iter().map(|card| &card.title).collect::<Vec<_>>(),
+                            "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
+                            "transition": switcher.transition,
                         }
                     }),
                 };

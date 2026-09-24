@@ -1,20 +1,139 @@
-// See `54-Switcher Node.md`
+// See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::impl_ir_node;
+use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use variables::prelude::VariableId;
+use values::prelude::{FloatMetadata, ValueMetadata};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
-/// self-contained generator node); only the active one runs.
+/// self-contained generator node); only the active one runs - except during a
+/// transition, when the outgoing and incoming scenes both run and the
+/// transition blends them.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnSwitcher {
     pub label: Option<String>,
+    /// Which scene to show, wrapped into range. A pin rather than an ambient
+    /// variable so the graph can drive it (a MIDI node, an expression over
+    /// time); left unwired, the frontend plugs the blackboard variable that a
+    /// scene card, the inspector or OSC writes.
+    pub active_scene: InputPin<DtyInt>,
+    /// Whether the incoming scene's Time and FrameIndex restart on a switch.
+    pub reset_time_on_scene_change: InputPin<DtyBool>,
+    /// The clock a transition's progress is measured against. Exists only
+    /// while a transition does - see `set_transition`.
+    #[data_node(no_setter)]
+    time: Option<InputPin<DtyTime>>,
+    /// In seconds. Exists only while a transition does - see `set_transition`.
+    #[data_node(no_setter)]
+    transition_duration: Option<InputPin<DtyFloat>>,
     /// One scene per switchable branch - each a separate compilation unit, held
     /// **unexpanded** (see `compile`). Signature: no parameters, one Image out.
     pub subgraphs: Vec<Box<dyn ErasedDataNode>>,
-    pub active_subgraph_variable_id: VariableId,
-    pub reset_time_on_scene_change_variable_id: VariableId,
+    transition: Option<Box<dyn ErasedDataNode>>,
 }
 
-impl_ir_node!(DtnSwitcher => Image, Switcher);
+impl Default for DtnSwitcher {
+    fn default() -> Self {
+        Self {
+            label: None,
+            active_scene: InputPin::new("active_scene"),
+            reset_time_on_scene_change: InputPin::new("reset_time_on_scene_change"),
+            time: None,
+            transition_duration: None,
+            subgraphs: vec![],
+            transition: None,
+        }
+    }
+}
+
+impl DtnSwitcher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The crossfade to run on a switch, its own compilation unit: the outgoing
+    /// image, the incoming image and a 0..1 progress in, one Image out. `None`
+    /// cuts.
+    ///
+    /// The two pins it needs - a clock to measure progress against, and how
+    /// long a switch takes - come and go with it, because they mean nothing
+    /// without one and a pin that must be fed and then ignored is a pin the
+    /// caller wires for nothing. Wire them by name (`input_pin("time")`), as
+    /// with any pin a node builds rather than declares.
+    pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedDataNode>>) {
+        self.time = transition.is_some().then(|| InputPin::new("time"));
+        self.transition_duration = transition.is_some().then(|| {
+            // Its own metadata rather than `FloatMetadata::default()`, whose
+            // zero would make every switch an instant cut and the transition
+            // dead on arrival for anyone who just picks one.
+            InputPin::new("transition_duration")
+                .with_description("In seconds")
+                .with_metadata(ValueMetadata::Float(FloatMetadata {
+                    default: 0.5,
+                    identity: None,
+                    min: Some(0.0),
+                    max: Some(10.0),
+                    steps: None,
+                }))
+        });
+        self.transition = transition;
+    }
+
+    /// The crossfade and the two pins that exist only alongside it. `None` for
+    /// a cut - and then neither pin is in the node's pin surface either.
+    pub fn transition(
+        &self,
+    ) -> Option<(&dyn ErasedDataNode, &InputPin<DtyTime>, &InputPin<DtyFloat>)> {
+        Some((
+            self.transition.as_deref()?,
+            self.time.as_ref()?,
+            self.transition_duration.as_ref()?,
+        ))
+    }
+}
+
+// Boxed: the pins plus the held scenes and transition make it the largest
+// variant by far.
+impl_ir_node!(boxed DtnSwitcher => Image, Switcher);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::DtnRenderSize;
+
+    fn pin_names(switcher: &DtnSwitcher) -> Vec<&str> {
+        switcher.input_pins().iter().map(|pin| pin.name()).collect()
+    }
+
+    /// The pin set is derived from the config, not declared: a clock and a
+    /// duration mean nothing without a transition, and a pin that must be fed
+    /// and then ignored is a pin the caller wires for nothing.
+    #[test]
+    fn the_transition_pins_exist_exactly_while_a_transition_does() {
+        let mut switcher = DtnSwitcher::new();
+        assert_eq!(
+            pin_names(&switcher),
+            ["active_scene", "reset_time_on_scene_change"]
+        );
+
+        switcher.set_transition(Some(Box::new(DtnRenderSize)));
+        assert_eq!(
+            pin_names(&switcher),
+            [
+                "active_scene",
+                "reset_time_on_scene_change",
+                "time",
+                "transition_duration"
+            ]
+        );
+
+        switcher.set_transition(None);
+        assert_eq!(
+            pin_names(&switcher),
+            ["active_scene", "reset_time_on_scene_change"]
+        );
+        assert!(switcher.transition().is_none());
+    }
+}

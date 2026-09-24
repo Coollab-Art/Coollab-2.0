@@ -19,6 +19,7 @@ mod redo;
 mod screenshot;
 mod select;
 mod set_switcher_active_card;
+mod set_switcher_transition;
 mod splice_node_into_wire;
 mod status;
 mod toggle_palette;
@@ -41,14 +42,17 @@ pub use redo::Redo;
 pub use screenshot::Screenshot;
 pub use select::Select;
 pub use set_switcher_active_card::SetSwitcherActiveCard;
+pub use set_switcher_transition::SetSwitcherTransition;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 pub use status::{Status, build_identity};
 pub use toggle_palette::TogglePalette;
 pub use undo::Undo;
 
 use crate::command::{Availability, Command, CommandContext};
-use crate::document::{Document, Edit, NodeId};
+use crate::document::{Document, Edit, GraphNode, NodeId};
+use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui_noodle::Wire;
+use utils::Result;
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `AddNode` is not here - `OpenNodesMenu` is,
@@ -95,7 +99,8 @@ fn delete_edits(
     let mut edits = Vec::new();
     let mut removed_wires = Vec::new();
     for wire in document.graph().wires() {
-        let touches_a_removed_node = nodes.contains(&wire.from.node) || nodes.contains(&wire.to.node);
+        let touches_a_removed_node =
+            nodes.contains(&wire.from.node) || nodes.contains(&wire.to.node);
         if (touches_a_removed_node || wires.contains(wire)) && !removed_wires.contains(wire) {
             removed_wires.push(*wire);
             edits.push(Edit::RemoveWire(*wire));
@@ -126,6 +131,41 @@ fn require_nodes<'a>(
             reason: format!("node {missing} is no longer in the graph"),
         },
         None => Availability::Available,
+    }
+}
+
+/// The switcher at `node`, for a command that only makes sense on one.
+/// `require_switcher` refuses first, so reaching the `Err` is a bug.
+fn switcher_at<'a>(
+    ctx: &'a CommandContext,
+    node: NodeId,
+) -> Result<&'a crate::node_graph::SwitcherNode> {
+    match ctx.document.graph().node(node).map(|node| &node.payload) {
+        Some(GraphNode::Switcher(switcher)) => Ok(switcher),
+        _ => Err(utils::internal!("node {node} is not a switcher")),
+    }
+}
+
+/// Available only while `node` is a switcher still in the document.
+fn require_switcher(ctx: &CommandContext, node: NodeId) -> Availability {
+    match ctx.document.graph().node(node).map(|node| &node.payload) {
+        Some(GraphNode::Switcher(_)) => Availability::Available,
+        Some(_) => Availability::Unavailable {
+            reason: format!("node {node} is not a switcher"),
+        },
+        None => Availability::Unavailable {
+            reason: format!("node {node} is no longer in the graph"),
+        },
+    }
+}
+
+/// What every command that names a library node answers when it is not there.
+fn missing_definition(definition: &NodeDefinitionId) -> Availability {
+    Availability::Unavailable {
+        reason: format!(
+            "no node named {} in the library - check the file exists under res/Nodes",
+            definition.name
+        ),
     }
 }
 

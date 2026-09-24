@@ -68,7 +68,10 @@ pub enum CommandOutput {
 // By hand, so an image goes over the wire as base64 text with its type named,
 // which is what an HTTP client and an MCP client can both use as they are.
 impl Serialize for CommandOutput {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
         use base64::Engine;
         use serde::ser::SerializeMap;
         let mut map = serializer.serialize_map(None)?;
@@ -103,6 +106,11 @@ pub trait PreviewSource {
 pub struct ServerInfo {
     pub port: u16,
     pub launched_at_unix_seconds: u64,
+    /// The executable's modification time - *when this binary was built*, which
+    /// is the thing a driver checks before it spends an hour talking to a stale
+    /// one. Read from the file by the server, since `command/` may not touch
+    /// the filesystem. `None` if it could not be read.
+    pub executable_built_at_unix_seconds: Option<u64>,
 }
 
 /// Whether a command can run now. Not a `Result`: being unavailable is a
@@ -145,6 +153,24 @@ pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
 }
 
+/// An error the editor is displaying, in the form a client can read.
+#[derive(Clone, Debug)]
+pub struct ReportedError {
+    pub message: String,
+    /// A bug on our side rather than something the user can fix - see
+    /// `166-Internal Errors.md`.
+    pub is_internal: bool,
+}
+
+impl ReportedError {
+    pub fn of(error: &utils::Error) -> Self {
+        Self {
+            message: error.to_string(),
+            is_internal: utils::is_internal(error),
+        }
+    }
+}
+
 /// Everything a command may touch. Built once per command by the app; the
 /// history is reachable only through the methods below, so a command cannot
 /// bypass the entry being recorded for it.
@@ -159,6 +185,11 @@ pub struct CommandContext<'a> {
     pub preview: &'a mut dyn PreviewSource,
     /// How the HTTP server can be reached, for `coollab.status`.
     pub server: Option<ServerInfo>,
+    /// What the preview is showing over the last frame, if anything went
+    /// wrong - a snapshot rather than a borrow, since running a command may
+    /// replace it. Reported by `coollab.status`, so a client driving the
+    /// editor sees the same failure the user does.
+    pub last_error: Option<ReportedError>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -178,6 +209,7 @@ impl<'a> CommandContext<'a> {
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         server: Option<ServerInfo>,
+        last_error: Option<ReportedError>,
         ui: &'a mut egui::Ui,
         history: &'a mut History,
     ) -> Self {
@@ -190,6 +222,7 @@ impl<'a> CommandContext<'a> {
             node_ids,
             preview,
             server,
+            last_error,
             ui,
             history,
         }

@@ -82,7 +82,16 @@ impl<'a> OpInputs<'a> {
                     .get(&id)
                     .map(|named| named.value.to_value())
                     .ok_or_else(|| format!("value pin's variable '{id}' not found").into()),
-                source @ (Source::RenderSize | Source::Date | Source::GraphInput { .. }) => {
+                // A value this unit was called with - a transition's progress,
+                // say. The caller supplies it per invocation.
+                Source::GraphInput { slot } => match &self.graph_input(slot)?.data {
+                    Data::Value(value) => Ok(value.clone()),
+                    other => Err(format!(
+                        "value pin fed by graph input {slot}, which was supplied {other:?}"
+                    )
+                    .into()),
+                },
+                source @ (Source::RenderSize | Source::Date) => {
                     Err(format!("value pin fed by source {source:?} (compiler bug)").into())
                 }
             },

@@ -4,19 +4,25 @@ use serde::Deserialize;
 use serde_json::json;
 use utils::Result;
 
-/// Which build this editor is, and how it can be reached: the executable,
-/// its git commit and build time, and the port it serves. The first thing a
-/// driver should check, so it never spends an hour talking to a stale build.
+/// Which build this editor is, how it can be reached, and whatever error it is
+/// currently showing: the executable, its git commit and build time, the port
+/// it serves, and the last failure. The first thing a driver should check, so
+/// it never spends an hour talking to a stale build - or wondering why the
+/// preview is blank.
 #[derive(Deserialize, JsonSchema)]
 pub struct Status;
 
 impl Command for Status {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
         Ok(CommandOutput::Json(json!({
-            "build": build_identity(),
+            "build": build_identity(ctx.server.and_then(|server| server.executable_built_at_unix_seconds)),
             "server": ctx.server.map(|server| json!({
                 "port": server.port,
                 "launched_at_unix_seconds": server.launched_at_unix_seconds,
+            })),
+            "last_error": ctx.last_error.as_ref().map(|error| json!({
+                "message": error.message,
+                "is_internal": error.is_internal,
             })),
         })))
     }
@@ -36,11 +42,14 @@ impl Command for Status {
 
 /// What tells one build of the editor from another. Also what the session
 /// file records, so a client can pick an instance before connecting.
-pub fn build_identity() -> serde_json::Value {
+/// `built_at_unix_seconds` is passed in rather than read here: it comes from
+/// the executable's own modification time, and touching the filesystem is what
+/// `command/` may not do (`guidelines/editor.md`). `0` when unknown.
+pub fn build_identity(built_at_unix_seconds: Option<u64>) -> serde_json::Value {
     json!({
         "executable": std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default(),
         "git_commit": env!("COOLLAB_GIT_COMMIT"),
-        "built_at_unix_seconds": env!("COOLLAB_BUILD_TIMESTAMP").parse::<u64>().unwrap_or(0),
+        "built_at_unix_seconds": built_at_unix_seconds.unwrap_or(0),
         "version": env!("CARGO_PKG_VERSION"),
     })
 }

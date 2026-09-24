@@ -32,7 +32,10 @@ macro_rules! entry {
 
 pub const REGISTRY: &[CommandInfo] = &[
     entry!("graph.add_node", commands::AddNode),
-    entry!("graph.add_node_completing_wire", commands::AddNodeCompletingWire),
+    entry!(
+        "graph.add_node_completing_wire",
+        commands::AddNodeCompletingWire
+    ),
     entry!("graph.insert_node_into_wire", commands::InsertNodeIntoWire),
     entry!("graph.splice_node_into_wire", commands::SpliceNodeIntoWire),
     entry!("graph.move_nodes", commands::MoveNodes),
@@ -42,6 +45,7 @@ pub const REGISTRY: &[CommandInfo] = &[
     entry!("graph.open_nodes_menu", commands::OpenNodesMenu),
     entry!("switcher.set_active_card", commands::SetSwitcherActiveCard),
     entry!("switcher.add_card", commands::AddSwitcherCard),
+    entry!("switcher.set_transition", commands::SetSwitcherTransition),
     entry!("canvas.select", commands::Select),
     entry!("edit.undo", commands::Undo),
     entry!("edit.redo", commands::Redo),
@@ -68,7 +72,11 @@ pub struct CommandCall {
 pub fn parse(call: CommandCall) -> Result<Box<dyn Command>> {
     let Some(info) = REGISTRY.iter().find(|info| info.id == call.id) else {
         let candidates = utils::list_by_similarity(&call.id, REGISTRY.iter().map(|info| info.id));
-        return Err(format!("no command named `{}` - did you mean one of: {candidates}", call.id).into());
+        return Err(format!(
+            "no command named `{}` - did you mean one of: {candidates}",
+            call.id
+        )
+        .into());
     };
     // A command with no arguments deserializes from `null`; a client that
     // sends `{}` for one meant the same thing.
@@ -77,9 +85,8 @@ pub fn parse(call: CommandCall) -> Result<Box<dyn Command>> {
         Some(Value::Object(fields)) if fields.is_empty() => Value::Null,
         Some(args) => args,
     };
-    (info.parse)(args).map_err(|error| {
-        format!("`{}` did not accept these arguments: {error}", call.id).into()
-    })
+    (info.parse)(args)
+        .map_err(|error| format!("`{}` did not accept these arguments: {error}", call.id).into())
 }
 
 #[cfg(test)]

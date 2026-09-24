@@ -5,6 +5,12 @@
 //! drives the same `Runtime`. See `85-IrGraph and OpList.md` and
 //! `5-Node Output Caching.md`.
 
+// An `Operation` is `Send + Sync`, and the operations that own an `RtFunction`
+// (the switcher's scenes and transition, `PerChannel`'s inner) make proving
+// that recurse back through `Box<dyn Operation>` and on into wgpu's types.
+// The default limit of 128 is not enough to unfold it.
+#![recursion_limit = "256"]
+
 // Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
 // the deriving enum is defined inside this crate.
 extern crate self as runtime;

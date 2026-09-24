@@ -124,7 +124,11 @@ impl History {
     /// release arriving after an unrelated node move must not break *that*
     /// command's coalescing.
     pub(super) fn break_coalescing(&mut self, key: &CoalesceKey) {
-        if self.last_coalesce.as_ref().is_some_and(|(last, _)| last == key) {
+        if self
+            .last_coalesce
+            .as_ref()
+            .is_some_and(|(last, _)| last == key)
+        {
             self.last_coalesce = None;
         }
     }
@@ -136,9 +140,11 @@ impl History {
 fn apply_entry(entry: Vec<Edit>, document: &mut Document) -> Result<Vec<Edit>> {
     let mut reversed = Vec::with_capacity(entry.len());
     for edit in entry {
-        reversed.push(edit.apply(document).map_err(|error| {
-            internal!("an undo history entry could not be applied: {error}")
-        })?);
+        reversed.push(
+            edit.apply(document).map_err(|error| {
+                internal!("an undo history entry could not be applied: {error}")
+            })?,
+        );
     }
     reversed.reverse();
     Ok(reversed)
@@ -212,9 +218,21 @@ mod tests {
         let mut history = History::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let empty = positions(&document);
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], None, 0.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            None,
+            0.0,
+        );
         let after_first = positions(&document);
-        command(&mut history, &mut document, vec![move_to(a, 20.0)], None, 1.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 20.0)],
+            None,
+            1.0,
+        );
         let after_second = positions(&document);
 
         history.undo(&mut document).unwrap();
@@ -235,7 +253,13 @@ mod tests {
         let mut document = Document::new();
         let mut history = History::new();
         let a = place(&mut document, &mut minter, "generator.fs");
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], None, 0.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            None,
+            0.0,
+        );
         command(&mut history, &mut document, vec![], None, 1.0);
 
         history.undo(&mut document).unwrap();
@@ -261,7 +285,11 @@ mod tests {
             );
         }
         assert_eq!(history.done.len(), 1);
-        assert_eq!(history.done[0].len(), 1, "one inverse per node, not per frame");
+        assert_eq!(
+            history.done[0].len(),
+            1,
+            "one inverse per node, not per frame"
+        );
 
         history.undo(&mut document).unwrap();
         assert_eq!(document.graph().node(a).unwrap().pos, Pos2::ZERO);
@@ -276,8 +304,20 @@ mod tests {
         let mut history = History::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "generator.fs");
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], Some(positions_key(&[a])), 0.0);
-        command(&mut history, &mut document, vec![move_to(b, 10.0)], Some(positions_key(&[b])), 1.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            Some(positions_key(&[a])),
+            0.0,
+        );
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(b, 10.0)],
+            Some(positions_key(&[b])),
+            1.0,
+        );
         assert_eq!(history.done.len(), 2);
 
         let c = minter.mint();
@@ -292,8 +332,18 @@ mod tests {
             None,
             2.0,
         );
-        command(&mut history, &mut document, vec![move_to(b, 20.0)], Some(positions_key(&[b])), 3.0);
-        assert_eq!(history.done.len(), 4, "the add in between kept the two b-moves apart");
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(b, 20.0)],
+            Some(positions_key(&[b])),
+            3.0,
+        );
+        assert_eq!(
+            history.done.len(),
+            4,
+            "the add in between kept the two b-moves apart"
+        );
     }
 
     #[test]
@@ -303,13 +353,35 @@ mod tests {
         let mut history = History::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let key = positions_key(&[a]);
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], Some(key.clone()), 0.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            Some(key.clone()),
+            0.0,
+        );
         history.break_coalescing(&CoalesceKey::NodePositions([minter.mint()].into()));
-        command(&mut history, &mut document, vec![move_to(a, 20.0)], Some(key.clone()), 1.0);
-        assert_eq!(history.done.len(), 1, "a break for another key changes nothing");
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 20.0)],
+            Some(key.clone()),
+            1.0,
+        );
+        assert_eq!(
+            history.done.len(),
+            1,
+            "a break for another key changes nothing"
+        );
 
         history.break_coalescing(&key.key);
-        command(&mut history, &mut document, vec![move_to(a, 30.0)], Some(key), 2.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 30.0)],
+            Some(key),
+            2.0,
+        );
         assert_eq!(history.done.len(), 2);
     }
 
@@ -325,10 +397,28 @@ mod tests {
             idle_timeout: Some(Duration::from_millis(500)),
             ..positions_key(&[a])
         };
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], Some(coalesce.clone()), 0.0);
-        command(&mut history, &mut document, vec![move_to(a, 20.0)], Some(coalesce.clone()), 0.2);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            Some(coalesce.clone()),
+            0.0,
+        );
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 20.0)],
+            Some(coalesce.clone()),
+            0.2,
+        );
         assert_eq!(history.done.len(), 1);
-        command(&mut history, &mut document, vec![move_to(a, 30.0)], Some(coalesce), 1.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 30.0)],
+            Some(coalesce),
+            1.0,
+        );
         assert_eq!(history.done.len(), 2);
     }
 
@@ -341,12 +431,30 @@ mod tests {
         let mut history = History::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let key = positions_key(&[a]);
-        command(&mut history, &mut document, vec![move_to(a, 10.0)], Some(key.clone()), 0.0);
-        command(&mut history, &mut document, vec![move_to(a, 20.0)], Some(key.clone()), 1.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 10.0)],
+            Some(key.clone()),
+            0.0,
+        );
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 20.0)],
+            Some(key.clone()),
+            1.0,
+        );
         history.undo(&mut document).unwrap();
         assert_eq!(document.graph().node(a).unwrap().pos, Pos2::ZERO);
 
-        command(&mut history, &mut document, vec![move_to(a, 5.0)], Some(key), 2.0);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(a, 5.0)],
+            Some(key),
+            2.0,
+        );
         assert_eq!(history.done.len(), 1);
         history.undo(&mut document).unwrap();
         assert_eq!(document.graph().node(a).unwrap().pos, Pos2::ZERO);

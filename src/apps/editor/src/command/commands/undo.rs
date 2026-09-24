@@ -1,6 +1,6 @@
+use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use utils::Result;
 
 /// Step the document back one entry. Produces no edits of its own, so it is

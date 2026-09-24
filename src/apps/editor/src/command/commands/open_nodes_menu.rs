@@ -1,9 +1,9 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
 use crate::command::schema;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use egui::Pos2;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Open the nodes menu. Its own command because opening it is its own user

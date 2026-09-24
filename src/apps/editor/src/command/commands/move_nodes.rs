@@ -1,12 +1,10 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::require_nodes;
-use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput,
-};
+use crate::command::schema;
+use crate::command::{Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput};
 use crate::document::{Edit, NodeId};
 use egui_noodle::NodeMove;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Put nodes at new positions. Issued every frame of a drag, so consecutive

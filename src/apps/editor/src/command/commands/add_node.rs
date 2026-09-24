@@ -1,10 +1,10 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
 use crate::command::schema;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
-use crate::document::{ClassicalNode, Edit, GraphNode};
+use crate::document::{Edit, new_payload};
 use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui::Pos2;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Place a node from the library, unwired, and select it.
@@ -18,12 +18,11 @@ pub struct AddNode {
 
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+        let payload = new_payload(ctx.library, &self.definition)?;
         let id = ctx.node_ids.mint();
         ctx.apply(Edit::AddNode {
             id,
-            payload: GraphNode::Classical(ClassicalNode {
-                definition: self.definition,
-            }),
+            payload,
             pos: self.pos,
         })?;
         // What the user just made is what they want to see.

@@ -2,7 +2,7 @@
 //! the files on disk.
 
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use utils::foldwatch;
 
 /// The node files we ship, and the watcher that keeps the library in step with
@@ -10,22 +10,21 @@ use utils::foldwatch;
 // TODO(Editor) Surface this through Result instead of panicking - needs
 // AppState::new to become Result<Self>. The surrounding .expect() calls follow
 // the same pattern.
-pub fn load_nodes_library_watched() -> (NodesLibrary, PathBuf, foldwatch::Watcher) {
+pub fn load_nodes_library_watched() -> (NodesLibrary, foldwatch::Watcher) {
     let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
     let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
         .expect("Failed to start node watcher");
     if let Err(error) = watcher.poll() {
         tracing::error!("Node watcher poll failed: {error}");
     }
-    let mut nodes_lib = NodesLibrary::default();
-    nodes_lib_apply_events(&mut watcher, &mut nodes_lib, &nodes_path);
-    (nodes_lib, nodes_path, watcher)
+    let mut nodes_lib = NodesLibrary::new(nodes_path);
+    nodes_lib_apply_events(&mut watcher, &mut nodes_lib);
+    (nodes_lib, watcher)
 }
 
 #[cfg(test)]
-fn load_nodes_library() -> (NodesLibrary, PathBuf) {
-    let (nodes_lib, nodes_path, _watcher) = load_nodes_library_watched();
-    (nodes_lib, nodes_path)
+fn load_nodes_library() -> NodesLibrary {
+    load_nodes_library_watched().0
 }
 
 /// Drain the watcher's pending events into the library. Shared by startup and
@@ -33,8 +32,10 @@ fn load_nodes_library() -> (NodesLibrary, PathBuf) {
 pub fn nodes_lib_apply_events(
     watcher: &mut foldwatch::Watcher,
     nodes_lib: &mut NodesLibrary,
-    nodes_path: &Path,
 ) -> bool {
+    // Copied out so the closure below can borrow the library mutably.
+    let nodes_path = nodes_lib.nodes_root().to_owned();
+    let nodes_path = nodes_path.as_path();
     let mut has_changed = false;
     watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
         has_changed = true;
@@ -61,7 +62,43 @@ pub fn nodes_lib_apply_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler_frontend::nodeslib::{NodeConfig, switcher_definition_id};
     use compiler_frontend::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
+
+    /// A switcher filled the way the user fills it - shipped generators as its
+    /// scenes, a shipped transition to crossfade with - must compile. Placing
+    /// one alone (the test below) only proves the *empty* case.
+    #[test]
+    fn a_switcher_of_shipped_nodes_compiles() {
+        let nodes_lib = load_nodes_library();
+        let scenes: Vec<NodeDefinitionId> = nodes_lib
+            .definitions()
+            .filter(|definition| definition.is_scene())
+            .take(2)
+            .map(|definition| definition.id.clone())
+            .collect();
+        assert_eq!(scenes.len(), 2, "we ship at least two generators");
+        let transition = nodes_lib
+            .definitions()
+            .find(|definition| definition.is_transition())
+            .map(|definition| definition.id.clone())
+            .expect("we ship at least one transition");
+
+        let ui_graph = UiGraph {
+            nodes: vec![UiNode {
+                definition: switcher_definition_id(),
+                instance_label: "switcher".to_owned(),
+                config: NodeConfig::Switcher {
+                    scenes,
+                    transition: Some(transition),
+                },
+            }],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+        let graph = build_data_graph(&ui_graph, &nodes_lib).unwrap();
+        compiler::compile(Box::new(graph)).unwrap();
+    }
 
     /// Every node we ship must survive the whole path the editor puts it
     /// through when it is placed on the canvas. Compilation ends at the desc,
@@ -69,39 +106,30 @@ mod tests {
     /// covered - the snapshot suite is what does that.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
-        let (nodes_lib, nodes_path) = load_nodes_library();
-        let definitions: Vec<NodeDefinitionId> = nodes_lib
-            .generators
-            .iter()
-            .chain(nodes_lib.post_process.iter())
-            .flat_map(|tab| {
-                tab.categories.iter().flat_map(move |category| {
-                    category.nodes.iter().map(move |node| NodeDefinitionId {
-                        tab: tab.name.clone(),
-                        category: category.name.clone(),
-                        name: node.name.clone(),
-                    })
-                })
-            })
+        let nodes_lib = load_nodes_library();
+        let definitions: Vec<(NodeDefinitionId, NodeConfig)> = nodes_lib
+            .definitions()
+            .map(|definition| (definition.id.clone(), definition.default_config.clone()))
             .collect();
         assert!(
             !definitions.is_empty(),
             "no nodes found under {}",
-            nodes_path.display()
+            nodes_lib.nodes_root().display()
         );
 
         let failures: Vec<String> = definitions
             .iter()
-            .filter_map(|definition| {
+            .filter_map(|(definition, config)| {
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
                         definition: definition.clone(),
                         instance_label: definition.name.clone(),
+                        config: config.clone(),
                     }],
                     connections: vec![],
                     root: UiNodeIndex(0),
                 };
-                build_data_graph(&ui_graph, &nodes_lib, &nodes_path)
+                build_data_graph(&ui_graph, &nodes_lib)
                     .and_then(|graph| compiler::compile(Box::new(graph)))
                     .err()
                     .map(|error| format!("{}: {error}", definition.name))

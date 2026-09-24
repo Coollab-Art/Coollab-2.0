@@ -19,11 +19,13 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ## UI, Editor
 
+- the fact the switcher's time pin is required is bad since it is not necessary when there is no transition set
+
+- Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time. Need to do it early, as it impacts many other decisions (not relying on filesystem too much, or at least finding fallbacks / disable message for everything that can't run on web etc). Maybe prevent people from saving projects on web, so it doesn't break when we release a new version
 - Generate node thumbnails
 - Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
 - [[TiXL]] has a very good graph UX - study it and write down what specifically works, here or in its note. Our "similar software" notes ([[TiXL]], [[Cables]], [[Notch]], [[Womp]], ...) are bare URLs with no UX observations; this is the file they should feed.
 - is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
-- Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time
 
 - nodes minimap, like the nodes lib i used to use in Coollab
 
@@ -88,7 +90,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
 => indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
 => and what the fuck is VideoTime?
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Deliberately *not* snapshot-tested: whether resetting is the right default - or whether there should be several behaviours to pick from - is undecided, and a reference image would pin a decision we expect to move. See [[Image Switcher (Launchpad Node)]])
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 
@@ -101,7 +103,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do the runtime-checked `try_connect(moving_disk)` if we knew moving_disk as a single output pin of Image (the check would move to compile time)
 
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Deliberately *not* snapshot-tested: whether resetting is the right default - or whether there should be several behaviours to pick from - is undecided, and a reference image would pin a decision we expect to move. See [[Image Switcher (Launchpad Node)]])
 
 - maybe RenderSize just become one normal input of the graph, in case you want your graph to produce images. This makes non-image graphs (eg one that just outputs a string) not having to be coupled with that RenderSize concept. It's very good that RenderSize is a pin because we might want to render a specific subgraph at half resolution, so it's good that it's not reading from a global RenderSize variable, but instead has an explicit input.
   - The auto-resize to render size at the end of the OpSequence that the runtime currently does probably disappear ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
@@ -194,7 +196,6 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
 
 - setup tests for all the new features
-  - test the Switcher
   - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
   - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
 
@@ -264,11 +265,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
   - button "Add to collection" with a tooltip saying it copies file locally
   - make isf module private again ? And expose something at the compiler level to load isf?
   - remove fallback_image_path
-- start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
-- for switcher node we should have a Subgraph node. Maybe then we remove the IrGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing an IrGraph for each Output, either we store a `dyn Operation`, or we hardcode the fact that it's always a `Subgraph`
-- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
 - For post-process switcher, the sub-graphs need the input image? We probably need a new texture source with the ID of the "pin" inside the switcher, or maybe we point them directly to the right Operation in the parent graph at compile time.
 - How do we share the command encoder between the parent and child graph?
 - Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
@@ -287,11 +285,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 		- button "Add to collection" with a tooltip saying it copies file locally
 		- make isf module private again? And expose something at the compiler level to load isf?
 		- remove `fallback_image_path`
+- Layering effects on each other inside a switcher scene - the [[Layer]] stack, which is the half of the switcher work still open.
 - [[Image Switcher (Launchpad Node)]]. The plan is to test that feature, which is the big highlight of 2.0, and be able to demo it to people quickly during the [[Crowdfunding]]. And then the rest of the compiler will be built later, but for now with [[ISF]] we already have enough generators and modifiers and transitions.
-	- start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
-	- for switcher node we should have a `Subgraph` node. Maybe then we remove the `IrGraph` class completely and move all the code to the node? This avoids duplication. By default instead of storing an `IrGraph` for each Output, either store a `dyn Operation` or hardcode that it's always a `Subgraph`
-	- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
-	- For post-process switcher, the sub-graphs need the input image — probably need a new texture source with the ID of the "pin" inside the switcher, or point them directly to the right Operation in the parent graph at compile time
 	- How do we share the command encoder between the parent and child graph?
 	- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
 - Coollab 1.x Export to ISF — could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1→v2 specifics

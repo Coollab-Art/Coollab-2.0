@@ -86,7 +86,9 @@ pub enum IrNode {
     Convert(ConvertNode),
     ConvertTimeToFloat(DtnConvertTimeToFloat),
     ConvertFloatToInt(DtnConvertFloatToInt),
-    Switcher(DtnSwitcher),
+    // Boxed: the pins plus the held scenes and transition make it the largest
+    // variant by far.
+    Switcher(Box<DtnSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<DtnOrbitCamera>),
     AudioInput(DtnAudioInput),
@@ -170,6 +172,9 @@ macro_rules! with_node {
 impl DataNode for IrNode {
     fn label(&self) -> Option<&str> {
         with_node!(self, node => node.label())
+    }
+    fn set_label(&mut self, label: String) {
+        with_node!(self, node => node.set_label(label))
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         with_node!(self, node => node.input_pins())
@@ -319,6 +324,9 @@ pub struct IrGraph {
 impl DataNode for IrGraph {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
+    }
+    fn set_label(&mut self, label: String) {
+        self.label = Some(label);
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         self.inputs.iter().map(|p| p as &dyn InputPinView).collect()

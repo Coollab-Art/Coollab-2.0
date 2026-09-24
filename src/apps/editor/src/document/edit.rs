@@ -32,11 +32,17 @@ pub enum Edit {
     RemoveWire(Wire<NodeId>),
     /// Absolute, not a delta - which is what lets consecutive moves of one
     /// node coalesce by keeping the oldest inverse. See `History`.
-    MoveNode { id: NodeId, to: Pos2 },
+    MoveNode {
+        id: NodeId,
+        to: Pos2,
+    },
     /// Replaces everything stored in the node besides its position. One
     /// variant covers every payload field, present and future, at the cost
     /// of cloning the payload.
-    SetPayload { id: NodeId, payload: GraphNode },
+    SetPayload {
+        id: NodeId,
+        payload: GraphNode,
+    },
 }
 
 impl Edit {
@@ -51,7 +57,11 @@ impl Edit {
                 Ok(Edit::RemoveNode(id))
             }
             Edit::RemoveNode(id) => {
-                if graph.wires().iter().any(|wire| wire.from.node == id || wire.to.node == id) {
+                if graph
+                    .wires()
+                    .iter()
+                    .any(|wire| wire.from.node == id || wire.to.node == id)
+                {
                     return Err(internal!(
                         "removing node {id} while wires still touch it - the command must remove them first"
                     ));
@@ -128,8 +138,8 @@ impl Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::test_support::*;
     use crate::document::NodeIdMinter;
+    use crate::document::test_support::*;
     use std::collections::BTreeSet;
 
     /// What the round-trip tests compare: the wires, and where every node is

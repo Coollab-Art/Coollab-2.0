@@ -102,17 +102,22 @@ pub fn sessions_directory() -> Result<PathBuf> {
     } else {
         std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
+            })
     };
-    base.map(|base| base.join("Coollab").join("sessions")).ok_or_else(|| {
-        "no user profile directory to put the session file in (LOCALAPPDATA / HOME is not set)".into()
-    })
+    base.map(|base| base.join("Coollab").join("sessions"))
+        .ok_or_else(|| {
+            "no user profile directory to put the session file in (LOCALAPPDATA / HOME is not set)"
+                .into()
+        })
 }
 
 /// 32 random bytes, hex. What a client must present to be believed.
 pub fn random_token() -> Result<String> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|error| format!("could not draw a session token: {error}"))?;
+    getrandom::fill(&mut bytes)
+        .map_err(|error| format!("could not draw a session token: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

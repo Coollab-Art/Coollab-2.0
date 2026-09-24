@@ -121,6 +121,20 @@ impl From<Result<CommandOutcome>> for CommandAnswer {
     }
 }
 
+/// When this executable was linked, from its own modification time. Read at
+/// run time rather than stamped in at build time: a build script that emits any
+/// `rerun-if-changed` stops re-running on ordinary source changes, so a
+/// baked-in timestamp reports the build *before* the one you are running -
+/// exactly the mistake `coollab.status` exists to catch.
+fn executable_built_at_unix_seconds() -> Option<u64> {
+    std::fs::metadata(std::env::current_exe().ok()?)
+        .and_then(|metadata| metadata.modified())
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs())
+}
+
 impl Server {
     /// Binds the first free port from `preferred_port` up, writes the session
     /// file, and starts listening. `project` names the document in the session
@@ -129,13 +143,14 @@ impl Server {
         let (listener, port) = bind(preferred_port)?;
         let token = session::random_token()?;
         let launched_at_unix_seconds = unix_now();
+        let executable_built_at_unix_seconds = executable_built_at_unix_seconds();
         let session_file = SessionFile::write(&session::SessionRecord {
             port,
             token: token.clone(),
             process_id: std::process::id(),
             project: project.to_owned(),
             launched_at_unix_seconds,
-            build: super::commands::build_identity(),
+            build: super::commands::build_identity(executable_built_at_unix_seconds),
         })?;
         let (request_sender, requests) = sync_channel(64);
         let (events, event_receiver) = std::sync::mpsc::channel();
@@ -147,6 +162,7 @@ impl Server {
             info: ServerInfo {
                 port,
                 launched_at_unix_seconds,
+                executable_built_at_unix_seconds,
             },
             requests,
             events,
@@ -260,7 +276,8 @@ fn handle(
         respond_text(request, 403, "requests from a web page are refused");
         return;
     }
-    let authorized = header("Authorization").is_some_and(|value| value == format!("Bearer {token}"))
+    let authorized = header("Authorization")
+        .is_some_and(|value| value == format!("Bearer {token}"))
         || header("X-Coollab-Token").is_some_and(|value| value == token);
     if !authorized {
         respond_text(
@@ -292,7 +309,9 @@ fn handle(
                 Err(error) => respond_text(
                     request,
                     400,
-                    &format!("the body is not a command call `{{\"id\": ..., \"args\": ...}}`: {error}"),
+                    &format!(
+                        "the body is not a command call `{{\"id\": ..., \"args\": ...}}`: {error}"
+                    ),
                 ),
             }
         }
@@ -330,7 +349,9 @@ fn ask_ui(request: tiny_http::Request, kind: RequestKind, requests: &SyncSender<
         Ok(response) => {
             let tiny = Response::new(
                 StatusCode(response.status),
-                content_type_header(response.content_type).into_iter().collect(),
+                content_type_header(response.content_type)
+                    .into_iter()
+                    .collect(),
                 std::io::Cursor::new(response.body.clone()),
                 Some(response.body.len()),
                 None,

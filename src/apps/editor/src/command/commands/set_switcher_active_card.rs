@@ -1,7 +1,7 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use crate::document::{Edit, GraphNode, NodeId};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Make one of a switcher's cards the active one - a click on the card.
@@ -13,15 +13,7 @@ pub struct SetSwitcherActiveCard {
 
 impl Command for SetSwitcherActiveCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
-        let Some(GraphNode::Switcher(switcher)) = ctx
-            .document
-            .graph()
-            .node(self.node)
-            .map(|node| &node.payload)
-        else {
-            // `availability` refuses this; reaching it means it was skipped.
-            return Err(utils::internal!("node {} is not a switcher", self.node));
-        };
+        let switcher = super::switcher_at(ctx, self.node)?;
         if switcher.active_index == self.index {
             return Ok(CommandOutput::Nothing);
         }
@@ -35,28 +27,17 @@ impl Command for SetSwitcherActiveCard {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match ctx
-            .document
-            .graph()
-            .node(self.node)
-            .map(|node| &node.payload)
-        {
-            Some(GraphNode::Switcher(switcher)) if self.index < switcher.cards.len() => {
-                Availability::Available
-            }
-            Some(GraphNode::Switcher(switcher)) => Availability::Unavailable {
+        match super::switcher_at(ctx, self.node) {
+            Ok(switcher) if self.index < switcher.cards.len() => Availability::Available,
+            Ok(switcher) => Availability::Unavailable {
                 reason: format!(
                     "the switcher has {} cards, so there is no card {}",
                     switcher.cards.len(),
                     self.index
                 ),
             },
-            Some(GraphNode::Classical(_)) => Availability::Unavailable {
-                reason: format!("node {} is not a switcher", self.node),
-            },
-            None => Availability::Unavailable {
-                reason: format!("node {} is no longer in the graph", self.node),
-            },
+            // Not a switcher, or gone from the graph.
+            Err(_) => super::require_switcher(ctx, self.node),
         }
     }
 

@@ -11,29 +11,33 @@
 use std::sync::Arc;
 use winit::window::Window;
 
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler::variable_id_of_unwired_pin;
+use compiler_frontend::nodeslib::{NodesLibrary, switcher_definition_id};
 use compiler_frontend::ui_graph::build_data_graph;
 use runtime::{Runtime, configure_default_surface, register_system_variables};
-use std::path::PathBuf;
 use utils::{Error, ImageSize, Result, foldwatch};
+use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
+
+/// The switcher pin the scene cards drive.
+const ACTIVE_SCENE: &str = "active_scene";
 
 use crate::command::server::{CommandAnswer, RequestKind, Server, ServerResponse, mcp};
 use crate::command::{
     self, Command, CommandContext, CommandOutcome, CommandQueue, History, Palette, PaletteRow,
-    PreviewSource, commands, keymap, registry,
+    PreviewSource, ReportedError, commands, keymap, registry,
 };
-use crate::document::{Document, NodeIdMinter};
+use crate::document::{Document, GraphNode, NodeIdMinter, input_id, input_pins_of, instance_label};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::{load_nodes_library_watched, nodes_lib_apply_events};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::preview::Preview;
 use crate::tabs::{Tab, TabViewerImpl, create_dock_state};
 use crate::theme;
+use egui_noodle::InPin;
 
 pub struct AppState {
     nodes_lib: NodesLibrary,
-    nodes_path: PathBuf,
     node_watcher: foldwatch::Watcher,
     document: Document,
     history: History,
@@ -127,7 +131,7 @@ impl AppState {
             egui_wgpu::RendererOptions::default(),
         );
 
-        let (nodes_lib, nodes_path, watcher) = load_nodes_library_watched();
+        let (nodes_lib, watcher) = load_nodes_library_watched();
 
         let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
         let server = match Server::start(
@@ -149,7 +153,6 @@ impl AppState {
         Self {
             window,
             nodes_lib,
-            nodes_path,
             node_watcher: watcher,
             document: Document::new(),
             history: History::new(),
@@ -185,7 +188,7 @@ impl AppState {
             return Ok(()); // Nothing selected to preview.
         };
         let ui_graph = self.document.to_ui_graph(&self.nodes_lib, root)?;
-        let graph = build_data_graph(&ui_graph, &self.nodes_lib, &self.nodes_path)?;
+        let graph = build_data_graph(&ui_graph, &self.nodes_lib)?;
         let desc = compiler::compile(Box::new(graph))?;
         self.runtime.set_rt_function(&desc)?;
 
@@ -205,11 +208,55 @@ impl AppState {
         Ok(())
     }
 
+    /// Push what the document says into the variables the graph reads it as.
+    ///
+    /// A switcher's live scene is authored on the node (a card the user clicks)
+    /// but *read* through its `active_scene` pin, which the frontend plugs with
+    /// a blackboard variable when the user wires nothing into it, so the two
+    /// have to be kept in step. A pin the user *did* wire is the graph's to
+    /// drive, and the cards stop steering it.
+    ///
+    // TODO(Variables) this exists only because variables are not part of the
+    // document. Once they are, a card click edits the variable and there is
+    // nothing to synchronise. See [[Variable]].
+    fn push_authored_values_into_variables(&mut self) {
+        for (id, node) in self.document.graph().nodes() {
+            let GraphNode::Switcher(switcher) = &node.payload else {
+                continue;
+            };
+            let pin = InPin {
+                node: id,
+                input: input_id(ACTIVE_SCENE),
+            };
+            if self.document.graph().sources_of(pin).next().is_some() {
+                continue;
+            }
+            // The pin's *label* is what the id is derived from, so it is read
+            // off the definition rather than assumed to equal the pin's name.
+            let definition = switcher_definition_id();
+            let Some(label) = input_pins_of(&self.nodes_lib, &definition)
+                .iter()
+                .find(|pin| pin.name() == ACTIVE_SCENE)
+                .map(|pin| pin.label().to_owned())
+            else {
+                continue;
+            };
+            let variable =
+                variable_id_of_unwired_pin(&instance_label(&definition, id), &label, ACTIVE_SCENE);
+            if let Some(named_variable) = self.blackboard.get_mut(&variable)
+                && let ValueWithMetadata::Int(value, _) = &mut named_variable.value
+            {
+                *value = IntValue(switcher.active_index as i64);
+            }
+        }
+    }
+
     /// Render one frame of the graph and bind it into egui.
     fn render_preview(&mut self) -> Result<()> {
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
+        self.push_authored_values_into_variables();
         self.runtime.update_variables(&mut self.blackboard)?;
         let image = self.runtime.render(&self.blackboard, render_size)?;
         let texture = self.runtime.as_gpu_texture(&image)?;
@@ -247,11 +294,7 @@ impl AppState {
             tracing::error!("Node watcher poll failed: {error}");
             return;
         }
-        let changed = nodes_lib_apply_events(
-            &mut self.node_watcher,
-            &mut self.nodes_lib,
-            &self.nodes_path,
-        );
+        let changed = nodes_lib_apply_events(&mut self.node_watcher, &mut self.nodes_lib);
         // An edited shader may have dropped an input some wire was plugged
         // into. It reaches the preview through the library revision in the
         // compile key.
@@ -265,6 +308,7 @@ impl AppState {
     fn compile_key(&self) -> CompileKey {
         CompileKey {
             topology_revision: self.document.graph().topology_revision(),
+            payload_key: self.document.compilation_payload_key(),
             preview_root: self.node_graph.preview_root(&self.document),
             library_revision: self.nodes_lib.revision(),
         }
@@ -365,6 +409,7 @@ impl AppState {
                     node_ids,
                     &mut preview_source,
                     server.map(Server::info),
+                    last_error.as_ref().map(ReportedError::of),
                     &mut judging_ui,
                     history,
                 );
@@ -392,6 +437,7 @@ impl AppState {
                 node_ids,
                 &mut preview_source,
                 server.map(Server::info),
+                last_error.as_ref().map(ReportedError::of),
                 ui,
                 history,
             );
@@ -533,7 +579,8 @@ fn answer_server_requests(server: &Server, ctx: &mut CommandContext) {
             }
             RequestKind::Mcp(message) => {
                 let mut run = |call| {
-                    registry::parse(call).and_then(|command| run_command(command, ctx, Some(server)))
+                    registry::parse(call)
+                        .and_then(|command| run_command(command, ctx, Some(server)))
                 };
                 match mcp::respond(&message, &mut run) {
                     Some(answer) => ServerResponse::json(200, &answer),
@@ -572,6 +619,9 @@ impl PreviewSource for RuntimePreview<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CompileKey {
     topology_revision: u64,
+    /// A switcher's scenes and transition live in its payload, so they change
+    /// what compiles just as a wire does.
+    payload_key: u64,
     preview_root: Option<crate::document::NodeId>,
     library_revision: u64,
 }

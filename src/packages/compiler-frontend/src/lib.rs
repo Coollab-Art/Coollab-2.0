@@ -9,9 +9,8 @@
 
 // The layer/linker stack is disabled pending its full redesign (it predates the
 // IR design and its only consumer, editor-dioxus, is excluded from the
-// workspace). The files are kept intact for reference; they target APIs from
-// before the composite-node model, so re-enabling them means updating them.
-// pub mod compile_switcher;
+// workspace). The file is kept intact for reference; it targets APIs from
+// before the composite-node model, so re-enabling it means updating it.
 // pub mod link;
 // TODO(Compiler) should be public?
 pub mod nodeslib;

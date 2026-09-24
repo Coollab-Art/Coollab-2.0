@@ -43,9 +43,7 @@ impl Chord {
     /// repeat - what a nudge wants.
     fn consume(self, ui: &egui::Ui) -> bool {
         match self.key {
-            KeySpec::Logical(key) => ui.input_mut(|input| {
-                input.consume_key(self.modifiers, key)
-            }),
+            KeySpec::Logical(key) => ui.input_mut(|input| input.consume_key(self.modifiers, key)),
             KeySpec::Physical(key) => ui.input_mut(|input| {
                 let pressed = input.events.iter().position(|event| {
                     matches!(

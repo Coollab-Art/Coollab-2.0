@@ -40,7 +40,12 @@ impl Palette {
     /// Draws the palette if it is open. `rows` is every command the palette
     /// offers, already judged for availability; the one the user picks is
     /// pushed to `commands`.
-    pub fn show(&mut self, ctx: &egui::Context, rows: Vec<PaletteRow>, commands: &mut CommandQueue) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        rows: Vec<PaletteRow>,
+        commands: &mut CommandQueue,
+    ) {
         if !self.open {
             return;
         }

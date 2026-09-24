@@ -1,10 +1,10 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::{connect_edits, require_nodes, require_wire};
+use crate::command::schema;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use crate::document::{Document, Edit, NodeId};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Splice a node that already exists into a wire - what dropping a node on a

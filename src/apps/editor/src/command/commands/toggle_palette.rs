@@ -1,6 +1,6 @@
+use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use utils::Result;
 
 /// Open the command palette, or close it if it is open. View state only.

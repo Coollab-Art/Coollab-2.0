@@ -1,13 +1,15 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::{require_wire, splice_node_into_wire::splice_edits};
-use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput, CommandQueue};
-use crate::document::{ClassicalNode, Edit, GraphNode, IMAGE_OUTPUT, NodeId, first_image_input};
+use crate::command::schema;
+use crate::command::{
+    Availability, Coalesce, Command, CommandContext, CommandOutput, CommandQueue,
+};
+use crate::document::{Edit, NodeId, first_image_input, image_output_of, new_payload};
 use crate::node_graph::GraphContent;
 use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Place a new node in the middle of a wire: the wire's source feeds its
@@ -25,17 +27,18 @@ pub struct InsertNodeIntoWire {
 
 impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
-        let Some(image_input) = first_image_input(ctx.library, &self.definition) else {
+        let (Some(image_input), Some(image_output)) = (
+            first_image_input(ctx.library, &self.definition),
+            image_output_of(ctx.library, &self.definition),
+        ) else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal!(
-                "splicing {} into a wire, but it has no image input",
+                "splicing {} into a wire, but it has no image input or no image output",
                 self.definition.name
             ));
         };
         let id = ctx.node_ids.mint();
-        let payload = GraphNode::Classical(ClassicalNode {
-            definition: self.definition,
-        });
+        let payload = new_payload(ctx.library, &self.definition)?;
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the node is then drawn at.
@@ -69,7 +72,7 @@ impl Command for InsertNodeIntoWire {
             payload,
             pos: rect.min,
         })?;
-        for edit in splice_edits(ctx.document, self.wire, id, image_input, IMAGE_OUTPUT) {
+        for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {
             ctx.apply(edit)?;
         }
         ctx.node_graph.select_only(id);
@@ -85,10 +88,12 @@ impl Command for InsertNodeIntoWire {
                 ),
             };
         }
-        if first_image_input(ctx.library, &self.definition).is_none() {
+        if first_image_input(ctx.library, &self.definition).is_none()
+            || image_output_of(ctx.library, &self.definition).is_none()
+        {
             return Availability::Unavailable {
                 reason: format!(
-                    "{} takes no image, so it cannot sit on a wire - place it beside the wire instead",
+                    "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",
                     self.definition.name
                 ),
             };

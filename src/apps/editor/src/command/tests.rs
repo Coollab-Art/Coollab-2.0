@@ -73,6 +73,7 @@ impl Editor {
                 &mut self.node_ids,
                 &mut no_preview,
                 None,
+                None,
                 ui,
                 &mut self.history,
             );
@@ -182,7 +183,10 @@ fn a_command_that_changes_nothing_records_no_entry() {
     editor.connect(a, x, "inputImage");
 
     editor.undo();
-    assert!(editor.wires().is_empty(), "the undo reached the connect itself");
+    assert!(
+        editor.wires().is_empty(),
+        "the undo reached the connect itself"
+    );
 }
 
 /// A splice is one entry: undoing it removes the node *and* puts the wire
@@ -291,7 +295,10 @@ fn a_failing_batch_leaves_the_document_untouched() {
     assert_eq!((editor.nodes(), editor.wires()), before);
     // And nothing was left on the undo stack from the failed attempt.
     editor.undo();
-    assert!(editor.nodes().is_empty(), "the undo reached the earlier add");
+    assert!(
+        editor.nodes().is_empty(),
+        "the undo reached the earlier add"
+    );
 }
 
 /// An unavailable command is a routine answer with a reason, not an error,
@@ -322,7 +329,10 @@ fn redo_does_not_resurrect_a_wire_into_an_input_the_shader_lost() {
     // `amount` is gone from the shader.
     editor
         .library
-        .add_or_replace_node(&def_id("float_then_image.fs"), POST_PROCESS_WITH_AUDIO.into())
+        .add_or_replace_node(
+            &def_id("float_then_image.fs"),
+            POST_PROCESS_WITH_AUDIO.into(),
+        )
         .unwrap();
 
     editor.redo();

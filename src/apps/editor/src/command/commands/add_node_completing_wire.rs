@@ -1,13 +1,13 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::connect_edits;
+use crate::command::schema;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
-use crate::document::{ClassicalNode, Edit, GraphNode, IMAGE_OUTPUT, first_image_input};
+use crate::document::{Edit, first_image_input, image_output_of, new_payload};
 use crate::node_graph::DanglingWire;
 use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Place a node on the loose end of a wire dropped in empty space, and wire
@@ -26,18 +26,13 @@ impl Command for AddNodeCompletingWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
         let id = ctx.node_ids.mint();
         let image_input = first_image_input(ctx.library, &self.definition);
+        let image_output = image_output_of(ctx.library, &self.definition)
+            .map(|output| OutPin { node: id, output });
         ctx.apply(Edit::AddNode {
             id,
-            payload: GraphNode::Classical(ClassicalNode {
-                definition: self.definition,
-            }),
+            payload: new_payload(ctx.library, &self.definition)?,
             pos: self.pos,
         })?;
-        let image_output = OutPin {
-            node: id,
-            output: IMAGE_OUTPUT,
-        };
-
         // A node completing a wire into an existing node's input is upstream
         // of it, so what is being previewed should not change. A node fed by
         // a dropped output is what the user just made, and wants to see.
@@ -59,13 +54,14 @@ impl Command for AddNodeCompletingWire {
                 false
             }
             DanglingWire::ToInputs(inputs) => {
-                for to in inputs {
-                    let wire = Wire {
-                        from: image_output,
-                        to,
-                    };
-                    for edit in connect_edits(ctx.document, wire) {
-                        ctx.apply(edit)?;
+                // A node producing no image has nothing to feed them with; it
+                // is simply placed, as above.
+                if let Some(from) = image_output {
+                    for to in inputs {
+                        let wire = Wire { from, to };
+                        for edit in connect_edits(ctx.document, wire) {
+                            ctx.apply(edit)?;
+                        }
                     }
                 }
                 true

@@ -66,6 +66,18 @@ impl DataGraph {
         outputs
     }
 
+    /// Add a node whose concrete type is not known statically - one a registry
+    /// or a node library handed over already boxed. The handle is the
+    /// runtime-typed producer set, since there is no `Outputs` type to rebuild:
+    /// the node's own `output_pin_specs()` is what says how many there are and
+    /// of what.
+    pub fn add_erased_node(&mut self, node: Box<dyn ErasedDataNode>) -> OutputPins {
+        let index = NodeIndex(self.nodes.len());
+        let outputs = OutputPins::of_node(index, &node);
+        self.nodes.push(node);
+        outputs
+    }
+
     /// Add a named, typed input pin, plus the `DtnGraphInput` source node that
     /// reads it from inside the body - returning that source's producer. From
     /// outside, the parent connects the pin by name like any other node's.

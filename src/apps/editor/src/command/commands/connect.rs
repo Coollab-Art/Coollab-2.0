@@ -1,10 +1,10 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::{connect_edits, require_nodes};
+use crate::command::schema;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use crate::document::NodeId;
 use egui_noodle::{InPin, OutPin, Wire};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use utils::Result;
 
 /// Wire an output into an input. Every input holds one wire, so whatever

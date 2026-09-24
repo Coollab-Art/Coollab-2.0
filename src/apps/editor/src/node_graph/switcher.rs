@@ -1,7 +1,7 @@
 use crate::command::{CommandQueue, commands};
 use crate::document::NodeId;
 use crate::nodes_menu::nodes_menu;
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::nodeslib::{NodeDefinition, NodeDefinitionId, NodesLibrary};
 use egui::{Color32, Ui};
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -19,28 +19,35 @@ const CARD_COLORS: &[Color32] = &[
     Color32::from_rgb(0xd6, 0x30, 0x31),
 ];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SwitcherNode {
+    /// Which card is lit. Authored state, and also what the editor writes into
+    /// the switcher's `active_scene` variable - see `SetSwitcherActiveCard`.
     pub active_index: usize,
     pub cards: Vec<SwitcherCard>,
+    /// What the switcher crossfades with. `None` cuts.
+    pub transition: Option<NodeDefinitionId>,
 }
 
 impl SwitcherNode {
-    #[allow(dead_code)] // See `GraphNode::Switcher`.
-    pub(crate) fn with_placeholder_cards(count: usize) -> Self {
-        let cards = (0..count)
-            .map(|i| SwitcherCard::new(format!("Scene {}", i + 1), i))
-            .collect();
-        Self {
-            active_index: 0,
-            cards,
-        }
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The scenes, in card order - what `NodeConfig::Switcher` is built from.
+    pub fn scenes(&self) -> Vec<NodeDefinitionId> {
+        self.cards
+            .iter()
+            .map(|card| card.definition.clone())
+            .collect()
     }
 }
 
 #[derive(Clone)]
 pub struct SwitcherCard {
-    pub title: String,
+    /// The scene this card shows. A whole node, because a node is the currency
+    /// everything is expressed in: a user-authored graph becomes a node too.
+    pub definition: NodeDefinitionId,
     pub accent_color: Color32,
     /// `None` renders a solid-fill placeholder - real thumbnails will come when
     /// we hook this node up to the rendering pipeline.
@@ -50,9 +57,9 @@ pub struct SwitcherCard {
 
 impl SwitcherCard {
     /// A card at this position in the row, with the accent the position gets.
-    pub fn new(title: String, index: usize) -> Self {
+    pub fn new(definition: NodeDefinitionId, index: usize) -> Self {
         Self {
-            title,
+            definition,
             accent_color: CARD_COLORS[index % CARD_COLORS.len()],
             thumbnail: None,
         }
@@ -64,9 +71,12 @@ impl std::fmt::Debug for SwitcherCard {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("SwitcherCard")
-            .field("title", &self.title)
+            .field("definition", &self.definition)
             .field("accent_color", &self.accent_color)
-            .field("thumbnail", &self.thumbnail.as_ref().map(|texture| texture.id()))
+            .field(
+                "thumbnail",
+                &self.thumbnail.as_ref().map(|texture| texture.id()),
+            )
             .finish()
     }
 }
@@ -164,10 +174,58 @@ pub(super) fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(definition) = nodes_menu(ui, &library.generators) {
+            if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_scene) {
                 commands.push(commands::AddSwitcherCard {
                     node: node_id,
                     definition,
+                });
+                egui::Popup::close_id(ui.ctx(), popup_id);
+            }
+        });
+
+    draw_transition_slot(ui, switcher, node_id, library, commands);
+}
+
+/// The one transition the switcher crossfades every switch with. A slot rather
+/// than a card: it is not one of the things being switched between, and there
+/// is only ever one.
+fn draw_transition_slot(
+    ui: &mut Ui,
+    switcher: &SwitcherNode,
+    node_id: NodeId,
+    library: &NodesLibrary,
+    commands: &mut CommandQueue,
+) {
+    let scale = egui_noodle::content_scale(ui);
+    let label = match &switcher.transition {
+        Some(transition) => format!("Transition: {}", transition.name),
+        None => "Transition: cut".to_owned(),
+    };
+    let response = ui.add(
+        egui::Button::new(egui::RichText::new(label).size(11.0 * scale))
+            .min_size(egui::vec2(0.0, 18.0 * scale)),
+    );
+
+    let to_global = ui
+        .ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .unwrap_or_default();
+    let popup_id = ui.id().with(("switcher_transition_menu", node_id));
+    egui::Popup::from_toggle_button_response(&response)
+        .id(popup_id)
+        .anchor(to_global * response.rect)
+        .show(|ui| {
+            if ui.button("Cut (no transition)").clicked() {
+                commands.push(commands::SetSwitcherTransition {
+                    node: node_id,
+                    definition: None,
+                });
+                egui::Popup::close_id(ui.ctx(), popup_id);
+            }
+            if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_transition) {
+                commands.push(commands::SetSwitcherTransition {
+                    node: node_id,
+                    definition: Some(definition),
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
@@ -204,7 +262,7 @@ fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool
     painter.text(
         rect.center_bottom() - egui::vec2(0.0, 4.0 * scale),
         egui::Align2::CENTER_BOTTOM,
-        &card.title,
+        &card.definition.name,
         egui::FontId::proportional(11.0 * scale),
         Color32::WHITE,
     );

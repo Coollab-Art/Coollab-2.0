@@ -12,10 +12,14 @@ mod edit;
 
 pub use edit::Edit;
 
-use compiler::isf::{Metadata, VariableBlueprint};
-use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler::pin::{InputPinView, OutputPinSpec};
+use compiler_frontend::nodeslib::{
+    NodeConfig, NodeDefinitionId, NodesLibrary, switcher_definition_id,
+};
 use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use egui_noodle::{Graph, InputId, OutputId, Wire};
+use runtime::operations::prelude::DataType;
+use std::hash::{Hash, Hasher};
 use utils::{Error, Result};
 
 use crate::node_graph::SwitcherNode;
@@ -102,6 +106,35 @@ impl Document {
         &self.graph
     }
 
+    /// What the compiled graph depends on in the nodes' *payloads*, which
+    /// `Graph` cannot track for us: it hands out `&mut` to a payload it knows
+    /// nothing about.
+    ///
+    /// A hash rather than a revision counter because it must cover *less* than
+    /// every payload edit: a switcher's live scene is a blackboard variable the
+    /// runtime reads, so switching scenes must not recompile - that would build
+    /// a fresh `OpSwitcher` and discard the crossfade it had just started,
+    /// making the transition invisible. See [[Variable]] for why the live scene
+    /// sits in the payload at all.
+    pub fn compilation_payload_key(&self) -> u64 {
+        // A within-session comparison, never stored, so a hasher that is not
+        // stable across Rust versions is fine here - unlike `VariableId`'s.
+        let mut hasher = std::hash::DefaultHasher::new();
+        for (id, node) in self.graph.nodes() {
+            id.hash(&mut hasher);
+            match &node.payload {
+                GraphNode::Classical(classical) => classical.definition.hash(&mut hasher),
+                GraphNode::Switcher(switcher) => {
+                    for card in &switcher.cards {
+                        card.definition.hash(&mut hasher);
+                    }
+                    switcher.transition.hash(&mut hasher);
+                }
+            }
+        }
+        hasher.finish()
+    }
+
     /// The graph upstream of `root`, in the UI-agnostic form `compiler-frontend`
     /// compiles.
     pub fn to_ui_graph(&self, library: &NodesLibrary, root: NodeId) -> Result<UiGraph> {
@@ -123,36 +156,40 @@ impl Document {
             .graph
             .nodes()
             .map(|(id, node)| match &node.payload {
-                GraphNode::Classical(classical) => Ok(UiNode {
+                GraphNode::Classical(classical) => UiNode {
                     definition: classical.definition.clone(),
-                    instance_label: instance_label(classical, id),
-                }),
-                GraphNode::Switcher(_) => Err(Error::from(
-                    "the Switcher node cannot be compiled yet - its compiler is disabled pending the layer redesign. Remove it from the graph to preview.",
-                )),
+                    instance_label: instance_label(&classical.definition, id),
+                    config: NodeConfig::Plain,
+                },
+                GraphNode::Switcher(switcher) => UiNode {
+                    definition: switcher_definition_id(),
+                    instance_label: instance_label(&switcher_definition_id(), id),
+                    config: NodeConfig::Switcher {
+                        scenes: switcher.scenes(),
+                        transition: switcher.transition.clone(),
+                    },
+                },
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect();
 
         let mut connections = Vec::new();
         for wire in self.graph.wires() {
-            let Some(GraphNode::Classical(classical)) =
-                self.graph.node(wire.to.node).map(|node| &node.payload)
-            else {
+            let Some(node) = self.graph.node(wire.to.node) else {
                 continue;
             };
             // A pin's id is the hash of its name, so the wire finds its input
             // whatever position the shader now declares it at.
-            let inputs = connectable_inputs(library, &classical.definition);
-            let Some(blueprint) = inputs
+            let pins = input_pins_of(library, &definition_of(&node.payload));
+            let Some(pin) = pins
                 .iter()
-                .find(|blueprint| input_id(&blueprint.NAME) == wire.to.input)
+                .find(|pin| input_id(pin.name()) == wire.to.input)
             else {
                 continue; // The input is gone; `prune_stale_wires` removes the wire.
             };
             connections.push(UiConnection {
                 from: index_of(wire.from.node)?,
                 to: index_of(wire.to.node)?,
-                to_input: blueprint.NAME.clone(),
+                to_input: pin.name().to_owned(),
             });
         }
 
@@ -179,17 +216,16 @@ impl Document {
             .iter()
             .copied()
             .filter(|wire| {
-                let Some(GraphNode::Classical(classical)) =
-                    self.graph.node(wire.to.node).map(|node| &node.payload)
-                else {
+                let Some(node) = self.graph.node(wire.to.node) else {
                     return false;
                 };
-                if library.find(&classical.definition).is_none() {
+                let definition = definition_of(&node.payload);
+                if library.find(&definition).is_none() {
                     return false;
                 }
-                !connectable_inputs(library, &classical.definition)
+                !input_pins_of(library, &definition)
                     .iter()
-                    .any(|blueprint| input_id(&blueprint.NAME) == wire.to.input)
+                    .any(|pin| input_id(pin.name()) == wire.to.input)
             })
             .collect();
         for wire in stale {
@@ -206,13 +242,8 @@ impl Document {
 pub enum GraphNode {
     /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
     Classical(ClassicalNode),
-    /// A row of thumbnail cards. User clicks one to make it active.
-    ///
-    /// Nothing creates one today: the nodes menu cannot offer it while
-    /// `compiler_frontend::compile_switcher` is disabled pending the layer
-    /// redesign, and a graph holding one fails to compile. The UI is kept
-    /// against that work - see [[Switcher]] and [[Layer]].
-    #[allow(dead_code)]
+    /// A row of scene cards. The user clicks one to make it active, and the
+    /// switcher crossfades to it. See [[Image Switcher (Launchpad Node)]].
     Switcher(SwitcherNode),
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
@@ -222,17 +253,59 @@ pub struct ClassicalNode {
     pub definition: NodeDefinitionId,
 }
 
-/// Every node produces exactly one image, on this pin.
-pub const IMAGE_OUTPUT: OutputId = OutputId(0);
-
-/// An ISF input is identified by nothing but its `NAME`, so its pin id is a
-/// stable hash of that: reordering a shader's inputs moves no wires, and the
-/// hash is FNV-1a, as `VariableId` uses, so it is the same across Rust
-/// versions and across a save and a load. Renaming an input in the shader
-/// does break its wires - there is no information to do better with. See
-/// `176-ISF Pin Identity.md`.
+/// A pin is identified by nothing but its name, so its id is a stable hash of
+/// that: reordering a shader's inputs moves no wires, and the hash is FNV-1a,
+/// as `VariableId` uses, so it is the same across Rust versions and across a
+/// save and a load. Renaming a pin does break its wires - there is no
+/// information to do better with. See `176-ISF Pin Identity.md`.
 pub fn input_id(name: &str) -> InputId {
     InputId(utils::stable_hash(name))
+}
+
+/// An output pin's id, by the same rule as [`input_id`].
+pub fn output_id(name: &str) -> OutputId {
+    OutputId(utils::stable_hash(name))
+}
+
+/// What placing `definition` puts in the graph. The one place the mapping
+/// lives: a node whose definition says it needs structural state authored
+/// needs a payload that can hold it, and a command that built `Classical`
+/// regardless would give a switcher a payload that can never carry cards.
+pub fn new_payload(library: &NodesLibrary, definition: &NodeDefinitionId) -> Result<GraphNode> {
+    let config = library
+        .find(definition)
+        .ok_or_else(|| Error::from(format!("no node named {} in the library", definition.name)))?
+        .default_config
+        .clone();
+    Ok(match config {
+        NodeConfig::Plain => GraphNode::Classical(ClassicalNode {
+            definition: definition.clone(),
+        }),
+        NodeConfig::Switcher { .. } => GraphNode::Switcher(SwitcherNode::new()),
+    })
+}
+
+/// The definition a placed node's pins come from - a switcher's are the
+/// builtin's, like any other node's are its own.
+pub fn definition_of(node: &GraphNode) -> NodeDefinitionId {
+    match node {
+        GraphNode::Classical(classical) => classical.definition.clone(),
+        GraphNode::Switcher(_) => switcher_definition_id(),
+    }
+}
+
+/// The pins to draw and wire: the definition's own, exactly as the compiler
+/// declares them. Empty when the definition is *missing* - a shader mid-reload
+/// or failing to parse - which is why callers must read "no pins" as "nothing
+/// known yet" rather than "this node takes nothing".
+pub fn input_pins_of<'a>(
+    library: &'a NodesLibrary,
+    definition: &NodeDefinitionId,
+) -> Vec<&'a dyn InputPinView> {
+    library
+        .find(definition)
+        .map(|node_def| node_def.input_pins())
+        .unwrap_or_default()
 }
 
 /// The pin an image wire plugs into - dropped onto the node, or spliced with
@@ -240,43 +313,38 @@ pub fn input_id(name: &str) -> InputId {
 /// post-process's image is what a wire carries, and it is not always declared
 /// first. `None` for a node that takes no image.
 pub fn first_image_input(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<InputId> {
-    connectable_inputs(library, definition)
+    input_pins_of(library, definition)
         .iter()
-        .find(|input| matches!(input.metadata, Metadata::Image {}))
-        .map(|input| input_id(&input.NAME))
+        .find(|pin| pin.data_type() == DataType::Image)
+        .map(|pin| input_id(pin.name()))
 }
 
-/// The inputs that become pins, which is **not** every ISF input: the compiler
-/// declares no pin for an audio input (`input_pin_of_isf_input`), so drawing one
-/// would offer a connection nothing downstream could make.
-pub fn connectable_inputs<'a>(
-    library: &'a NodesLibrary,
+/// The outputs to draw, by the same rule as [`input_pins_of`].
+pub fn output_pin_specs_of(
+    library: &NodesLibrary,
     definition: &NodeDefinitionId,
-) -> Vec<&'a VariableBlueprint> {
+) -> Vec<OutputPinSpec> {
     library
         .find(definition)
-        .map(|node_def| {
-            node_def
-                .meta
-                .INPUTS
-                .iter()
-                .filter(|input| {
-                    !matches!(
-                        input.metadata,
-                        Metadata::Audio { .. } | Metadata::AudioFFT { .. }
-                    )
-                })
-                .collect()
-        })
+        .map(|node_def| node_def.output_pin_specs())
         .unwrap_or_default()
 }
 
-/// Distinguishes two instances of the same ISF, which would otherwise share a
-/// variable-ID scope and fail to compile together. Node ids are never
+/// The pin an image wire leaves from. `None` for a node producing no image -
+/// and for a missing definition, which has no pins to answer with.
+pub fn image_output_of(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<OutputId> {
+    output_pin_specs_of(library, definition)
+        .iter()
+        .find(|spec| spec.data_type == DataType::Image)
+        .map(|spec| output_id(&spec.name))
+}
+
+/// Distinguishes two instances of one definition, which would otherwise share
+/// a variable-ID scope and fail to compile together. Node ids are never
 /// recycled, so the label is stable for as long as the node exists - the
 /// wider [[Node Identity]] question is what survives a save and a load.
-fn instance_label(classical: &ClassicalNode, id: NodeId) -> String {
-    format!("{} #{}", classical.definition.name, id)
+pub fn instance_label(definition: &NodeDefinitionId, id: NodeId) -> String {
+    format!("{} #{}", definition.name, id)
 }
 
 #[cfg(test)]
@@ -353,7 +421,7 @@ void main() { gl_FragColor = vec4(1.0); }
     }
 
     pub fn library() -> NodesLibrary {
-        let mut library = NodesLibrary::default();
+        let mut library = NodesLibrary::new("nodes");
         library
             .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
             .unwrap();
@@ -375,10 +443,11 @@ void main() { gl_FragColor = vec4(1.0); }
         })
     }
 
+    /// Every fixture below is an ISF, and `DtnIsf` names its output "image".
     pub fn image_output(node: NodeId) -> egui_noodle::OutPin<NodeId> {
         egui_noodle::OutPin {
             node,
-            output: IMAGE_OUTPUT,
+            output: output_id("image"),
         }
     }
 
@@ -418,14 +487,20 @@ void main() { gl_FragColor = vec4(1.0); }
 mod tests {
     use super::test_support::*;
     use super::*;
+    use crate::node_graph::SwitcherCard;
 
     fn document() -> (Document, NodeIdMinter) {
         (Document::new(), NodeIdMinter::new().unwrap())
     }
 
+    /// `post.fs` declares an audio input and an image one, and the compiler
+    /// gives a pin to only the image - so the editor draws only the image.
     #[test]
     fn an_audio_input_declares_no_pin() {
-        assert_eq!(connectable_inputs(&library(), &def_id("post.fs")).len(), 1);
+        let library = library();
+        let pins = input_pins_of(&library, &def_id("post.fs"));
+        let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
+        assert_eq!(names, vec!["inputImage"]);
     }
 
     #[test]
@@ -496,7 +571,7 @@ mod tests {
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        document.prune_stale_wires(&NodesLibrary::default());
+        document.prune_stale_wires(&NodesLibrary::new("nodes"));
 
         assert_eq!(document.graph().wires().len(), 1);
     }
@@ -516,18 +591,33 @@ mod tests {
         );
     }
 
+    /// A switcher reaches the compiler like any other node, carrying the
+    /// scenes and transition the user authored on it.
     #[test]
-    fn a_switcher_in_the_graph_is_rejected() {
+    fn a_switcher_translates_with_its_scenes_and_transition() {
         let (mut document, mut minter) = document();
-        let generator = place(&mut document, &mut minter, "generator.fs");
+        let id = minter.mint();
+        let mut switcher = SwitcherNode::new();
+        switcher
+            .cards
+            .push(SwitcherCard::new(def_id("generator.fs"), 0));
+        switcher.transition = Some(def_id("crossfade.fs"));
         Edit::AddNode {
-            id: minter.mint(),
-            payload: GraphNode::Switcher(SwitcherNode::with_placeholder_cards(1)),
+            id,
+            payload: GraphNode::Switcher(switcher),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)
         .unwrap();
-        assert!(document.to_ui_graph(&library(), generator).is_err());
+
+        let ui_graph = document.to_ui_graph(&library(), id).unwrap();
+        assert_eq!(
+            ui_graph.nodes[0].config,
+            NodeConfig::Switcher {
+                scenes: vec![def_id("generator.fs")],
+                transition: Some(def_id("crossfade.fs")),
+            }
+        );
     }
 
     /// Two sessions must never mint the same id, or a document merged from

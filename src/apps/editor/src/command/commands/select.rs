@@ -1,8 +1,8 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
 use super::require_nodes;
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
 use crate::document::NodeId;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use std::collections::BTreeSet;
 use utils::Result;
 

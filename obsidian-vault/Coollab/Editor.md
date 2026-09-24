@@ -55,7 +55,7 @@ These exist in the [[Compiler]] but need review and tests before they reach the 
 - [[Video Playback]] and [[Webcam]].
 - Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
 - [[ShaderToy]] import.
-- [[Switcher]] and the [[Layer]] stack. `link.rs` and `compile_switcher.rs` are commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first.
+- The [[Layer]] stack. `link.rs` is commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first. (The [[Switcher]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md).)
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
 - The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
 

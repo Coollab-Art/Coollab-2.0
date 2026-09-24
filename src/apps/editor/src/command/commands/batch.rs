@@ -24,9 +24,10 @@ impl Command for Batch {
             match ctx.execute_in_current_history_entry(command)? {
                 CommandOutcome::Done(output) => last = output,
                 CommandOutcome::Unavailable { reason } => {
-                    return Err(
-                        format!("the batch stopped because a step could not run: {reason}").into(),
-                    );
+                    return Err(format!(
+                        "the batch stopped because a step could not run: {reason}"
+                    )
+                    .into());
                 }
             }
         }
@@ -52,7 +53,10 @@ impl Command for Batch {
 /// The wire form of a batch: each step is a command call, looked up in the
 /// registry like a top-level one. Also what the schema describes.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(rename = "Batch", description = "Several commands as one: one undo entry, and all or nothing - if one fails part-way, everything before it is rolled back too. How an external caller groups what it sends.")]
+#[schemars(
+    rename = "Batch",
+    description = "Several commands as one: one undo entry, and all or nothing - if one fails part-way, everything before it is rolled back too. How an external caller groups what it sends."
+)]
 struct BatchCall {
     /// Shown in the palette and the logs for the batch as a whole.
     label: String,
@@ -73,7 +77,9 @@ struct CommandCallSchema {
 }
 
 impl<'de> Deserialize<'de> for Batch {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let call = BatchCall::deserialize(deserializer)?;
         let commands = call
             .commands

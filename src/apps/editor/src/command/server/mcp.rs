@@ -148,7 +148,11 @@ mod tests {
         assert_eq!(tools.len(), registry::REGISTRY.len());
         for tool in tools {
             assert_eq!(tool["inputSchema"]["type"], "object", "{}", tool["name"]);
-            assert!(tool["description"].as_str().is_some_and(|text| !text.is_empty()));
+            assert!(
+                tool["description"]
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty())
+            );
         }
     }
 
@@ -176,8 +180,9 @@ mod tests {
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": { "name": "view.screenshot" },
         });
-        let mut run =
-            |_call: registry::CommandCall| Ok(CommandOutcome::Done(CommandOutput::Image(vec![1, 2, 3])));
+        let mut run = |_call: registry::CommandCall| {
+            Ok(CommandOutcome::Done(CommandOutput::Image(vec![1, 2, 3])))
+        };
         let answer = respond(&message, &mut run).unwrap();
         assert_eq!(answer["result"]["content"][0]["type"], "image");
         assert_eq!(answer["result"]["content"][0]["mimeType"], "image/png");

@@ -1,12 +1,10 @@
-use schemars::JsonSchema;
-use serde::Deserialize;
-use crate::command::schema;
 use super::require_nodes;
-use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput,
-};
+use crate::command::schema;
+use crate::command::{Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput};
 use crate::document::{Edit, NodeId};
 use egui::Vec2;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use std::collections::BTreeSet;
 use utils::Result;
 

@@ -1,8 +1,6 @@
+use crate::command::{Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput,
-};
 use utils::Result;
 
 /// The edit-done signal for a stream of coalescing commands: a drag released,

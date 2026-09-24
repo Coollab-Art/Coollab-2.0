@@ -59,7 +59,6 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 The swap-input approach is a workaround: nodes read inputs from `ctx.node_outputs[index]` rather than receiving them explicitly. A future refactor could make all Operations receive inputs as `execute(inputs: &[&Data], ctx)`, which would:
 - Make PerChannel trivial (pass channel data directly).
-- Enable subgraph input pins (e.g. a Transition subgraph in the Switcher receiving 2 images + a percentage).
 - Potentially resolve the ExecutionContext/SharedContext split.
 
 RenderPass already declares all its deps in `nodes_we_depend_on()` so this is feasible.
@@ -73,3 +72,5 @@ RenderPass already declares all its deps in `nodes_we_depend_on()` so this is fe
 
 - Layering smell: a crate that merely *authors* a graph has to depend on [[Runtime]]. The pin type vocabulary (`DtyImage`, `DataType`, ...) lives in `runtime::operations::prelude`, so `compiler-frontend` took a `runtime` dependency purely to name `DtyImage`. Should the type vocabulary move into `compiler` (or a crate below both), leaving `runtime` to depend on it rather than own it? See [[Dynamic Graph Authoring]].
 
+
+- A `compiler-helpers` crate for the generic helpers that manipulate compiler types *on a frontend's behalf* but must never be used by the compiler itself - `plug_inputs.rs` is the live example ("an unwired pin means the user wants to drive it" is authoring policy, not a fact about the graph). They are generic over `dyn DataNode` with no Coollab specifics, so they do not belong in [[compiler-frontend]]; but sitting in `compiler` there is nothing stopping a compiler phase from calling them. Today the rule is only a doc comment. A crate boundary would enforce it.
