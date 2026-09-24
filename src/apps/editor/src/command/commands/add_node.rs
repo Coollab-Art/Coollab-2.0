@@ -18,8 +18,8 @@ pub struct AddNode {
 
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
-        let payload = new_payload(ctx.library, &self.definition)?;
         let id = ctx.node_ids.mint();
+        let payload = new_payload(ctx.library, &self.definition, id)?;
         ctx.apply(Edit::AddNode {
             id,
             payload,

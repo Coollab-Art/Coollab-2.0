@@ -64,7 +64,12 @@ pub fn build_data_graph(ui_graph: &UiGraph, library: &NodesLibrary) -> Result<Da
     // time it is added: a `DataGraph` child may only reference earlier children.
     for index in upstream_of_root(ui_graph)? {
         let ui_node = node_at(ui_graph, index)?;
-        let mut node = instantiate(ui_node, library)?;
+        let mut node = instantiate(
+            library,
+            &ui_node.definition,
+            &ui_node.config,
+            &ui_node.instance_label,
+        )?;
 
         for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
             let producer = producers.get(&connection.from).ok_or_else(|| {
@@ -121,12 +126,22 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 /// library already holds each node in the form the compiler understands, so a
 /// node with nothing authored on it is just a clone of its prototype; only a
 /// node carrying structural state needs building.
-fn instantiate(ui_node: &UiNode, library: &NodesLibrary) -> Result<Box<dyn ErasedDataNode>> {
-    let definition = find(library, &ui_node.definition)?;
-    match &ui_node.config {
-        NodeConfig::Plain => Ok(definition.instantiate(ui_node.instance_label.clone())),
+///
+/// **This is also where a UI gets a node's pins from.** They depend on what the
+/// user authored - a switcher has a `transition_duration` pin only once it has
+/// a transition - so there is nothing short of the instance that knows them,
+/// and no second path that could disagree with what compiles. See
+/// `181-Pins Belong to the Node.md`.
+pub fn instantiate(
+    library: &NodesLibrary,
+    definition: &NodeDefinitionId,
+    config: &NodeConfig,
+    instance_label: &str,
+) -> Result<Box<dyn ErasedDataNode>> {
+    match config {
+        NodeConfig::Plain => Ok(find(library, definition)?.instantiate(instance_label)),
         NodeConfig::Switcher { scenes, transition } => {
-            build_switcher(library, ui_node, scenes, transition.as_ref())
+            build_switcher(library, instance_label, scenes, transition.as_ref())
         }
     }
 }
@@ -146,22 +161,22 @@ fn find<'a>(library: &'a NodesLibrary, id: &NodeDefinitionId) -> Result<&'a Node
 /// pins filled in there, so the whole unit compiles and runs independently.
 fn build_switcher(
     library: &NodesLibrary,
-    ui_node: &UiNode,
+    instance_label: &str,
     scenes: &[NodeDefinitionId],
     transition: Option<&NodeDefinitionId>,
 ) -> Result<Box<dyn ErasedDataNode>> {
     let mut switcher = DtnSwitcher::new();
-    switcher.label = Some(ui_node.instance_label.clone());
+    switcher.label = Some(instance_label.to_owned());
     switcher.subgraphs = scenes
         .iter()
         .enumerate()
         .map(|(index, scene)| {
-            let label = format!("{} scene {index}", ui_node.instance_label);
+            let label = format!("{instance_label} scene {index}");
             Ok(Box::new(unit_around(library, scene, label, |_, _| Ok(()))?) as Box<_>)
         })
         .collect::<Result<Vec<_>>>()?;
     if let Some(transition) = transition {
-        let label = format!("{} transition", ui_node.instance_label);
+        let label = format!("{instance_label} transition");
         // The names a transition's parameters arrive under. The same three the
         // ISF compiler recognises - see `NodeDefinition::is_transition`.
         let unit = unit_around(library, transition, label, |graph, node| {
@@ -525,6 +540,47 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
             root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
+    }
+
+    /// `NodeDefinition::default_instance` hands out the prototype and calls it
+    /// the node a freshly placed instance would be. That is only true for as
+    /// long as instantiating the default config produces the same pins, and
+    /// nothing but this test holds the two together - a switcher builds its
+    /// node rather than cloning the prototype, so they could drift.
+    #[test]
+    fn the_prototype_is_the_default_instance() {
+        // Names and types, since that is all the callers of `default_instance`
+        // - the menus' role filters, a wire dropped on a menu entry - read.
+        let pins_of = |node: &dyn DataNode| {
+            let inputs: Vec<_> = node
+                .input_pins()
+                .iter()
+                .map(|pin| (pin.name().to_owned(), pin.data_type()))
+                .collect();
+            let outputs: Vec<_> = node
+                .output_pin_specs()
+                .iter()
+                .map(|spec| (spec.name.clone(), spec.data_type))
+                .collect();
+            (inputs, outputs)
+        };
+
+        let library = library();
+        for definition in library.definitions() {
+            let instance = instantiate(
+                &library,
+                &definition.id,
+                &definition.default_config,
+                "instance",
+            )
+            .unwrap();
+            assert_eq!(
+                pins_of(definition.default_instance()),
+                pins_of(instance.as_ref()),
+                "{}",
+                definition.id.name
+            );
+        }
     }
 
     #[test]

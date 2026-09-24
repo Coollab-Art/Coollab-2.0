@@ -12,11 +12,12 @@ mod edit;
 
 pub use edit::Edit;
 
+use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler_frontend::nodeslib::{
-    NodeConfig, NodeDefinitionId, NodesLibrary, switcher_definition_id,
+    NodeConfig, NodeDefinition, NodeDefinitionId, NodesLibrary, switcher_definition_id,
 };
-use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, instantiate};
 use egui_noodle::{Graph, InputId, OutputId, Wire};
 use runtime::operations::prelude::DataType;
 use std::hash::{Hash, Hasher};
@@ -122,9 +123,9 @@ impl Document {
         let mut hasher = std::hash::DefaultHasher::new();
         for (id, node) in self.graph.nodes() {
             id.hash(&mut hasher);
-            match &node.payload {
-                GraphNode::Classical(classical) => classical.definition.hash(&mut hasher),
-                GraphNode::Switcher(switcher) => {
+            match node.payload.authored() {
+                AuthoredNode::Classical(classical) => classical.definition.hash(&mut hasher),
+                AuthoredNode::Switcher(switcher) => {
                     for card in &switcher.cards {
                         card.definition.hash(&mut hasher);
                     }
@@ -137,7 +138,7 @@ impl Document {
 
     /// The graph upstream of `root`, in the UI-agnostic form `compiler-frontend`
     /// compiles.
-    pub fn to_ui_graph(&self, library: &NodesLibrary, root: NodeId) -> Result<UiGraph> {
+    pub fn to_ui_graph(&self, root: NodeId) -> Result<UiGraph> {
         // Node ids are sparse; `UiGraph` wants dense indices.
         let indices: std::collections::BTreeMap<NodeId, UiNodeIndex> = self
             .graph
@@ -155,20 +156,13 @@ impl Document {
         let ui_nodes = self
             .graph
             .nodes()
-            .map(|(id, node)| match &node.payload {
-                GraphNode::Classical(classical) => UiNode {
-                    definition: classical.definition.clone(),
-                    instance_label: instance_label(&classical.definition, id),
-                    config: NodeConfig::Plain,
-                },
-                GraphNode::Switcher(switcher) => UiNode {
-                    definition: switcher_definition_id(),
-                    instance_label: instance_label(&switcher_definition_id(), id),
-                    config: NodeConfig::Switcher {
-                        scenes: switcher.scenes(),
-                        transition: switcher.transition.clone(),
-                    },
-                },
+            .map(|(id, node)| {
+                let definition = node.payload.definition();
+                UiNode {
+                    instance_label: instance_label(&definition, id),
+                    definition,
+                    config: node.payload.config(),
+                }
             })
             .collect();
 
@@ -179,7 +173,7 @@ impl Document {
             };
             // A pin's id is the hash of its name, so the wire finds its input
             // whatever position the shader now declares it at.
-            let pins = input_pins_of(library, &definition_of(&node.payload));
+            let pins = node.payload.input_pins();
             let Some(pin) = pins
                 .iter()
                 .find(|pin| input_id(pin.name()) == wire.to.input)
@@ -200,16 +194,24 @@ impl Document {
         })
     }
 
-    /// Removes wires into inputs their shader no longer declares - an input
-    /// renamed or deleted while the graph was open. Left alone while a
-    /// definition is *missing* altogether: that is a shader mid-reload or
-    /// failing to parse, and the user's wires must survive it.
+    /// Rebuilds every node's instance against the library, then removes the
+    /// wires that no longer have an input to plug into - one renamed or
+    /// deleted while the graph was open. A wire into a node whose definition
+    /// is *missing* altogether survives: that is a shader mid-reload or
+    /// failing to parse, and the user's work must outlast it.
     ///
     /// A repair, not an edit: a library reload is not something the user did,
     /// so it never lands on the undo stack. Run it after a reload and after
-    /// undo/redo alike, since redoing a wire into an input the shader has
-    /// since lost recreates it.
-    pub fn prune_stale_wires(&mut self, library: &NodesLibrary) {
+    /// undo/redo alike, since both hand back nodes instantiated against a
+    /// library that has since moved.
+    pub fn reconcile_with_library(&mut self, library: &NodesLibrary) {
+        let ids: Vec<NodeId> = self.graph.nodes().map(|(id, _)| id).collect();
+        for id in ids {
+            if let Some(node) = self.graph.node_mut(id) {
+                node.payload.reinstantiate(library, id);
+            }
+        }
+
         let stale: Vec<Wire<NodeId>> = self
             .graph
             .wires()
@@ -219,13 +221,12 @@ impl Document {
                 let Some(node) = self.graph.node(wire.to.node) else {
                     return false;
                 };
-                let definition = definition_of(&node.payload);
-                if library.find(&definition).is_none() {
-                    return false;
-                }
-                !input_pins_of(library, &definition)
-                    .iter()
-                    .any(|pin| input_id(pin.name()) == wire.to.input)
+                node.payload.instance.is_some()
+                    && !node
+                        .payload
+                        .input_pins()
+                        .iter()
+                        .any(|pin| input_id(pin.name()) == wire.to.input)
             })
             .collect();
         for wire in stale {
@@ -238,8 +239,23 @@ impl Document {
     }
 }
 
+/// A node the user placed: what they authored on it, and the node that
+/// authoring makes.
 #[derive(Clone, Debug)]
-pub enum GraphNode {
+pub struct GraphNode {
+    authored: AuthoredNode,
+    /// `authored` instantiated - **the only thing here that has pins**, since
+    /// a node's pin set can depend on what was authored on it. Derived, never
+    /// edited: rebuilt through the same `instantiate` compilation uses, so the
+    /// pins drawn and the pins compiled cannot disagree. `None` while the
+    /// definition is missing, which callers must read as "nothing known yet"
+    /// rather than "this node takes nothing".
+    /// See `181-Pins Belong to the Node.md`.
+    instance: Option<Box<dyn ErasedDataNode>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum AuthoredNode {
     /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
     Classical(ClassicalNode),
     /// A row of scene cards. The user clicks one to make it active, and the
@@ -251,6 +267,95 @@ pub enum GraphNode {
 #[derive(Clone, Debug)]
 pub struct ClassicalNode {
     pub definition: NodeDefinitionId,
+}
+
+impl GraphNode {
+    /// `id` is what separates two instances of one definition - it becomes the
+    /// instance label, which is the variable-ID scope.
+    pub fn new(library: &NodesLibrary, authored: AuthoredNode, id: NodeId) -> Self {
+        let mut node = Self {
+            authored,
+            instance: None,
+        };
+        node.reinstantiate(library, id);
+        node
+    }
+
+    // TODO(Editor) every payload edit rebuilds, including a card click, which
+    // changes nothing the instance depends on - it re-clones the switcher's
+    // scene units for a value that is not even part of the node. Cheap today
+    // (no GLSL, no naga) and it does not recompile, since
+    // `compilation_payload_key` leaves `active_index` out; it stops being
+    // cheap once a scene is a real subgraph. The fix is to skip the rebuild
+    // when that same key is unchanged - or, better, for the live scene to
+    // leave the payload altogether with the variables rework. See [[Variable]].
+    fn reinstantiate(&mut self, library: &NodesLibrary, id: NodeId) {
+        let definition = self.definition();
+        self.instance = instantiate(
+            library,
+            &definition,
+            &self.config(),
+            &instance_label(&definition, id),
+        )
+        .ok();
+    }
+
+    pub fn authored(&self) -> &AuthoredNode {
+        &self.authored
+    }
+
+    pub fn switcher(&self) -> Option<&SwitcherNode> {
+        match &self.authored {
+            AuthoredNode::Classical(_) => None,
+            AuthoredNode::Switcher(switcher) => Some(switcher),
+        }
+    }
+
+    /// The library entry this node was placed from - a switcher's is the
+    /// builtin's, like any other node's is its own.
+    pub fn definition(&self) -> NodeDefinitionId {
+        match &self.authored {
+            AuthoredNode::Classical(classical) => classical.definition.clone(),
+            AuthoredNode::Switcher(_) => switcher_definition_id(),
+        }
+    }
+
+    /// What the user authored beyond wiring pins, in the form
+    /// `compiler-frontend` instantiates.
+    pub fn config(&self) -> NodeConfig {
+        match &self.authored {
+            AuthoredNode::Classical(_) => NodeConfig::Plain,
+            AuthoredNode::Switcher(switcher) => NodeConfig::Switcher {
+                scenes: switcher.scenes(),
+                transition: switcher.transition.clone(),
+            },
+        }
+    }
+
+    /// The pins to draw and wire, in declaration order.
+    pub fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        self.instance
+            .as_ref()
+            .map(|node| node.input_pins())
+            .unwrap_or_default()
+    }
+
+    pub fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
+        self.instance
+            .as_ref()
+            .map(|node| node.output_pin_specs())
+            .unwrap_or_default()
+    }
+
+    /// The pin an image wire plugs into - see [`first_image_input`].
+    pub fn first_image_input(&self) -> Option<InputId> {
+        first_image_input_of(&self.input_pins())
+    }
+
+    /// The pin an image wire leaves from. `None` for a node producing no image.
+    pub fn image_output(&self) -> Option<OutputId> {
+        image_output_of_specs(&self.output_pin_specs())
+    }
 }
 
 /// A pin is identified by nothing but its name, so its id is a stable hash of
@@ -271,69 +376,61 @@ pub fn output_id(name: &str) -> OutputId {
 /// lives: a node whose definition says it needs structural state authored
 /// needs a payload that can hold it, and a command that built `Classical`
 /// regardless would give a switcher a payload that can never carry cards.
-pub fn new_payload(library: &NodesLibrary, definition: &NodeDefinitionId) -> Result<GraphNode> {
+pub fn new_payload(
+    library: &NodesLibrary,
+    definition: &NodeDefinitionId,
+    id: NodeId,
+) -> Result<GraphNode> {
     let config = library
         .find(definition)
         .ok_or_else(|| Error::from(format!("no node named {} in the library", definition.name)))?
         .default_config
         .clone();
-    Ok(match config {
-        NodeConfig::Plain => GraphNode::Classical(ClassicalNode {
+    let authored = match config {
+        NodeConfig::Plain => AuthoredNode::Classical(ClassicalNode {
             definition: definition.clone(),
         }),
-        NodeConfig::Switcher { .. } => GraphNode::Switcher(SwitcherNode::new()),
-    })
+        NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
+    };
+    Ok(GraphNode::new(library, authored, id))
 }
 
-/// The definition a placed node's pins come from - a switcher's are the
-/// builtin's, like any other node's are its own.
-pub fn definition_of(node: &GraphNode) -> NodeDefinitionId {
-    match node {
-        GraphNode::Classical(classical) => classical.definition.clone(),
-        GraphNode::Switcher(_) => switcher_definition_id(),
-    }
+/// Where a wire dropped on a node *about to be placed* would land. A placed
+/// one answers for itself - see [`GraphNode::first_image_input`] - and this is
+/// its counterpart for a definition, which has no pins of its own beyond those
+/// of the instance placing it would produce.
+///
+/// The first image input rather than the first input at all: a post-process's
+/// image is what a wire carries, and it is not always declared first. `None`
+/// for a node that takes no image, and for a definition that is not there.
+pub fn first_image_input(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<InputId> {
+    let pins = default_instance(library, definition)?.input_pins();
+    first_image_input_of(&pins)
 }
 
-/// The pins to draw and wire: the definition's own, exactly as the compiler
-/// declares them. Empty when the definition is *missing* - a shader mid-reload
-/// or failing to parse - which is why callers must read "no pins" as "nothing
-/// known yet" rather than "this node takes nothing".
-pub fn input_pins_of<'a>(
+/// The pin an image wire would leave a node placed from `definition` by - see
+/// [`first_image_input`].
+pub fn image_output_of(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<OutputId> {
+    image_output_of_specs(&default_instance(library, definition)?.output_pin_specs())
+}
+
+fn default_instance<'a>(
     library: &'a NodesLibrary,
     definition: &NodeDefinitionId,
-) -> Vec<&'a dyn InputPinView> {
+) -> Option<&'a dyn DataNode> {
     library
         .find(definition)
-        .map(|node_def| node_def.input_pins())
-        .unwrap_or_default()
+        .map(NodeDefinition::default_instance)
 }
 
-/// The pin an image wire plugs into - dropped onto the node, or spliced with
-/// it. The first image input rather than the first input at all: a
-/// post-process's image is what a wire carries, and it is not always declared
-/// first. `None` for a node that takes no image.
-pub fn first_image_input(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<InputId> {
-    input_pins_of(library, definition)
-        .iter()
+fn first_image_input_of(pins: &[&dyn InputPinView]) -> Option<InputId> {
+    pins.iter()
         .find(|pin| pin.data_type() == DataType::Image)
         .map(|pin| input_id(pin.name()))
 }
 
-/// The outputs to draw, by the same rule as [`input_pins_of`].
-pub fn output_pin_specs_of(
-    library: &NodesLibrary,
-    definition: &NodeDefinitionId,
-) -> Vec<OutputPinSpec> {
-    library
-        .find(definition)
-        .map(|node_def| node_def.output_pin_specs())
-        .unwrap_or_default()
-}
-
-/// The pin an image wire leaves from. `None` for a node producing no image -
-/// and for a missing definition, which has no pins to answer with.
-pub fn image_output_of(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<OutputId> {
-    output_pin_specs_of(library, definition)
+fn image_output_of_specs(specs: &[OutputPinSpec]) -> Option<OutputId> {
+    specs
         .iter()
         .find(|spec| spec.data_type == DataType::Image)
         .map(|spec| output_id(&spec.name))
@@ -412,6 +509,21 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
+    /// The three pin names that make a node a switcher transition.
+    pub const TRANSITION: &str = r#"/*
+{
+  "DESCRIPTION": "crossfade",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "startImage", "TYPE": "image" },
+    { "NAME": "endImage", "TYPE": "image" },
+    { "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0 }
+  ]
+}
+*/
+void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
+"#;
+
     pub fn def_id(name: &str) -> NodeDefinitionId {
         NodeDefinitionId {
             tab: "2D".into(),
@@ -435,12 +547,21 @@ void main() { gl_FragColor = vec4(1.0); }
             )
             .unwrap();
         library
+            .add_or_replace_node(&def_id("crossfade.fs"), TRANSITION.into())
+            .unwrap();
+        library
     }
 
-    pub fn classical(name: &str) -> GraphNode {
-        GraphNode::Classical(ClassicalNode {
-            definition: def_id(name),
-        })
+    /// A node as a command would build it: instantiated against the library,
+    /// under the id it will be placed at.
+    pub fn classical(name: &str, id: NodeId) -> GraphNode {
+        GraphNode::new(
+            &library(),
+            AuthoredNode::Classical(ClassicalNode {
+                definition: def_id(name),
+            }),
+            id,
+        )
     }
 
     /// Every fixture below is an ISF, and `DtnIsf` names its output "image".
@@ -463,7 +584,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let id = minter.mint();
         Edit::AddNode {
             id,
-            payload: classical(name),
+            payload: classical(name, id),
             pos: Pos2::ZERO,
         }
         .apply(document)
@@ -497,21 +618,68 @@ mod tests {
     /// gives a pin to only the image - so the editor draws only the image.
     #[test]
     fn an_audio_input_declares_no_pin() {
-        let library = library();
-        let pins = input_pins_of(&library, &def_id("post.fs"));
+        let (mut document, mut minter) = document();
+        let post = place(&mut document, &mut minter, "post.fs");
+        let pins = document.graph().node(post).unwrap().payload.input_pins();
         let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
         assert_eq!(names, vec!["inputImage"]);
     }
 
+    /// The pin set follows what the user authored, not what the definition
+    /// declares: a switcher's transition brings its own pins with it, and the
+    /// editor has only the instance to learn that from.
+    #[test]
+    fn setting_a_transition_adds_the_pins_it_drives() {
+        let (mut document, mut minter) = document();
+        let id = minter.mint();
+        let pins_of = |document: &Document| {
+            document
+                .graph()
+                .node(id)
+                .unwrap()
+                .payload
+                .input_pins()
+                .iter()
+                .map(|pin| pin.name().to_owned())
+                .collect::<Vec<_>>()
+        };
+
+        let mut switcher = SwitcherNode::new();
+        switcher
+            .cards
+            .push(SwitcherCard::new(def_id("generator.fs"), 0));
+        Edit::AddNode {
+            id,
+            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher.clone()), id),
+            pos: egui::Pos2::ZERO,
+        }
+        .apply(&mut document)
+        .unwrap();
+        let without = pins_of(&document);
+
+        switcher.transition = Some(def_id("crossfade.fs"));
+        Edit::SetPayload {
+            id,
+            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher), id),
+        }
+        .apply(&mut document)
+        .unwrap();
+        let with = pins_of(&document);
+
+        assert!(with.len() > without.len());
+        for pin in without {
+            assert!(with.contains(&pin), "{pin} was lost");
+        }
+    }
+
     #[test]
     fn a_wire_translates_to_the_input_it_was_drawn_against() {
-        let library = library();
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "post.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        let ui_graph = document.to_ui_graph(&library, post).unwrap();
+        let ui_graph = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
         assert_eq!(ui_graph.root, ui_graph.connections[0].to);
@@ -533,9 +701,9 @@ mod tests {
                 POST_PROCESS_REORDERED.into(),
             )
             .unwrap();
-        document.prune_stale_wires(&library);
+        document.reconcile_with_library(&library);
 
-        let ui_graph = document.to_ui_graph(&library, post).unwrap();
+        let ui_graph = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
     }
@@ -555,10 +723,10 @@ mod tests {
                 POST_PROCESS_WITH_AUDIO.into(),
             )
             .unwrap();
-        document.prune_stale_wires(&library);
+        document.reconcile_with_library(&library);
 
         assert!(document.graph().wires().is_empty());
-        let ui_graph = document.to_ui_graph(&library, post).unwrap();
+        let ui_graph = document.to_ui_graph(post).unwrap();
         assert!(ui_graph.connections.is_empty());
     }
 
@@ -571,7 +739,7 @@ mod tests {
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        document.prune_stale_wires(&NodesLibrary::new("nodes"));
+        document.reconcile_with_library(&NodesLibrary::new("nodes"));
 
         assert_eq!(document.graph().wires().len(), 1);
     }
@@ -579,12 +747,11 @@ mod tests {
     /// Two instances of one definition must not share a variable-ID scope.
     #[test]
     fn each_placed_node_gets_its_own_instance_label() {
-        let library = library();
         let (mut document, mut minter) = document();
         place(&mut document, &mut minter, "generator.fs");
         let second = place(&mut document, &mut minter, "generator.fs");
 
-        let ui_graph = document.to_ui_graph(&library, second).unwrap();
+        let ui_graph = document.to_ui_graph(second).unwrap();
         assert_ne!(
             ui_graph.nodes[0].instance_label,
             ui_graph.nodes[1].instance_label
@@ -604,13 +771,13 @@ mod tests {
         switcher.transition = Some(def_id("crossfade.fs"));
         Edit::AddNode {
             id,
-            payload: GraphNode::Switcher(switcher),
+            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher), id),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)
         .unwrap();
 
-        let ui_graph = document.to_ui_graph(&library(), id).unwrap();
+        let ui_graph = document.to_ui_graph(id).unwrap();
         assert_eq!(
             ui_graph.nodes[0].config,
             NodeConfig::Switcher {

@@ -1,5 +1,5 @@
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
-use crate::document::GraphNode;
+use crate::document::AuthoredNode;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -18,9 +18,11 @@ impl Command for DumpDocument {
             .graph()
             .nodes()
             .map(|(id, node)| {
-                let payload = match &node.payload {
-                    GraphNode::Classical(classical) => json!({ "definition": classical.definition }),
-                    GraphNode::Switcher(switcher) => json!({
+                let payload = match node.payload.authored() {
+                    AuthoredNode::Classical(classical) => {
+                        json!({ "definition": classical.definition })
+                    }
+                    AuthoredNode::Switcher(switcher) => json!({
                         "switcher": {
                             "active_index": switcher.active_index,
                             "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),

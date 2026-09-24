@@ -49,7 +49,7 @@ pub use toggle_palette::TogglePalette;
 pub use undo::Undo;
 
 use crate::command::{Availability, Command, CommandContext};
-use crate::document::{Document, Edit, GraphNode, NodeId};
+use crate::document::{Document, Edit, NodeId};
 use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui_noodle::Wire;
 use utils::Result;
@@ -140,16 +140,22 @@ fn switcher_at<'a>(
     ctx: &'a CommandContext,
     node: NodeId,
 ) -> Result<&'a crate::node_graph::SwitcherNode> {
-    match ctx.document.graph().node(node).map(|node| &node.payload) {
-        Some(GraphNode::Switcher(switcher)) => Ok(switcher),
-        _ => Err(utils::internal!("node {node} is not a switcher")),
-    }
+    ctx.document
+        .graph()
+        .node(node)
+        .and_then(|placed| placed.payload.switcher())
+        .ok_or_else(|| utils::internal!("node {node} is not a switcher"))
 }
 
 /// Available only while `node` is a switcher still in the document.
 fn require_switcher(ctx: &CommandContext, node: NodeId) -> Availability {
-    match ctx.document.graph().node(node).map(|node| &node.payload) {
-        Some(GraphNode::Switcher(_)) => Availability::Available,
+    match ctx
+        .document
+        .graph()
+        .node(node)
+        .map(|placed| &placed.payload)
+    {
+        Some(payload) if payload.switcher().is_some() => Availability::Available,
         Some(_) => Availability::Unavailable {
             reason: format!("node {node} is not a switcher"),
         },

@@ -30,7 +30,7 @@ impl Command for AddNodeCompletingWire {
             .map(|output| OutPin { node: id, output });
         ctx.apply(Edit::AddNode {
             id,
-            payload: new_payload(ctx.library, &self.definition)?,
+            payload: new_payload(ctx.library, &self.definition, id)?,
             pos: self.pos,
         })?;
         // A node completing a wire into an existing node's input is upstream

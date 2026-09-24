@@ -1,10 +1,14 @@
 //! The catalog of nodes the user can place, and what placing one produces.
 //!
 //! A definition holds a **prototype**: a ready-built `DataNode`, not the file it
-//! was read from. Everything a UI needs about a node - its pins, their names,
-//! labels, data types and value-editing metadata, its outputs - it reads off
-//! that prototype through `DataNode`, so nothing downstream of this file knows
-//! what an ISF is. Placing a node is cloning its prototype.
+//! was read from, so nothing downstream of this file knows what an ISF is.
+//! Placing a node is cloning it, through `ui_graph::instantiate`.
+//!
+//! A definition answers no questions about pins. Pins belong to a *node*, and
+//! a node's set of them can depend on what the user authored on it, so the
+//! only thing that can answer is the instance. What the prototype is good for
+//! before an instance exists is being `default_instance` - the node placing
+//! this definition would produce. See `181-Pins Belong to the Node.md`.
 //!
 //! Building a prototype is cheap: `DtnIsf::new` splits the file and parses its
 //! JSON header, with no GLSL parse, no naga and no filesystem access. The
@@ -15,7 +19,6 @@
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::ir::DtnSwitcher;
 use compiler::isf::DtnIsf;
-use compiler::pin::{InputPinView, OutputPinSpec};
 use runtime::operations::prelude::DataType;
 use std::path::{Path, PathBuf};
 
@@ -55,9 +58,12 @@ pub struct Category {
 #[derive(Debug, Clone)]
 pub struct NodeDefinition {
     pub id: NodeDefinitionId,
-    /// What the editor inspects and what `instantiate` clones. Private: a
-    /// caller that reached past the pin surface into the concrete node type
-    /// would be back to knowing what an ISF is.
+    /// What `instantiate` clones, and - see [`default_instance`] - the node a
+    /// freshly placed instance is. Private: a caller that reached past
+    /// `DataNode` into the concrete type would be back to knowing what an ISF
+    /// is.
+    ///
+    /// [`default_instance`]: NodeDefinition::default_instance
     prototype: Box<dyn ErasedDataNode>,
     /// Also what tells the editor which kind of node this is: a node whose pins
     /// are all there is to it gets `Plain`.
@@ -70,7 +76,7 @@ pub struct NodeDefinition {
 ///
 // TODO(Editor) one enum doing all three jobs is fine at two variants and will
 // not scale: every node type that gains structural state adds a variant to
-// three parallel enums at once - this one, the editor's `GraphNode`, and its
+// three parallel enums at once - this one, the editor's `AuthoredNode`, and its
 // per-kind payload. The third job is also the weakest: `AddNode` reads this
 // *default value* as a type tag, so two builtins that both default to `Plain`
 // while needing different payloads would dispatch wrongly with no compile
@@ -110,6 +116,20 @@ fn builtin_definitions() -> Vec<NodeDefinition> {
 }
 
 impl NodeDefinition {
+    /// An instance with nothing authored on it - **the only thing here that
+    /// has pins**, and so the answer to every question asked *before* a node
+    /// exists: what the menus filter by, where a wire dropped on a menu entry
+    /// would land. A node the user has placed answers for itself, since its
+    /// pins can depend on what was authored on it.
+    ///
+    /// It is the prototype because `ui_graph::instantiate` with the default
+    /// config does nothing but clone and label it, which
+    /// `the_prototype_is_the_default_instance` holds it to. See
+    /// `181-Pins Belong to the Node.md`.
+    pub fn default_instance(&self) -> &dyn DataNode {
+        self.prototype.as_ref()
+    }
+
     /// Makes an image out of nothing - what a switcher's scene must be. A
     /// modifier would apply itself to some default image rather than to the
     /// scene below, which is not what picking a scene means. See
@@ -117,6 +137,7 @@ impl NodeDefinition {
     pub fn is_scene(&self) -> bool {
         self.produces_an_image()
             && !self
+                .default_instance()
                 .input_pins()
                 .iter()
                 .any(|pin| pin.data_type() == DataType::Image)
@@ -127,7 +148,7 @@ impl NodeDefinition {
     /// compiler reads the same three), until a pin carries a real role - see
     /// [[Pin Semantic]].
     pub fn is_transition(&self) -> bool {
-        let pins = self.input_pins();
+        let pins = self.default_instance().input_pins();
         let has = |name: &str, data_type: DataType| {
             pins.iter()
                 .any(|pin| pin.name() == name && pin.data_type() == data_type)
@@ -139,20 +160,10 @@ impl NodeDefinition {
     }
 
     fn produces_an_image(&self) -> bool {
-        self.output_pin_specs()
+        self.default_instance()
+            .output_pin_specs()
             .iter()
             .any(|spec| spec.data_type == DataType::Image)
-    }
-
-    /// The pins to draw, in declaration order. Exactly the pins the compiler
-    /// declares - there is no second list to keep in step, which is the point
-    /// of holding a prototype.
-    pub fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.prototype.input_pins()
-    }
-
-    pub fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
-        self.prototype.output_pin_specs()
     }
 
     /// A fresh node for a graph. `instance_label` distinguishes it from the
@@ -441,7 +452,7 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
             .unwrap();
 
-        let pins = lib.find(&id).unwrap().input_pins();
+        let pins = lib.find(&id).unwrap().default_instance().input_pins();
         let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
         assert_eq!(names, vec!["inputImage"]);
         assert_eq!(pins[0].data_type(), DataType::Image);
@@ -465,11 +476,20 @@ void main() { gl_FragColor = vec4(0.0); }
         let mut lib = library();
         let id = def_id("2D", "Test", "node");
         lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
-        assert!(lib.find(&id).unwrap().input_pins().is_empty());
+        assert!(
+            lib.find(&id)
+                .unwrap()
+                .default_instance()
+                .input_pins()
+                .is_empty()
+        );
 
         lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
             .unwrap();
-        assert_eq!(lib.find(&id).unwrap().input_pins().len(), 1);
+        assert_eq!(
+            lib.find(&id).unwrap().default_instance().input_pins().len(),
+            1
+        );
         assert_eq!(
             lib.definitions().filter(|node| node.id == id).count(),
             1,

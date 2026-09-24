@@ -326,7 +326,7 @@ mod tests {
             &mut document,
             vec![Edit::AddNode {
                 id: c,
-                payload: classical("generator.fs"),
+                payload: classical("generator.fs", c),
                 pos: Pos2::ZERO,
             }],
             None,

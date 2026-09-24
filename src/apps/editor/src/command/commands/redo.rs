@@ -11,7 +11,7 @@ impl Command for Redo {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
         ctx.redo()?;
         // See `Undo`.
-        ctx.document.prune_stale_wires(ctx.library);
+        ctx.document.reconcile_with_library(ctx.library);
         Ok(CommandOutput::Nothing)
     }
 

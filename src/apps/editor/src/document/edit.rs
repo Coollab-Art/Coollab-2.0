@@ -138,8 +138,8 @@ impl Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::NodeIdMinter;
     use crate::document::test_support::*;
+    use crate::document::{AuthoredNode, NodeIdMinter};
     use std::collections::BTreeSet;
 
     /// What the round-trip tests compare: the wires, and where every node is
@@ -153,9 +153,9 @@ mod tests {
                 .graph()
                 .nodes()
                 .map(|(id, node)| {
-                    let what = match &node.payload {
-                        GraphNode::Classical(classical) => classical.definition.name.clone(),
-                        GraphNode::Switcher(_) => "switcher".to_owned(),
+                    let what = match node.payload.authored() {
+                        AuthoredNode::Classical(classical) => classical.definition.name.clone(),
+                        AuthoredNode::Switcher(_) => "switcher".to_owned(),
                     };
                     (id, node.pos, what)
                 })
@@ -175,7 +175,7 @@ mod tests {
         let edits = [
             Edit::AddNode {
                 id: c,
-                payload: classical("generator.fs"),
+                payload: classical("generator.fs", c),
                 pos: Pos2::new(50.0, 60.0),
             },
             Edit::AddWire(wire(a, b, "inputImage")),
@@ -185,7 +185,7 @@ mod tests {
             },
             Edit::SetPayload {
                 id: a,
-                payload: classical("post.fs"),
+                payload: classical("post.fs", a),
             },
         ];
         for edit in edits {
@@ -209,7 +209,7 @@ mod tests {
         let id = minter.mint();
         Edit::AddNode {
             id,
-            payload: classical("post.fs"),
+            payload: classical("post.fs", id),
             pos: Pos2::new(7.0, 8.0),
         }
         .apply(&mut document)
@@ -222,8 +222,8 @@ mod tests {
         let node = document.graph().node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
         assert!(matches!(
-            &node.payload,
-            GraphNode::Classical(classical) if classical.definition == def_id("post.fs")
+            node.payload.authored(),
+            AuthoredNode::Classical(classical) if classical.definition == def_id("post.fs")
         ));
     }
 

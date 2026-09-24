@@ -1,16 +1,16 @@
 //! How Coollab's nodes look on the canvas: which pins they have, their title,
 //! and the switcher's card-row body.
 //!
-//! A node's pins are read off the definition the library holds, which *is* the
-//! node the compiler will build. There is no second description of a node's
-//! shape here to drift out of step with it. See `179-Nodes Library Prototypes.md`.
+//! A node's pins are read off the node itself - the instance the payload
+//! carries, built by the same `instantiate` the compiler is fed. There is no
+//! second description of a node's shape here to drift out of step with it, and
+//! nothing asks a *definition* for pins: a switcher's depend on whether it has
+//! a transition. See `179-Nodes Library Prototypes.md` and
+//! `181-Pins Belong to the Node.md`.
 
 use super::switcher::draw_switcher_body;
 use crate::command::CommandQueue;
-use crate::document::{
-    GraphNode, NodeId, definition_of, first_image_input, image_output_of, input_id, input_pins_of,
-    output_id, output_pin_specs_of,
-};
+use crate::document::{AuthoredNode, GraphNode, NodeId, input_id, output_id};
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
@@ -36,7 +36,7 @@ impl NodeContent for GraphContent<'_> {
     type Id = NodeId;
 
     fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
-        input_pins_of(self.library, &definition_of(node))
+        node.input_pins()
             .iter()
             .map(|pin| InputSpec {
                 id: input_id(pin.name()),
@@ -48,7 +48,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn outputs(&mut self, node: &GraphNode) -> Vec<OutputSpec> {
-        output_pin_specs_of(self.library, &definition_of(node))
+        node.output_pin_specs()
             .iter()
             .map(|spec| OutputSpec {
                 id: output_id(&spec.name),
@@ -59,22 +59,22 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
-        match node {
-            GraphNode::Classical(classical) => {
+        match node.authored() {
+            AuthoredNode::Classical(classical) => {
                 if self.library.find(&classical.definition).is_some() {
                     classical.definition.name.clone()
                 } else {
                     format!("{} (missing)", classical.definition.name)
                 }
             }
-            GraphNode::Switcher(_) => "Switcher".to_owned(),
+            AuthoredNode::Switcher(_) => "Switcher".to_owned(),
         }
     }
 
     fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
-        match node {
-            GraphNode::Classical(_) => {}
-            GraphNode::Switcher(switcher) => {
+        match node.authored() {
+            AuthoredNode::Classical(_) => {}
+            AuthoredNode::Switcher(switcher) => {
                 draw_switcher_body(ui, switcher, id, self.library, self.commands)
             }
         }
@@ -83,11 +83,7 @@ impl NodeContent for GraphContent<'_> {
     /// A node dropped on a wire takes the wire into its image input and hands
     /// its image on. A node with no image input cannot sit on a wire.
     fn splice_pins(&mut self, node: &GraphNode) -> Option<(InputId, OutputId)> {
-        let definition = definition_of(node);
-        Some((
-            first_image_input(self.library, &definition)?,
-            image_output_of(self.library, &definition)?,
-        ))
+        Some((node.first_image_input()?, node.image_output()?))
     }
 }
 

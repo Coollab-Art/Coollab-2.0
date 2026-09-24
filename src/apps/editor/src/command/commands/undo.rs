@@ -13,7 +13,7 @@ impl Command for Undo {
         ctx.undo()?;
         // Redoing a wire into an input the shader has since lost would
         // recreate it; undo can do the same in reverse. Repair either way.
-        ctx.document.prune_stale_wires(ctx.library);
+        ctx.document.reconcile_with_library(ctx.library);
         Ok(CommandOutput::Nothing)
     }
 

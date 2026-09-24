@@ -1,5 +1,5 @@
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
-use crate::document::{Edit, GraphNode, NodeId};
+use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -21,7 +21,7 @@ impl Command for SetSwitcherActiveCard {
         switcher.active_index = self.index;
         ctx.apply(Edit::SetPayload {
             id: self.node,
-            payload: GraphNode::Switcher(switcher),
+            payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
         })?;
         Ok(CommandOutput::Nothing)
     }

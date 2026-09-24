@@ -3,7 +3,7 @@
 
 use super::AppState;
 use crate::command::PreviewSource;
-use crate::document::{GraphNode, NodeId, input_id, input_pins_of, instance_label};
+use crate::document::{NodeId, input_id, instance_label};
 use crate::nodes_library::nodes_lib_apply_events;
 use crate::preview::Preview;
 use compiler::variable_id_of_unwired_pin;
@@ -26,7 +26,7 @@ impl AppState {
         let Some(root) = self.node_graph.preview_root(&self.document) else {
             return Ok(()); // Nothing selected to preview.
         };
-        let ui_graph = self.document.to_ui_graph(&self.nodes_lib, root)?;
+        let ui_graph = self.document.to_ui_graph(root)?;
         let graph = build_data_graph(&ui_graph, &self.nodes_lib)?;
         let desc = compiler::compile(Box::new(graph))?;
         self.runtime.set_rt_function(&desc)?;
@@ -60,7 +60,7 @@ impl AppState {
     // nothing to synchronise. See [[Variable]].
     fn push_authored_values_into_variables(&mut self) {
         for (id, node) in self.document.graph().nodes() {
-            let GraphNode::Switcher(switcher) = &node.payload else {
+            let Some(switcher) = node.payload.switcher() else {
                 continue;
             };
             let pin = InPin {
@@ -71,17 +71,21 @@ impl AppState {
                 continue;
             }
             // The pin's *label* is what the id is derived from, so it is read
-            // off the definition rather than assumed to equal the pin's name.
-            let definition = switcher_definition_id();
-            let Some(label) = input_pins_of(&self.nodes_lib, &definition)
+            // off the node rather than assumed to equal the pin's name.
+            let Some(label) = node
+                .payload
+                .input_pins()
                 .iter()
                 .find(|pin| pin.name() == ACTIVE_SCENE)
                 .map(|pin| pin.label().to_owned())
             else {
                 continue;
             };
-            let variable =
-                variable_id_of_unwired_pin(&instance_label(&definition, id), &label, ACTIVE_SCENE);
+            let variable = variable_id_of_unwired_pin(
+                &instance_label(&switcher_definition_id(), id),
+                &label,
+                ACTIVE_SCENE,
+            );
             if let Some(named_variable) = self.blackboard.get_mut(&variable)
                 && let ValueWithMetadata::Int(value, _) = &mut named_variable.value
             {
@@ -138,7 +142,7 @@ impl AppState {
         // into. It reaches the preview through the library revision in the
         // compile key.
         if changed {
-            self.document.prune_stale_wires(&self.nodes_lib);
+            self.document.reconcile_with_library(&self.nodes_lib);
         }
     }
 

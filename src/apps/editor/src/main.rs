@@ -1,7 +1,7 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
 //! `NodesLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
 //! `RedrawRequested`. What it owns and what one frame does live in
-//! `app_state.rs`.
+//! `app_state/`.
 //!
 //! UI-only - anything that other apps (MapGyver, Chataigne) might also want
 //! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared

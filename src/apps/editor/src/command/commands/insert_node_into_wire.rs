@@ -38,7 +38,7 @@ impl Command for InsertNodeIntoWire {
             ));
         };
         let id = ctx.node_ids.mint();
-        let payload = new_payload(ctx.library, &self.definition)?;
+        let payload = new_payload(ctx.library, &self.definition, id)?;
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the node is then drawn at.

@@ -9,7 +9,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - `guidelines/runtime.md` - runtime package (GPU, video, execution, output): preferred APIs, bind groups, wgpu error handling, mipmaps, encoder batching, render-size boundary, etc.
 - `guidelines/glsl.md` - shader compilation: GLSL AST, glsl-lang, naga reflection/versioning, Y-flip.
 - `guidelines/testing.md` - the `tests` app: the TDD workflow, how to shape a graph test, reference-image rules.
-- `guidelines/editor.md` - the `editor` app: dock/tab widget ids, egui layer transforms and popups, drag deltas in layer units, the `egui-noodle` canvas, texture deltas.
+- `guidelines/editor.md` - the `editor` app: where a node's pins come from, dock/tab widget ids, egui layer transforms and popups, drag deltas in layer units, the `egui-noodle` canvas, texture deltas.
 - `guidelines/build-ci.md` - build tooling / CI: cargo wrappers, build scripts, sccache, GitHub Actions.
 
 ## Code Quality
