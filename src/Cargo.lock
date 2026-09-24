@@ -1586,6 +1586,7 @@ dependencies = [
  "base64",
  "compiler",
  "compiler-frontend",
+ "editor-session",
  "egui",
  "egui-noodle",
  "egui-wgpu",
@@ -1614,9 +1615,19 @@ dependencies = [
 name = "editor-mcp"
 version = "0.0.0"
 dependencies = [
+ "editor-session",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "editor-session"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utils",
 ]
 
 [[package]]

@@ -19,11 +19,9 @@
 //! Why HTTP, why this shape: `178-Editor HTTP and MCP.md`.
 
 pub mod mcp;
-mod session;
-
-pub use session::SessionFile;
 
 use super::{CommandOutcome, ServerInfo, registry::CommandCall};
+use editor_session::{SessionFile, SessionRecord};
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Write;
@@ -141,10 +139,10 @@ impl Server {
     /// file, for a client choosing between several editors.
     pub fn start(preferred_port: u16, project: &str) -> Result<Self> {
         let (listener, port) = bind(preferred_port)?;
-        let token = session::random_token()?;
+        let token = random_token()?;
         let launched_at_unix_seconds = unix_now();
         let executable_built_at_unix_seconds = executable_built_at_unix_seconds();
-        let session_file = SessionFile::write(&session::SessionRecord {
+        let session_file = SessionFile::write(&SessionRecord {
             port,
             token: token.clone(),
             process_id: std::process::id(),
@@ -220,6 +218,14 @@ fn bind(preferred_port: u16) -> Result<(tiny_http::Server, u16)> {
         last_error.map(|error| error.to_string()).unwrap_or_default()
     )
     .into())
+}
+
+/// 32 random bytes, hex.
+fn random_token() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| format!("could not draw a session token: {error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn unix_now() -> u64 {

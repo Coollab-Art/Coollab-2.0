@@ -5,6 +5,7 @@ members = [
   "apps/editor-mcp",
   "packages/compiler",
   "packages/compiler-frontend",
+  "packages/editor-session",
   "packages/egui-noodle", # git submodule, also a standalone publishable crate - see its AGENTS.md
   "packages/ffmpeg-prebuilt",
   "packages/ir_derive",

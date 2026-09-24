@@ -1,4 +1,5 @@
 use crate::command::{Availability, Coalesce, Command, CommandContext, CommandOutput};
+use editor_session::BuildIdentity;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -44,12 +45,14 @@ impl Command for Status {
 /// file records, so a client can pick an instance before connecting.
 /// `built_at_unix_seconds` is passed in rather than read here: it comes from
 /// the executable's own modification time, and touching the filesystem is what
-/// `command/` may not do (`guidelines/editor.md`). `0` when unknown.
-pub fn build_identity(built_at_unix_seconds: Option<u64>) -> serde_json::Value {
-    json!({
-        "executable": std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default(),
-        "git_commit": env!("COOLLAB_GIT_COMMIT"),
-        "built_at_unix_seconds": built_at_unix_seconds.unwrap_or(0),
-        "version": env!("CARGO_PKG_VERSION"),
-    })
+/// `command/` may not do (`guidelines/editor.md`).
+pub fn build_identity(built_at_unix_seconds: Option<u64>) -> BuildIdentity {
+    BuildIdentity {
+        executable: std::env::current_exe()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default(),
+        git_commit: env!("COOLLAB_GIT_COMMIT").to_owned(),
+        built_at_unix_seconds,
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
 }

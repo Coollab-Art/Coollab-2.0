@@ -4,7 +4,7 @@
 
 *Status: implemented.*
 
-`177-Command and Edit.md` made every editor action a command. This is how those commands are reached from outside the running editor - by a script, a test, an agent - and why the transport is a local HTTP server inside the editor serving MCP itself, reached through a small stdio shim. It overrides `69-MCP - HTTP - AI Agent Integration.md`, which deferred both *for want of a live-state use case*: driving the running editor from an agent, so a session can build a graph, inspect it and screenshot it without a human clicking, is exactly that use case. The code is `src/apps/editor/src/command/server/` and `src/apps/editor-mcp/`; how to drive it is in `guidelines/editor.md`.
+`177-Command and Edit.md` made every editor action a command. This is how those commands are reached from outside the running editor - by a script, a test, an agent - and why the transport is a local HTTP server inside the editor serving MCP itself, reached through a small stdio shim. It overrides `69-MCP - HTTP - AI Agent Integration.md`, which deferred both *for want of a live-state use case*: driving the running editor from an agent, so a session can build a graph, inspect it and screenshot it without a human clicking, is exactly that use case. The code is `src/apps/editor/src/command/server/`, `src/apps/editor-mcp/` and the session directory they share, `src/packages/editor-session/`; how to drive it is in `guidelines/editor.md`.
 
 ## Alternatives considered
 

@@ -14,25 +14,12 @@
 //! stdout. Logging goes to stderr, which the client shows and never parses.
 //! Why a shim and not a URL: `178-Editor HTTP and MCP.md`.
 
-use serde::Deserialize;
+use editor_session::SessionRecord;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
-
-/// One running editor, as its session file describes it. Kept in step with
-/// `editor/src/command/server/session.rs`.
-#[derive(Clone, Deserialize)]
-struct Session {
-    port: u16,
-    token: String,
-    process_id: u32,
-    project: String,
-    launched_at_unix_seconds: u64,
-    build: Value,
-}
 
 fn main() {
-    let mut selected: Option<Session> = None;
+    let mut selected: Option<SessionRecord> = None;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -58,7 +45,7 @@ fn main() {
 
 /// Answers one message: locally for the instance tools and when no editor
 /// can be reached, by forwarding otherwise. `None` for a notification.
-fn answer(message: &Value, selected: &mut Option<Session>) -> Option<Value> {
+fn answer(message: &Value, selected: &mut Option<SessionRecord>) -> Option<Value> {
     let id = message.get("id").cloned()?;
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -69,24 +56,41 @@ fn answer(message: &Value, selected: &mut Option<Session>) -> Option<Value> {
     // The two tools that are the shim's own.
     match tool {
         Some("instances.list") => {
-            return Some(result(id, tool_text(&describe_instances(&running_sessions()))));
+            return Some(result(
+                id,
+                match running_sessions() {
+                    Ok(sessions) => tool_text(&describe_instances(&sessions)),
+                    Err(reason) => tool_error(&reason),
+                },
+            ));
         }
         Some("instances.select") => {
             let port = params["arguments"]["port"].as_u64();
-            let sessions = running_sessions();
-            return Some(match sessions.iter().find(|session| Some(u64::from(session.port)) == port) {
-                Some(session) => {
-                    *selected = Some(session.clone());
-                    result(id, tool_text(&format!("Selected the editor on port {}.", session.port)))
-                }
-                None => result(
-                    id,
-                    tool_error(&format!(
-                        "No running editor on that port.\n{}",
-                        describe_instances(&sessions)
-                    )),
-                ),
-            });
+            let sessions = match running_sessions() {
+                Ok(sessions) => sessions,
+                Err(reason) => return Some(result(id, tool_error(&reason))),
+            };
+            return Some(
+                match sessions
+                    .iter()
+                    .find(|session| Some(u64::from(session.port)) == port)
+                {
+                    Some(session) => {
+                        *selected = Some(session.clone());
+                        result(
+                            id,
+                            tool_text(&format!("Selected the editor on port {}.", session.port)),
+                        )
+                    }
+                    None => result(
+                        id,
+                        tool_error(&format!(
+                            "No running editor on that port.\n{}",
+                            describe_instances(&sessions)
+                        )),
+                    ),
+                },
+            );
         }
         _ => {}
     }
@@ -130,8 +134,8 @@ fn answer(message: &Value, selected: &mut Option<Session>) -> Option<Value> {
 
 /// Which editor to talk to. Explicit: one is used, several must be chosen
 /// from, none is said plainly.
-fn choose(selected: &mut Option<Session>) -> Result<Session, String> {
-    let sessions = running_sessions();
+fn choose(selected: &mut Option<SessionRecord>) -> Result<SessionRecord, String> {
+    let sessions = running_sessions()?;
     if let Some(chosen) = selected
         && sessions.iter().any(|session| session.port == chosen.port)
     {
@@ -148,7 +152,7 @@ fn choose(selected: &mut Option<Session>) -> Result<Session, String> {
     }
 }
 
-fn forward(session: &Session, message: &Value) -> Result<Value, String> {
+fn forward(session: &SessionRecord, message: &Value) -> Result<Value, String> {
     ureq::post(&format!("http://127.0.0.1:{}/mcp", session.port))
         .header("Authorization", &format!("Bearer {}", session.token))
         .send_json(message)
@@ -158,56 +162,13 @@ fn forward(session: &Session, message: &Value) -> Result<Value, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Every editor whose session file names a process that is still alive.
-fn running_sessions() -> Vec<Session> {
-    let Some(directory) = sessions_directory() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&directory) else {
-        return Vec::new();
-    };
-    let mut sessions: Vec<Session> = entries
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
-        .filter_map(|text| serde_json::from_str::<Session>(&text).ok())
-        .filter(|session| process_is_alive(session.process_id))
-        .collect();
-    sessions.sort_by_key(|session| session.launched_at_unix_seconds);
-    sessions
+/// The running editors, oldest first, with any failure to read the session
+/// directory as the sentence a tool result carries.
+fn running_sessions() -> Result<Vec<SessionRecord>, String> {
+    editor_session::running_sessions().map_err(|error| error.to_string())
 }
 
-/// Kept in step with `editor/src/command/server/session.rs`.
-fn sessions_directory() -> Option<PathBuf> {
-    let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-    };
-    base.map(|base| base.join("Coollab").join("sessions"))
-}
-
-/// A crashed editor leaves its session file behind; the process id tells.
-fn process_is_alive(process_id: u32) -> bool {
-    #[cfg(windows)]
-    {
-        std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {process_id}"), "/NH"])
-            .output()
-            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(&process_id.to_string()))
-    }
-    #[cfg(not(windows))]
-    {
-        std::path::Path::new(&format!("/proc/{process_id}")).exists()
-            || std::process::Command::new("kill")
-                .args(["-0", &process_id.to_string()])
-                .status()
-                .is_ok_and(|status| status.success())
-    }
-}
-
-fn describe_instances(sessions: &[Session]) -> String {
+fn describe_instances(sessions: &[SessionRecord]) -> String {
     if sessions.is_empty() {
         return "No Coollab editor is running.".to_owned();
     }
@@ -219,8 +180,13 @@ fn describe_instances(sessions: &[Session]) -> String {
                 session.port,
                 session.project,
                 session.launched_at_unix_seconds,
-                session.build["git_commit"].as_str().unwrap_or("?"),
-                session.build["built_at_unix_seconds"],
+                session.build.git_commit,
+                session
+                    .build
+                    .built_at_unix_seconds
+                    .map_or("an unknown time".to_owned(), |seconds| format!(
+                        "{seconds} (unix seconds)"
+                    )),
             )
         })
         .collect::<Vec<_>>()
