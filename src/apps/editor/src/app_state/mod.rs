@@ -9,10 +9,12 @@
 //! Task system (see `obsidian-vault/Coollab/Editor.md`).
 //!
 //! Keeping the preview compiled and rendered lives in `graph`; putting the UI
-//! on the window's surface in `painting`.
+//! on the window's surface in `painting`; describing it to screen readers and
+//! to `window.ui_tree` / `window.click` in `ui_automation`.
 
 mod graph;
 mod painting;
+mod ui_automation;
 
 use std::sync::Arc;
 use winit::window::Window;
@@ -36,6 +38,7 @@ use crate::preview::Preview;
 use crate::tabs::{Tab, TabViewerImpl, create_dock_state};
 use crate::theme;
 use graph::{CompileKey, RuntimePreview};
+use ui_automation::UiAutomation;
 
 /// Whether the window is on screen. A hidden one draws nothing to its
 /// surface, but runs every frame and answers every command the same.
@@ -82,6 +85,10 @@ pub struct AppState {
     /// Clients waiting for `window.screenshot`, answered once this frame
     /// is painted.
     window_captures: Vec<PendingOutputSender>,
+    ui_automation: UiAutomation,
+    /// A screen reader or another assistive technology is reading the UI, so
+    /// egui describes it every frame.
+    assistive_technology_attached: bool,
     pub window: Arc<Window>,
     window_mode: WindowMode,
     device: wgpu::Device,
@@ -198,6 +205,8 @@ impl AppState {
             nodes_menu_request: None,
             frames_per_second: 0.0,
             window_captures: Vec::new(),
+            ui_automation: UiAutomation::default(),
+            assistive_technology_attached: false,
             device,
             queue,
             surface,
@@ -259,6 +268,7 @@ impl AppState {
             self.last_error = Some(error);
         }
 
+        self.send_pending_clicks();
         let raw_input = self.egui_winit_state.take_egui_input(&self.window);
 
         self.update_frames_per_second();
@@ -285,6 +295,7 @@ impl AppState {
         let last_error = &mut self.last_error;
         let frames_per_second = self.frames_per_second;
         let window_captures = &mut self.window_captures;
+        let mut ui_tree_requests = Vec::new();
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             egui::Panel::top("menu_bar").show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| debug_menu.show(ui, commands));
@@ -321,7 +332,6 @@ impl AppState {
                     node_graph,
                     nodes_menu_request,
                     palette,
-                    debug_menu,
                     node_ids,
                     &mut preview_source,
                     server.map(Server::info),
@@ -350,7 +360,6 @@ impl AppState {
                 node_graph,
                 nodes_menu_request,
                 palette,
-                debug_menu,
                 node_ids,
                 &mut preview_source,
                 server.map(Server::info),
@@ -373,12 +382,17 @@ impl AppState {
                 answer_server_requests(server, &mut ctx);
             }
             window_captures.append(&mut ctx.window_captures);
+            ui_tree_requests.append(&mut ctx.ui_tree_requests);
             if ctx.recompile_requested {
                 *last_compiled = None;
             }
         });
 
         self.save_debug_options_if_changed();
+        self.answer_ui_tree_requests(
+            full_output.platform_output.accesskit_update.as_ref(),
+            ui_tree_requests,
+        );
         self.paint_egui(full_output);
     }
 }

@@ -6,7 +6,6 @@
 
 pub mod canvas;
 pub mod commands_registry;
-pub mod debug_menu;
 pub mod debug_options;
 pub mod document;
 pub mod graph;
@@ -38,7 +37,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         }),
         Box::new(process::Status),
         Box::new(preview::Recompile),
-        Box::new(debug_menu::Open),
+        Box::new(debug_options::ResetAll),
     ];
     for option in crate::debug_options::all_options() {
         for value in [true, false] {

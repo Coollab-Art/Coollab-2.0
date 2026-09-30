@@ -15,7 +15,8 @@ variables = {path = "../../packages/variables"}
 # External
 egui = {workspace = true, features = ["serde"]}
 egui-wgpu = {workspace = true}
-egui-winit = {workspace = true}
+# `accesskit`: describes the UI to screen readers.
+egui-winit = {workspace = true, features = ["accesskit"]}
 egui_extras = {workspace = true, features = ["default", "image", "file"]}
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 egui_dock = {workspace = true}

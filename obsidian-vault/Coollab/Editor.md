@@ -74,3 +74,9 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
 - Tab names are Nodes / Inspector / Preview, provisionally. "Canvas" was preferred for the graph tab - it says *this is where you make your creation* - but in art software (Photoshop, Krita, Procreate) "canvas" means the picture itself, which here is the adjacent Preview tab, so the label would point at the wrong panel of the two. Revisiting it means renaming Preview to something that doesn't compete ("Render"? "Output"?), and renaming our own internal use of "canvas" - `egui-noodle`'s `Canvas` type.
 - The node canvas is [[egui-noodle]], our own crate; its open items live in that note.
+
+## Editor internals
+
+- Split `AppState` (`app_state/mod.rs`) into the editor's own state - document, history, node graph, palette, Debug menu, `Runtime`, [[Blackboard]], dock state, command queue, server - and the window side - winit `Window`, wgpu `Surface` and its configuration, `egui_winit::State`, `egui_wgpu::Renderer`. Planned soon.
+	- Today `AppState::new` needs a real window, and `render` builds the whole UI in one closure over both halves, so the editor cannot exist without a window. That blocks `egui_kittest` tests of the editor (the `command/tests.rs` harness already runs commands against a bare `egui::Context`, but not the UI), a truly [[Headless]] editor (`--hidden` still creates a window), and the [[Coollab Player]] / web builds.
+	- Open: does the `wgpu::Device` belong to the editor state (the `Runtime` renders with it) or to the window side (the surface is configured with it)?

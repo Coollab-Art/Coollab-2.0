@@ -80,13 +80,14 @@ pub const REGISTRY: &[CommandInfo] = &[
     entry!(preview::last_error::LastError),
     debug_entry!(preview::recompile::Recompile),
     entry!(window::screenshot::Screenshot),
+    entry!(window::ui_tree::UiTree),
+    entry!(window::click::Click),
     entry!(document::dump::Dump),
     entry!(commands_registry::list::List),
     entry!(process::status::Status),
-    entry!(debug_menu::open::Open),
-    entry!(debug_menu::close::Close),
     entry!(debug_options::list::List),
     entry!(debug_options::set::Set),
+    entry!(debug_options::reset_all::ResetAll),
 ];
 
 /// One command as a client writes it: its id and, unless it takes none, its

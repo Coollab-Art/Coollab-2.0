@@ -22,12 +22,14 @@ mod nodes_menu;
 mod preview;
 mod tabs;
 mod theme;
+mod ui_tree;
 
+use egui_winit::accesskit_winit;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{WindowAttributes, WindowId};
 
 use crate::app_state::{AppState, WindowMode};
@@ -35,13 +37,18 @@ use crate::app_state::{AppState, WindowMode};
 fn main() {
     tracing_subscriber::fmt::init();
 
+    // AccessKit's events - a screen reader attaching, or asking for a click -
+    // arrive through the event loop.
+    let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event()
+        .build()
+        .expect("Failed to create event loop");
     let mut app = App {
         state: None,
         port: port_argument(),
         window_mode: window_mode_argument(),
         last_hidden_frame: None,
+        accesskit_proxy: event_loop.create_proxy(),
     };
-    let event_loop = EventLoop::new().expect("Failed to create event loop");
 
     event_loop.run_app(&mut app).expect("Event loop failed");
 }
@@ -54,9 +61,10 @@ struct App {
     /// When a hidden window last ran a frame. A hidden window gets no
     /// `RedrawRequested`, so the app paces its frames itself.
     last_hidden_frame: Option<Instant>,
+    accesskit_proxy: EventLoopProxy<accesskit_winit::Event>,
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler<accesskit_winit::Event> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.is_some() {
             return;
@@ -66,13 +74,32 @@ impl ApplicationHandler for App {
                 .create_window(
                     WindowAttributes::default()
                         .with_title("Coollab Editor (egui experiment)")
-                        .with_maximized(true)
                         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
-                        .with_visible(self.window_mode == WindowMode::Visible),
+                        // AccessKit must be attached before the window is
+                        // first shown. Not maximized yet either: on Windows,
+                        // winit maximizes a hidden window by showing it, then
+                        // hides it again, which flashes it on screen.
+                        .with_visible(false),
                 )
                 .expect("Failed to create window"),
         );
-        self.state = Some(AppState::new(window, self.port, self.window_mode));
+        let mut state = AppState::new(window, self.port, self.window_mode);
+        state.egui_winit_state.init_accesskit(
+            event_loop,
+            &state.window,
+            self.accesskit_proxy.clone(),
+        );
+        if self.window_mode == WindowMode::Visible {
+            state.window.set_maximized(true);
+            state.window.set_visible(true);
+        }
+        self.state = Some(state);
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: accesskit_winit::Event) {
+        if let Some(state) = &mut self.state {
+            state.on_accesskit_event(event.window_event);
+        }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -126,7 +153,8 @@ impl ApplicationHandler for App {
 
 /// `--hidden`: run without showing the window, for a client driving the
 /// editor over HTTP. It still renders, and `window.screenshot` still
-/// captures the UI.
+/// captures the UI - at 1280x720 points, since a hidden window is never
+/// maximized.
 fn window_mode_argument() -> WindowMode {
     if std::env::args()
         .skip(1)

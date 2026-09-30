@@ -29,9 +29,9 @@ mod tests;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
-use crate::debug_options::DebugMenu;
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -294,7 +294,6 @@ pub struct CommandContext<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     pub palette: &'a mut Palette,
-    pub debug_menu: &'a mut DebugMenu,
     pub node_ids: &'a mut NodeIdMinter,
     /// What `preview.screenshot` reads.
     pub preview: &'a mut dyn PreviewSource,
@@ -309,6 +308,9 @@ pub struct CommandContext<'a> {
     pub recompile_requested: bool,
     /// `window.screenshot`s waiting for this frame to be painted.
     pub window_captures: Vec<PendingOutputSender>,
+    /// `window.ui_tree`s and `window.click`s waiting for the next frame's
+    /// description of the UI.
+    pub ui_tree_requests: Vec<UiTreeRequest>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -325,7 +327,6 @@ impl<'a> CommandContext<'a> {
         node_graph: &'a mut NodeGraphState,
         nodes_menu_request: &'a mut Option<NodesMenuRequest>,
         palette: &'a mut Palette,
-        debug_menu: &'a mut DebugMenu,
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         server: Option<ServerInfo>,
@@ -339,13 +340,13 @@ impl<'a> CommandContext<'a> {
             node_graph,
             nodes_menu_request,
             palette,
-            debug_menu,
             node_ids,
             preview,
             server,
             last_error,
             recompile_requested: false,
             window_captures: Vec::new(),
+            ui_tree_requests: Vec::new(),
             ui,
             history,
         }
@@ -379,6 +380,23 @@ impl<'a> CommandContext<'a> {
     pub fn defer_window_capture(&mut self) -> PendingOutput {
         let (sender, pending) = pending_output();
         self.window_captures.push(sender);
+        pending
+    }
+
+    /// The UI as the next frame draws it - the first one drawn after the
+    /// commands before this one ran: answered with its described tree.
+    pub fn defer_ui_tree_describe(&mut self) -> PendingOutput {
+        let (reply, pending) = pending_output();
+        self.ui_tree_requests.push(UiTreeRequest::Describe(reply));
+        pending
+    }
+
+    /// Found in the next frame's tree, clicked in the frame after it, and
+    /// answered once that one has run.
+    pub fn defer_click(&mut self, widget: WidgetQuery) -> PendingOutput {
+        let (reply, pending) = pending_output();
+        self.ui_tree_requests
+            .push(UiTreeRequest::Click { widget, reply });
         pending
     }
 

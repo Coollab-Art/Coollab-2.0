@@ -1,13 +1,13 @@
 use super::{all_options, label};
-use crate::command::commands::{debug_menu, debug_options::Set};
+use crate::command::commands::debug_options::{ResetAll, Set};
 use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
 use egui::{Align, Key, Layout, PopupCloseBehavior, RichText};
 use utils::DebugOption;
 
-/// View state of the Debug menu. Opened by `commands::debug_menu::Open`,
-/// closed by `commands::debug_menu::Close` or by the popup itself (Escape, a
-/// click outside).
+/// View state of the Debug menu: opened and closed by its button, or closed
+/// by the popup itself (Escape, a click outside). Not by commands - a client
+/// opens it with `window.click`.
 #[derive(Default)]
 pub struct DebugMenu {
     open: bool,
@@ -15,18 +15,6 @@ pub struct DebugMenu {
 }
 
 impl DebugMenu {
-    /// Opens it with an empty search. Already open, it keeps what was typed.
-    pub fn open(&mut self) {
-        if !self.open {
-            self.query.clear();
-        }
-        self.open = true;
-    }
-
-    pub fn close(&mut self) {
-        self.open = false;
-    }
-
     /// Draws the Debug menu at the right end of the menu bar `ui` is. Says
     /// how many options are on even while closed, so none stays on unnoticed.
     pub fn show(&mut self, ui: &mut egui::Ui, commands: &mut CommandQueue) {
@@ -40,11 +28,11 @@ impl DebugMenu {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let button = ui.button(title);
             if button.clicked() {
-                if *open {
-                    commands.push(debug_menu::Close);
-                } else {
-                    commands.push(debug_menu::Open);
+                // It opens with an empty search.
+                if !*open {
+                    query.clear();
                 }
+                *open = !*open;
             }
             egui::Popup::menu(&button)
                 .open_bool(open)
@@ -98,12 +86,7 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
 
     ui.separator();
     if ui.button("Reset all").clicked() {
-        for option in all_options().filter(|option| option.is_on()) {
-            commands.push(Set {
-                id: option.id.to_owned(),
-                value: false,
-            });
-        }
+        commands.push(ResetAll);
     }
 }
 
